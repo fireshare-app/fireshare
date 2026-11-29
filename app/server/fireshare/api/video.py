@@ -802,34 +802,56 @@ def handle_video_details(id):
             }), 404
 
 
+def _derived_dir(video):
+    """A video's derived directory, built from the id stored in the database rather
+    than the one in the request, so a crafted id such as ../../x can't point it
+    anywhere else on disk."""
+    return Path(current_app.config["PROCESSED_DIRECTORY"], "derived", video.video_id)
+
+
+def _locked_for_viewer(video):
+    """Whether the video has a password the current viewer hasn't entered."""
+    if current_user.is_authenticated:
+        return False
+    return bool(video.info and video.info.password_hash and not _is_session_unlocked(video.video_id))
+
+
 @api.route('/api/video/poster', methods=['GET'])
 def get_video_poster():
-    video_id = request.args['id']
-    derived_dir = Path(current_app.config["PROCESSED_DIRECTORY"], "derived", video_id)
+    # Only a video that exists has a poster to serve. Joining the raw id into the
+    # path let ?id=../../x read a poster.jpg from anywhere the app could reach.
+    video = Video.query.filter_by(video_id=request.args['id']).first()
+    if not video:
+        return Response(status=404)
+    video_id = video.video_id
+    derived_dir = _derived_dir(video)
     custom_poster_path = derived_dir / "custom_poster.webp"
     jpg_poster_path = derived_dir / "poster.jpg"
 
+    # A missing file is a 404, not a 500: the boomerang is only made for tagged
+    # videos, and the poster doesn't exist until processing has finished.
     if request.args.get('animated'):
-        mp4_path = derived_dir / "boomerang-preview.mp4"
-        webm_path = derived_dir / "boomerang-preview.webm"
-        if mp4_path.exists():
-            response = send_file(mp4_path, mimetype='video/mp4')
-        else:
-            response = send_file(webm_path, mimetype='video/webm')
-        return add_cache_headers(response, video_id)
-    elif custom_poster_path.exists():
+        for path, mimetype in ((derived_dir / "boomerang-preview.mp4", 'video/mp4'),
+                               (derived_dir / "boomerang-preview.webm", 'video/webm')):
+            if path.exists():
+                return add_cache_headers(send_file(path, mimetype=mimetype), video_id)
+        return Response(status=404)
+    if custom_poster_path.exists():
         response = send_file(custom_poster_path, mimetype='image/webp')
         return add_poster_cache_headers(response, f'{video_id}-custom')
-    else:
-        response = send_file(jpg_poster_path, mimetype='image/jpg')
+    if jpg_poster_path.exists():
+        response = send_file(jpg_poster_path, mimetype='image/jpeg')
         return add_poster_cache_headers(response, f'{video_id}-generated')
+    return Response(status=404)
 
 
 @api.route('/api/video/<video_id>/poster/custom', methods=['POST'])
 @require_perm(P.EDIT_OWN, P.EDIT_ANY)
 def upload_custom_poster(video_id):
     _v = Video.query.filter_by(video_id=video_id).first()
-    if _v and not current_user.can_modify(_v, 'edit'):
+    if not _v:
+        return jsonify({'message': 'Video not found'}), 404
+    if not current_user.can_modify(_v, 'edit'):
         return Response(status=403, response='You can only edit your own uploads.')
     if 'file' not in request.files:
         return jsonify({'message': 'No file provided'}), 400
@@ -841,7 +863,7 @@ def upload_custom_poster(video_id):
     if file.content_type not in allowed_types:
         return jsonify({'message': 'Invalid file type. Allowed: JPEG, PNG, WebP'}), 400
 
-    derived_dir = Path(current_app.config["PROCESSED_DIRECTORY"], "derived", video_id)
+    derived_dir = _derived_dir(_v)
     if not derived_dir.exists():
         return jsonify({'message': 'Video derived directory not found'}), 404
 
@@ -857,7 +879,10 @@ def upload_custom_poster(video_id):
     os.close(out_fd)
     try:
         file.save(tmp_path)
-        cmd = ['ffmpeg', '-y', '-i', tmp_path, out_path]
+        # One frame only. The content type is the client's word, and ffmpeg decodes
+        # whatever it is given, so without a limit a video or an animated image
+        # was converted in full, in this request, into an animated poster.
+        cmd = ['ffmpeg', '-y', '-i', tmp_path, '-frames:v', '1', out_path]
         result = subprocess.run(cmd, capture_output=True, text=True)
         if result.returncode != 0:
             current_app.logger.error("ffmpeg failed for custom poster: %s", result.stderr)
@@ -880,10 +905,11 @@ def upload_custom_poster(video_id):
 @require_perm(P.EDIT_OWN, P.EDIT_ANY)
 def delete_custom_poster(video_id):
     _v = Video.query.filter_by(video_id=video_id).first()
-    if _v and not current_user.can_modify(_v, 'edit'):
+    if not _v:
+        return jsonify({'message': 'Video not found'}), 404
+    if not current_user.can_modify(_v, 'edit'):
         return Response(status=403, response='You can only edit your own uploads.')
-    derived_dir = Path(current_app.config["PROCESSED_DIRECTORY"], "derived", video_id)
-    custom_poster_path = derived_dir / "custom_poster.webp"
+    custom_poster_path = _derived_dir(_v) / "custom_poster.webp"
     if custom_poster_path.exists():
         custom_poster_path.unlink()
     return Response(status=200)
@@ -933,14 +959,14 @@ def get_video_audio():
     video_id = request.args.get('id')
     if not video_id:
         return Response(status=400)
-    if not current_user.is_authenticated:
-        video_info = VideoInfo.query.filter_by(video_id=video_id).first()
-        if video_info and video_info.password_hash and not _is_session_unlocked(video_id):
-            return Response(status=403)
+    video = Video.query.filter_by(video_id=video_id).first()
+    if not video:
+        return Response(status=404)
+    if _locked_for_viewer(video):
+        return Response(status=403)
     try:
-        paths = current_app.config['PATHS']
-        derived_dir = paths['processed'] / 'derived' / video_id
-        audio_path = derived_dir / f'{video_id}-audio.mp3'
+        derived_dir = _derived_dir(video)
+        audio_path = derived_dir / f'{video.video_id}-audio.mp3'
 
         if not audio_path.exists():
             video_path = get_video_path(video_id, subid=None, quality=None)
