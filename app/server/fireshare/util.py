@@ -509,6 +509,35 @@ def has_audio_stream(path):
         return None
 
 
+def _unique_tmp_path(out_path):
+    """A path beside out_path for ffmpeg to write to before it is renamed into place.
+
+    Unique per call, so two runs for the same file (two tags added at once, two
+    first requests for an audio extract) can't write into each other's output.
+    Named <stem>.<random>.tmp<suffix> like the other temp files under derived/, so
+    ffmpeg still picks the format from the extension.
+    """
+    return out_path.parent / f'{out_path.stem}.{os.urandom(4).hex()}.tmp{out_path.suffix}'
+
+
+def _move_into_place(tmp_path, out_path, ok):
+    """Rename a finished temp file over out_path, or drop it when the run failed.
+
+    Returns whether out_path now holds the new file.
+    """
+    try:
+        if ok:
+            os.replace(tmp_path, out_path)
+            return True
+    except OSError as ex:
+        # The transcoder's sweep of leftover *.tmp.mp4 files can remove one that
+        # isn't written under the video lock; the old file stays in place.
+        logger.warning(f'Could not move {tmp_path} to {out_path}: {ex}')
+    finally:
+        tmp_path.unlink(missing_ok=True)
+    return False
+
+
 def create_audio_extract(source_path, out_path):
     """
     Extract a tiny mono audio-only MP3 from source_path for waveform display.
@@ -519,11 +548,16 @@ def create_audio_extract(source_path, out_path):
     same length instead. ffmpeg has nothing to extract from it, and without an extract
     the editor had no timeline to set a crop on.
     """
+    out_path = Path(out_path)
+    # Written beside the final path and renamed in on success. The audio route serves
+    # whatever file is at out_path, so a partial extract from a failed run, or one still
+    # being written for another request, would otherwise be served from then on.
+    tmp_path = _unique_tmp_path(out_path)
     encode = [
         '-ac', '1',      # mono
         '-ar', '22050',  # 22 kHz sample rate (plenty for a waveform visual)
         '-b:a', '32k',   # 32 kbps — keeps file tiny
-        str(out_path),
+        str(tmp_path),
     ]
     if has_audio_stream(source_path) is False:
         duration = get_video_duration(source_path)
@@ -537,11 +571,12 @@ def create_audio_extract(source_path, out_path):
         cmd = ['ffmpeg', '-v', 'quiet', '-y', '-i', str(source_path), '-vn', *encode]
     logger.debug(f"$ {' '.join(cmd)}")
     result = sp.call(cmd)
-    if result == 0:
+    created = _move_into_place(tmp_path, out_path, result == 0)
+    if created:
         logger.info(f'Created audio extract {str(out_path)}')
     else:
         logger.error(f'Failed to create audio extract {str(out_path)} (exit code {result})')
-    return result == 0
+    return created
 
 
 def thumbnail_skip_fraction(setting):
@@ -1694,17 +1729,23 @@ def transcode_video_quality(video_path, out_path, height, use_gpu=False, timeout
 
 def create_boomerang_preview(video_path, out_path, clip_duration=5):
     s = time.time()
+    out_path = Path(out_path)
+    # Written beside the final path and renamed in on success. Adding a tag rebuilds the
+    # clip, and the poster route sends it with a week-long cache, so a clip still being
+    # written must never appear under its name, and a failed run keeps the old one.
+    tmp_path = _unique_tmp_path(out_path)
     duration = get_video_duration(video_path) or 0
     start = max(0, duration / 2 - clip_duration / 2)
     cmd = ['ffmpeg', '-v', 'quiet', '-ss', str(start), '-t', str(clip_duration),
         '-i', str(video_path), '-y', '-vf', 'scale=-2:480',
         '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '28',
-        '-an', '-movflags', '+faststart', str(out_path)]
+        '-an', '-movflags', '+faststart', str(tmp_path)]
     logger.debug(f"Creating boomerang preview")
     logger.debug(f"$: {' '.join(cmd)}")
-    sp.call(cmd)
+    result = sp.call(cmd)
+    created = _move_into_place(tmp_path, out_path, result == 0)
     e = time.time()
-    logger.debug(f'Generated boomerang preview {str(out_path)} in {e-s}s')
+    logger.debug(f'Generated boomerang preview {str(out_path)} in {e-s}s (success={created})')
 
 def dur_string_to_seconds(dur: str) -> float:
     if type(dur) == int: return float(dur)
