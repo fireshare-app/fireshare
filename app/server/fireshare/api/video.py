@@ -840,7 +840,7 @@ def get_video_poster():
         response = send_file(custom_poster_path, mimetype='image/webp')
         return add_poster_cache_headers(response, f'{video_id}-custom')
     if jpg_poster_path.exists():
-        response = send_file(jpg_poster_path, mimetype='image/jpg')
+        response = send_file(jpg_poster_path, mimetype='image/jpeg')
         return add_poster_cache_headers(response, f'{video_id}-generated')
     return Response(status=404)
 
@@ -879,7 +879,10 @@ def upload_custom_poster(video_id):
     os.close(out_fd)
     try:
         file.save(tmp_path)
-        cmd = ['ffmpeg', '-y', '-i', tmp_path, out_path]
+        # One frame only. The content type is the client's word, and ffmpeg decodes
+        # whatever it is given, so without a limit a video or an animated image
+        # was converted in full, in this request, into an animated poster.
+        cmd = ['ffmpeg', '-y', '-i', tmp_path, '-frames:v', '1', out_path]
         result = subprocess.run(cmd, capture_output=True, text=True)
         if result.returncode != 0:
             current_app.logger.error("ffmpeg failed for custom poster: %s", result.stderr)
