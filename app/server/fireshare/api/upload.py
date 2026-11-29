@@ -67,6 +67,25 @@ def _parse_chunk_numbers():
     return chunk_part, total_chunks, None
 
 
+def _complete_chunk_set(upload_directory, check_sum, total_chunks):
+    """The paths of every part of a browser chunked upload in order, or None while any is missing.
+
+    Looks at the last part first, then stops at the first missing one. The browser
+    sends parts in order, so every request but the last costs one stat rather than
+    one per part, and no request can make the server look at more parts than have
+    actually been sent. Checking every part on every request let an anonymous
+    request with totalChunks at the cap cost 20000 lookups, which on a network
+    share can hold a worker for seconds.
+    """
+    def part(i):
+        return os.path.join(upload_directory, f"{check_sum}.part{i:04d}")
+
+    if not os.path.exists(part(total_chunks)):
+        return None
+    paths = [part(i) for i in range(1, total_chunks + 1)]
+    return paths if all(os.path.exists(p) for p in paths) else None
+
+
 def _parse_upload_metadata():
     """Return (tag_ids, game_id, title) parsed from current request form data."""
     tag_ids_raw = request.form.get('tag_ids', '')
@@ -251,7 +270,9 @@ def public_upload_videoChunked():
     if chunk_error:
         return chunk_error
     checkSum = re.sub(r'[^a-zA-Z0-9_-]', '', request.form.get('checkSum'))
-    fileSize = int(request.form.get('fileSize'))
+    fileSize = _positive_int(request.form.get('fileSize'))
+    if fileSize is None:
+        return Response(status=400, response='fileSize must be a positive integer.')
     if not checkSum:
         return Response(status=400)
     if not blob.filename or blob.filename.strip() == '' or blob.filename == 'blob':
@@ -282,14 +303,8 @@ def public_upload_videoChunked():
     with open(tempPath, 'wb') as f:
         f.write(blob.read())
 
-    # Check if we have all chunks
-    chunk_files = []
-    for i in range(1, totalChunks + 1):
-        chunk_path = os.path.join(upload_directory, f"{checkSum}.part{i:04d}")
-        if os.path.exists(chunk_path):
-            chunk_files.append(chunk_path)
-
-    if len(chunk_files) != totalChunks:
+    chunk_files = _complete_chunk_set(upload_directory, checkSum, totalChunks)
+    if chunk_files is None:
         return Response(status=202)
 
     save_path = os.path.join(upload_directory, filename)
@@ -463,7 +478,9 @@ def upload_videoChunked():
         return chunk_error
     checkSum = re.sub(r'[^a-zA-Z0-9_-]', '', request.form.get('checkSum'))
     fileName = secure_filename(request.form.get('fileName'))
-    fileSize = int(request.form.get('fileSize'))
+    fileSize = _positive_int(request.form.get('fileSize'))
+    if fileSize is None:
+        return Response(status=400, response='fileSize must be a positive integer.')
 
     if not checkSum:
         return Response(status=400)
@@ -492,15 +509,9 @@ def upload_videoChunked():
     with open(tempPath, 'wb') as f:
         f.write(blob.read())
 
-    # Check if we have all chunks
-    chunk_files = []
-    for i in range(1, totalChunks + 1):
-        chunk_path = os.path.join(upload_directory, f"{checkSum}.part{i:04d}")
-        if os.path.exists(chunk_path):
-            chunk_files.append(chunk_path)
-
     # If we don't have all chunks yet, return 202
-    if len(chunk_files) != totalChunks:
+    chunk_files = _complete_chunk_set(upload_directory, checkSum, totalChunks)
+    if chunk_files is None:
         return Response(status=202)
 
     # All chunks received, reassemble the file
