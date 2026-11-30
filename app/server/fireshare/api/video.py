@@ -809,11 +809,18 @@ def _derived_dir(video):
     return Path(current_app.config["PROCESSED_DIRECTORY"], "derived", video.video_id)
 
 
-def _locked_for_viewer(video):
-    """Whether the video has a password the current viewer hasn't entered."""
-    if current_user.is_authenticated:
-        return False
-    return bool(video.info and video.info.password_hash and not _is_session_unlocked(video.video_id))
+def _uncut_original_access(video_id):
+    """The video when the current user may have its uncut original, else an error response.
+
+    The uncut original still holds whatever the owner cropped out, so having it is an
+    editing capability rather than a viewing one. This is the same check nginx makes on
+    /_content/video-raw/ (nginx_video_auth_admin): signed in, with edit permission on
+    this video. The media password doesn't open it.
+    """
+    if not current_user.is_authenticated:
+        return None, Response(status=403)
+    video, _, error = _editable_video(video_id)
+    return video, error
 
 
 @api.route('/api/video/poster', methods=['GET'])
@@ -934,18 +941,16 @@ def get_video_views(video_id):
 
 @api.route('/api/video/original')
 def get_original_video():
-    """Serves the original unmodified video file, bypassing any crop. Used by the waveform editor."""
-    video_id = request.args.get('id')
-    subid = request.args.get('subid')
-    if not current_user.is_authenticated:
-        video_info = VideoInfo.query.filter_by(video_id=video_id).first()
-        if video_info and video_info.password_hash and not _is_session_unlocked(video_id):
-            return Response(status=403)
+    """Serves the original unmodified video file, bypassing any crop: Flask's counterpart
+    to nginx's /_content/video-raw/, which the editor plays when Flask serves media."""
+    video, error = _uncut_original_access(request.args.get('id'))
+    if error:
+        return error
     try:
-        video_path = get_video_path(video_id, subid, quality=None)
+        video_path = get_video_path(video.video_id, request.args.get('subid'), quality=None)
         return send_file(video_path, mimetype='video/mp4', conditional=True)
     except Exception as e:
-        logger.error(f"Error serving original video {video_id}: {e}")
+        logger.error(f"Error serving original video {video.video_id}: {e}")
         return Response(status=404)
 
 
@@ -955,21 +960,21 @@ def get_video_audio():
     Serves a tiny mono MP3 extract of the original video, used by the waveform editor.
     The extract is created on first request and cached at derived/{id}/{id}-audio.mp3.
     Much smaller than the full video, so WaveSurfer loads and decodes it much faster.
+    It is cut from the uncut original, so it carries the audio of anything the owner
+    cropped out, and asks for the same edit permission as the original itself.
     """
     video_id = request.args.get('id')
     if not video_id:
         return Response(status=400)
-    video = Video.query.filter_by(video_id=video_id).first()
-    if not video:
-        return Response(status=404)
-    if _locked_for_viewer(video):
-        return Response(status=403)
+    video, error = _uncut_original_access(video_id)
+    if error:
+        return error
     try:
         derived_dir = _derived_dir(video)
         audio_path = derived_dir / f'{video.video_id}-audio.mp3'
 
         if not audio_path.exists():
-            video_path = get_video_path(video_id, subid=None, quality=None)
+            video_path = get_video_path(video.video_id, subid=None, quality=None)
             derived_dir.mkdir(parents=True, exist_ok=True)
             if not util.create_audio_extract(video_path, audio_path):
                 return Response(status=500)
@@ -1081,6 +1086,9 @@ def nginx_video_auth():
     video_info = VideoInfo.query.filter_by(video_id=video_id).first()
     if not video_info or not video_info.password_hash:
         return '', 200
+    # The media password is for visitors without an account: the people the owner shares
+    # a link with. Signed-in accounts never need it, here or in any route that checks it,
+    # so a signed-in user playing a password-protected video is expected, not a bypass.
     if current_user.is_authenticated:
         return '', 200
     unlocked = session.get('unlocked_videos', {})
@@ -1092,6 +1100,11 @@ def nginx_video_auth():
 
 
 def _is_session_unlocked(video_id):
+    """Whether this browser entered the video's media password in the last hour.
+
+    Only asked for visitors who aren't signed in. The media password is for the people
+    an owner shares a link with; signed-in accounts don't need it (see nginx_video_auth).
+    """
     unlocked = session.get('unlocked_videos', {})
     if not isinstance(unlocked, dict):
         return False
@@ -1099,11 +1112,19 @@ def _is_session_unlocked(video_id):
     return bool(ts and (_time.time() - ts) < 3600)
 
 
+# The qualities the player can ask /api/video for. Anything else, including no quality,
+# gets the crop when there is one and the original when there is not, as nginx's
+# /_content/video/ does. The uncut original of a cropped video is /api/video/original.
+_PLAYER_QUALITIES = ('480p', '720p', '1080p', 'sdr', 'cropped')
+
+
 @api.route('/api/video')
 def get_video():
     video_id = request.args.get('id')
     subid = request.args.get('subid')
-    quality = request.args.get('quality')  # Support quality parameter (720p, 1080p, cropped)
+    quality = request.args.get('quality')
+    if quality not in _PLAYER_QUALITIES:
+        quality = 'cropped'
     if not current_user.is_authenticated:
         video_info = VideoInfo.query.filter_by(video_id=video_id).first()
         if video_info and video_info.password_hash:
