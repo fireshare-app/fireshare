@@ -40,7 +40,7 @@ const isSilent = (buffer) => {
  * with a draggable/resizable region marking the crop start and end points.
  *
  * Props:
- *   videoId    — video ID used to build /api/video/original?id={videoId}
+ *   videoId    — video ID used to build /api/video/audio?id={videoId}
  *   duration   — original video duration in seconds (used as fallback)
  *   startTime  — current crop start (null = full start)
  *   endTime    — current crop end   (null = full end)
