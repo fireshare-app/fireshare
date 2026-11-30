@@ -351,36 +351,33 @@ def video_game_link_access(video):
 
 
 def get_video_path(id, subid=None, quality=None):
+    """The file to serve for a video.
+
+    quality None is the uncut original, which only the crop editor and the code that
+    makes the derived files should get. Any other quality is something a viewer plays,
+    and the crop stands in for the original wherever there is one: the SDR copy and the
+    transcodes are made from it, so one that is missing falls back to the crop before
+    the uncut file. Falling straight back to the original handed out what the owner had
+    cut, for example while a new crop's transcodes were still being made.
+    """
     video = Video.query.filter_by(video_id=id).first()
     if not video:
         raise Exception(f"No video found for {id}")
     paths = current_app.config['PATHS']
+    derived_dir = paths["processed"] / "derived" / id
 
-    # The tone-mapped SDR copy stands in for the source the way a crop does. When it
-    # is missing, the crop (if any) is the next best thing.
-    if quality == 'sdr':
-        sdr_path = paths["processed"] / "derived" / id / f"{id}-sdr.mp4"
-        if sdr_path.exists():
-            return str(sdr_path)
-        logger.warning(f"Requested SDR version for video {id} not found, falling back")
-        quality = 'cropped'
-
-    # Handle cropped source quality
-    if quality == 'cropped':
-        cropped_path = paths["processed"] / "derived" / id / f"{id}-cropped.mp4"
-        if cropped_path.exists():
-            return str(cropped_path)
-        # Fall back to original if crop file doesn't exist yet
-        logger.warning(f"Requested cropped version for video {id} not found, falling back to original")
-
-    # Handle quality variants (480p, 720p, 1080p)
-    if quality and quality in ['480p', '720p', '1080p']:
-        # Check if the transcoded version exists
-        derived_path = paths["processed"] / "derived" / id / f"{id}-{quality}.mp4"
+    if quality in ('sdr', '480p', '720p', '1080p'):
+        derived_path = derived_dir / f"{id}-{quality}.mp4"
         if derived_path.exists():
             return str(derived_path)
-        # Fall back to original if quality doesn't exist
-        logger.warning(f"Requested quality {quality} for video {id} not found, falling back to original")
+        logger.warning(f"Requested {quality} version of video {id} not found, falling back")
+        quality = 'cropped'
+
+    # A video with no crop has no file here, and plays the original.
+    if quality == 'cropped':
+        cropped_path = derived_dir / f"{id}-cropped.mp4"
+        if cropped_path.exists():
+            return str(cropped_path)
 
     subid_suffix = f"-{subid}" if subid else ""
     ext = ".mp4" if subid else video.extension

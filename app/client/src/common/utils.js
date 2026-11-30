@@ -466,13 +466,13 @@ export const getVideoSources = (videoId, videoInfo, extension, { forceOriginal =
     )
 
   // forceOriginal bypasses the crop and the SDR copy — used by the editor so admins see
-  // the full uncut video. Otherwise the crop stands in for the original. Through Flask,
-  // the original's own URL is already uncut; nginx serves the crop in its place, so it
-  // has a separate path for the uncut file.
+  // the full uncut video. Otherwise the crop stands in for the original. Both nginx and
+  // Flask serve the crop at the original's own URL, so each has a separate path for the
+  // uncut file, which needs edit permission on the video.
   const originalUrl = forceOriginal
     ? SERVED_BY === 'nginx'
       ? `${URL}/_content/video-raw/${videoId}${extension}`
-      : getVideoUrl(videoId, 'original', extension, version)
+      : `${URL}/api/video/original?id=${hasExtension(extension, '.mkv') ? `${videoId}&subid=1` : videoId}`
     : hasCrop
       ? derivedUrl('cropped', 'cropped')
       : getVideoUrl(videoId, 'original', extension, version)
