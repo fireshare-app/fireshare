@@ -318,10 +318,14 @@ def home_feed_own_uploads_only(feed):
     on in config.json, the server answers with the signed-in user's uploads only.
     Media without an uploader (public uploads, cleared owners) belongs to nobody,
     so it drops out too. Other pages never send the parameter and stay unchanged.
+
+    An account that cannot upload has no uploads of its own to show, so it keeps
+    the normal feed rather than an empty Home it can never fill.
     """
     from flask_login import current_user
+    from .. import permissions as P
 
-    if feed != 'home' or not current_user.is_authenticated:
+    if feed != 'home' or not current_user.is_authenticated or not current_user.can(P.UPLOAD):
         return False
     config_path = current_app.config['PATHS']['data'] / 'config.json'
     if not config_path.exists():
@@ -331,7 +335,10 @@ def home_feed_own_uploads_only(feed):
             config = json.load(configfile)
     except (OSError, ValueError):
         return False
-    return bool(config.get('ui_config', {}).get('home_own_uploads_only', False))
+    ui_config = config.get('ui_config') if isinstance(config, dict) else None
+    if not isinstance(ui_config, dict):
+        return False
+    return ui_config.get('home_own_uploads_only') is True
 
 
 def login_required_unless_public_game_tag(func):

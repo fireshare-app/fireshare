@@ -842,8 +842,8 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
                     label="Home Shows Only Your Own Uploads"
                   />
                   <Typography variant="caption" sx={{ color: 'text.secondary', mt: -1 }}>
-                    Each signed-in user sees just their own videos and photos on Home. The Videos and Images pages
-                    still list everyone's, and visitors who aren't signed in see the usual public feed.
+                    Each signed-in user who can upload sees just their own videos and photos on Home. Accounts that
+                    can't upload, the Videos and Images pages, and visitors who aren't signed in still see everyone's.
                   </Typography>
                   <TextField
                     size="small"
@@ -1248,52 +1248,56 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
                         }
                         label="Automatically transcode new videos"
                       />
-                      <FormControl fullWidth size="small">
-                        <InputLabel variant="standard" htmlFor="default-quality">
-                          Default Playback Quality
-                        </InputLabel>
-                        <NativeSelect
-                          value={updatedConfig.ui_config?.default_quality || 'source'}
-                          inputProps={{ id: 'default-quality' }}
-                          onChange={(e) =>
-                            setUpdatedConfig((prev) => ({
-                              ...prev,
-                              ui_config: { ...prev.ui_config, default_quality: e.target.value },
-                            }))
-                          }
-                        >
-                          <option value="source">Source</option>
-                          <option value="1080p">1080p</option>
-                          <option value="720p">720p</option>
-                          <option value="480p">480p</option>
-                        </NativeSelect>
-                      </FormControl>
-                      <Typography variant="caption" sx={{ color: 'text.secondary', mt: -1 }}>
-                        The quality videos start at, or the next one down when a video doesn't have it. A video whose
-                        source is no larger, or that hasn't been transcoded yet, plays its source. Viewers can still
-                        change it in the player.
-                      </Typography>
-                      <FormControlLabel
-                        control={
-                          <Checkbox
-                            size="small"
-                            checked={updatedConfig.ui_config?.hardware_decode_fallback !== false}
-                            onChange={(e) =>
-                              setUpdatedConfig((prev) => ({
-                                ...prev,
-                                ui_config: { ...prev.ui_config, hardware_decode_fallback: e.target.checked },
-                              }))
-                            }
-                          />
+                    </>
+                  )}
+                  <FormControl fullWidth size="small">
+                    <InputLabel variant="standard" htmlFor="default-quality">
+                      Default Playback Quality
+                    </InputLabel>
+                    <NativeSelect
+                      value={updatedConfig.ui_config?.default_quality || 'source'}
+                      inputProps={{ id: 'default-quality' }}
+                      onChange={(e) =>
+                        setUpdatedConfig((prev) => ({
+                          ...prev,
+                          ui_config: { ...prev.ui_config, default_quality: e.target.value },
+                        }))
+                      }
+                    >
+                      <option value="source">Source</option>
+                      <option value="1080p">1080p</option>
+                      <option value="720p">720p</option>
+                      <option value="480p">480p</option>
+                    </NativeSelect>
+                  </FormControl>
+                  <Typography variant="caption" sx={{ color: 'text.secondary', mt: -1 }}>
+                    The quality videos start at, or the next one down when a video doesn't have it. A video whose
+                    source is no larger, or that hasn't been transcoded yet, plays its source. Viewers can still
+                    change it in the player.
+                  </Typography>
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        size="small"
+                        checked={updatedConfig.ui_config?.hardware_decode_fallback !== false}
+                        onChange={(e) =>
+                          setUpdatedConfig((prev) => ({
+                            ...prev,
+                            ui_config: { ...prev.ui_config, hardware_decode_fallback: e.target.checked },
+                          }))
                         }
-                        label="Start on a transcode when the source can't be hardware-decoded"
                       />
-                      <Typography variant="caption" sx={{ color: 'text.secondary', mt: -1 }}>
-                        When a browser says it would decode a video's source in software, the player starts on the best
-                        transcode it can decode in hardware, so a large source doesn't stutter. Firefox on Windows
-                        decodes AV1 in software unless Microsoft's AV1 Video Extension is installed. Turn this off to
-                        start on the default quality whenever the browser can play it at all.
-                      </Typography>
+                    }
+                    label="Start on a transcode when the source can't be hardware-decoded"
+                  />
+                  <Typography variant="caption" sx={{ color: 'text.secondary', mt: -1 }}>
+                    When a browser says it would decode a video's source in software, the player starts on the best
+                    transcode it can decode in hardware, so a large source doesn't stutter. Firefox on Windows
+                    decodes AV1 in software unless Microsoft's AV1 Video Extension is installed. Turn this off to
+                    start on the default quality whenever the browser can play it at all.
+                  </Typography>
+                  {transcodingStatus.enabled && (
+                    <>
                       <FormControl fullWidth size="small">
                         <InputLabel variant="standard" htmlFor="tonemap-default">
                           HDR Tone Map

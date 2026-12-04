@@ -162,13 +162,16 @@ under their `edit_own` / `delete_own` permissions.
 ### A Home page for each user
 
 Turn on **Settings → General → Home Shows Only Your Own Uploads** to give every
-signed-in account a Home page of just their own uploads, which suits a household
-or a few friends sharing one server. Administrators get the same treatment.
+signed-in account that can upload a Home page of just their own uploads, which
+suits a household or a few friends sharing one server. Administrators get the
+same treatment.
 
 - Your own private uploads appear on your Home whether or not you hold
   `view_private`, just as they do on your profile.
 - Unowned media appears on no one's Home. Give it an owner from **File Manager →
   Uploader** to put it on theirs.
+- Accounts without the `upload` permission, such as the Viewer preset, have
+  nothing of their own to show, so their Home stays the normal feed.
 - Only Home changes. The Videos and Images pages, games, tags, folders and
   profiles still list everyone's media under the usual privacy rules, and
   visitors who aren't signed in see the normal public feed. This is a tidier
