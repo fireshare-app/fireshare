@@ -20,6 +20,7 @@ from .. import permissions as P
 from . import api
 from .helpers import (
     MoveRefused,
+    home_feed_own_uploads_only,
     move_image_file,
     parse_client_mtime,
     resolve_media_subfolder,
@@ -269,8 +270,13 @@ def get_images():
     if sort not in allowed_sorts:
         return jsonify({"error": "Invalid sort parameter"}), 400
 
+    own_uploads_only = home_feed_own_uploads_only(request.args.get('feed'))
     query = Image.query.join(ImageInfo).filter(Image.available == True)
-    if not viewer_sees_private():
+    if own_uploads_only:
+        # Everything left is the requester's own, and you always see your own
+        # private uploads (as on your profile), view_private or not.
+        query = query.filter(Image.uploaded_by == current_user.id)
+    elif not viewer_sees_private():
         query = query.filter(ImageInfo.private == False)
     images = query.order_by(text(sort)).all()
     result = []
@@ -281,7 +287,7 @@ def get_images():
         game_link = ImageGameLink.query.filter_by(image_id=img.image_id).first()
         j['game'] = game_link.game.json() if game_link and game_link.game else None
         result.append(j)
-    return jsonify({"images": result})
+    return jsonify({"images": result, "own_uploads_only": own_uploads_only})
 
 
 @api.route('/api/images/public')

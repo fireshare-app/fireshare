@@ -493,10 +493,11 @@ const PlayerWithSources = ({
  * (Watch.js, VideoModal.js) do not need to change their usage.
  *
  * Mounts once the starting source is settled, so a source this device cannot
- * play smoothly is never loaded just to be switched away from.
+ * play smoothly is never loaded just to be switched away from. `hardwareFallback`
+ * is ui_config's hardware_decode_fallback (see usePlayableSources).
  */
-const VideoJSPlayer = ({ sources, ...props }) => {
-  const playable = usePlayableSources(sources)
+const VideoJSPlayer = ({ sources, hardwareFallback = true, ...props }) => {
+  const playable = usePlayableSources(sources, { preferHardware: hardwareFallback })
   if (!playable) return null
   return <PlayerWithSources sources={playable} {...props} />
 }
