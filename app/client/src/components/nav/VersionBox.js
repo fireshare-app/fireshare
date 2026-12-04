@@ -8,7 +8,7 @@ import NewReleasesIcon from '@mui/icons-material/NewReleases'
 
 const GITHUB_URL = 'https://github.com/fireshare-app/fireshare'
 const ISSUES_URL = 'https://github.com/fireshare-app/fireshare/issues'
-const COFFEE_URL = 'https://buymeacoffee.com/shaneisrael'
+const KOFI_URL = 'https://ko-fi.com/fireshare'
 
 const actionIconSx = {
   p: 0.75,
@@ -155,12 +155,12 @@ function VersionBox({ open, releaseNotes, onUpdateClick }) {
             <BugReportIcon sx={{ fontSize: 16 }} />
           </IconButton>
         </LightTooltip>
-        <LightTooltip arrow title="Buy us a coffee!">
+        <LightTooltip arrow title="Support Fireshare on Ko-fi">
           <IconButton
-            aria-label="paypal-link"
+            aria-label="kofi-link"
             size="small"
             sx={actionIconSx}
-            onClick={() => window.open(COFFEE_URL, '_blank')}
+            onClick={() => window.open(KOFI_URL, '_blank')}
           >
             <VolunteerActivismIcon sx={{ fontSize: 16 }} />
           </IconButton>

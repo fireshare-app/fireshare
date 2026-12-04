@@ -29,6 +29,7 @@ from .helpers import (
     cancel_pending_transcode_jobs,
     delete_video_files,
     get_video_path,
+    home_feed_own_uploads_only,
     resolve_media_subfolder,
     viewer_sees_private,
 )
@@ -284,8 +285,13 @@ def get_videos():
     if sort not in allowed_sorts:
         return jsonify({"error": "Invalid sort parameter"}), 400
 
+    own_uploads_only = home_feed_own_uploads_only(request.args.get('feed'))
     query = Video.query.join(VideoInfo)
-    if not viewer_sees_private():
+    if own_uploads_only:
+        # Everything left is the requester's own, and you always see your own
+        # private uploads (as on your profile), view_private or not.
+        query = query.filter(Video.uploaded_by == current_user.id)
+    elif not viewer_sees_private():
         query = query.filter(VideoInfo.private.is_(False))
 
     if "views" in sort:
@@ -307,7 +313,7 @@ def get_videos():
     if sort == 'views desc':
         videos_json = sorted(videos_json, key=lambda d: d['view_count'], reverse=True)
 
-    return jsonify({"videos": videos_json})
+    return jsonify({"videos": videos_json, "own_uploads_only": own_uploads_only})
 
 
 @api.route('/api/video/random')
