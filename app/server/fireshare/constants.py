@@ -23,6 +23,8 @@ DEFAULT_CONFIG = {
     "show_images": True,
     "autoplay": False,
     "show_suggestions": True,
+    # Home lists only the signed-in user's own uploads instead of everyone's.
+    "home_own_uploads_only": False,
     # The quality the player starts on: "source", or a transcode such as "720p".
     "default_quality": "source"
   },

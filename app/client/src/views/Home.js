@@ -150,6 +150,7 @@ function Waterfall({ items, columnCount, columnWidth, renderItem }) {
 const Home = ({ authenticated, searchText, cardSize, uploadTick }) => {
   const [videos, setVideos] = React.useState([])
   const [images, setImages] = React.useState([])
+  const [ownUploadsOnly, setOwnUploadsOnly] = React.useState(false)
   const [loading, setLoading] = React.useState(true)
   const [alert, setAlert] = React.useState({ open: false })
   const [typeFilter, setTypeFilter] = React.useState(TYPE_OPTIONS[0])
@@ -170,16 +171,18 @@ const Home = ({ authenticated, searchText, cardSize, uploadTick }) => {
   }, [])
 
   const fetchAll = React.useCallback(async () => {
-    const videoReq = authenticated ? VideoService.getVideos() : VideoService.getPublicVideos()
-    const imageReq = authenticated ? ImageService.getImages() : ImageService.getPublicImages()
+    const videoReq = authenticated ? VideoService.getHomeVideos() : VideoService.getPublicVideos()
+    const imageReq = authenticated ? ImageService.getHomeImages() : ImageService.getPublicImages()
     const [videoRes, imageRes] = await Promise.allSettled([videoReq, imageReq])
     if (videoRes.status === 'rejected' && imageRes.status === 'rejected') {
       const err = videoRes.reason
       throw new Error(typeof err?.response?.data === 'string' ? err.response.data : 'Unknown Error')
     }
+    const fulfilled = [videoRes, imageRes].filter((res) => res.status === 'fulfilled')
     return {
       videos: videoRes.status === 'fulfilled' ? videoRes.value.data.videos || [] : [],
       images: imageRes.status === 'fulfilled' ? imageRes.value.data.images || [] : [],
+      ownUploadsOnly: fulfilled.some((res) => res.value.data.own_uploads_only),
     }
   }, [authenticated])
 
@@ -187,10 +190,11 @@ const Home = ({ authenticated, searchText, cardSize, uploadTick }) => {
     let cancelled = false
     setLoading(true)
     fetchAll()
-      .then(({ videos: v, images: i }) => {
+      .then(({ videos: v, images: i, ownUploadsOnly: own }) => {
         if (cancelled) return
         setVideos(v)
         setImages(i)
+        setOwnUploadsOnly(own)
         setLoading(false)
       })
       .catch((err) => {
@@ -517,7 +521,9 @@ const Home = ({ authenticated, searchText, cardSize, uploadTick }) => {
               <Typography sx={{ fontWeight: 700, fontSize: 20, color: 'white' }}>Nothing here yet</Typography>
               <Typography sx={{ fontSize: 14, color: '#FFFFFF66' }}>
                 {items.length === 0
-                  ? 'Videos and photos show up here together as they are uploaded or scanned in.'
+                  ? ownUploadsOnly
+                    ? 'Your videos and photos show up here as you upload them.'
+                    : 'Videos and photos show up here together as they are uploaded or scanned in.'
                   : 'Nothing matches the current search and filters.'}
               </Typography>
             </Box>
