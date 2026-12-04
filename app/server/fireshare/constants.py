@@ -26,7 +26,11 @@ DEFAULT_CONFIG = {
     # Home lists only the signed-in user's own uploads instead of everyone's.
     "home_own_uploads_only": False,
     # The quality the player starts on: "source", or a transcode such as "720p".
-    "default_quality": "source"
+    "default_quality": "source",
+    # Start on a transcode the device decodes in hardware when the browser says it
+    # would decode the source in software. Off: start on default_quality unless the
+    # browser cannot play it at all.
+    "hardware_decode_fallback": True
   },
   "integrations": {
     "discord_webhook_url": "",
