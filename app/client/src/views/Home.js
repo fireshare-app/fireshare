@@ -216,11 +216,12 @@ const Home = ({ authenticated, searchText, cardSize, uploadTick }) => {
     const interval = setInterval(() => {
       attempts++
       fetchAll()
-        .then(({ videos: v, images: i }) => {
+        .then(({ videos: v, images: i, ownUploadsOnly: own }) => {
           if (v.length + i.length > countRef.current || attempts >= 8) {
             clearInterval(interval)
             setVideos(v)
             setImages(i)
+            setOwnUploadsOnly(own)
           }
         })
         .catch(() => {
