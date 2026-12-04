@@ -26,13 +26,28 @@ const decodingInfo = (media) =>
  * getVideoSources lists the source first and the transcodes from 1080p down, so the
  * first match is the best one. On a device with no hardware decoding at all nothing
  * is power efficient, and the source is kept, exactly as before.
+ *
+ * With `preferHardware` off (an admin turned off ui_config's hardware_decode_fallback)
+ * the selected source is kept whenever the browser can play it at all, software
+ * decoding included, and only one it cannot play (HEVC in most Firefox builds, an HDR
+ * original on a display that cannot show it) moves down to the best one it can.
+ * Software AV1 is fine on many machines: Firefox on Windows decodes AV1 in software
+ * unless Microsoft's AV1 Video Extension is installed, even on a GPU that Chrome
+ * uses for it.
  */
-const pickStartingIndex = async (sources) => {
+const pickStartingIndex = async (sources, preferHardware) => {
   const selected = Math.max(0, sources.findIndex((s) => s.selected))
   const results = await Promise.allSettled(
     sources.map((s, i) => (i >= selected && s.media ? decodingInfo(s.media) : Promise.reject())),
   )
   const info = results.map((r) => (r.status === 'fulfilled' ? r.value : null))
+
+  if (!preferHardware) {
+    // A source with no description, or no answer in time, is assumed playable.
+    if (info[selected]?.supported !== false) return selected
+    const playable = info.findIndex((r) => r?.supported)
+    return playable >= 0 ? playable : selected
+  }
 
   const hardware = info.findIndex((r) => r?.supported && r.smooth && r.powerEfficient)
   if (hardware >= 0) return hardware
@@ -49,9 +64,12 @@ const pickStartingIndex = async (sources) => {
  * decide: one source, no codec known for the selected one, or no Media
  * Capabilities API (which browsers only expose to secure contexts, so a plain-http
  * instance behaves as it always has).
+ *
+ * `preferHardware` is ui_config's hardware_decode_fallback; see pickStartingIndex.
  */
-const usePlayableSources = (sources) => {
+const usePlayableSources = (sources, { preferHardware = true } = {}) => {
   const key = sources?.map((s) => s.src).join('\n') || ''
+  const decisionKey = `${preferHardware}\n${key}`
   const selectedMedia = sources?.find((s) => s.selected)?.media
   const needsCheck = Boolean(sources?.length > 1 && selectedMedia && navigator.mediaCapabilities?.decodingInfo)
   const [decision, setDecision] = useState({ key: null, index: null })
@@ -59,21 +77,21 @@ const usePlayableSources = (sources) => {
   useEffect(() => {
     if (!needsCheck) return
     let cancelled = false
-    pickStartingIndex(sources)
+    pickStartingIndex(sources, preferHardware)
       .catch(() => Math.max(0, sources.findIndex((s) => s.selected)))
       .then((index) => {
-        if (!cancelled) setDecision({ key, index })
+        if (!cancelled) setDecision({ key: decisionKey, index })
       })
     return () => {
       cancelled = true
     }
-    // `key` stands in for `sources`: the parent builds a new array on every render,
-    // and asking again for the same URLs would only repeat the same answer.
+    // `decisionKey` stands in for `sources`: the parent builds a new array on every
+    // render, and asking again for the same URLs would only repeat the same answer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, needsCheck])
+  }, [decisionKey, needsCheck])
 
   if (!needsCheck) return sources
-  if (decision.key !== key) return null
+  if (decision.key !== decisionKey) return null
   return sources.map((s, i) => ({ ...s, selected: i === decision.index }))
 }
 
