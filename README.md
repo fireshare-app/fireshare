@@ -23,8 +23,8 @@
       <img alt="GitHub stars" src="https://img.shields.io/github/stars/fireshare-app/fireshare">
     </a>
     <br /><br />
-    <a href="https://www.buymeacoffee.com/shaneisrael">
-      <img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" height="41" width="174" />
+    <a href="https://ko-fi.com/fireshare">
+      <img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support Fireshare on Ko-fi" />
     </a>
     <br /><br />
     <a href="https://demo.fireshare.net">Live Demo</a>

@@ -4,6 +4,10 @@ const service = {
   getImages(sort = 'updated_at desc') {
     return Api().get('/api/images', { params: { sort } })
   },
+  // See VideoService.getHomeVideos.
+  getHomeImages(sort = 'updated_at desc') {
+    return Api().get('/api/images', { params: { sort, feed: 'home' } })
+  },
   getPublicImages(sort = 'updated_at desc') {
     return Api().get('/api/images/public', { params: { sort } })
   },

@@ -311,6 +311,36 @@ def public_game_tagging_enabled():
     return bool(config.get('app_config', {}).get('allow_public_game_tag', False))
 
 
+def home_feed_own_uploads_only(feed):
+    """Whether this list request is the Home feed narrowed to the requester's uploads.
+
+    The Home page asks for feed=home; when "Home Shows Only Your Own Uploads" is
+    on in config.json, the server answers with the signed-in user's uploads only.
+    Media without an uploader (public uploads, cleared owners) belongs to nobody,
+    so it drops out too. Other pages never send the parameter and stay unchanged.
+
+    An account that cannot upload has no uploads of its own to show, so it keeps
+    the normal feed rather than an empty Home it can never fill.
+    """
+    from flask_login import current_user
+    from .. import permissions as P
+
+    if feed != 'home' or not current_user.is_authenticated or not current_user.can(P.UPLOAD):
+        return False
+    config_path = current_app.config['PATHS']['data'] / 'config.json'
+    if not config_path.exists():
+        return False
+    try:
+        with open(config_path, 'r') as configfile:
+            config = json.load(configfile)
+    except (OSError, ValueError):
+        return False
+    ui_config = config.get('ui_config') if isinstance(config, dict) else None
+    if not isinstance(ui_config, dict):
+        return False
+    return ui_config.get('home_own_uploads_only') is True
+
+
 def login_required_unless_public_game_tag(func):
     """
     Decorator that requires login unless public game tagging is enabled in config.

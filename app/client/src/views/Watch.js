@@ -283,6 +283,7 @@ const Watch = ({ authenticated }) => {
             {sources && (
               <VideoJSPlayer
                 sources={sources}
+                hardwareFallback={uiConfig?.hardware_decode_fallback !== false}
                 poster={getPosterUrl()}
                 autoplay={true}
                 controls={true}
