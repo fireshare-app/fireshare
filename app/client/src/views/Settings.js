@@ -824,6 +824,27 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
                     }
                     label="Show Suggested Videos"
                   />
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        checked={updatedConfig.ui_config?.home_own_uploads_only || false}
+                        onChange={(e) =>
+                          setUpdatedConfig((prev) => ({
+                            ...prev,
+                            ui_config: {
+                              ...prev.ui_config,
+                              home_own_uploads_only: e.target.checked,
+                            },
+                          }))
+                        }
+                      />
+                    }
+                    label="Home Shows Only Your Own Uploads"
+                  />
+                  <Typography variant="caption" sx={{ color: 'text.secondary', mt: -1 }}>
+                    Each signed-in user sees just their own videos and photos on Home. The Videos and Images pages
+                    still list everyone's, and visitors who aren't signed in see the usual public feed.
+                  </Typography>
                   <TextField
                     size="small"
                     label="Shareable Link Domain"

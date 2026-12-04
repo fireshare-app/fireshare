@@ -8,6 +8,16 @@ const service = {
       },
     })
   },
+  // The Home feed: the same list, unless "Home Shows Only Your Own Uploads" is
+  // on, when the server narrows it to the signed-in user's own uploads.
+  getHomeVideos(sort = 'updated_at desc') {
+    return Api().get('/api/videos', {
+      params: {
+        sort,
+        feed: 'home',
+      },
+    })
+  },
   getPublicVideos(sort = 'updated_at desc') {
     return Api().get('/api/videos/public', {
       params: {
