@@ -574,6 +574,7 @@ const VideoModal = ({
               <VideoJSPlayer
                 key={`${vid.video_id}-${playerVersion}`}
                 sources={sources}
+                hardwareFallback={uiConfig?.hardware_decode_fallback !== false}
                 poster={getPosterUrl()}
                 autoplay={uiConfig?.autoplay || false}
                 controls={true}

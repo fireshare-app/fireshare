@@ -1273,6 +1273,27 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
                         source is no larger, or that hasn't been transcoded yet, plays its source. Viewers can still
                         change it in the player.
                       </Typography>
+                      <FormControlLabel
+                        control={
+                          <Checkbox
+                            size="small"
+                            checked={updatedConfig.ui_config?.hardware_decode_fallback !== false}
+                            onChange={(e) =>
+                              setUpdatedConfig((prev) => ({
+                                ...prev,
+                                ui_config: { ...prev.ui_config, hardware_decode_fallback: e.target.checked },
+                              }))
+                            }
+                          />
+                        }
+                        label="Start on a transcode when the source can't be hardware-decoded"
+                      />
+                      <Typography variant="caption" sx={{ color: 'text.secondary', mt: -1 }}>
+                        When a browser says it would decode a video's source in software, the player starts on the best
+                        transcode it can decode in hardware, so a large source doesn't stutter. Firefox on Windows
+                        decodes AV1 in software unless Microsoft's AV1 Video Extension is installed. Turn this off to
+                        start on the default quality whenever the browser can play it at all.
+                      </Typography>
                       <FormControl fullWidth size="small">
                         <InputLabel variant="standard" htmlFor="tonemap-default">
                           HDR Tone Map
