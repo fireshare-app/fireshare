@@ -739,3 +739,29 @@ class UploadToken(db.Model):
 
     def __repr__(self):
         return "<UploadToken {} {} user:{}>".format(self.id, self.prefix, self.user_id)
+
+
+class RemoteObject(db.Model):
+    """One media file that lives in the S3 bucket instead of on local disk.
+
+    `name` is "original" for a video's or image's original file, or the file's
+    name inside derived/<id>/ (e.g. "720p.mp4", "<id>-cropped.mp4"). A row exists
+    only once the upload has finished, and the local copy is removed only after
+    that, so a file is never in neither place.
+    """
+    __tablename__ = "remote_object"
+    __table_args__ = (db.UniqueConstraint('media_type', 'media_id', 'name', name='uq_remote_object_file'),)
+
+    id          = db.Column(db.Integer, primary_key=True)
+    media_type  = db.Column(db.String(8), nullable=False)    # "video" or "image"
+    media_id    = db.Column(db.String(32), nullable=False, index=True)
+    name        = db.Column(db.String(256), nullable=False)
+    key         = db.Column(db.String(1024), nullable=False)
+    size        = db.Column(db.BigInteger, nullable=False, default=0)
+    # The local file's modified time when it was copied, put back on a copy that is
+    # downloaded again, so the next offload can tell it is unchanged and skip the upload.
+    mtime       = db.Column(db.Float, nullable=True)
+    uploaded_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+
+    def __repr__(self):
+        return "<RemoteObject {} {}/{}>".format(self.media_type, self.media_id, self.name)

@@ -232,6 +232,42 @@ def create_app(init_schedule=False):
     app.config['DISABLE_ADMINCREATE'] = env_bool("DISABLE_ADMINCREATE")
     app.config['DEMO_MODE'] = os.getenv('DEMO_MODE', '').lower() in ('true', '1', 'yes')
     app.config['DEMO_UPLOAD_LIMIT_MB'] = int(os.getenv('DEMO_UPLOAD_LIMIT_MB', '0') or '0')
+    try:
+        app.config['STORAGE_LIMIT_GB'] = float(os.getenv('STORAGE_LIMIT_GB', '0') or '0')
+    except ValueError:
+        logger.error("FATAL: STORAGE_LIMIT_GB must be a number of GiB, e.g. 250")
+        sys.exit(1)
+    if app.config['STORAGE_LIMIT_GB'] < 0:
+        logger.error("FATAL: STORAGE_LIMIT_GB cannot be negative")
+        sys.exit(1)
+    # A shared secret for /api/usage, so a monitoring job can read it without an
+    # admin login. Unset means only a signed-in admin can.
+    app.config['USAGE_API_TOKEN'] = os.getenv('USAGE_API_TOKEN') or None
+    # Optional S3 tier for the large media files (see remote_storage.py). Off
+    # unless S3_BUCKET is set. Credentials left unset fall back to boto3's own
+    # chain (AWS_* variables, instance roles).
+    app.config['S3_BUCKET'] = os.getenv('S3_BUCKET') or None
+    app.config['S3_ENDPOINT_URL'] = os.getenv('S3_ENDPOINT_URL') or None
+    app.config['S3_PUBLIC_ENDPOINT_URL'] = os.getenv('S3_PUBLIC_ENDPOINT_URL') or None
+    app.config['S3_REGION'] = os.getenv('S3_REGION') or None
+    app.config['S3_ACCESS_KEY_ID'] = os.getenv('S3_ACCESS_KEY_ID') or None
+    app.config['S3_SECRET_ACCESS_KEY'] = os.getenv('S3_SECRET_ACCESS_KEY') or None
+    app.config['S3_PREFIX'] = (os.getenv('S3_PREFIX') or '').strip('/')
+    app.config['S3_ADDRESSING_STYLE'] = (os.getenv('S3_ADDRESSING_STYLE') or 'auto').lower()
+    for name, default, low, high in (('S3_OFFLOAD_DELAY_MINUTES', '10', 0, None),
+                                     ('S3_URL_TTL', '21600', 60, 7 * 24 * 3600)):
+        try:
+            value = int(os.getenv(name, default) or default)
+        except ValueError:
+            logger.error(f"FATAL: {name} must be a whole number")
+            sys.exit(1)
+        if value < low or (high is not None and value > high):
+            logger.error(f"FATAL: {name} must be between {low} and {high or 'any'}")
+            sys.exit(1)
+        app.config[name] = value
+    if app.config['S3_ADDRESSING_STYLE'] not in ('auto', 'path', 'virtual'):
+        logger.error("FATAL: S3_ADDRESSING_STYLE must be auto, path or virtual")
+        sys.exit(1)
     app.config['ENABLE_TRANSCODING'] = (
         False if app.config['DEMO_MODE']
         else os.getenv('ENABLE_TRANSCODING', '').lower() in ('true', '1', 'yes')
@@ -482,7 +518,8 @@ def create_app(init_schedule=False):
     if init_schedule and os.environ.get('FIRESHARE_START_SCHEDULER') == '1':
         from .schedule import init_schedule as _init_schedule
         _init_schedule(app.config['SCHEDULED_JOBS_DATABASE_URI'],
-            app.config['MINUTES_BETWEEN_VIDEO_SCANS'])
+            app.config['MINUTES_BETWEEN_VIDEO_SCANS'],
+            offload=bool(app.config.get('S3_BUCKET')))
     
     #Integrations Validation
     if app.config.get('DISCORD_WEBHOOK_URL'):
