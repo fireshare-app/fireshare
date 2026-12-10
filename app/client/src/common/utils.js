@@ -138,7 +138,10 @@ export const copyLink = (url, alertHandler) =>
 // Saves a same-origin file through the browser's download flow.
 export const downloadFile = (url, filename = '') => {
   const a = document.createElement('a')
-  a.href = url
+  // A file kept in an S3 bucket is fetched through a redirect to the bucket, and the
+  // browser drops the download name across that hop. ?download= asks the server to
+  // have the bucket send it as an attachment under this name instead.
+  a.href = filename ? `${url}${url.includes('?') ? '&' : '?'}download=${encodeURIComponent(filename)}` : url
   a.download = filename
   document.body.appendChild(a)
   a.click()

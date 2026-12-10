@@ -11,7 +11,7 @@ import tempfile
 import threading
 from datetime import datetime, timedelta
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import parse_qs, unquote
 
 from flask import current_app, jsonify, request, Response, send_file, session
 from flask_login import login_required, current_user
@@ -19,7 +19,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from sqlalchemy import func
 from sqlalchemy.sql import text
 
-from .. import db, logger, util
+from .. import db, logger, util, remote_storage
 from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, FolderRule, MediaFolder
 from .. import permissions as P
 from . import api
@@ -33,7 +33,22 @@ from .helpers import (
     resolve_media_subfolder,
     viewer_sees_private,
 )
-from .decorators import demo_restrict, require_perm
+from .decorators import demo_restrict, require_perm, browse_login_required
+
+
+def _download_name():
+    """The name a download asked to be saved under (the client's ?download=), or None.
+
+    A file in the S3 bucket is fetched through a redirect to another origin, where
+    the browser drops the link's own download name, so the bucket is asked to send
+    it as an attachment under this name instead.
+    """
+    name = (request.args.get('download') or '').strip()
+    return name[:255] or None
+
+
+def _original_path(video):
+    return current_app.config['PATHS']['video'] / video.path
 
 
 def _stream_video_file(video_path):
@@ -190,6 +205,11 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
             vi = current_info()
             if not vi:
                 return
+            # The crop and the transcodes are cut from the original, which has to be on
+            # local disk for that: bring it back from the S3 bucket if it was moved.
+            if not remote_storage.ensure_local_video(vi.video):
+                logger.error(f"Could not rebuild video {video_id}: its files could not be fetched from S3")
+                return
             # Cleared again now that the lock is held: a transcode that was part-way
             # through this video when the save came in has since written its output.
             _reset_derived_videos(video_id, vi, derived_dir, keep_crop=keep_crop)
@@ -334,6 +354,7 @@ def get_random_video():
 
 
 @api.route('/api/video/public/random')
+@browse_login_required()
 def get_random_public_video():
     import random
     row_count = Video.query.filter(Video.info.has(private=False)).filter_by(available=True).count()
@@ -345,6 +366,7 @@ def get_random_public_video():
 
 
 @api.route('/api/video/suggestions')
+@browse_login_required(empty=[])
 def get_video_suggestions():
     import random
 
@@ -482,6 +504,7 @@ def get_video_suggestions():
 
 
 @api.route('/api/videos/public')
+@browse_login_required()
 def get_public_videos():
     sort = request.args.get('sort')
 
@@ -522,6 +545,7 @@ def get_public_videos():
 
 
 @api.route('/api/videos/dates')
+@browse_login_required()
 def get_video_dates():
     """Get all unique dates that have videos recorded on them"""
 
@@ -538,6 +562,7 @@ def get_video_dates():
 
 
 @api.route('/api/videos/by-date/<date>')
+@browse_login_required()
 def get_videos_by_date(date):
     """Get all videos recorded on a specific date (YYYY-MM-DD)"""
 
@@ -632,7 +657,7 @@ def move_video(id):
         return Response(status=409, response=f"A file named '{filename}' already exists in '{target_folder}'.")
 
     try:
-        shutil.move(str(old_file_path), str(new_file_path))
+        remote_storage.move_original(old_file_path, new_file_path, 'video', id)
 
         link_path = paths['processed'] / 'video_links' / f"{id}{video.extension}"
         if link_path.exists() or link_path.is_symlink():
@@ -953,6 +978,10 @@ def get_original_video():
     if error:
         return error
     try:
+        if not request.args.get('subid'):
+            moved = remote_storage.video_redirect(video, None, download_name=_download_name())
+            if moved:
+                return moved
         video_path = get_video_path(video.video_id, request.args.get('subid'), quality=None)
         return send_file(video_path, mimetype='video/mp4', conditional=True)
     except Exception as e:
@@ -981,6 +1010,10 @@ def get_video_audio():
 
         if not audio_path.exists():
             video_path = get_video_path(video.video_id, subid=None, quality=None)
+            # ffmpeg reads the audio track straight from the bucket when the original is there.
+            video_path = remote_storage.media_source(
+                _original_path(video), 'video', video.video_id, 'original') \
+                if not Path(video_path).exists() else video_path
             derived_dir.mkdir(parents=True, exist_ok=True)
             if not util.create_audio_extract(video_path, audio_path):
                 return Response(status=500)
@@ -1089,20 +1122,69 @@ def nginx_video_auth():
             f"{request.headers.get('X-Original-URI', '')!r}; denying request"
         )
         return '', 403
+    return ('', 200) if _passes_password_gate(video_id) else ('', 403)
+
+
+def _passes_password_gate(video_id):
+    """Whether the requester may play this video's files, as far as its media
+    password goes. Videos without one are open to anyone holding the link."""
     video_info = VideoInfo.query.filter_by(video_id=video_id).first()
     if not video_info or not video_info.password_hash:
-        return '', 200
+        return True
     # The media password is for visitors without an account: the people the owner shares
     # a link with. Signed-in accounts never need it, here or in any route that checks it,
     # so a signed-in user playing a password-protected video is expected, not a bypass.
     if current_user.is_authenticated:
-        return '', 200
+        return True
     unlocked = session.get('unlocked_videos', {})
     if isinstance(unlocked, dict):
         ts = unlocked.get(video_id)
         if ts and (_time.time() - ts) < 3600:
-            return '', 200
-    return '', 403
+            return True
+    return False
+
+
+_REMOTE_PLAY_RE = re.compile(r'^/_content/video/([\w-]+)\.[a-z0-9]+$', re.IGNORECASE)
+_REMOTE_RAW_RE = re.compile(r'^/_content/video-raw/([\w-]+)\.[a-z0-9]+$', re.IGNORECASE)
+_REMOTE_DERIVED_RE = re.compile(r'^/_content/derived/([\w-]+)/([\w-]+)-(cropped|sdr|480p|720p|1080p)\.mp4$')
+
+
+@api.route('/api/video/remote-content')
+def remote_video_content():
+    """Where nginx sends a /_content/ video request when the file is not on local
+    disk, because it was moved to the S3 bucket. Answers with a redirect to the
+    bucket, or 404.
+
+    nginx has already run its own access check by the time it falls back here.
+    This route checks again from the URI alone and never trusts a header naming
+    the video, because it can also be reached directly under /api/.
+    """
+    original_uri = request.headers.get('X-Original-URI', '')
+    raw_path, _, query = original_uri.partition('?')
+    path = posixpath.normpath(unquote(raw_path)) if raw_path.startswith('/') else ''
+    download = (parse_qs(query).get('download') or [''])[0].strip()[:255] or None
+
+    m = _REMOTE_RAW_RE.match(path)
+    if m:
+        video, error = _uncut_original_access(m.group(1))
+        if error:
+            return error
+        moved = remote_storage.video_redirect(video, None, download_name=download)
+        return moved or Response(status=404)
+
+    m = _REMOTE_PLAY_RE.match(path)
+    if m:
+        video_id, quality, fallback = m.group(1), 'cropped', True
+    else:
+        m = _REMOTE_DERIVED_RE.match(path)
+        if not m or m.group(1) != m.group(2):
+            return Response(status=404)
+        video_id, quality, fallback = m.group(1), m.group(3), False
+    if not _passes_password_gate(video_id):
+        return Response(status=403)
+    video = Video.query.filter_by(video_id=video_id).first()
+    moved = remote_storage.video_redirect(video, quality, fallback=fallback, download_name=download)
+    return moved or Response(status=404)
 
 
 def _is_session_unlocked(video_id):
@@ -1136,6 +1218,11 @@ def get_video():
         if video_info and video_info.password_hash:
             if not _is_session_unlocked(video_id):
                 return Response(status=403, response="Password required")
+    if not subid:
+        moved = remote_storage.video_redirect(Video.query.filter_by(video_id=video_id).first(), quality,
+                                              download_name=_download_name())
+        if moved:
+            return moved
     video_path = get_video_path(video_id, subid, quality)
     return _stream_video_file(video_path)
 
@@ -1284,6 +1371,12 @@ def tonemap_preview(video_id):
     source_path = cropped_path if video_info.has_crop and cropped_path.exists() else \
         paths["processed"] / "video_links" / f"{video_id}{video.extension}"
     if not source_path.exists():
+        # A frame read from the copy in the S3 bucket, when the files were moved there.
+        if video_info.has_crop:
+            source_path = remote_storage.media_source(cropped_path, 'video', video_id, cropped_path.name)
+        if not isinstance(source_path, str):
+            source_path = remote_storage.media_source(source_path, 'video', video_id, 'original')
+    if not isinstance(source_path, str) and not source_path.exists():
         return jsonify({'message': 'The video file is missing'}), 404
 
     assume_pq = util.stream_needs_pq_assumed(video_info.vcodec)

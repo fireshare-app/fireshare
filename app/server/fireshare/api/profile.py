@@ -32,7 +32,7 @@ from ..models import (User, Video, VideoInfo, VideoView, VideoTagLink, VideoGame
                       Image, ImageInfo, ImageView, ImageTagLink, ImageGameLink,
                       GameMetadata)
 from . import api
-from .decorators import demo_restrict, strict_admin_required, json_body
+from .decorators import demo_restrict, strict_admin_required, json_body, browse_login_required, browse_requires_login
 
 # Re-encoded output is always WebP, so one extension covers every upload.
 AVATAR_EXTENSION = 'webp'
@@ -145,6 +145,7 @@ def _resolve_or_404(username):
 # ---------------------------------------------------------------------------
 
 @api.route('/api/users/<username>/profile', methods=['GET'])
+@browse_login_required()
 def get_user_profile(username):
     user = _resolve_or_404(username)
     include_private = _can_view_private_media(user)
@@ -248,6 +249,7 @@ def get_user_profile(username):
 
 
 @api.route('/api/users/<username>/videos', methods=['GET'])
+@browse_login_required()
 def get_user_videos(username):
     user = _resolve_or_404(username)
 
@@ -287,6 +289,7 @@ def get_user_videos(username):
 
 
 @api.route('/api/users/<username>/images', methods=['GET'])
+@browse_login_required()
 def get_user_images(username):
     user = _resolve_or_404(username)
 
@@ -316,6 +319,7 @@ def get_user_images(username):
 
 
 @api.route('/api/users/<username>/games', methods=['GET'])
+@browse_login_required()
 def get_user_games(username):
     """Games this user has uploaded for, newest-uploaded first.
 
@@ -644,6 +648,12 @@ def delete_user_banner(username):
 def profile_metadata(username):
     domain = f"https://{current_app.config['DOMAIN']}" if current_app.config.get('DOMAIN') else ''
     user = _lookup_user(username)
+
+    # With browsing locked, a profile's preview card would still give away the
+    # name, bio and counts, so a visitor who is not signed in goes to the SPA,
+    # which sends them to the login page.
+    if not current_user.is_authenticated and browse_requires_login():
+        return redirect(f"{domain}/profile/{perms.normalize_username(username) or ''}", code=302)
 
     if not _can_view_profile(user):
         # Send unknown or hidden profiles to the SPA, which renders its own

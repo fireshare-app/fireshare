@@ -110,6 +110,30 @@ compose file or run command, then restart the container.
 
 ---
 
+## Require login to browse
+
+**Settings → General → Require Login to Browse** keeps visitors who are not signed in
+off the pages that list your media, while every link you have shared keeps working.
+
+| Visitors who are not signed in can still open | They are asked to sign in for |
+| --- | --- |
+| A video's link (`/w/…` or `/watch/…`) | Videos, Home and Images |
+| An image's link (`/i/…` or `/image/…`) | Games and each game's page |
+| A shared folder's link (`/folder/…`) | Tags, Folders and profile pages |
+| | The RSS feed |
+
+The check is made by the server, not only by hiding pages: the API routes behind those
+pages answer `401` to anyone not signed in. Suggestions under a video come up empty for
+them, so a shared video doesn't lead to the rest of the library.
+
+This only controls browsing. A private video stays private, and a password-protected
+one still asks for its password. Public uploads follow their own setting; with browsing
+locked, the upload card on the Videos page is out of reach, so turn public uploads off
+too if you don't want them.
+
+When the [login IP whitelist](#login-ip-whitelist) hides the login page from a visitor,
+they get a short "This Fireshare is private" page instead of the login page.
+
 ## Two-Factor Authentication (MFA)
 
 TOTP-based 2FA using any standard authenticator app (Google Authenticator, Authy, Bitwarden, 1Password,
