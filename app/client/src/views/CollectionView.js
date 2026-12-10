@@ -1140,37 +1140,25 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
               )}
               <Box sx={{ display: 'flex', gap: 1, mt: 2.5, flexWrap: 'wrap' }}>
                 {resumeVideo ? (
-                  <>
-                    <Button
-                      variant="contained"
-                      startIcon={<PlayArrowRoundedIcon />}
-                      onClick={() => play(resumeVideo.video_id)}
-                      sx={{
-                        borderRadius: '8px',
-                        textTransform: 'none',
-                        fontWeight: 700,
-                        bgcolor: 'white',
-                        color: '#041223',
-                        '&:hover': { bgcolor: '#FFFFFFDD' },
-                        maxWidth: 360,
-                      }}
-                    >
-                      <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {progressById[resumeVideo.video_id]?.fraction > 0 ? 'Continue' : 'Next up'}:{' '}
-                        {resumeVideo.info?.title || 'Untitled'}
-                      </Box>
-                    </Button>
-                    {playable[0] && playable[0].video_id !== resumeVideo.video_id && (
-                      <Button
-                        variant="outlined"
-                        startIcon={<ReplayIcon />}
-                        onClick={() => play(playable[0].video_id)}
-                        sx={actionButtonSx}
-                      >
-                        Start from the beginning
-                      </Button>
-                    )}
-                  </>
+                  <Button
+                    variant="contained"
+                    startIcon={<PlayArrowRoundedIcon />}
+                    onClick={() => play(resumeVideo.video_id)}
+                    sx={{
+                      borderRadius: '8px',
+                      textTransform: 'none',
+                      fontWeight: 700,
+                      bgcolor: 'white',
+                      color: '#041223',
+                      '&:hover': { bgcolor: '#FFFFFFDD' },
+                      maxWidth: 360,
+                    }}
+                  >
+                    <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {progressById[resumeVideo.video_id]?.fraction > 0 ? 'Continue' : 'Next up'}:{' '}
+                      {resumeVideo.info?.title || 'Untitled'}
+                    </Box>
+                  </Button>
                 ) : (
                   <Button
                     variant="contained"

@@ -39,17 +39,6 @@ export const formatVideoDate = (video) => {
   return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
-// "12 min left", "40 sec left": what remains of a video started but not finished.
-export const formatRemaining = (seconds) => {
-  if (!(seconds > 0)) return null
-  if (seconds < 60) return `${Math.max(1, Math.round(seconds))} sec left`
-  const minutes = Math.round(seconds / 60)
-  if (minutes < 60) return `${minutes} min left`
-  const hours = Math.floor(minutes / 60)
-  const rest = minutes % 60
-  return rest ? `${hours} hr ${rest} min left` : `${hours} hr left`
-}
-
 const clampSx = (lines) => ({
   display: '-webkit-box',
   WebkitLineClamp: lines,
@@ -62,7 +51,7 @@ const clampSx = (lines) => ({
  * the list under the player.
  *
  * `progress` is the viewer's { watched, fraction } (see getWatchState): a watched
- * video is checked off and dimmed, one in progress shows how much is left.
+ * video is checked off and dimmed, one in progress fills the bar under its poster.
  */
 const CollectionVideoRow = ({
   video,
@@ -82,8 +71,6 @@ const CollectionVideoRow = ({
   const fraction = finished ? 1 : progress?.fraction || 0
   // Dimmed only in the list: the playing one stays bright even if seen before.
   const dimmed = finished && !nowPlaying
-  const remaining =
-    !finished && fraction > 0 && info.duration > 0 ? formatRemaining(info.duration * (1 - fraction)) : null
 
   return (
     <Box
@@ -286,14 +273,6 @@ const CollectionVideoRow = ({
           <span>
             {views.toLocaleString()} {views === 1 ? 'view' : 'views'}
           </span>
-          {remaining && (
-            <>
-              <span>·</span>
-              <Box component="span" sx={{ color: '#FF8A80' }}>
-                {remaining}
-              </Box>
-            </>
-          )}
           {video.available === false && <span>· File missing</span>}
         </Box>
         {info.description && (
