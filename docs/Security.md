@@ -120,6 +120,7 @@ off the pages that list your media, while every link you have shared keeps worki
 | A video's link (`/w/…` or `/watch/…`) | Videos, Home and Images |
 | An image's link (`/i/…` or `/image/…`) | Games and each game's page |
 | A shared folder's link (`/folder/…`) | Tags, Folders and profile pages |
+| A collection's link (`/collections/…`) | The Collections page |
 | | The RSS feed |
 
 The check is made by the server, not only by hiding pages: the API routes behind those
