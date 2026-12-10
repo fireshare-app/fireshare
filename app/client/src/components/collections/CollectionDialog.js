@@ -345,7 +345,7 @@ const CollectionDialog = ({ open, collection, onClose, onSaved, onDeleted }) => 
 
           <Divider sx={{ borderColor: '#FFFFFF14' }} />
 
-          <Box sx={{ maxWidth: 360 }}>
+          <Box>
             <AssetCropField
               type="collection"
               value={thumbnail}

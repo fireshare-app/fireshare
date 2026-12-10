@@ -263,6 +263,10 @@ const AssetCropField = ({ type, value, onChange, currentUrl, disabled = false })
 
   const note = value ? sizeNote(type, value.width, value.height) : null
   const transparent = type === 'logo' || type === 'icon'
+  // The current image is previewed in a short full-width strip. A banner fills
+  // it; a 4:3 collection thumbnail would lose its top and bottom, so it's shown
+  // whole instead.
+  const containCurrent = transparent || type === 'collection'
   const bounds = zoomBounds(type, value)
   const frameBox = value?.box || value
 
@@ -397,7 +401,7 @@ const AssetCropField = ({ type, value, onChange, currentUrl, disabled = false })
               sx={{
                 width: '100%',
                 height: '100%',
-                objectFit: transparent ? 'contain' : 'cover',
+                objectFit: containCurrent ? 'contain' : 'cover',
                 p: transparent ? 1.5 : 0,
               }}
             />
