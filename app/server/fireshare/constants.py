@@ -11,7 +11,8 @@ DEFAULT_CONFIG = {
     "allow_public_game_tag": True,
     # Visitors who are not signed in can still open a direct link to a video, an
     # image or a shared folder, but the pages that list media (Videos, Images,
-    # Games, Tags, Folders, profiles, the RSS feed) ask them to sign in first.
+    # Games, Tags, Folders, Collections, profiles, the RSS feed) ask them to sign
+    # in first.
     "require_login_to_browse": False,
     "public_upload_folder_name": "public uploads",
     "admin_upload_folder_name": "uploads"

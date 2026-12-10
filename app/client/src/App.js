@@ -171,7 +171,7 @@ export default function App() {
             <Route
               path="/collections"
               element={
-                <AuthWrapper>
+                <AuthWrapper browse>
                   <MainNavbar page="/collections" collapsed={!drawerOpen} searchable searchPlaceholder="Search collections...">
                     <Collections />
                   </MainNavbar>
