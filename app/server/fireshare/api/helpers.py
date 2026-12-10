@@ -3,13 +3,14 @@ import os
 import re
 import secrets
 import shutil
+import threading
 import time
 from functools import wraps
 from pathlib import Path
 from datetime import datetime
 from flask import current_app, Response
 from .. import db, logger
-from ..models import TranscodeJob, Video, MediaFolder, ImageFolderRule, ImageGameLink
+from ..models import TranscodeJob, Video, VideoInfo, MediaFolder, ImageFolderRule, ImageGameLink
 
 
 def secure_filename(filename):
@@ -37,6 +38,32 @@ def parse_client_mtime(last_modified_ms):
     if mtime <= 0 or mtime > time.time() + 24 * 60 * 60:
         return None
     return mtime
+
+
+def post_held_webhooks(video_ids):
+    """Post the new-video webhooks held back for any of video_ids that are now due,
+    off the request. Called once videos are made public: a private video's webhooks
+    wait for that, and go out now unless they still wait for its transcodes (then
+    the transcode run posts them).
+
+    Only videos that were held at all start a thread, so the usual save does nothing.
+    """
+    held = {row.video_id for row in
+            db.session.query(VideoInfo.video_id).filter(VideoInfo.webhook_pending.is_(True)).all()}
+    held &= set(video_ids)
+    if not held:
+        return
+    app = current_app._get_current_object()
+
+    def post():
+        from ..cli import _post_pending_webhooks
+        with app.app_context():
+            try:
+                _post_pending_webhooks(held)
+            except Exception:
+                logger.exception(f"Posting the held webhooks for {', '.join(sorted(held))} failed")
+
+    threading.Thread(target=post, daemon=True).start()
 
 
 # Path separators and control characters are never valid in a folder name. Spaces
