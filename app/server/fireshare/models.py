@@ -688,6 +688,117 @@ class MediaFolder(db.Model):
         return "<MediaFolder {} {} ({})>".format(self.uuid, self.path, self.media_type)
 
 
+# Who may open a collection. Exactly one applies, so a collection is never both
+# password protected and limited to accounts.
+#   public   - listed for everyone, and anyone can watch it.
+#   private  - link-only, as private media is elsewhere: listed only for accounts
+#              that may see private media, but anyone holding the link can watch.
+#   password - listed with a lock; visitors without an account need the password.
+#   users    - signed-in accounts only: every account (audience 'all') or the
+#              accounts named in CollectionMember (audience 'specific').
+COLLECTION_ACCESS_MODES = ('public', 'private', 'password', 'users')
+COLLECTION_AUDIENCES = ('all', 'specific')
+
+
+class Collection(db.Model):
+    __tablename__ = "collection"
+
+    id          = db.Column(db.Integer, primary_key=True)
+    # The id in every URL. Random, so a link-only collection cannot be found by
+    # counting through ids.
+    uuid        = db.Column(db.String(32), unique=True, index=True, nullable=False, default=lambda: uuid_lib.uuid4().hex)
+    title       = db.Column(db.String(128), nullable=False)
+    description = db.Column(db.String(2048), nullable=True)
+    access      = db.Column(db.String(16), nullable=False, default='private', server_default='private')
+    password_hash = db.Column(db.String(256), nullable=True)
+    audience    = db.Column(db.String(16), nullable=True)
+    # False keeps the videos in date order, oldest first. Arranging them by hand
+    # sets it, and CollectionVideo.position then decides the order.
+    manual_order = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
+    # 0 = no uploaded thumbnail, so the first video added stands in. Bumped on
+    # each upload so clients can cache the file and still pick up a change.
+    thumbnail_version = db.Column(db.Integer, nullable=False, default=0, server_default='0')
+    created_by  = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True, index=True)
+    created_at  = db.Column(db.DateTime())
+    updated_at  = db.Column(db.DateTime())
+
+    creator     = db.relationship("User", lazy="joined", foreign_keys=[created_by])
+    links       = db.relationship("CollectionVideo", back_populates="collection", cascade="all, delete-orphan", lazy="select")
+    members     = db.relationship("CollectionMember", back_populates="collection", cascade="all, delete-orphan", lazy="select")
+
+    def __repr__(self):
+        return "<Collection {} {}>".format(self.uuid, self.title)
+
+
+class CollectionVideo(db.Model):
+    __tablename__ = "collection_video"
+    __table_args__ = (db.UniqueConstraint("collection_id", "video_id"),)
+
+    id            = db.Column(db.Integer, primary_key=True)
+    collection_id = db.Column(db.Integer, db.ForeignKey("collection.id"), nullable=False, index=True)
+    video_id      = db.Column(db.String(32), db.ForeignKey("video.video_id"), nullable=False, index=True)
+    position      = db.Column(db.Integer, nullable=False, default=0, server_default='0')
+    added_at      = db.Column(db.DateTime())
+    added_by      = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
+
+    collection    = db.relationship("Collection", back_populates="links")
+    video         = db.relationship("Video")
+
+    def __repr__(self):
+        return "<CollectionVideo collection:{} video:{}>".format(self.collection_id, self.video_id)
+
+
+class CollectionMember(db.Model):
+    """An account allowed to open a collection whose audience is 'specific'."""
+    __tablename__ = "collection_member"
+    __table_args__ = (db.UniqueConstraint("collection_id", "user_id"),)
+
+    id            = db.Column(db.Integer, primary_key=True)
+    collection_id = db.Column(db.Integer, db.ForeignKey("collection.id"), nullable=False, index=True)
+    user_id       = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+
+    collection    = db.relationship("Collection", back_populates="members")
+    user          = db.relationship("User")
+
+    def __repr__(self):
+        return "<CollectionMember collection:{} user:{}>".format(self.collection_id, self.user_id)
+
+
+# Watched this far through counts as having watched the video.
+WATCHED_FRACTION = 0.9
+
+
+class VideoWatch(db.Model):
+    """How far one account has watched one video, so collections can show what
+    has been seen on any device. Anonymous visitors keep this in their browser.
+
+    `watched` is sticky: going back to rewatch the opening does not unwatch an
+    episode. Only marking it unwatched does.
+    """
+    __tablename__ = "video_watch"
+    __table_args__ = (db.UniqueConstraint("user_id", "video_id"),)
+
+    id         = db.Column(db.Integer, primary_key=True)
+    user_id    = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    video_id   = db.Column(db.String(32), db.ForeignKey("video.video_id"), nullable=False, index=True)
+    position   = db.Column(db.Float, nullable=False, default=0)
+    duration   = db.Column(db.Float, nullable=True)
+    watched    = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
+    watched_at = db.Column(db.DateTime, nullable=True)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    def json(self):
+        return {
+            "position": self.position or 0,
+            "duration": self.duration,
+            "watched": bool(self.watched),
+            "updated_at": self.updated_at.isoformat() + 'Z' if self.updated_at else None,
+        }
+
+    def __repr__(self):
+        return "<VideoWatch user:{} video:{} watched:{}>".format(self.user_id, self.video_id, self.watched)
+
+
 class TranscodeJob(db.Model):
     __tablename__ = "transcode_job"
 

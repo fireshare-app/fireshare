@@ -14,7 +14,7 @@ from werkzeug.security import generate_password_hash
 from sqlalchemy import func
 
 from .. import db, logger, util
-from ..models import Video, VideoInfo, VideoView, GameMetadata, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageView, TranscodeJob, MediaFolder
+from ..models import Video, VideoInfo, VideoView, GameMetadata, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageView, TranscodeJob, MediaFolder, CollectionVideo, VideoWatch
 from .. import permissions as perms
 from . import api
 from .helpers import (
@@ -240,6 +240,10 @@ def reset_database():
             current_app.logger.info("Reset video titles and descriptions")
 
         if reset_videos:
+            # The collections themselves stay, empty, as tags do.
+            CollectionVideo.query.delete()
+            VideoWatch.query.delete()
+            current_app.logger.info("Deleted all collection links")
             VideoInfo.query.delete()
             current_app.logger.info("Deleted all video info")
             Video.query.delete()
@@ -424,6 +428,8 @@ def bulk_delete_files():
             VideoInfo.query.filter_by(video_id=vid_id).delete()
             VideoGameLink.query.filter_by(video_id=vid_id).delete()
             VideoTagLink.query.filter_by(video_id=vid_id).delete()
+            CollectionVideo.query.filter_by(video_id=vid_id).delete()
+            VideoWatch.query.filter_by(video_id=vid_id).delete()
             VideoView.query.filter_by(video_id=vid_id).delete()
             Video.query.filter_by(video_id=vid_id).delete()
             db.session.commit()

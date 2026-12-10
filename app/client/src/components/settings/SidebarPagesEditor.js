@@ -10,6 +10,7 @@ import PhotoLibraryIcon from '@mui/icons-material/PhotoLibrary'
 import SportsEsportsIcon from '@mui/icons-material/SportsEsports'
 import LocalOfferIcon from '@mui/icons-material/LocalOffer'
 import FolderCopyIcon from '@mui/icons-material/FolderCopy'
+import CollectionsBookmarkIcon from '@mui/icons-material/CollectionsBookmark'
 import { SIDEBAR_PAGES } from '../../common/sidebarPages'
 
 const PAGE_ICONS = {
@@ -19,6 +20,7 @@ const PAGE_ICONS = {
   games: <SportsEsportsIcon />,
   tags: <LocalOfferIcon />,
   folders: <FolderCopyIcon />,
+  collections: <CollectionsBookmarkIcon />,
 }
 
 // The divider is itself a member of the reorderable list. It cannot be picked
