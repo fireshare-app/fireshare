@@ -120,14 +120,16 @@ def _current_uploader_id():
     return current_user.id if current_user.is_authenticated else None
 
 
-def _reject_duplicate(save_path, collection_id=None):
+def _reject_duplicate(save_path, collection_id=None, uploader=None):
     """
     If the file just written to save_path has the same content hash as a video
     already in the library, delete it and return a 409 response pointing at the
     existing video. Returns None when the upload is genuinely new.
 
     An upload meant for a collection still gets there: the video already in the
-    library is added to it instead, when the uploader may add that video.
+    library is added to it instead, when the uploader may add that video. The
+    uploader is the signed-in user unless `uploader` names the account the upload
+    is made as (an upload token's owner).
 
     A row whose own file is missing from disk does not count: that upload is a
     restore, and scan-video flips the row back to available. Nor does the row
@@ -155,9 +157,10 @@ def _reject_duplicate(save_path, collection_id=None):
     added_to_collection = False
     if collection_id is not None:
         from .collection import add_video_to_collection, may_link_video
+        user = uploader if uploader is not None else current_user
         collection = db.session.get(Collection, collection_id)
-        if collection and may_link_video(existing):
-            add_video_to_collection(collection, video_id, added_by=_current_uploader_id())
+        if collection and user.is_authenticated and may_link_video(existing, user):
+            add_video_to_collection(collection, video_id, added_by=user.id)
             db.session.commit()
             added_to_collection = True
     resp = jsonify({
