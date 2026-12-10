@@ -6,7 +6,7 @@ import sys
 import click
 from datetime import datetime
 from flask import current_app, request
-from fireshare import create_app, db, util, logger, permissions
+from fireshare import create_app, db, util, logger, permissions, remote_storage
 from fireshare.models import User, Video, VideoInfo, FolderRule, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageFolderRule, MediaFolder, Collection
 from werkzeug.security import generate_password_hash
 from pathlib import Path
@@ -707,10 +707,12 @@ def scan_videos(root):
 
         existing_videos = Video.query.filter_by(available=True).all()
         logger.debug(f"Verifying {len(existing_videos):,} video files still exist...")
+        # Originals moved to the S3 bucket are meant to be missing from disk.
+        in_bucket = remote_storage.remote_original_ids('video')
         for ev in existing_videos:
             file_path = Path((paths["video"] / ev.path).absolute())
             logger.debug(f"Verifying video {ev.video_id} at {file_path} is available")
-            if not file_path.exists():
+            if not file_path.exists() and ev.video_id not in in_bucket:
                 logger.warning(f"Video {ev.video_id} at {file_path} was not found")
                 db.session.query(Video).filter_by(video_id=ev.video_id).update({ "available": False})
         db.session.commit()
@@ -1165,6 +1167,11 @@ def transcode_videos(regenerate, video, include_corrupt):
                 if skipped_count > 0:
                     logger.info(f"Skipping {skipped_count} video(s) previously marked as corrupt. Use --include-corrupt to retry them.")
 
+            # Videos whose files are in the S3 bucket have nothing on local disk to
+            # transcode from. Those with work to do get their sources back first.
+            if remote_storage.enabled():
+                _fetch_sources_for_transcode(vinfos, processed_root, resolutions, regenerate, transcoding_config)
+
             # HDR videos get their SDR copy first, and the transcodes are then made from
             # it: one with an operator chosen but no copy yet (an interrupted save, or a
             # server that lacked the filters at the time), and, with automatic tone
@@ -1245,6 +1252,7 @@ def transcode_videos(regenerate, video, include_corrupt):
 
             # Build work queue: list of (video_info, height) tuples that actually need transcoding
             # Also reconcile has_* flags if outputs already exist on disk.
+            remote_names = remote_storage.remote_names_by_id('video')
             work_items = []
             skipped_missing_source = 0
             skipped_source_too_small = 0
@@ -1271,7 +1279,10 @@ def transcode_videos(regenerate, video, include_corrupt):
                         continue
                     transcode_path = derived_path / f"{vi.video_id}-{height}p.mp4"
                     has_attr = f'has_{height}p'
-                    output_exists = transcode_path.exists()
+                    # A transcode moved to the S3 bucket is still made.
+                    output_exists = transcode_path.exists() or (
+                        getattr(vi, has_attr, False) is True
+                        and transcode_path.name in remote_names.get(vi.video_id, ()))
 
                     if output_exists and getattr(vi, has_attr, False) is not True:
                         setattr(vi, has_attr, True)
@@ -1416,6 +1427,39 @@ def transcode_videos(regenerate, video, include_corrupt):
             _post_pending_webhooks(covered_ids)
         finally:
             util.remove_lock(paths['data'], _TRANSCODE_LOCK)
+
+def _fetch_sources_for_transcode(vinfos, processed_root, resolutions, regenerate, transcoding_config):
+    """Bring back from the S3 bucket the sources of every video this run has work
+    for: a transcode it lacks, or an SDR copy it is due. Videos with nothing to do
+    stay in the bucket."""
+    auto_tonemap = transcoding_config.get('auto_tonemap', False)
+    for vi in vinfos:
+        if Path(processed_root, "video_links", vi.video_id + vi.video.extension).exists():
+            continue
+        if not remote_storage.has_original('video', vi.video_id):
+            continue
+        source_height = vi.height or 0
+        needs = any(
+            regenerate or not getattr(vi, f'has_{h}p', False)
+            for h in resolutions if not (source_height > 0 and source_height <= h)
+        )
+        if vi.is_hdr and not vi.has_sdr and (
+                (vi.tonemap_operator and (regenerate or not vi.sdr_error))
+                or (auto_tonemap and vi.tonemap is None and not vi.sdr_error)):
+            needs = True
+        if needs:
+            remote_storage.ensure_local_video(vi.video)
+
+
+@cli.command()
+def offload():
+    """Move processed videos' and images' large files to the S3 bucket (S3_BUCKET)."""
+    with create_app().app_context():
+        if not remote_storage.enabled():
+            logger.info("S3 storage is not configured (S3_BUCKET is unset); nothing to offload.")
+            return
+        remote_storage.offload_pass()
+
 
 @cli.command()
 @click.pass_context
@@ -1645,10 +1689,12 @@ def scan_images(root):
                 info.file_size = src.stat().st_size
         db.session.commit()
 
-        # Verify existing images still exist
+        # Verify existing images still exist. Originals moved to the S3 bucket are
+        # meant to be missing from disk.
+        in_bucket = remote_storage.remote_original_ids('image')
         for ei in Image.query.filter_by(available=True).all():
             file_path = images_path / ei.path
-            if not file_path.exists():
+            if not file_path.exists() and ei.image_id not in in_bucket:
                 logger.warning(f"Image {ei.image_id} at {file_path} not found, marking unavailable")
                 db.session.query(Image).filter_by(image_id=ei.image_id).update({"available": False})
         db.session.commit()

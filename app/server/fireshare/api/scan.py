@@ -13,7 +13,7 @@ from subprocess import Popen
 from flask import current_app, jsonify, request, Response
 from flask_login import login_required, current_user
 
-from .. import db, logger, util
+from .. import db, logger, storage_usage, util, remote_storage
 from ..constants import DEFAULT_CONFIG
 from ..models import Video, VideoInfo, VideoGameLink, GameMetadata, FolderRule, Image, ImageGameLink, ImageFolderRule, MediaFolder
 from .. import permissions as P
@@ -21,10 +21,6 @@ from . import api
 from .helpers import get_steamgriddb_api_key
 from .decorators import demo_restrict, require_perm
 
-
-# Cache for folder-size endpoint — recomputed at most once per minute
-_folder_size_cache = {'result': None, 'expires_at': 0}
-_FOLDER_SIZE_TTL = 60  # seconds
 
 # The game scan runs in a thread of whichever gunicorn worker took the start
 # request, but the status poll and the admin SSE stream can reach any worker. Its
@@ -104,58 +100,18 @@ def game_scan_progress():
     return {k: state[k] for k in ('is_running', 'current', 'total', 'suggestions_created')}
 
 
-def get_folder_size(*folder_paths):
-    """Return combined byte size of one or more folders using a fast iterative scandir walk."""
-    total = 0
-    for folder_path in folder_paths:
-        try:
-            stack = [folder_path]
-            while stack:
-                directory = stack.pop()
-                try:
-                    with os.scandir(directory) as it:
-                        for entry in it:
-                            try:
-                                if entry.is_dir(follow_symlinks=False):
-                                    stack.append(entry.path)
-                                else:
-                                    total += entry.stat(follow_symlinks=False).st_size
-                            except OSError:
-                                pass
-                except OSError:
-                    pass
-        except OSError:
-            pass
-    return total
-
-
 @api.route('/api/folder-size', methods=['GET'])
 @login_required
 def folder_size():
-    if time.time() < _folder_size_cache['expires_at']:
-        return jsonify(_folder_size_cache['result'])
-
-    paths = current_app.config['PATHS']
-    video_path = str(paths['video'])
-    derived_path = str(paths['processed'] / 'derived')
-    image_path = str(paths['images']) if 'images' in paths else None
-    size_bytes = get_folder_size(video_path, derived_path, *([image_path] if image_path else []))
-    size_mb = size_bytes / (1024 * 1024)
-
-    if size_mb < 1024:
-        rounded_mb = round(size_mb)
-        size_pretty = f"{rounded_mb} MB"
-    elif size_mb < 1024 * 1024:
-        size_gb = size_mb / 1024
-        size_pretty = f"{round(size_gb, 1)} GB"
-    else:
-        size_tb = size_mb / (1024 * 1024)
-        size_pretty = f"{round(size_tb, 1)} TB"
-
-    result = {"folders": [video_path, derived_path, image_path], "size_bytes": size_bytes, "size_pretty": size_pretty}
-    _folder_size_cache['result'] = result
-    _folder_size_cache['expires_at'] = time.time() + _FOLDER_SIZE_TTL
-    return jsonify(result)
+    """The library's size for the sidebar's disk indicator, and the limit when one is set."""
+    usage = storage_usage.summary(refresh=request.args.get('refresh') == '1')
+    return jsonify({
+        "size_bytes": usage['used_bytes'],
+        "size_pretty": usage['used_pretty'],
+        "limit_bytes": usage['limit_bytes'],
+        "limit_pretty": usage['limit_pretty'],
+        "used_percent": usage['used_percent'],
+    })
 
 
 @api.route('/api/manual/scan')
@@ -187,8 +143,12 @@ def manual_scan_dates():
         paths = current_app.config['PATHS']
         videos_path = paths["video"]
 
+        # Originals moved to the S3 bucket keep the date they were given on the way in.
+        in_bucket = remote_storage.remote_original_ids('video')
         for video in videos:
             video_file_path = videos_path / video.path
+            if video.video_id in in_bucket and not video_file_path.exists():
+                continue
             recorded_at = util.extract_date_from_file(video_file_path)
             if recorded_at:
                 video.recorded_at = recorded_at
@@ -224,7 +184,12 @@ def manual_rescan_dates():
 
                 videos = Video.query.all()
                 video_dates_updated = 0
+                # Originals moved to the S3 bucket keep the dates they already have.
+                videos_in_bucket = remote_storage.remote_original_ids('video')
+                images_in_bucket = remote_storage.remote_original_ids('image')
                 for video in videos:
+                    if video.video_id in videos_in_bucket and not (videos_path / video.path).exists():
+                        continue
                     recorded_at = util.extract_date_from_file(videos_path / video.path)
                     if recorded_at:
                         video.recorded_at = recorded_at
@@ -233,6 +198,8 @@ def manual_rescan_dates():
                 images = Image.query.all() if images_path else []
                 image_dates_updated = 0
                 for image in images:
+                    if image.image_id in images_in_bucket and not (images_path / image.path).exists():
+                        continue
                     created_at = util.extract_date_from_image_file(images_path / image.path)
                     if created_at:
                         image.created_at = created_at

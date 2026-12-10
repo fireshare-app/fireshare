@@ -749,6 +749,24 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
                   <FormControlLabel
                     control={
                       <Checkbox
+                        checked={updatedConfig.app_config?.require_login_to_browse || false}
+                        onChange={(e) =>
+                          setUpdatedConfig((prev) => ({
+                            ...prev,
+                            app_config: { ...prev.app_config, require_login_to_browse: e.target.checked },
+                          }))
+                        }
+                      />
+                    }
+                    label="Require Login to Browse"
+                  />
+                  <Typography variant="caption" sx={{ color: 'text.secondary', mt: -1 }}>
+                    Visitors who aren't signed in can still open a direct link to a video, image or shared folder,
+                    but the Videos, Images, Games, Tags, Folders and profile pages and the RSS feed ask them to sign in.
+                  </Typography>
+                  <FormControlLabel
+                    control={
+                      <Checkbox
                         checked={updatedConfig.app_config?.allow_public_upload || false}
                         onChange={(e) =>
                           setUpdatedConfig((prev) => ({

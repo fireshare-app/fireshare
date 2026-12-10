@@ -1,7 +1,7 @@
 """add collections and per-account watch progress
 
-Revision ID: w8r9s0t1u2v3
-Revises: v7q8r9s0t1u2
+Revision ID: x9s0t1u2v3w4
+Revises: w8r9s0t1u2v3
 Create Date: 2026-12-09 12:00:00.000000
 
 """
@@ -12,8 +12,8 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision = 'w8r9s0t1u2v3'
-down_revision = 'v7q8r9s0t1u2'
+revision = 'x9s0t1u2v3w4'
+down_revision = 'w8r9s0t1u2v3'
 branch_labels = None
 depends_on = None
 

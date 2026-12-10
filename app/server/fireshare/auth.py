@@ -12,6 +12,7 @@ from .models import User
 from . import db, claim_sentinel
 from . import permissions as fs_permissions
 from .api.misc import _get_local_version, _fetch_release_notes
+from .api.decorators import browse_requires_login
 from .api.decorators import demo_restrict
 from .ip_whitelist import login_ip_required, get_client_ip, is_ip_permitted
 from . import login_throttle
@@ -216,7 +217,8 @@ def _version_parts(version):
 def loggedin():
     login_allowed = is_ip_permitted(get_client_ip())
     if not current_user.is_authenticated:
-        return jsonify({'authenticated': False, 'login_allowed': login_allowed})
+        return jsonify({'authenticated': False, 'login_allowed': login_allowed,
+                        'browse_requires_login': browse_requires_login()})
 
     release_data = _fetch_release_notes()
     local_version = _get_local_version()

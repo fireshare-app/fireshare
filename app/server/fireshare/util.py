@@ -605,6 +605,15 @@ def playback_source(video_info, processed_root):
     sdr = derived / f"{video_id}-sdr.mp4"
     if video_info.has_sdr and sdr.exists():
         path = sdr  # cut from the crop when there is one, so the length stands
+    if not path.exists():
+        # Moved to the S3 bucket: ffmpeg reads the same file from there.
+        from . import remote_storage
+        remote = remote_storage.remote_playback_source(video_info)
+        if remote:
+            if video_info.has_crop and not cropped.exists():
+                end = video_info.end_time if video_info.end_time is not None else (video_info.duration or 0)
+                duration = max(end - (video_info.start_time or 0), 0)
+            path = remote
     return path, duration
 
 

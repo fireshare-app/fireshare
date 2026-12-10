@@ -20,7 +20,7 @@ from . import api
 
 
 from .helpers import viewer_sees_private
-from .decorators import require_perm
+from .decorators import require_perm, browse_login_required
 def _is_session_unlocked(video_id):
     try:
         from .video import _is_session_unlocked as impl
@@ -99,6 +99,7 @@ def _folder_json(folder, authenticated):
 
 
 @api.route('/api/folders', methods=['GET'])
+@browse_login_required()
 def get_folders():
     authenticated = viewer_sees_private()
 
