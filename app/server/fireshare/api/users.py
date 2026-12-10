@@ -23,7 +23,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 
 from .. import db, logger
 from .. import permissions as perms
-from ..models import User, Video, Image
+from ..models import User, Video, Image, Collection, CollectionMember, CollectionVideo, VideoWatch
 from . import api
 from .decorators import demo_restrict, strict_admin_required, json_body
 from .profile import _avatar_path, _banner_path
@@ -247,6 +247,11 @@ def delete_user(user_id):
                   .update({'uploaded_by': None}, synchronize_session=False))
     reassigned += (Image.query.filter(Image.uploaded_by == user.id)
                    .update({'uploaded_by': None}, synchronize_session=False))
+    # Collections they made outlive them the same way; access granted to them goes.
+    Collection.query.filter(Collection.created_by == user.id).update({'created_by': None}, synchronize_session=False)
+    CollectionVideo.query.filter(CollectionVideo.added_by == user.id).update({'added_by': None}, synchronize_session=False)
+    CollectionMember.query.filter(CollectionMember.user_id == user.id).delete(synchronize_session=False)
+    VideoWatch.query.filter(VideoWatch.user_id == user.id).delete(synchronize_session=False)
 
     for artefact in (_avatar_path(user.id), _banner_path(user.id)):
         if artefact.is_file():

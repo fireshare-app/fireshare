@@ -13,6 +13,7 @@ export const SIDEBAR_PAGES = [
   { key: 'games', href: '/games', title: 'Games', legacyFlag: 'show_games' },
   { key: 'tags', href: '/tags', title: 'Tags', legacyFlag: 'show_tags' },
   { key: 'folders', href: '/folders', title: 'Folders', legacyFlag: 'show_folders' },
+  { key: 'collections', href: '/collections', title: 'Collections', legacyFlag: 'show_collections' },
 ]
 
 const KNOWN = new Map(SIDEBAR_PAGES.map((p) => [p.key, p]))

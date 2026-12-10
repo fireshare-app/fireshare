@@ -260,9 +260,6 @@ export const MediaPanel = ({ label, onClose, children, actions }) => (
         display: 'flex',
         flexDirection: 'column',
         gap: 2,
-        '&::-webkit-scrollbar': { width: 4 },
-        '&::-webkit-scrollbar-track': { bgcolor: 'transparent' },
-        '&::-webkit-scrollbar-thumb': { bgcolor: '#FFFFFF26', borderRadius: 2 },
       }}
     >
       {children}

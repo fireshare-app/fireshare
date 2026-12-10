@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { saveProgress, getResumeTime } from '../../common/videoProgress'
+import { saveProgress, getResumeTime, markFinished } from '../../common/videoProgress'
+import { useWatchReporter } from '../../common/watchSync'
 import {
   Box,
   Button,
@@ -84,6 +85,9 @@ const VideoModal = ({
   const [selectedTime, setSelectedTime] = React.useState('')
   const [vid, setVideo] = React.useState(null)
   const [viewAdded, setViewAdded] = React.useState(false)
+  // Signed-in accounts also keep their place on the server, so collections show
+  // what they have watched on any device.
+  const watchReporter = useWatchReporter(vid?.video_id, vid?.info?.duration, Boolean(authenticated && open && vid))
   const [alert, setAlert] = React.useState({ open: false, type: 'info', message: '' })
   // The public config; the player waits for it, since it holds autoplay and the
   // default quality and both are taken when the player mounts.
@@ -484,6 +488,7 @@ const VideoModal = ({
       lastSavedRef.current = now
       saveProgress(vid.video_id, currentTime, vid.info?.duration)
     }
+    watchReporter.onTime(currentTime)
   }
 
   const getPosterUrl = () => {
@@ -581,6 +586,12 @@ const VideoModal = ({
                 onTimeUpdate={handleTimeUpdate}
                 onReady={(player) => {
                   playerRef.current = player
+                  const el = player.el?.()
+                  el?.addEventListener('pause', () => watchReporter.onPause())
+                  el?.addEventListener('ended', () => {
+                    markFinished(vid.video_id, el.duration || vid.info?.duration)
+                    watchReporter.onEnded(el.duration || vid.info?.duration)
+                  })
                 }}
                 startTime={getResumeTime(vid.video_id, vid.info?.duration)}
                 fill={true}
