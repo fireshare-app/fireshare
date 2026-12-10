@@ -10,7 +10,7 @@ from subprocess import Popen
 from flask import current_app, jsonify, request, Response
 from flask_login import login_required, current_user
 
-from .. import db, logger, util
+from .. import db, logger, remote_storage, storage_usage, util
 from ..constants import SUPPORTED_FILE_TYPES
 from ..models import Collection, Video
 from .. import permissions as P
@@ -20,17 +20,26 @@ from .helpers import parse_client_mtime, sanitize_upload_folder, secure_filename
 from . import transcoding as _transcoding_mod
 
 
-def _check_upload_size(file_size_bytes):
-    """Return a 413 Response if the file exceeds DEMO_UPLOAD_LIMIT_MB, else None."""
-    if not current_app.config.get('DEMO_MODE'):
-        return None
-    limit_mb = current_app.config.get('DEMO_UPLOAD_LIMIT_MB', 0)
-    if limit_mb and limit_mb > 0:
-        if file_size_bytes > limit_mb * 1024 * 1024:
+def _check_upload_size(file_size_bytes, check_quota=True):
+    """A 413 Response if the file exceeds DEMO_UPLOAD_LIMIT_MB, a 507 if it would
+    take the library past STORAGE_LIMIT_GB, else None.
+
+    Chunked routes pass check_quota only with the first chunk: by later chunks the
+    parts already written count towards the total, so checking the whole file again
+    could turn away an upload that was accepted when it started.
+    """
+    if current_app.config.get('DEMO_MODE'):
+        limit_mb = current_app.config.get('DEMO_UPLOAD_LIMIT_MB', 0)
+        if limit_mb and limit_mb > 0 and file_size_bytes > limit_mb * 1024 * 1024:
             return Response(
                 status=413,
                 response=f'File exceeds the {limit_mb} MB upload limit for this demo.',
             )
+    if check_quota:
+        quota_err = storage_usage.check_room(file_size_bytes)
+        if quota_err:
+            return quota_err
+        storage_usage.note_added(file_size_bytes)
     return None
 
 
@@ -146,7 +155,10 @@ def _reject_duplicate(save_path, collection_id=None, uploader=None):
     if not existing:
         return None
     existing_file = paths['video'] / existing.path
-    if not existing_file.is_file() or existing_file.resolve() == Path(save_path).resolve():
+    if existing_file.resolve() == Path(save_path).resolve():
+        return None
+    # An original moved to the S3 bucket is still in the library.
+    if not existing_file.is_file() and not remote_storage.has_original('video', video_id):
         return None
     try:
         os.remove(save_path)
@@ -321,7 +333,7 @@ def public_upload_videoChunked():
     filetype = filename.split('.')[-1]  # TODO, probe filetype with fmpeg instead and remux to supporrted
     if filetype.lower() not in SUPPORTED_FILE_TYPES:
         return Response(status=400)
-    size_err = _check_upload_size(fileSize)
+    size_err = _check_upload_size(fileSize, check_quota=chunkPart == 1)
     if size_err:
         return size_err
 
@@ -539,7 +551,7 @@ def upload_videoChunked():
     if filetype.lower() not in SUPPORTED_FILE_TYPES:
         return Response(status=400)
 
-    size_err = _check_upload_size(fileSize)
+    size_err = _check_upload_size(fileSize, check_quota=chunkPart == 1)
     if size_err:
         return size_err
 

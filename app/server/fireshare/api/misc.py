@@ -1,3 +1,4 @@
+import hmac
 import json
 import time
 from datetime import datetime
@@ -6,12 +7,13 @@ from pathlib import Path
 import requests as http_requests
 from flask import current_app, jsonify, request, Response, render_template, redirect
 from flask_login import login_required, current_user
+from sqlalchemy import func, text
 
-from .. import db, logger
-from ..models import Video, VideoInfo
+from .. import db, logger, storage_usage
+from ..models import Image, ImageView, Video, VideoInfo, VideoView
 from ..cli import send_discord_webhook, send_generic_webhook, fill_webhook_placeholders, GENERIC_WEBHOOK_SAMPLE_VALUES
 from . import api
-from .decorators import admin_required, demo_restrict, strict_admin_required
+from .decorators import admin_required, demo_restrict, strict_admin_required, browse_login_required
 
 
 # Cache for local app version and release list (persists until server restart)
@@ -188,6 +190,7 @@ def user_last_seen_version():
 
 
 @api.route('/api/feed/rss')
+@browse_login_required()
 def rss_feed():
     # Base URL for API calls (backend)
     backend_domain = f"https://{current_app.config['DOMAIN']}" if current_app.config['DOMAIN'] else request.host_url.rstrip('/')
@@ -300,6 +303,59 @@ def test_webhook():
             return jsonify({"error": result.get("message")}), 500
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+
+@api.route('/api/health')
+def health():
+    """Liveness and readiness check for container orchestrators and uptime monitors.
+
+    200 when the API can reach its database, 503 when it cannot. Needs no login and
+    says nothing about the library, so it is safe to leave open.
+    """
+    try:
+        db.session.execute(text('SELECT 1'))
+    except Exception as e:
+        logger.warning(f"Health check failed: {e}")
+        return jsonify({'status': 'error'}), 503
+    return jsonify({'status': 'ok'})
+
+
+def _usage_token_ok():
+    """True when the request carries the USAGE_API_TOKEN as a bearer token."""
+    expected = current_app.config.get('USAGE_API_TOKEN')
+    if not expected:
+        return False
+    header = request.headers.get('Authorization', '')
+    if not header.startswith('Bearer '):
+        return False
+    return hmac.compare_digest(header[len('Bearer '):].strip().encode(), expected.encode())
+
+
+@api.route('/api/usage')
+def usage():
+    """Storage, library size and view counts, for monitoring and hosting dashboards.
+
+    Open to a signed-in admin, or to a request with
+    "Authorization: Bearer <USAGE_API_TOKEN>" when that variable is set.
+    Bytes served to viewers are not counted here; measure them at the proxy.
+    """
+    is_admin = current_user.is_authenticated and current_user.admin
+    if not is_admin and not _usage_token_ok():
+        return Response(status=401, response='Admin login or usage token required.')
+    storage = storage_usage.summary(refresh=request.args.get('refresh') == '1')
+    return jsonify({
+        'storage': {k: storage[k] for k in (
+            'used_bytes', 'limit_bytes', 'videos_bytes', 'derived_bytes', 'images_bytes',
+            'remote_bytes', 'used_percent')},
+        'library': {
+            'videos': Video.query.filter_by(available=True).count(),
+            'images': Image.query.filter_by(available=True).count(),
+        },
+        'views': {
+            'videos': db.session.query(func.count(VideoView.id)).scalar() or 0,
+            'images': db.session.query(func.count(ImageView.id)).scalar() or 0,
+        },
+    })
 
 
 @api.after_request

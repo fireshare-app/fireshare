@@ -13,8 +13,8 @@ from werkzeug.security import generate_password_hash
 
 from sqlalchemy import func
 
-from .. import db, logger, util
-from ..models import Video, VideoInfo, VideoView, GameMetadata, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageView, TranscodeJob, MediaFolder, CollectionVideo, VideoWatch
+from .. import db, logger, remote_storage, util
+from ..models import Video, VideoInfo, VideoView, GameMetadata, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageView, TranscodeJob, MediaFolder, RemoteObject, CollectionVideo, VideoWatch
 from .. import permissions as perms
 from . import api
 from .helpers import (
@@ -211,6 +211,14 @@ def reset_database():
         reset_video_metadata = bool(options.get("video_metadata"))
         reset_game_suggestions = bool(options.get("game_suggestions"))
 
+        # A reset keeps the original files so a scan can rebuild the library from
+        # them. Originals in the S3 bucket are only reachable through their rows,
+        # and the next offload would delete them as unused, so this is refused.
+        if reset_videos and remote_storage.remote_original_ids('video'):
+            return Response(status=409, response=(
+                "Some videos are stored in the S3 bucket, and resetting the video list would "
+                "lose them. Reset the other items, or delete videos from the library instead."))
+
         if reset_game_suggestions:
             suggestions_file = paths['data'] / 'game_suggestions.json'
             if suggestions_file.exists():
@@ -353,6 +361,16 @@ def get_admin_files():
     except OSError:
         pass
 
+    # Files moved to the S3 bucket count at the size they had on disk.
+    bucket_original, bucket_derived = {}, {}
+    if remote_storage.enabled():
+        for media_id, name, size in db.session.query(RemoteObject.media_id, RemoteObject.name, RemoteObject.size) \
+                .filter_by(media_type='video'):
+            if name == 'original':
+                bucket_original[media_id] = size
+            else:
+                bucket_derived[media_id] = bucket_derived.get(media_id, 0) + size
+
     files = []
     for v in videos:
         parts = v.path.replace('\\', '/').split('/')
@@ -366,8 +384,9 @@ def get_admin_files():
             'folder': folder,
             'path': v.path,
             'extension': v.extension,
-            'size': size_map.get(normalized_path),
-            'derived_size': derived_size_map.get(v.video_id, 0),
+            'size': size_map.get(normalized_path, bucket_original.get(v.video_id)),
+            'derived_size': derived_size_map.get(v.video_id, 0) + bucket_derived.get(v.video_id, 0),
+            'in_bucket': v.video_id in bucket_original and normalized_path not in size_map,
             'title': v.info.title if v.info else None,
             'duration': round(v.info._cropped_duration()) if v.info and v.info.duration else 0,
             'width': v.info.width if v.info else None,
@@ -495,7 +514,8 @@ def bulk_move_files():
             continue
 
         try:
-            shutil.move(str(old_file_path), str(new_file_path))
+            from .. import remote_storage
+            remote_storage.move_original(old_file_path, new_file_path, 'video', vid_id)
 
             link_path = paths['processed'] / 'video_links' / f"{vid_id}{video.extension}"
             if link_path.exists() or link_path.is_symlink():

@@ -1,3 +1,4 @@
+import json
 from functools import wraps
 from flask import current_app, Response, jsonify, request
 from flask_login import current_user, login_required
@@ -15,6 +16,52 @@ def demo_restrict(f):
             return Response(status=403, response='This action is disabled in demo mode.')
         return f(*args, **kwargs)
     return decorated
+
+
+_browse_setting_cache = {'mtime': None, 'value': False}
+
+
+def browse_requires_login():
+    """True when the admin has turned on "Require login to browse".
+
+    Read from config.json, re-parsed only when the file changes, because the
+    listing routes that ask run on almost every page load.
+    """
+    from ..constants import DEFAULT_CONFIG
+    default = bool(DEFAULT_CONFIG['app_config'].get('require_login_to_browse', False))
+    path = current_app.config['PATHS']['data'] / 'config.json'
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return default
+    if _browse_setting_cache['mtime'] != mtime:
+        try:
+            with open(path) as f:
+                value = bool(json.load(f).get('app_config', {}).get('require_login_to_browse', default))
+        except (OSError, ValueError):
+            value = default
+        _browse_setting_cache.update(mtime=mtime, value=value)
+    return _browse_setting_cache['value']
+
+
+def browse_login_required(empty=None):
+    """Gate a route that lists media behind a login when browsing requires one.
+
+    Direct links (a video, an image, a shared folder) never use this, so they keep
+    working for visitors who are not signed in. With `empty`, an anonymous visitor
+    gets that JSON value instead of a 401, for side panels such as suggestions
+    that should just come up blank on a direct-link page.
+    """
+    def wrap(f):
+        @wraps(f)
+        def decorated(*args, **kwargs):
+            if not current_user.is_authenticated and browse_requires_login():
+                if empty is not None:
+                    return jsonify(empty)
+                return Response(status=401, response='Sign in to browse this Fireshare.')
+            return f(*args, **kwargs)
+        return decorated
+    return wrap
 
 
 def admin_required(f):
