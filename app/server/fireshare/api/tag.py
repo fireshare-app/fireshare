@@ -7,11 +7,11 @@ from flask_login import login_required, current_user
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
-from .. import db, logger, util
+from .. import db, logger, remote_storage, util
 from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, CustomTag
 from .. import permissions as P
 from . import api
-from .decorators import require_perm
+from .decorators import require_perm, browse_login_required
 from .helpers import (
     cancel_pending_transcode_jobs,
     delete_video_files,
@@ -24,8 +24,11 @@ def _regenerate_boomerang_bg(video_id, extension, processed_directory):
     video_path = Path(processed_directory, "video_links", video_id + extension)
     derived_path = Path(processed_directory, "derived", video_id)
     out_path = derived_path / "boomerang-preview.mp4"
+    # Read from the S3 bucket when the original was moved there. Worked out here,
+    # in the request, since the thread below has no app context.
+    video_path = remote_storage.media_source(video_path, 'video', video_id, 'original')
     def run():
-        if not video_path.exists():
+        if isinstance(video_path, Path) and not video_path.exists():
             return
         if not derived_path.exists():
             derived_path.mkdir(parents=True)
@@ -34,6 +37,7 @@ def _regenerate_boomerang_bg(video_id, extension, processed_directory):
 
 
 @api.route('/api/tags', methods=["GET"])
+@browse_login_required()
 def get_tags():
     if viewer_sees_private():
         tags = CustomTag.query.order_by(CustomTag.name).all()
@@ -179,6 +183,7 @@ def delete_tag(tag_id):
 
 
 @api.route('/api/tags/<int:tag_id>/videos', methods=["GET"])
+@browse_login_required()
 def get_tag_videos(tag_id):
     tag = db.session.get(CustomTag, tag_id)
     if not tag:

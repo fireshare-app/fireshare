@@ -39,7 +39,7 @@ from pathlib import Path
 from flask import current_app, jsonify, request, Response
 from flask_login import current_user
 
-from .. import db, logger
+from .. import db, logger, remote_storage
 from .. import permissions as P
 from ..constants import SUPPORTED_FILE_TYPES
 from ..ip_whitelist import get_client_ip
@@ -400,7 +400,7 @@ def _supported_types_message():
     return f'Unsupported file type. Supported: {supported}.'
 
 
-def _prepare_upload(raw_filename, file_size):
+def _prepare_upload(raw_filename, file_size, check_quota=True):
     """Validate a token upload and work out where it belongs.
 
     Returns (plan, error_response). The plan carries everything both routes need
@@ -423,7 +423,7 @@ def _prepare_upload(raw_filename, file_size):
     if not media_type:
         return None, Response(status=400, response=_supported_types_message())
 
-    size_err = _check_upload_size(file_size)
+    size_err = _check_upload_size(file_size, check_quota=check_quota)
     if size_err:
         return None, size_err
 
@@ -558,7 +558,7 @@ def token_upload_chunked(token_user):
     if not check_sum:
         return Response(status=400, response='A checkSum grouping the chunks is required.')
 
-    plan, error = _prepare_upload(request.form.get('fileName'), file_size)
+    plan, error = _prepare_upload(request.form.get('fileName'), file_size, check_quota=chunk_part == 1)
     if error:
         return error
     upload_directory = plan['upload_directory']
@@ -830,7 +830,7 @@ def token_upload_exists(token_user):
     # A row whose own file is missing from disk does not count, exactly as in
     # _reject_duplicate: that upload is a restore, and the scan flips the row
     # back to available once it lands.
-    if existing and not (root / existing.path).is_file():
+    if existing and not (root / existing.path).is_file() and not remote_storage.has_original(kind, media_id):
         existing = None
 
     if not existing:
