@@ -762,7 +762,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
                   />
                   <Typography variant="caption" sx={{ color: 'text.secondary', mt: -1 }}>
                     Visitors who aren't signed in can still open a direct link to a video, image or shared folder,
-                    but the Videos, Images, Games, Tags, Folders and profile pages and the RSS feed ask them to sign in.
+                    but the Videos, Images, Games, Tags, Folders, Collections and profile pages and the RSS feed ask them to sign in.
                   </Typography>
                   <FormControlLabel
                     control={

@@ -43,7 +43,7 @@ from ..models import (
 from . import api
 from ..ip_whitelist import get_client_ip
 from .custom_games import AssetError, process_asset_upload
-from .decorators import demo_restrict, json_body, require_perm
+from .decorators import browse_login_required, demo_restrict, json_body, require_perm
 from .helpers import add_poster_cache_headers, viewer_sees_private
 from .video import _is_session_unlocked
 from .watch import watch_states
@@ -518,6 +518,7 @@ def _not_found():
 
 
 @api.route('/api/collections', methods=['GET'])
+@browse_login_required()
 def list_collections():
     """The collections the current visitor can find.
 
