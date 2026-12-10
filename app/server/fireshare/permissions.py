@@ -19,6 +19,7 @@ MANAGE_TAGS    = 'manage_tags'
 MANAGE_GAMES   = 'manage_games'
 TRANSCODE      = 'transcode'
 MANAGE_LIBRARY = 'manage_library'
+MANAGE_COLLECTIONS = 'manage_collections'
 
 GRANTABLE_PERMISSIONS = (
     VIEW_PRIVATE,
@@ -31,6 +32,7 @@ GRANTABLE_PERMISSIONS = (
     MANAGE_GAMES,
     TRANSCODE,
     MANAGE_LIBRARY,
+    MANAGE_COLLECTIONS,
 )
 
 # Everything an admin can do that cannot be handed out individually. Kept as
@@ -49,7 +51,7 @@ PRESETS = {
     'contributor': (VIEW_PRIVATE, UPLOAD, EDIT_OWN, DELETE_OWN, MANAGE_TAGS),
     'curator': (
         VIEW_PRIVATE, UPLOAD, EDIT_OWN, DELETE_OWN, EDIT_ANY, DELETE_ANY,
-        MANAGE_TAGS, MANAGE_GAMES, TRANSCODE, MANAGE_LIBRARY,
+        MANAGE_TAGS, MANAGE_GAMES, TRANSCODE, MANAGE_LIBRARY, MANAGE_COLLECTIONS,
     ),
 }
 
@@ -70,6 +72,7 @@ PERMISSION_LABELS = {
     MANAGE_GAMES:   'Manage games',
     TRANSCODE:      'Transcode',
     MANAGE_LIBRARY: 'Manage library',
+    MANAGE_COLLECTIONS: 'Manage collections',
 }
 
 

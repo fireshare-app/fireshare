@@ -8,7 +8,7 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
 from .. import db, logger, remote_storage, util
-from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, CustomTag
+from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, CustomTag, CollectionVideo, VideoWatch
 from .. import permissions as P
 from . import api
 from .decorators import require_perm, browse_login_required
@@ -163,6 +163,8 @@ def delete_tag(tag_id):
             cancel_pending_transcode_jobs(video.video_id)
             VideoTagLink.query.filter_by(video_id=video.video_id).delete()
             VideoGameLink.query.filter_by(video_id=video.video_id).delete()
+            CollectionVideo.query.filter_by(video_id=video.video_id).delete()
+            VideoWatch.query.filter_by(video_id=video.video_id).delete()
             VideoView.query.filter_by(video_id=video.video_id).delete()
             VideoInfo.query.filter_by(video_id=video.video_id).delete()
             Video.query.filter_by(video_id=video.video_id).delete()

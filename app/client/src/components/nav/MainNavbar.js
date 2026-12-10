@@ -30,6 +30,7 @@ import LocalOfferIcon from '@mui/icons-material/LocalOffer'
 import FolderOpenIcon from '@mui/icons-material/FolderOpen'
 import FolderCopyIcon from '@mui/icons-material/FolderCopy'
 import PhotoLibraryIcon from '@mui/icons-material/PhotoLibrary'
+import CollectionsBookmarkIcon from '@mui/icons-material/CollectionsBookmark'
 
 import { useMediaQuery, useTheme } from '@mui/material'
 import { useNavigate, useLocation } from 'react-router-dom'
@@ -75,6 +76,7 @@ const allPages = [
   { key: 'games', title: 'Games', icon: <SportsEsportsIcon />, href: '/games', private: false },
   { key: 'tags', title: 'Tags', icon: <LocalOfferIcon />, href: '/tags', private: false },
   { key: 'folders', title: 'Folders', icon: <FolderCopyIcon />, href: '/folders', private: false },
+  { key: 'collections', title: 'Collections', icon: <CollectionsBookmarkIcon />, href: '/collections', private: false },
   // Every /api/admin/files* endpoint checks current_user.admin, so gating this on
   // manage_library would advertise a page whose every request answers 403.
   { title: 'File Manager', icon: <FolderOpenIcon />, href: '/files', private: true, adminOnly: true },
@@ -169,6 +171,9 @@ function MainNavbar({
   searchable = false,
   searchPlaceholder = 'Search videos...',
   toolbar = true,
+  // A page with nothing for the desktop top bar (no search, no buttons) can drop
+  // it to give its content the height. Phones keep it for the menu button.
+  hideTopBar = false,
   mainPadding = 3,
   children,
 }) {
@@ -274,7 +279,7 @@ function MainNavbar({
     return [...allPages.slice(0, insertAt), entry, ...allPages.slice(insertAt)]
   }, [currentUser?.username])
 
-  const showTopBar = isMobile || !PAGES_WITHOUT_TOP_BAR.includes(page)
+  const showTopBar = isMobile || !(hideTopBar || PAGES_WITHOUT_TOP_BAR.includes(page))
 
   // The account/admin group at the bottom of the list. The divider goes above
   // whichever of these renders first: My Profile only exists for a signed-in
@@ -479,15 +484,6 @@ function MainNavbar({
           minHeight: 0,
           overflowY: 'auto',
           overflowX: 'hidden',
-          '&::-webkit-scrollbar': { width: 4 },
-          '&::-webkit-scrollbar-track': { background: 'transparent' },
-          '&::-webkit-scrollbar-thumb': {
-            background: 'rgba(194, 224, 255, 0.15)',
-            borderRadius: 2,
-          },
-          '&::-webkit-scrollbar-thumb:hover': {
-            background: 'rgba(194, 224, 255, 0.3)',
-          },
         }}
       >
         <List sx={{ pt: 1 }}>

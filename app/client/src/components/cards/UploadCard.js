@@ -22,7 +22,7 @@ import {
 import CloudUploadIcon from '@mui/icons-material/CloudUpload'
 import styled from '@emotion/styled'
 import { keyframes } from '@emotion/react'
-import { VideoService, GameService, TagService } from '../../services'
+import { VideoService, GameService, TagService, CollectionService } from '../../services'
 import { appendLastModified, getSetting, uploadErrorReason } from '../../common/utils'
 
 const FINISHED_STATUSES = new Set(['done', 'error', 'duplicate'])
@@ -181,20 +181,25 @@ const UploadCard = React.forwardRef(function UploadCard(
   const [previewPlayable, setPreviewPlayable] = React.useState(false)
   const [availableFolders, setAvailableFolders] = React.useState([])
   const [selectedFolder, setSelectedFolder] = React.useState('')
+  // Collections the uploader may add to; empty for anyone who can't manage them.
+  const [allCollections, setAllCollections] = React.useState([])
+  const [selectedCollection, setSelectedCollection] = React.useState(null)
   const previewUrlRef = React.useRef(null)
 
-  const intakeFiles = (files) => {
+  // options.collection: the uuid of a collection to preselect, when the upload
+  // was started from that collection's page.
+  const intakeFiles = (files, options = {}) => {
     const accepted = (files || []).filter((f) => checkUploadLimit(f, handleAlert))
     if (accepted.length === 0) return
-    openMetadataDialog(accepted)
+    openMetadataDialog(accepted, options)
   }
 
   React.useImperativeHandle(ref, () => ({
-    openFile(file) {
-      intakeFiles(file ? [file] : [])
+    openFile(file, options) {
+      intakeFiles(file ? [file] : [], options)
     },
-    openFiles(files) {
-      intakeFiles(files)
+    openFiles(files, options) {
+      intakeFiles(files, options)
     },
   }))
 
@@ -255,7 +260,7 @@ const UploadCard = React.forwardRef(function UploadCard(
     video.load()
   }
 
-  const openMetadataDialog = (files) => {
+  const openMetadataDialog = (files, { collection: presetCollection = null } = {}) => {
     setPendingFiles(files)
     setPendingTitles(files.map((f) => f.name.replace(/\.[^/.]+$/, '')))
     setSelectedGame(null)
@@ -296,6 +301,24 @@ const UploadCard = React.forwardRef(function UploadCard(
         setAvailableFolders([])
         setSelectedFolder('')
       })
+    // Only the signed-in upload routes take a collection.
+    setSelectedCollection(presetCollection ? { uuid: presetCollection } : null)
+    if (authenticated) {
+      CollectionService.getManageableCollections()
+        .then((res) => {
+          const collections = Array.isArray(res.data) ? res.data : []
+          setAllCollections(collections)
+          setSelectedCollection((picked) =>
+            picked ? collections.find((c) => c.uuid === picked.uuid) || null : null,
+          )
+        })
+        .catch(() => {
+          setAllCollections([])
+          setSelectedCollection(null)
+        })
+    } else {
+      setAllCollections([])
+    }
     setDialogOpen(true)
   }
 
@@ -329,6 +352,7 @@ const UploadCard = React.forwardRef(function UploadCard(
       tag_ids: resolvedTags.length ? resolvedTags.map((t) => t.id).join(',') : null,
       game_id: selectedGame ? selectedGame.id : null,
       folder: (uploadToGameFolder && selectedGame ? selectedGame.name : selectedFolder) || null,
+      collection: (authenticated && selectedCollection?.title && selectedCollection.uuid) || null,
     }
     const isBatch = pendingFiles.length > 1
     const items = pendingFiles.map((file, idx) => ({
@@ -351,6 +375,7 @@ const UploadCard = React.forwardRef(function UploadCard(
     setPendingFiles([])
     setSelectedGame(null)
     setSelectedTags([])
+    setSelectedCollection(null)
     setTagInput('')
     setGameOptions([])
     setGameInput('')
@@ -440,7 +465,7 @@ const UploadCard = React.forwardRef(function UploadCard(
   const runUpload = async (item) => {
     const { file, metadata } = item
     const chunkSize = 90 * 1024 * 1024 // 90MB chunk size
-    const { tag_ids, game_id, folder, title } = metadata
+    const { tag_ids, game_id, folder, title, collection } = metadata
 
     // Per-item throttled progress reporting
     let lastUpdate = 0
@@ -466,6 +491,7 @@ const UploadCard = React.forwardRef(function UploadCard(
       if (game_id) formData.append('game_id', game_id)
       if (folder) formData.append('folder', folder)
       if (title) formData.append('title', title)
+      if (collection) formData.append('collection', collection)
     }
 
     try {
@@ -529,6 +555,7 @@ const UploadCard = React.forwardRef(function UploadCard(
       const duplicate = err?.response?.status === 409 ? err.response.data : null
       if (duplicate?.video_id) {
         updateQueueItem(item.id, { status: 'duplicate', progress: 1, duplicate })
+        if (duplicate.added_to_collection && onUploadComplete) onUploadComplete()
         return
       }
       updateQueueItem(item.id, { status: 'error' })
@@ -571,6 +598,9 @@ const UploadCard = React.forwardRef(function UploadCard(
           message: (
             <>
               {summarizeBatch(succeeded, duplicates, failed, uploadQueue.length)}
+              {duplicates.some((i) => i.duplicate?.added_to_collection) && (
+                <> The existing copy was added to the collection.</>
+              )}
               {duplicates.length > 0 && <> {renderDuplicateLinks(duplicates)}</>}
             </>
           ),
@@ -587,6 +617,38 @@ const UploadCard = React.forwardRef(function UploadCard(
     }
     // eslint-disable-next-line
   }, [uploadQueue])
+
+  const collectionField = authenticated && allCollections.length > 0 && (
+    <Box>
+      <Typography sx={labelSx}>Collection</Typography>
+      <Autocomplete
+        options={allCollections}
+        value={selectedCollection?.title ? selectedCollection : null}
+        onChange={(_, value) => setSelectedCollection(value)}
+        getOptionLabel={(o) => o.title || ''}
+        isOptionEqualToValue={(o, v) => o.uuid === v.uuid}
+        renderOption={(props, option) => (
+          <li {...props} key={option.uuid}>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography noWrap sx={{ fontSize: 14 }}>
+                {option.title}
+              </Typography>
+              <Typography sx={{ fontSize: 12, color: '#FFFFFF80' }}>
+                {option.video_count ?? 0} video{option.video_count === 1 ? '' : 's'}
+              </Typography>
+            </Box>
+          </li>
+        )}
+        renderInput={(params) => <TextField {...params} size="small" placeholder="None" sx={inputSx} />}
+      />
+      {selectedCollection?.title && selectedCollection.access !== 'public' && (
+        <Typography sx={{ ...helperTextSx, mt: 0.5 }}>
+          This collection isn’t public, so {pendingFiles.length > 1 ? 'these uploads' : 'the upload'} will be
+          private too.
+        </Typography>
+      )}
+    </Box>
+  )
 
   const isBatchPending = pendingFiles.length > 1
   const filenameStem = pendingFiles[0] ? pendingFiles[0].name.replace(/\.[^/.]+$/, '') : ''
@@ -712,15 +774,6 @@ const UploadCard = React.forwardRef(function UploadCard(
           display: 'flex',
           flexDirection: 'column',
           gap: 0.75,
-          '&::-webkit-scrollbar': { width: 4 },
-          '&::-webkit-scrollbar-track': { background: 'transparent' },
-          '&::-webkit-scrollbar-thumb': {
-            background: 'rgba(194, 224, 255, 0.15)',
-            borderRadius: 2,
-          },
-          '&::-webkit-scrollbar-thumb:hover': {
-            background: 'rgba(194, 224, 255, 0.3)',
-          },
         }}
       >
         {pendingFiles.map((f, idx) => (
@@ -1047,6 +1100,7 @@ const UploadCard = React.forwardRef(function UploadCard(
                   )}
                 />
               </Box>
+              {collectionField}
             </Box>
           </Box>
         </DialogContent>
@@ -1204,15 +1258,6 @@ const UploadCard = React.forwardRef(function UploadCard(
                                 maxHeight: 132,
                                 overflowY: 'auto',
                                 pr: 0.5,
-                                '&::-webkit-scrollbar': { width: 4 },
-                                '&::-webkit-scrollbar-track': { background: 'transparent' },
-                                '&::-webkit-scrollbar-thumb': {
-                                  background: 'rgba(194, 224, 255, 0.15)',
-                                  borderRadius: 2,
-                                },
-                                '&::-webkit-scrollbar-thumb:hover': {
-                                  background: 'rgba(194, 224, 255, 0.3)',
-                                },
                               }}
                             >
                               {uploadQueue.map((item) => (
@@ -1557,6 +1602,7 @@ const UploadCard = React.forwardRef(function UploadCard(
                   )}
                 />
               </Box>
+              {collectionField}
             </Box>
           </Box>
         </DialogContent>

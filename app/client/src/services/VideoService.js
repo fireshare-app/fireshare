@@ -179,6 +179,10 @@ const service = {
   unlockVideo(videoId, password) {
     return Api().post(`/api/video/${videoId}/unlock`, { password })
   },
+  // How far the signed-in account has got: {position, duration, ended?} or {watched}.
+  recordWatch(videoId, body) {
+    return Api().post(`/api/video/${videoId}/watch`, body)
+  },
   setPassword(videoId, password) {
     return Api().put(`/api/video/details/${videoId}`, { password })
   },

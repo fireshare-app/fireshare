@@ -1,5 +1,6 @@
 import React, { useRef } from 'react'
-import { saveProgress, getResumeTime } from '../common/videoProgress'
+import { saveProgress, getResumeTime, markFinished } from '../common/videoProgress'
+import { useWatchReporter } from '../common/watchSync'
 import { useLocation, useParams } from 'react-router-dom'
 import { Button, CircularProgress, Divider, IconButton, TextField, Tooltip, Typography, Box } from '@mui/material'
 import { Helmet } from 'react-helmet'
@@ -65,6 +66,9 @@ const Watch = ({ authenticated }) => {
 
   const videoPlayerRef = useRef(null)
   const lastSavedRef = useRef(0)
+  // Signed-in accounts also keep their place on the server, so collections show
+  // what they have watched on any device.
+  const watchReporter = useWatchReporter(id, details?.info?.duration, Boolean(authenticated && unlocked))
   const [alert, setAlert] = React.useState({ open: false })
 
   React.useEffect(() => {
@@ -209,6 +213,7 @@ const Watch = ({ authenticated }) => {
       lastSavedRef.current = now
       saveProgress(id, e.playedSeconds, details?.info?.duration)
     }
+    watchReporter.onTime(e.playedSeconds)
   }
 
   const getPosterUrl = () => {
@@ -290,6 +295,12 @@ const Watch = ({ authenticated }) => {
                 onTimeUpdate={handleTimeUpdate}
                 onReady={(player) => {
                   videoPlayerRef.current = player
+                  const el = player.el?.()
+                  el?.addEventListener('pause', () => watchReporter.onPause())
+                  el?.addEventListener('ended', () => {
+                    markFinished(id, el.duration || details?.info?.duration)
+                    watchReporter.onEnded(el.duration || details?.info?.duration)
+                  })
                 }}
                 startTime={time ? parseFloat(time) : getResumeTime(id, details?.info?.duration)}
                 style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' }}

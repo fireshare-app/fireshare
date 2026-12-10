@@ -20,7 +20,7 @@ from sqlalchemy import func
 from sqlalchemy.sql import text
 
 from .. import db, logger, util, remote_storage
-from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, FolderRule, MediaFolder
+from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, FolderRule, MediaFolder, CollectionVideo, VideoWatch
 from .. import permissions as P
 from . import api
 from .helpers import (
@@ -606,6 +606,8 @@ def delete_video(id):
         VideoInfo.query.filter_by(video_id=id).delete()
         VideoGameLink.query.filter_by(video_id=id).delete()
         VideoTagLink.query.filter_by(video_id=id).delete()
+        CollectionVideo.query.filter_by(video_id=id).delete()
+        VideoWatch.query.filter_by(video_id=id).delete()
         VideoView.query.filter_by(video_id=id).delete()
         Video.query.filter_by(video_id=id).delete()
         db.session.commit()

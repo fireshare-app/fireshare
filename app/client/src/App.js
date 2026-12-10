@@ -16,6 +16,8 @@ import Folders from './views/Folders'
 import FolderView from './views/FolderView'
 import Tags from './views/Tags'
 import TagVideos from './views/TagVideos'
+import Collections from './views/Collections'
+import CollectionView from './views/CollectionView'
 import FileManager from './views/FileManager'
 import Profile from './views/Profile'
 import SetupPassword from './views/SetupPassword'
@@ -162,6 +164,26 @@ export default function App() {
                 <AuthWrapper browse>
                   <MainNavbar page="/tags" collapsed={!drawerOpen} styleToggle searchable mainPadding={0}>
                     <TagVideos />
+                  </MainNavbar>
+                </AuthWrapper>
+              }
+            />
+            <Route
+              path="/collections"
+              element={
+                <AuthWrapper>
+                  <MainNavbar page="/collections" collapsed={!drawerOpen} searchable searchPlaceholder="Search collections...">
+                    <Collections />
+                  </MainNavbar>
+                </AuthWrapper>
+              }
+            />
+            <Route
+              path="/collections/:uuid"
+              element={
+                <AuthWrapper>
+                  <MainNavbar page="/collections" collapsed={!drawerOpen} mainPadding={0} hideTopBar>
+                    <CollectionView />
                   </MainNavbar>
                 </AuthWrapper>
               }
