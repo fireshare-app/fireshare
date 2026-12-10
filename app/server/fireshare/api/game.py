@@ -12,7 +12,7 @@ from ..models import Video, VideoInfo, VideoView, GameMetadata, VideoGameLink, I
 from ..steamgrid import SteamGridDBClient
 from .. import permissions as P
 from . import api
-from .decorators import require_perm
+from .decorators import require_perm, browse_login_required
 from .custom_games import search_custom_games, find_custom_game, is_custom_game_id
 from .helpers import (
     cancel_pending_transcode_jobs,
@@ -193,6 +193,7 @@ def update_game_asset(steamgriddb_id):
 
 
 @api.route('/api/games', methods=["GET"])
+@browse_login_required()
 def get_games():
     from sqlalchemy import or_, exists
 
@@ -490,6 +491,7 @@ def get_game_asset(steamgriddb_id, filename):
 
 
 @api.route('/api/games/<int:steamgriddb_id>/videos', methods=["GET"])
+@browse_login_required()
 def get_game_videos(steamgriddb_id):
 
     game = GameMetadata.query.filter_by(steamgriddb_id=steamgriddb_id).first()
@@ -516,6 +518,7 @@ def get_game_videos(steamgriddb_id):
 
 
 @api.route('/api/games/<int:steamgriddb_id>/images', methods=["GET"])
+@browse_login_required()
 def get_game_images(steamgriddb_id):
     game = GameMetadata.query.filter_by(steamgriddb_id=steamgriddb_id).first()
     if not game:

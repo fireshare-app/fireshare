@@ -14,7 +14,7 @@ from flask_login import login_required, current_user
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.sql import text
 
-from .. import db, logger, util
+from .. import db, logger, remote_storage, storage_usage, util
 from ..models import Image, ImageInfo, ImageView, ImageGameLink, ImageTagLink, GameMetadata, MediaFolder
 from .. import permissions as P
 from . import api
@@ -28,7 +28,7 @@ from .helpers import (
     secure_filename,
     viewer_sees_private,
 )
-from .decorators import demo_restrict, require_perm
+from .decorators import demo_restrict, require_perm, browse_login_required
 
 
 SUPPORTED_IMAGE_TYPES = {'jpg', 'jpeg', 'png', 'webp', 'gif'}
@@ -96,6 +96,10 @@ def upload_image():
     files = request.files.getlist('file')
     if not files:
         return Response(status=400)
+    room_err = storage_usage.check_room(request.content_length or 0)
+    if room_err:
+        return room_err
+    storage_usage.note_added(request.content_length or 0)
 
     tag_ids_raw = request.form.get('tag_ids', '')
     tag_ids = [int(t) for t in tag_ids_raw.split(',') if t.strip().isdigit()] or None
@@ -160,6 +164,10 @@ def upload_image_public():
     files = request.files.getlist('file')
     if not files:
         return Response(status=400)
+    room_err = storage_usage.check_room(request.content_length or 0)
+    if room_err:
+        return room_err
+    storage_usage.note_added(request.content_length or 0)
 
     tag_ids_raw = request.form.get('tag_ids', '')
     tag_ids = [int(t) for t in tag_ids_raw.split(',') if t.strip().isdigit()] or None
@@ -291,6 +299,7 @@ def get_images():
 
 
 @api.route('/api/images/public')
+@browse_login_required()
 def get_public_images():
     sort = request.args.get('sort', 'updated_at desc')
     allowed_sorts = ['updated_at desc', 'updated_at asc', 'image_info.title desc', 'image_info.title asc']
@@ -470,7 +479,7 @@ def serve_image():
     orig_path = paths['processed'] / 'image_links' / f"{image_id}{img.extension}"
     if orig_path.exists():
         return send_file(str(orig_path))
-    return Response(status=404)
+    return remote_storage.image_original_redirect(img) or Response(status=404)
 
 
 @api.route('/api/image/original')
@@ -491,7 +500,9 @@ def serve_image_original():
         title = secure_filename((img.info.title or '').strip()) if img.info else ''
         filename = f"{title or image_id}{img.extension}"
         return send_file(str(orig_path), as_attachment=True, download_name=filename)
-    return Response(status=404)
+    title = secure_filename((img.info.title or '').strip()) if img.info else ''
+    moved = remote_storage.image_original_redirect(img, download_name=f"{title or image_id}{img.extension}")
+    return moved or Response(status=404)
 
 
 @api.route('/api/image/thumbnail')
@@ -515,7 +526,7 @@ def serve_image_thumbnail():
     orig_path = paths['processed'] / 'image_links' / f"{image_id}{img.extension}"
     if orig_path.exists():
         return send_file(str(orig_path))
-    return Response(status=404)
+    return remote_storage.image_original_redirect(img) or Response(status=404)
 
 
 # ---------------------------------------------------------------------------

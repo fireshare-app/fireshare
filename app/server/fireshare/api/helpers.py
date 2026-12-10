@@ -124,7 +124,8 @@ def move_image_file(img, image_root, target_folder_path, target_folder, processe
     if new_file_path.exists():
         raise MoveRefused(f"A file named '{filename}' already exists in '{target_folder}'.", status=409)
 
-    shutil.move(str(old_file_path), str(new_file_path))
+    from .. import remote_storage
+    remote_storage.move_original(old_file_path, new_file_path, 'image', img.image_id)
 
     link_path = Path(processed_path) / 'image_links' / f"{img.image_id}{img.extension}"
     if link_path.exists() or link_path.is_symlink():

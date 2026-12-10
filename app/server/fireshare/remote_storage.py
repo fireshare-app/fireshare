@@ -1,0 +1,632 @@
+"""Optional S3 tier for the large media files.
+
+With S3_BUCKET set, Fireshare still takes in, probes and transcodes everything on
+local disk as before. Once a video or an image has been processed and left alone
+for S3_OFFLOAD_DELAY_MINUTES, its big files (the original, plus a video's crop
+and transcodes) are copied to the bucket and the local copies removed. Posters,
+thumbnails and the rest of the small derived files stay local.
+
+Each copied file is a RemoteObject row. nginx serves the local file when there
+is one and otherwise asks Flask, which checks access and redirects the browser
+to a short-lived presigned URL, so playback and downloads come straight from the
+bucket.
+
+Keys are built from the media id, never from the file's folder or name, so
+moving or renaming a file in Fireshare never has to touch the bucket.
+"""
+import fcntl
+import mimetypes
+import os
+import secrets
+import shutil
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import quote
+
+from flask import current_app, redirect
+
+from . import db, logger
+
+_client_lock = threading.Lock()
+_clients = {}
+
+
+def enabled(app=None):
+    try:
+        app = app or current_app._get_current_object()
+    except RuntimeError:  # no app context: nothing here can reach the database either
+        return False
+    return bool(app.config.get('S3_BUCKET'))
+
+
+def _client(for_browser=False, app=None):
+    """A boto3 client. The browser one signs URLs for S3_PUBLIC_ENDPOINT_URL when
+    that is set, for setups where Fireshare reaches the bucket at an internal
+    address the viewer cannot."""
+    app = app or current_app
+    which = 'browser' if for_browser and app.config.get('S3_PUBLIC_ENDPOINT_URL') else 'server'
+    with _client_lock:
+        if which not in _clients:
+            import boto3
+            from botocore.config import Config
+            endpoint = app.config.get('S3_PUBLIC_ENDPOINT_URL') if which == 'browser' else app.config.get('S3_ENDPOINT_URL')
+            _clients[which] = boto3.client(
+                's3',
+                endpoint_url=endpoint or None,
+                region_name=app.config.get('S3_REGION') or None,
+                aws_access_key_id=app.config.get('S3_ACCESS_KEY_ID') or None,
+                aws_secret_access_key=app.config.get('S3_SECRET_ACCESS_KEY') or None,
+                config=Config(
+                    signature_version='s3v4',
+                    s3={'addressing_style': app.config.get('S3_ADDRESSING_STYLE') or 'auto'},
+                    retries={'max_attempts': 5, 'mode': 'standard'},
+                ),
+            )
+        return _clients[which]
+
+
+def key_for(media_type, media_id, name, app=None):
+    """The object key for one file of one video or image.
+
+    `name` is "original<ext>" for the original, or the file's name inside
+    derived/<id>/ for a derived file, e.g. "<id>-720p.mp4".
+    """
+    app = app or current_app
+    prefix = (app.config.get('S3_PREFIX') or '').strip('/')
+    base = f"{media_type}s/{media_id}/{name}"
+    return f"{prefix}/{base}" if prefix else base
+
+
+def upload(local_path, key, app=None):
+    """Copy one local file to the bucket. Multipart for big files, retried."""
+    from boto3.s3.transfer import TransferConfig
+    content_type = mimetypes.guess_type(str(local_path))[0] or 'application/octet-stream'
+    _client(app=app).upload_file(
+        str(local_path),
+        (app or current_app).config['S3_BUCKET'],
+        key,
+        ExtraArgs={'ContentType': content_type},
+        Config=TransferConfig(multipart_threshold=64 * 1024 * 1024, multipart_chunksize=64 * 1024 * 1024),
+    )
+
+
+def presigned_url(key, download_name=None, app=None):
+    """A URL the browser can fetch the object from for S3_URL_TTL seconds.
+
+    With `download_name` the bucket answers with Content-Disposition: attachment,
+    so the browser saves the file under that name instead of playing it.
+    """
+    app = app or current_app
+    params = {'Bucket': app.config['S3_BUCKET'], 'Key': key}
+    if download_name:
+        params['ResponseContentDisposition'] = _attachment(download_name)
+    return _client(for_browser=True, app=app).generate_presigned_url(
+        'get_object', Params=params, ExpiresIn=int(app.config.get('S3_URL_TTL') or 21600))
+
+
+def _attachment(name):
+    """A Content-Disposition for saving under `name`: a plain ASCII name for old
+    browsers and the exact one, UTF-8 encoded, for the rest (RFC 6266)."""
+    name = ''.join(c for c in name if c.isprintable()).strip() or 'download'
+    ascii_name = name.encode('ascii', 'replace').decode('ascii').replace('?', '_')
+    ascii_name = ascii_name.replace('"', '').replace('\\', '')
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name, safe='')}"
+
+
+def presigned_input_url(key, app=None):
+    """A URL for ffmpeg on this server to read the object from, for re-cropping
+    or re-transcoding a video whose original is in the bucket."""
+    app = app or current_app
+    return _client(app=app).generate_presigned_url(
+        'get_object', Params={'Bucket': app.config['S3_BUCKET'], 'Key': key}, ExpiresIn=6 * 3600)
+
+
+def delete_keys(keys, app=None):
+    """Delete objects, 1000 to a request. Returns the keys that could not be
+    deleted, after logging why, so the caller can keep track of them and try
+    again later rather than lose them in the bucket."""
+    app = app or current_app
+    keys = [k for k in keys if k]
+    failed = set()
+    for i in range(0, len(keys), 1000):
+        batch = keys[i:i + 1000]
+        try:
+            resp = _client(app=app).delete_objects(
+                Bucket=app.config['S3_BUCKET'],
+                Delete={'Objects': [{'Key': k} for k in batch], 'Quiet': True})
+            for err in resp.get('Errors', []):
+                failed.add(err.get('Key'))
+                logger.warning(f"S3: could not delete {err.get('Key')}: {err.get('Code')} {err.get('Message')}")
+        except Exception as e:
+            failed.update(batch)
+            logger.warning(f"S3: could not delete {len(batch)} object(s): {e}")
+    return failed
+
+
+def check_bucket(app):
+    """Before each offload: say clearly in the log when the bucket can't be
+    reached, rather than failing on every file."""
+    try:
+        _client(app=app).head_bucket(Bucket=app.config['S3_BUCKET'])
+        logger.info(f"S3 storage: using bucket {app.config['S3_BUCKET']}"
+                    + (f" under {app.config['S3_PREFIX']}/" if app.config.get('S3_PREFIX') else ''))
+        return True
+    except Exception as e:
+        logger.error(f"S3 storage: cannot reach bucket {app.config['S3_BUCKET']}: {e}. "
+                     "Media stays on local disk until it can.")
+        return False
+
+
+def download(key, local_path, mtime=None, app=None):
+    """Fetch one object back to local_path, through a temporary name so nothing
+    ever sees a half-written file there. The temporary name is hidden and has an
+    extension the scanner ignores."""
+    local_path = Path(local_path)
+    local_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = local_path.with_name(f".{local_path.name}.{secrets.token_hex(4)}.download")
+    try:
+        _client(app=app).download_file((app or current_app).config['S3_BUCKET'], key, str(tmp))
+        if mtime:
+            os.utime(tmp, (mtime, mtime))
+        os.replace(tmp, local_path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
+# ---------------------------------------------------------------------------
+# Which files are in the bucket
+# ---------------------------------------------------------------------------
+
+# A video's derived files that go to the bucket, by the suffix in "<id>-<suffix>.mp4",
+# with the VideoInfo flag that says the file is current. Posters, previews and the
+# rest stay local: they are small, and the cards and embeds load them constantly.
+VIDEO_DERIVED = (('cropped', 'has_crop'), ('sdr', 'has_sdr'), ('480p', 'has_480p'),
+                 ('720p', 'has_720p'), ('1080p', 'has_1080p'))
+_FLAG_BY_NAME_SUFFIX = {f"-{suffix}.mp4": flag for suffix, flag in VIDEO_DERIVED}
+
+
+def derived_flag(name):
+    """The VideoInfo flag for a derived file name like "<id>-720p.mp4", or None."""
+    for ending, flag in _FLAG_BY_NAME_SUFFIX.items():
+        if name.endswith(ending):
+            return flag
+    return None
+
+
+def rows_for(media_type, media_id):
+    """{name: RemoteObject} for one video or image."""
+    from .models import RemoteObject
+    if not enabled():
+        return {}
+    return {r.name: r for r in RemoteObject.query.filter_by(media_type=media_type, media_id=media_id)}
+
+
+def has_original(media_type, media_id):
+    """Whether the original of this video or image is in the bucket."""
+    from .models import RemoteObject
+    if not enabled():
+        return False
+    return db.session.query(RemoteObject.id).filter_by(
+        media_type=media_type, media_id=media_id, name='original').first() is not None
+
+
+def remote_original_ids(media_type):
+    """The ids of every video (or image) whose original is in the bucket."""
+    from .models import RemoteObject
+    if not enabled():
+        return set()
+    return {mid for (mid,) in db.session.query(RemoteObject.media_id)
+            .filter_by(media_type=media_type, name='original')}
+
+
+def remote_names_by_id(media_type):
+    """{media_id: set of names} for everything of one type in the bucket."""
+    from .models import RemoteObject
+    index = {}
+    if not enabled():
+        return index
+    for mid, name in db.session.query(RemoteObject.media_id, RemoteObject.name).filter_by(media_type=media_type):
+        index.setdefault(mid, set()).add(name)
+    return index
+
+
+def _video_local_path(video, name):
+    paths = current_app.config['PATHS']
+    if name == 'original':
+        return paths['video'] / video.path
+    return paths['processed'] / 'derived' / video.video_id / name
+
+
+# ---------------------------------------------------------------------------
+# Serving
+# ---------------------------------------------------------------------------
+
+def _redirect_to(key, download_name=None):
+    resp = redirect(presigned_url(key, download_name=download_name), code=302)
+    # The URL it points at expires, so the redirect itself must not be kept.
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp
+
+
+def _video_chain(video, quality, fallback):
+    """The files, best first, that can stand for `quality` of a video. The same
+    order helpers.get_video_path and nginx follow: the transcode or SDR copy, then
+    the crop, then the original. quality None is the uncut original."""
+    vid = video.video_id
+    vi = video.info
+    names = []
+    if quality in ('sdr', '480p', '720p', '1080p'):
+        if vi and getattr(vi, 'has_sdr' if quality == 'sdr' else f'has_{quality}', False):
+            names.append(f"{vid}-{quality}.mp4")
+        if not fallback:
+            return names
+    if quality is not None:
+        if vi and vi.has_crop:
+            names.append(f"{vid}-cropped.mp4")
+        if not fallback and quality == 'cropped':
+            return names
+    names.append('original')
+    return names
+
+
+def video_redirect(video, quality, fallback=True, download_name=None):
+    """A redirect to the bucket for this quality of a video, or None.
+
+    Walks the fallback chain and stops at the first file that is either on local
+    disk (None: the caller serves it as before) or in the bucket (the redirect).
+    """
+    if not enabled() or video is None:
+        return None
+    rows = rows_for('video', video.video_id)
+    if not rows:
+        return None
+    for name in _video_chain(video, quality, fallback):
+        if _video_local_path(video, name).exists():
+            return None
+        if name in rows:
+            return _redirect_to(rows[name].key, download_name=download_name)
+    return None
+
+
+def image_original_redirect(img, download_name=None):
+    """A redirect to an image's original in the bucket, or None when it is local
+    or not in the bucket."""
+    if not enabled() or img is None:
+        return None
+    image_root = current_app.config['PATHS'].get('images')
+    if image_root and (image_root / img.path).exists():
+        return None
+    rows = rows_for('image', img.image_id)
+    if 'original' in rows:
+        return _redirect_to(rows['original'].key, download_name=download_name)
+    return None
+
+
+def media_source(local_path, media_type, media_id, name):
+    """What ffmpeg should read for one file: the local path when the file is
+    there, else a URL to its copy in the bucket. For jobs that only read part of
+    a file (a poster frame, a preview, the editor's audio); jobs that rewrite a
+    video's files bring them back to local disk first with ensure_local_video."""
+    if Path(local_path).exists() or not enabled():
+        return local_path
+    row = rows_for(media_type, media_id).get(name)
+    return presigned_input_url(row.key) if row else local_path
+
+
+def remote_playback_source(video_info):
+    """playback_source for a video whose files are in the bucket: a URL to the
+    SDR copy, else the crop, else the original. None when none of them is."""
+    if not enabled():
+        return None
+    rows = rows_for('video', video_info.video_id)
+    vid = video_info.video_id
+    for name, wanted in ((f"{vid}-sdr.mp4", video_info.has_sdr), (f"{vid}-cropped.mp4", video_info.has_crop),
+                         ('original', True)):
+        if wanted and name in rows:
+            return presigned_input_url(rows[name].key)
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Bringing files back, and moving them
+# ---------------------------------------------------------------------------
+
+def _marker(video_id):
+    return current_app.config['PATHS']['processed'] / 'derived' / video_id / '.local-copy'
+
+
+def ensure_local_video(video):
+    """Download a video's sources back to local disk: the original, and the crop
+    and SDR copy when it has them. For jobs that make new derived files (the crop
+    editor, a transcode run), which read the whole source, sometimes more than once.
+
+    The copies keep their bucket objects, so the next offload only has to delete
+    them again. A marker in the derived folder holds that off for
+    S3_OFFLOAD_DELAY_MINUTES. Returns False when a download failed.
+    """
+    if not enabled() or video is None:
+        return True
+    rows = rows_for('video', video.video_id)
+    if not rows:
+        return True
+    vi = video.info
+    wanted = ['original']
+    if vi and vi.has_crop:
+        wanted.append(f"{video.video_id}-cropped.mp4")
+    if vi and vi.has_sdr:
+        wanted.append(f"{video.video_id}-sdr.mp4")
+    marker = _marker(video.video_id)
+    ok = True
+    for name in wanted:
+        local = _video_local_path(video, name)
+        if local.exists() or name not in rows:
+            continue
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.touch()
+        logger.info(f"S3: fetching {name} of video {video.video_id} back to local disk")
+        try:
+            download(rows[name].key, local, mtime=rows[name].mtime)
+        except Exception as e:
+            logger.error(f"S3: could not fetch {name} of video {video.video_id}: {e}")
+            ok = False
+    if marker.parent.exists():
+        marker.touch()
+    return ok
+
+
+def move_original(old_path, new_path, media_type, media_id):
+    """Move a video's or image's original to its new folder.
+
+    When the file is in the bucket rather than on local disk there is nothing to
+    move: the bucket key never depends on the folder, so only the caller's
+    change to the row's path is needed.
+    """
+    try:
+        shutil.move(str(old_path), str(new_path))
+    except FileNotFoundError:
+        if not has_original(media_type, media_id):
+            raise
+
+
+# ---------------------------------------------------------------------------
+# The offload job
+# ---------------------------------------------------------------------------
+
+def _newest_mtime(paths_):
+    newest = 0.0
+    for p in paths_:
+        try:
+            newest = max(newest, p.stat().st_mtime)
+        except OSError:
+            pass
+    return newest
+
+
+def _dir_files(folder):
+    try:
+        return [p for p in Path(folder).iterdir() if p.is_file()]
+    except OSError:
+        return []
+
+
+def _same_as_row(stat, row):
+    return row is not None and row.size == stat.st_size and row.mtime is not None and abs(row.mtime - stat.st_mtime) < 1
+
+
+def _store(media_type, media_id, name, key, path, stat, rows):
+    """Upload one file (unless the bucket already has this exact copy) and record it."""
+    from .models import RemoteObject
+    row = rows.get(name)
+    if _same_as_row(stat, row):
+        return row
+    upload(path, key)
+    if row is None:
+        row = RemoteObject(media_type=media_type, media_id=media_id, name=name)
+        db.session.add(row)
+        rows[name] = row
+    row.key, row.size, row.mtime, row.uploaded_at = key, stat.st_size, stat.st_mtime, datetime.utcnow()
+    db.session.commit()
+    return row
+
+
+def _drop_local(path, row):
+    """Delete the local copy, unless it changed while it was being uploaded."""
+    try:
+        if _same_as_row(path.stat(), row):
+            path.unlink()
+            return row.size
+    except FileNotFoundError:
+        pass
+    return 0
+
+
+def forget_stale():
+    """Delete bucket copies nothing uses any more: those of deleted videos and
+    images, and a video's crop, SDR copy or transcodes once its flags say the file
+    was removed or is being remade. Every delete path in Fireshare is covered by
+    this one sweep, so none of them has to know about the bucket."""
+    from .models import RemoteObject, Video, VideoInfo, Image
+    video_flags = {vi.video_id: vi for vi in VideoInfo.query.all()}
+    video_ids = {vid for (vid,) in db.session.query(Video.video_id)}
+    image_ids = {iid for (iid,) in db.session.query(Image.image_id)}
+    stale = []
+    for row in RemoteObject.query.all():
+        if row.media_type == 'video':
+            if row.media_id not in video_ids:
+                stale.append(row)
+            elif row.name != 'original':
+                flag = derived_flag(row.name)
+                vi = video_flags.get(row.media_id)
+                if flag is None or vi is None or not getattr(vi, flag, False):
+                    stale.append(row)
+        elif row.media_type == 'image':
+            if row.media_id not in image_ids:
+                stale.append(row)
+        else:
+            stale.append(row)
+    if not stale:
+        return 0
+    failed = delete_keys([r.key for r in stale])
+    removed = [r for r in stale if r.key not in failed]
+    for r in removed:
+        db.session.delete(r)
+    db.session.commit()
+    if removed:
+        logger.info(f"S3: removed {len(removed)} object(s) no longer in use")
+    return len(removed)
+
+
+def _offload_video(video, delay, now):
+    """Copy one processed video's large files to the bucket and remove the local
+    copies. Returns the bytes freed, or None when the video was skipped."""
+    from . import util
+    paths = current_app.config['PATHS']
+    vid = video.video_id
+    vi = video.info
+    derived = paths['processed'] / 'derived' / vid
+    # Processed: probed, and the poster made. Anything else still to come (a
+    # transcode, a crop) brings the files back when it runs.
+    if not vi or vi.info is None or not (derived / 'poster.jpg').exists():
+        return None
+    candidates = []
+    original = paths['video'] / video.path
+    if original.is_file():
+        candidates.append(('original', f"original{video.extension.lower()}", original))
+    for suffix, flag in VIDEO_DERIVED:
+        p = derived / f"{vid}-{suffix}.mp4"
+        if getattr(vi, flag, False) and p.is_file():
+            candidates.append((p.name, p.name, p))
+    if not candidates:
+        return None
+    derived_files = _dir_files(derived)
+    # Something is still being written (ffmpeg's temporary files), or the video
+    # was worked on too recently.
+    if any('.tmp' in p.name or p.name.endswith('.download') for p in derived_files):
+        return None
+    if now - _newest_mtime([c[2] for c in candidates] + derived_files) < delay:
+        return None
+    with util.video_lock(vid, wait=False) as held:
+        if not held:
+            return None
+        rows = rows_for('video', vid)
+        # Never leave a video with its derived files in the bucket and no original
+        # anywhere.
+        if not original.is_file() and 'original' not in rows:
+            return None
+        stored = []
+        for name, key_name, path in candidates:
+            try:
+                stat = path.stat()
+            except FileNotFoundError:  # deleted or moved since it was listed
+                continue
+            row = _store('video', vid, name, key_for('video', vid, key_name), path, stat, rows)
+            stored.append((path, row))
+        freed = sum(_drop_local(path, row) for path, row in stored)
+        marker = derived / '.local-copy'
+        if marker.exists():
+            marker.unlink()
+    logger.info(f"S3: moved video {vid} to the bucket ({len(stored)} file(s), {freed:,} bytes freed)")
+    return freed
+
+
+def _offload_image(img, delay, now):
+    paths = current_app.config['PATHS']
+    if not paths.get('images'):
+        return None
+    iid = img.image_id
+    info = img.info
+    derived = paths['processed'] / 'derived' / iid
+    # The page and the cards show the WebP and the thumbnail, which stay local, so
+    # only an image that has both leaves its original to the bucket.
+    if not info or not (derived / 'image.webp').exists() or not (derived / 'thumbnail.webp').exists():
+        return None
+    original = paths['images'] / img.path
+    if not original.is_file():
+        return None
+    if now - _newest_mtime([original] + _dir_files(derived)) < delay:
+        return None
+    rows = rows_for('image', iid)
+    try:
+        stat = original.stat()
+    except FileNotFoundError:
+        return None
+    row = _store('image', iid, 'original', key_for('image', iid, f"original{img.extension.lower()}"), original, stat, rows)
+    freed = _drop_local(original, row)
+    logger.info(f"S3: moved image {iid} to the bucket ({freed:,} bytes freed)")
+    return freed
+
+
+def offload_pass():
+    """One run of `fireshare offload`, which the scheduler starts every few minutes.
+
+    Skips videos while a scan or a transcode run is going, since both work through
+    every video and expect the files they listed to stay put.
+    """
+    from . import util
+    from .models import Video, Image, TranscodeJob
+    if not enabled():
+        return
+    app = current_app._get_current_object()
+    paths = app.config['PATHS']
+    lock_path = paths['data'] / 'fireshare_offload.lock'
+    with open(lock_path, 'a') as lock_file:
+        try:
+            fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            logger.info("S3: an offload is already running")
+            return
+        if not check_bucket(app):
+            return
+        forget_stale()
+
+        delay = app.config.get('S3_OFFLOAD_DELAY_MINUTES', 10) * 60
+        now = time.time()
+        moved = freed = failures = 0
+
+        busy = {vid for (vid,) in db.session.query(TranscodeJob.video_id)
+                .filter(TranscodeJob.status.in_(('pending', 'running')))}
+        if util.lock_exists(paths['data']) or util.lock_exists(paths['data'], 'fireshare_transcode.lock') or None in busy:
+            logger.info("S3: a scan or transcode run is going; videos wait for the next offload")
+            videos = []
+        else:
+            videos = Video.query.filter_by(available=True).order_by(Video.created_at).all()
+
+        for video in videos:
+            if video.video_id in busy:
+                continue
+            try:
+                result = _offload_video(video, delay, now)
+            except Exception as e:
+                db.session.rollback()
+                failures += 1
+                logger.error(f"S3: could not move video {video.video_id}: {e}")
+                if failures >= 3:
+                    logger.error("S3: stopping this offload after 3 failures")
+                    return
+                continue
+            if result is not None:
+                moved += 1
+                freed += result
+
+        for img in Image.query.filter_by(available=True).order_by(Image.created_at).all():
+            try:
+                result = _offload_image(img, delay, now)
+            except Exception as e:
+                db.session.rollback()
+                failures += 1
+                logger.error(f"S3: could not move image {img.image_id}: {e}")
+                if failures >= 3:
+                    logger.error("S3: stopping this offload after 3 failures")
+                    return
+                continue
+            if result is not None:
+                moved += 1
+                freed += result
+
+        if moved:
+            from . import storage_usage
+            storage_usage.library_usage(refresh=True)
+            logger.info(f"S3: offload done, {moved} item(s) moved, {freed:,} bytes freed locally")
