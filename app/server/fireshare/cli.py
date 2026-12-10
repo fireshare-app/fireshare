@@ -7,7 +7,7 @@ import click
 from datetime import datetime
 from flask import current_app, request
 from fireshare import create_app, db, util, logger, permissions, remote_storage
-from fireshare.models import User, Video, VideoInfo, FolderRule, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageFolderRule, MediaFolder
+from fireshare.models import User, Video, VideoInfo, FolderRule, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageFolderRule, MediaFolder, Collection
 from werkzeug.security import generate_password_hash
 from pathlib import Path
 from sqlalchemy import func
@@ -729,7 +729,8 @@ def scan_videos(root):
 @click.option("--title", help="initial title for the video (defaults to filename stem)", required=False, default=None)
 @click.option("--uploaded-by", type=int, help="id of the user who uploaded this video", required=False, default=None)
 @click.option("--client-mtime", type=float, help="the file's modified time on the uploader's machine, in seconds since the epoch; the recorded date when the file carries none of its own", required=False, default=None)
-def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime):
+@click.option("--collection-id", type=int, help="id of the collection to add this video to", required=False, default=None)
+def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, collection_id):
     with create_app().app_context():
         paths = current_app.config['PATHS']
         domain = current_app.config['DOMAIN']
@@ -815,9 +816,19 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime):
                         os.symlink(src, dst, dir_fd=fd)
                     except FileExistsError:
                         logger.debug(f"{dst} exists already")
-                info = VideoInfo(video_id=v.video_id, title=title or Path(v.path).stem, private=video_config["private"])
+                # An upload into a collection that isn't public starts private, so
+                # it doesn't show up in the public feeds the collection keeps it out of.
+                collection = db.session.get(Collection, collection_id) if collection_id else None
+                private = bool(video_config["private"]) or (collection is not None and collection.access != 'public')
+                info = VideoInfo(video_id=v.video_id, title=title or Path(v.path).stem, private=private)
                 db.session.add(info)
                 db.session.commit()
+
+                if collection is not None:
+                    from fireshare.api.collection import add_video_to_collection
+                    add_video_to_collection(collection, v.video_id, added_by=v.uploaded_by)
+                    db.session.commit()
+                    logger.info(f"Added {v.video_id} to collection {collection.uuid}")
 
                 # Apply pre-upload metadata (tags and game) passed from the upload endpoint
                 if tag_ids:

@@ -1,0 +1,838 @@
+"""Collections: hand-picked, ordered sets of videos with their own access rules.
+
+A collection is not a folder. Its videos stay wherever they live on disk; the
+collection only links to them, so one video can sit in several collections and
+removing it from one leaves the video alone.
+
+Access is exactly one of the modes in models.COLLECTION_ACCESS_MODES. It governs
+the collection itself: who finds it in the list, and who can open it and see what
+it holds. A video in a collection keeps its own settings. Its share link works as
+it always did, and a video with its own password still asks for it.
+
+Managing collections takes manage_collections. Linking a private (link-only)
+video additionally takes edit rights on that video, so a collection can never be
+used to publish someone else's private video.
+"""
+import hashlib
+import re
+import shutil
+import threading
+import time
+import unicodedata
+from datetime import datetime
+from pathlib import Path
+
+from flask import current_app, jsonify, request, Response, send_file, session
+from flask_login import current_user
+from sqlalchemy import func
+from sqlalchemy.orm import joinedload
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from .. import db, logger
+from .. import permissions as P
+from ..models import (
+    COLLECTION_ACCESS_MODES,
+    COLLECTION_AUDIENCES,
+    Collection,
+    CollectionMember,
+    CollectionVideo,
+    User,
+    Video,
+    VideoView,
+)
+from . import api
+from ..ip_whitelist import get_client_ip
+from .custom_games import AssetError, process_asset_upload
+from .decorators import demo_restrict, json_body, require_perm
+from .helpers import add_poster_cache_headers, viewer_sees_private
+from .video import _is_session_unlocked
+from .watch import watch_states
+
+TITLE_MAX_LENGTH = 128
+DESCRIPTION_MAX_LENGTH = 2048
+PASSWORD_MAX_LENGTH = 1024
+# How long one correct password keeps a collection open in this browser. Long
+# enough to get through a series in one sitting, or over a couple of evenings.
+UNLOCK_SECONDS = 24 * 60 * 60
+# One request can link a whole library's worth of videos, but not an unbounded list.
+MAX_VIDEOS_PER_REQUEST = 1000
+
+# Stored as data/collections/<id>/thumbnail.webp. 4:3, matching the cards.
+THUMBNAIL_SPEC = {'slot': 'thumbnail', 'size': (1200, 900), 'aspect': 4 / 3, 'mode': 'RGB', 'required': False}
+
+_UUID_RE = re.compile(r'^[0-9a-f]{32}$')
+
+# As permissions.clean_text_field, but a description keeps its line breaks.
+_CONTROL_CHARS = re.compile(
+    '['
+    '\x00-\x09\x0B-\x1F'
+    '\x7F-\x9F'
+    '​-‏'
+    '‪-‮'
+    '⁠-⁤'
+    '⁦-⁩'
+    '﻿'
+    ']'
+)
+
+
+class SettingsError(ValueError):
+    """A collection setting that can't be saved, with a message for the person saving it."""
+
+
+# ---------------------------------------------------------------------------
+# Password throttle
+#
+# Kept apart from login_throttle, as the upload token throttle is: a shared
+# per-address bucket would let a mistyped collection password lock someone out
+# of signing in, and a correct one would wipe a login lockout. Each address gets
+# a few tries per collection and a ceiling across all of them.
+# ---------------------------------------------------------------------------
+
+_THROTTLE_WINDOW_SECONDS = 300
+_THROTTLE_MAX_PER_COLLECTION = 10
+_THROTTLE_MAX_PER_ADDRESS = 30
+_THROTTLE_MAX_TRACKED_KEYS = 4096
+
+_throttle_lock = threading.Lock()
+_throttle_failures = {}
+
+
+def _throttle_keys(ip, uuid):
+    return ((f'ip:{ip}', _THROTTLE_MAX_PER_ADDRESS), (f'collection:{ip}|{uuid}', _THROTTLE_MAX_PER_COLLECTION))
+
+
+def _throttle_recent(key, now):
+    stamps = [t for t in _throttle_failures.get(key, ()) if t > now - _THROTTLE_WINDOW_SECONDS]
+    if stamps:
+        _throttle_failures[key] = stamps
+    else:
+        _throttle_failures.pop(key, None)
+    return stamps
+
+
+def _throttle_retry_after(ip, uuid):
+    """Seconds this address must wait before another password is checked, or 0."""
+    now = time.time()
+    with _throttle_lock:
+        wait = 0
+        for key, limit in _throttle_keys(ip, uuid):
+            stamps = _throttle_recent(key, now)
+            if len(stamps) >= limit:
+                wait = max(wait, int(stamps[0] + _THROTTLE_WINDOW_SECONDS - now) + 1)
+        return wait
+
+
+def _throttle_record_failure(ip, uuid):
+    now = time.time()
+    with _throttle_lock:
+        for key, limit in _throttle_keys(ip, uuid):
+            stamps = _throttle_recent(key, now)
+            stamps.append(now)
+            del stamps[: max(0, len(stamps) - limit)]
+            _throttle_failures[key] = stamps
+        if len(_throttle_failures) > _THROTTLE_MAX_TRACKED_KEYS:
+            for key in [k for k in _throttle_failures if not _throttle_recent(k, now)]:
+                _throttle_failures.pop(key, None)
+            stale = sorted(_throttle_failures, key=lambda k: _throttle_failures[k][-1])
+            for key in stale[: max(0, len(_throttle_failures) - _THROTTLE_MAX_TRACKED_KEYS)]:
+                del _throttle_failures[key]
+
+
+# ---------------------------------------------------------------------------
+# Access
+# ---------------------------------------------------------------------------
+
+def can_manage_collections():
+    return current_user.is_authenticated and current_user.can(P.MANAGE_COLLECTIONS)
+
+
+def find_collection(uuid):
+    """The collection with this public id, or None. Anything that isn't a uuid is None."""
+    if not isinstance(uuid, str) or not _UUID_RE.match(uuid):
+        return None
+    return Collection.query.filter_by(uuid=uuid).first()
+
+
+def _password_fingerprint(collection):
+    """Changes whenever the password does, so a new password locks out old unlocks."""
+    return hashlib.sha256((collection.password_hash or '').encode()).hexdigest()[:16]
+
+
+def _session_unlocked(collection):
+    unlocked = session.get('unlocked_collections')
+    if not isinstance(unlocked, dict):
+        return False
+    entry = unlocked.get(collection.uuid)
+    if not isinstance(entry, dict):
+        return False
+    at = entry.get('at')
+    return bool(
+        isinstance(at, (int, float))
+        and time.time() - at < UNLOCK_SECONDS
+        and entry.get('fp') == _password_fingerprint(collection)
+    )
+
+
+def access_state(collection, member_of=None):
+    """None when the current visitor may open the collection, else why not.
+
+    'password'  - a visitor without an account who has not entered the password.
+    'login'     - the collection is for signed-in accounts and nobody is signed in.
+    'forbidden' - signed in, but not one of the accounts the collection is for.
+
+    The password is for the people a link is shared with, as a media password
+    is: signed-in accounts never need it. member_of is the set of collection ids
+    the current user is a member of, when the caller has already loaded it.
+    """
+    if can_manage_collections():
+        return None
+    mode = collection.access
+    if mode in ('public', 'private'):
+        return None
+    if mode == 'password':
+        if current_user.is_authenticated or _session_unlocked(collection):
+            return None
+        return 'password'
+    if mode == 'users':
+        if not current_user.is_authenticated:
+            return 'login'
+        if collection.audience == 'all':
+            return None
+        if member_of is None:
+            member_of = _memberships()
+        return None if collection.id in member_of else 'forbidden'
+    return 'forbidden'
+
+
+def _memberships():
+    if not current_user.is_authenticated:
+        return set()
+    return {cid for (cid,) in db.session.query(CollectionMember.collection_id)
+            .filter(CollectionMember.user_id == current_user.id).all()}
+
+
+def _listed(collection, state):
+    """Whether the collection shows in the current visitor's collection list."""
+    if can_manage_collections():
+        return True
+    if collection.access in ('public', 'password'):
+        return True
+    if collection.access == 'private':
+        return viewer_sees_private()
+    return state is None
+
+
+def may_link_video(video, user=None):
+    """Whether the user may put this video into a collection: the signed-in one,
+    or `user` when the request is made as someone else (an upload token's owner).
+
+    A public video can go anywhere. A private one is link-only, and a public
+    collection would hand it to everyone, so only someone who could edit the
+    video (and so could make it public anyway) may add it.
+    """
+    user = user if user is not None else current_user
+    if user.can_modify(video, 'edit'):
+        return True
+    return video.info is not None and not video.info.private
+
+
+# ---------------------------------------------------------------------------
+# Serialization
+# ---------------------------------------------------------------------------
+
+def _thumbnail_dir(collection):
+    return Path(current_app.config['PATHS']['data']) / 'collections' / str(int(collection.id))
+
+
+def _thumbnail_path(collection):
+    return _thumbnail_dir(collection) / f"{THUMBNAIL_SPEC['slot']}.webp"
+
+
+def _first_added_video_ids(collection_ids):
+    """{collection id: the id of the first video added to it} for these collections."""
+    if not collection_ids:
+        return {}
+    first_link_ids = (
+        db.session.query(func.min(CollectionVideo.id))
+        .filter(CollectionVideo.collection_id.in_(collection_ids))
+        .group_by(CollectionVideo.collection_id)
+    )
+    return {
+        link.collection_id: link.video_id
+        for link in CollectionVideo.query.filter(CollectionVideo.id.in_(first_link_ids)).all()
+    }
+
+
+def _video_counts(collection_ids):
+    if not collection_ids:
+        return {}
+    rows = (
+        db.session.query(CollectionVideo.collection_id, func.count(CollectionVideo.id))
+        .join(Video, Video.video_id == CollectionVideo.video_id)
+        .filter(CollectionVideo.collection_id.in_(collection_ids), Video.available.is_(True))
+        .group_by(CollectionVideo.collection_id)
+        .all()
+    )
+    return dict(rows)
+
+
+def _thumbnail_url(collection, first_video_id):
+    """Where the card's image is, or None for an empty collection with no upload.
+
+    Always the collection's own route, even when it stands in the first video's
+    poster: naming that video here would hand out the id of a link-only video to
+    anyone who can see a locked collection in the list.
+    """
+    if collection.thumbnail_version:
+        version = f"c{collection.thumbnail_version}"
+    elif first_video_id:
+        version = 'v' + hashlib.sha256(first_video_id.encode()).hexdigest()[:10]
+    else:
+        return None
+    return f"/api/collections/{collection.uuid}/thumbnail?v={version}"
+
+
+def _member_json(user):
+    return {**user.mention_json(), 'id': user.id}
+
+
+def collection_json(collection, state=None, video_count=0, first_video_id=None, include_members=False):
+    manage = can_manage_collections()
+    data = {
+        'uuid': collection.uuid,
+        'title': collection.title,
+        'description': collection.description,
+        'access': collection.access,
+        'audience': collection.audience if collection.access == 'users' else None,
+        'manual_order': bool(collection.manual_order),
+        'video_count': video_count,
+        'thumbnail_url': _thumbnail_url(collection, first_video_id),
+        'has_custom_thumbnail': bool(collection.thumbnail_version),
+        'creator': collection.creator.mention_json() if collection.creator else None,
+        'created_at': collection.created_at.isoformat() if collection.created_at else None,
+        'updated_at': collection.updated_at.isoformat() if collection.updated_at else None,
+        'locked': state is not None,
+        'lock_reason': state,
+        'can_manage': manage,
+    }
+    if include_members and manage and collection.access == 'users' and collection.audience == 'specific':
+        members = [m.user for m in collection.members if m.user is not None]
+        data['members'] = [_member_json(u) for u in sorted(members, key=lambda u: u.name.lower())]
+    return data
+
+
+def _locked_json(collection, state, video_count, first_video_id):
+    """What a visitor who can't open the collection is told about it.
+
+    Behind a password the title and picture are shown, as a locked video shows
+    its poster. A collection for particular accounts says nothing about itself.
+    """
+    if state == 'password':
+        return {
+            'uuid': collection.uuid,
+            'title': collection.title,
+            'access': collection.access,
+            'video_count': video_count,
+            'thumbnail_url': _thumbnail_url(collection, first_video_id),
+        }
+    return {'uuid': collection.uuid, 'access': collection.access}
+
+
+def _date_key(link):
+    video = link.video
+    return (video.recorded_at or video.created_at or datetime.min, link.id)
+
+
+def ordered_links(collection, include_unavailable=False):
+    """The collection's links in its own order: by hand, or by date, oldest first."""
+    links = [
+        link for link in (
+            CollectionVideo.query.options(joinedload(CollectionVideo.video))
+            .filter(CollectionVideo.collection_id == collection.id)
+            .all()
+        )
+        if link.video is not None and link.video.info is not None
+        and (include_unavailable or link.video.available)
+    ]
+    if collection.manual_order:
+        links.sort(key=lambda link: (link.position, link.id))
+    else:
+        links.sort(key=_date_key)
+    return links
+
+
+def _videos_json(links):
+    ids = [link.video_id for link in links]
+    views = dict(
+        db.session.query(VideoView.video_id, func.count(VideoView.id))
+        .filter(VideoView.video_id.in_(ids))
+        .group_by(VideoView.video_id)
+        .all()
+    ) if ids else {}
+    # How far this account has got through each one; anonymous visitors keep
+    # that in their browser.
+    watches = watch_states(current_user.id, ids) if current_user.is_authenticated else {}
+    result = []
+    for link in links:
+        video = link.video
+        vjson = video.json()
+        vjson['view_count'] = views.get(video.video_id, 0)
+        vjson['added_at'] = link.added_at.isoformat() if link.added_at else None
+        vjson['watch'] = watches.get(video.video_id)
+        if vjson['info'].get('has_password'):
+            vjson['info']['session_unlocked'] = (
+                current_user.is_authenticated or _is_session_unlocked(video.video_id)
+            )
+        result.append(vjson)
+    return result
+
+
+def _detail_json(collection):
+    """The collection as its page shows it, for someone who may open it."""
+    links = ordered_links(collection, include_unavailable=can_manage_collections())
+    first = _first_added_video_ids([collection.id]).get(collection.id)
+    available = sum(1 for link in links if link.video.available)
+    return {
+        'collection': collection_json(collection, None, available, first, include_members=True),
+        'videos': _videos_json(links),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Settings
+# ---------------------------------------------------------------------------
+
+def _clean_description(value):
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise SettingsError('The description must be text.')
+    cleaned = _CONTROL_CHARS.sub('', unicodedata.normalize('NFKC', value)).strip()
+    return cleaned[:DESCRIPTION_MAX_LENGTH] or None
+
+
+def apply_settings(collection, data, creating=False):
+    """Write the title, description and access fields in data onto the collection.
+
+    Only the fields present are changed, except that the access mode always
+    leaves the collection consistent with itself: a password belongs to the
+    password mode alone, and an audience and member list to the users mode.
+    Raises SettingsError.
+    """
+    if creating or 'title' in data:
+        title = P.clean_text_field(data.get('title'), TITLE_MAX_LENGTH)
+        if not title:
+            raise SettingsError('A collection needs a title.')
+        collection.title = title
+
+    if 'description' in data:
+        collection.description = _clean_description(data.get('description'))
+
+    if creating or 'access' in data:
+        access = data.get('access', 'private')
+        if access not in COLLECTION_ACCESS_MODES:
+            raise SettingsError(f"Access must be one of: {', '.join(COLLECTION_ACCESS_MODES)}.")
+        collection.access = access
+
+    if collection.access == 'password':
+        password = data.get('password')
+        if password is not None and password != '':
+            if not isinstance(password, str):
+                raise SettingsError('The password must be text.')
+            if len(password) > PASSWORD_MAX_LENGTH:
+                raise SettingsError(f'Passwords cannot be longer than {PASSWORD_MAX_LENGTH} characters.')
+            collection.password_hash = generate_password_hash(password, method='pbkdf2:sha256')
+        elif not collection.password_hash:
+            raise SettingsError('Choose a password for a password-protected collection.')
+    else:
+        collection.password_hash = None
+
+    if collection.access == 'users':
+        audience = data.get('audience', collection.audience or 'all')
+        if audience not in COLLECTION_AUDIENCES:
+            raise SettingsError("The audience must be 'all' or 'specific'.")
+        collection.audience = audience
+        if audience == 'specific':
+            if 'member_ids' in data:
+                _set_members(collection, data.get('member_ids'))
+        else:
+            collection.members = []
+    else:
+        collection.audience = None
+        collection.members = []
+
+    collection.updated_at = datetime.utcnow()
+
+
+def _set_members(collection, member_ids):
+    if not isinstance(member_ids, list):
+        raise SettingsError('member_ids must be a list of user ids.')
+    wanted = set()
+    for value in member_ids:
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise SettingsError('member_ids must be a list of user ids.')
+        wanted.add(value)
+    users = User.query.filter(User.id.in_(wanted)).all() if wanted else []
+    found = {u.id for u in users}
+    kept = [m for m in collection.members if m.user_id in found]
+    have = {m.user_id for m in kept}
+    collection.members = kept + [CollectionMember(user_id=uid) for uid in sorted(found - have)]
+
+
+def _settings_error(error):
+    return jsonify({'error': str(error)}), 400
+
+
+def _next_position(collection):
+    current = db.session.query(func.max(CollectionVideo.position)).filter(
+        CollectionVideo.collection_id == collection.id
+    ).scalar()
+    return (current or 0) + 1
+
+
+def add_video_to_collection(collection, video_id, added_by=None):
+    """Link one video at the end of a collection, unless it is there already.
+
+    Used by the upload path, which has already checked who may add to it. Left
+    uncommitted so it lands with the caller's transaction.
+    """
+    if CollectionVideo.query.filter_by(collection_id=collection.id, video_id=video_id).first():
+        return
+    db.session.add(CollectionVideo(
+        collection_id=collection.id,
+        video_id=video_id,
+        position=_next_position(collection),
+        added_at=datetime.utcnow(),
+        added_by=added_by,
+    ))
+    collection.updated_at = datetime.utcnow()
+
+
+# ---------------------------------------------------------------------------
+# Routes
+# ---------------------------------------------------------------------------
+
+def _not_found():
+    return jsonify({'error': 'Collection not found.'}), 404
+
+
+@api.route('/api/collections', methods=['GET'])
+def list_collections():
+    """The collections the current visitor can find.
+
+    ?manageable=1 lists every collection for someone who manages them, which is
+    what the pickers in the upload dialog and elsewhere offer.
+    """
+    manageable = request.args.get('manageable') in ('1', 'true')
+    if manageable and not can_manage_collections():
+        return Response(status=403, response='Permission denied.')
+
+    collections = Collection.query.order_by(func.lower(Collection.title), Collection.id).all()
+    member_of = _memberships()
+    visible = []
+    for collection in collections:
+        state = access_state(collection, member_of)
+        if manageable or _listed(collection, state):
+            visible.append((collection, state))
+
+    ids = [c.id for c, _ in visible]
+    counts = _video_counts(ids)
+    firsts = _first_added_video_ids(ids)
+    return jsonify([
+        collection_json(c, state, counts.get(c.id, 0), firsts.get(c.id))
+        for c, state in visible
+    ])
+
+
+@api.route('/api/collections', methods=['POST'])
+@require_perm(P.MANAGE_COLLECTIONS)
+@json_body
+def create_collection():
+    now = datetime.utcnow()
+    collection = Collection(created_by=current_user.id, created_at=now, updated_at=now)
+    try:
+        apply_settings(collection, request.json_body, creating=True)
+    except SettingsError as e:
+        return _settings_error(e)
+    db.session.add(collection)
+    db.session.commit()
+    logger.info(f"User '{current_user.username}' created collection {collection.uuid} ({collection.access})")
+    return jsonify(_detail_json(collection)), 201
+
+
+@api.route('/api/collections/member-options', methods=['GET'])
+@require_perm(P.MANAGE_COLLECTIONS)
+def collection_member_options():
+    """The accounts a collection can be limited to."""
+    users = User.query.filter(User.disabled.is_(False)).order_by(func.lower(User.username)).all()
+    return jsonify([_member_json(u) for u in users])
+
+
+@api.route('/api/collections/<uuid>', methods=['GET'])
+def get_collection(uuid):
+    collection = find_collection(uuid)
+    if not collection:
+        return _not_found()
+    state = access_state(collection)
+    if state:
+        first = _first_added_video_ids([collection.id]).get(collection.id)
+        count = _video_counts([collection.id]).get(collection.id, 0)
+        body = {'locked': state, 'collection': _locked_json(collection, state, count, first)}
+        return jsonify(body), (403 if state == 'forbidden' else 401)
+    return jsonify(_detail_json(collection))
+
+
+@api.route('/api/collections/<uuid>', methods=['PUT'])
+@require_perm(P.MANAGE_COLLECTIONS)
+@json_body
+def update_collection(uuid):
+    collection = find_collection(uuid)
+    if not collection:
+        return _not_found()
+    try:
+        apply_settings(collection, request.json_body)
+    except SettingsError as e:
+        db.session.rollback()
+        return _settings_error(e)
+    db.session.commit()
+    return jsonify(_detail_json(collection))
+
+
+@api.route('/api/collections/<uuid>', methods=['DELETE'])
+@require_perm(P.MANAGE_COLLECTIONS)
+@demo_restrict
+def delete_collection(uuid):
+    """Delete the collection. Its videos stay in the library."""
+    collection = find_collection(uuid)
+    if not collection:
+        return _not_found()
+    thumbnail_dir = _thumbnail_dir(collection)
+    db.session.delete(collection)
+    db.session.commit()
+    shutil.rmtree(thumbnail_dir, ignore_errors=True)
+    logger.info(f"User '{current_user.username}' deleted collection {uuid}")
+    return Response(status=204)
+
+
+@api.route('/api/collections/<uuid>/unlock', methods=['POST'])
+@json_body
+def unlock_collection(uuid):
+    collection = find_collection(uuid)
+    if not collection:
+        return _not_found()
+    if collection.access != 'password' or not collection.password_hash:
+        return jsonify({'error': 'This collection is not password protected.'}), 400
+
+    # Throttled, so a shared link can't be used to guess the password. The hash
+    # check is skipped while blocked, so a blocked caller costs no pbkdf2 work.
+    ip = get_client_ip()
+    wait = _throttle_retry_after(ip, collection.uuid)
+    if wait:
+        response = jsonify({'error': 'Too many attempts. Try again in a few minutes.'})
+        response.headers['Retry-After'] = str(wait)
+        return response, 429
+
+    submitted = request.json_body.get('password')
+    if (not isinstance(submitted, str) or len(submitted) > PASSWORD_MAX_LENGTH
+            or not check_password_hash(collection.password_hash, submitted)):
+        _throttle_record_failure(ip, collection.uuid)
+        return jsonify({'error': 'Incorrect password.'}), 403
+
+    session.permanent = True
+    unlocked = session.get('unlocked_collections')
+    if not isinstance(unlocked, dict):
+        unlocked = {}
+    # Drop expired entries so the cookie doesn't grow with every collection ever opened.
+    now = time.time()
+    unlocked = {
+        k: v for k, v in unlocked.items()
+        if isinstance(v, dict) and isinstance(v.get('at'), (int, float)) and now - v['at'] < UNLOCK_SECONDS
+    }
+    unlocked[collection.uuid] = {'at': now, 'fp': _password_fingerprint(collection)}
+    session['unlocked_collections'] = unlocked
+    return jsonify({'unlocked': True})
+
+
+@api.route('/api/collections/<uuid>/videos', methods=['POST'])
+@require_perm(P.MANAGE_COLLECTIONS)
+@json_body
+def add_collection_videos(uuid):
+    """Link existing videos to the end of the collection, in the order given."""
+    collection = find_collection(uuid)
+    if not collection:
+        return _not_found()
+    raw_ids = request.json_body.get('video_ids')
+    if not isinstance(raw_ids, list) or not raw_ids or not all(isinstance(v, str) for v in raw_ids):
+        return jsonify({'error': 'video_ids must be a non-empty list of video ids.'}), 400
+    if len(raw_ids) > MAX_VIDEOS_PER_REQUEST:
+        return jsonify({'error': f'Add at most {MAX_VIDEOS_PER_REQUEST} videos at a time.'}), 400
+
+    requested = list(dict.fromkeys(raw_ids))
+    videos = {v.video_id: v for v in Video.query.filter(Video.video_id.in_(requested)).all()}
+    linked = {link.video_id for link in collection.links}
+    position = _next_position(collection)
+    now = datetime.utcnow()
+    added, refused, missing = [], [], []
+    for video_id in requested:
+        video = videos.get(video_id)
+        if video is None:
+            missing.append(video_id)
+            continue
+        if video_id in linked:
+            continue
+        if not may_link_video(video):
+            refused.append(video_id)
+            continue
+        db.session.add(CollectionVideo(
+            collection_id=collection.id, video_id=video_id, position=position,
+            added_at=now, added_by=current_user.id,
+        ))
+        position += 1
+        added.append(video_id)
+
+    if refused and not added:
+        db.session.rollback()
+        noun = 'video is' if len(refused) == 1 else 'videos are'
+        return jsonify({
+            'error': f"{len(refused)} {noun} private and not yours to edit, so they can't be added.",
+            'refused': refused,
+        }), 403
+
+    if added:
+        collection.updated_at = now
+    db.session.commit()
+    return jsonify({
+        'added': added,
+        'refused': refused,
+        'missing': missing,
+        **_detail_json(collection),
+    })
+
+
+@api.route('/api/collections/<uuid>/videos/<video_id>', methods=['DELETE'])
+@require_perm(P.MANAGE_COLLECTIONS)
+def remove_collection_video(uuid, video_id):
+    """Take a video out of the collection. The video itself is untouched."""
+    collection = find_collection(uuid)
+    if not collection:
+        return _not_found()
+    link = CollectionVideo.query.filter_by(collection_id=collection.id, video_id=video_id).first()
+    if not link:
+        return jsonify({'error': 'That video is not in this collection.'}), 404
+    db.session.delete(link)
+    collection.updated_at = datetime.utcnow()
+    db.session.commit()
+    return Response(status=204)
+
+
+@api.route('/api/collections/<uuid>/order', methods=['PUT'])
+@require_perm(P.MANAGE_COLLECTIONS)
+@json_body
+def order_collection(uuid):
+    """Arrange the collection by hand, or put it back in date order.
+
+    {"video_ids": [...]} sets the order; any video left out keeps its place
+    relative to the others, after the ones listed. {"manual": false} goes back to
+    date order and forgets the arrangement.
+    """
+    collection = find_collection(uuid)
+    if not collection:
+        return _not_found()
+    data = request.json_body
+
+    if data.get('manual') is False:
+        collection.manual_order = False
+    else:
+        ids = data.get('video_ids')
+        if not isinstance(ids, list) or not all(isinstance(v, str) for v in ids):
+            return jsonify({'error': 'video_ids must be a list of video ids.'}), 400
+        # Start from what the viewer saw, so a partial list moves only those videos.
+        current = ordered_links(collection, include_unavailable=True)
+        by_id = {link.video_id: link for link in current}
+        listed = [by_id[v] for v in dict.fromkeys(ids) if v in by_id]
+        listed_ids = {link.video_id for link in listed}
+        rest = [link for link in current if link.video_id not in listed_ids]
+        # Links whose video is gone or has no info sort after everything else.
+        orphans = [link for link in collection.links if link.video_id not in by_id]
+        for position, link in enumerate(listed + rest + orphans, start=1):
+            link.position = position
+        collection.manual_order = True
+
+    collection.updated_at = datetime.utcnow()
+    db.session.commit()
+    return jsonify(_detail_json(collection))
+
+
+@api.route('/api/collections/<uuid>/thumbnail', methods=['GET'])
+def get_collection_thumbnail(uuid):
+    """The collection's uploaded thumbnail, or the first added video's poster in its place."""
+    collection = find_collection(uuid)
+    if not collection:
+        return Response(status=404)
+    # Collections for particular accounts aren't shown to anyone else at all.
+    # Every other mode shows its card (and its picture) to whoever finds it.
+    if collection.access == 'users' and access_state(collection) is not None:
+        return Response(status=404)
+
+    if collection.thumbnail_version:
+        path = _thumbnail_path(collection)
+        if path.is_file():
+            response = send_file(str(path), mimetype='image/webp', conditional=True)
+            # The URL carries the version, so the bytes behind it never change.
+            response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
+            response.headers['X-Content-Type-Options'] = 'nosniff'
+            return response
+
+    first = _first_added_video_ids([collection.id]).get(collection.id)
+    if first:
+        derived_dir = Path(current_app.config['PATHS']['processed']) / 'derived' / first
+        for name, mimetype in (('custom_poster.webp', 'image/webp'), ('poster.jpg', 'image/jpeg')):
+            path = derived_dir / name
+            if path.is_file():
+                response = send_file(str(path), mimetype=mimetype)
+                return add_poster_cache_headers(response, f'collection-{collection.uuid}-{first}-{name}')
+    return Response(status=404)
+
+
+@api.route('/api/collections/<uuid>/thumbnail', methods=['POST'])
+@require_perm(P.MANAGE_COLLECTIONS)
+def upload_collection_thumbnail(uuid):
+    """Store an uploaded image as the thumbnail, cropped to 4:3.
+
+    The optional `crop` field is the rectangle from the crop tool, as the custom
+    game artwork takes it; without one the image is centred.
+    """
+    collection = find_collection(uuid)
+    if not collection:
+        return _not_found()
+    upload = request.files.get('file')
+    if upload is None or not upload.filename:
+        return jsonify({'error': 'Choose an image to upload.'}), 400
+    try:
+        process_asset_upload(upload, 'thumbnail', request.form.get('crop'), _thumbnail_dir(collection),
+                             spec=THUMBNAIL_SPEC)
+    except AssetError as e:
+        return jsonify({'error': str(e)}), 400
+    collection.thumbnail_version = (collection.thumbnail_version or 0) + 1
+    collection.updated_at = datetime.utcnow()
+    db.session.commit()
+    return jsonify(_detail_json(collection))
+
+
+@api.route('/api/collections/<uuid>/thumbnail', methods=['DELETE'])
+@require_perm(P.MANAGE_COLLECTIONS)
+def delete_collection_thumbnail(uuid):
+    """Remove the uploaded thumbnail, so the first video added stands in again."""
+    collection = find_collection(uuid)
+    if not collection:
+        return _not_found()
+    path = _thumbnail_path(collection)
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as e:
+        logger.warning(f"Could not remove collection thumbnail {path}: {e}")
+    collection.thumbnail_version = 0
+    collection.updated_at = datetime.utcnow()
+    db.session.commit()
+    return jsonify(_detail_json(collection))

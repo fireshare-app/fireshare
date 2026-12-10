@@ -43,6 +43,51 @@ code {
   font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New', monospace;
 }
 
+/* Scrollbars: a slim rounded thumb on no track, the same everywhere in the app.
+   The thumb is drawn inside a transparent border, so the bar is easy to grab
+   while looking thin, and it fills out a little under the pointer. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-button {
+  display: none;
+}
+
+::-webkit-scrollbar-thumb {
+  min-height: 40px;
+  min-width: 40px;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-color: rgba(194, 224, 255, 0.18);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  border-width: 2px;
+  background-color: rgba(194, 224, 255, 0.34);
+}
+
+::-webkit-scrollbar-thumb:active {
+  border-width: 2px;
+  background-color: rgba(194, 224, 255, 0.48);
+}
+
+/* Firefox has no ::-webkit-scrollbar; it gets the thin bar in the same colour.
+   Only there: Chrome would let these win over the rules above. */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(194, 224, 255, 0.25) transparent;
+  }
+}
+
 @-webkit-keyframes fadeIn {
   0% {
     opacity: 0;

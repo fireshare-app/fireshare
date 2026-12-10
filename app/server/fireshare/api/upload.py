@@ -10,9 +10,9 @@ from subprocess import Popen
 from flask import current_app, jsonify, request, Response
 from flask_login import login_required, current_user
 
-from .. import logger, remote_storage, storage_usage, util
+from .. import db, logger, remote_storage, storage_usage, util
 from ..constants import SUPPORTED_FILE_TYPES
-from ..models import Video
+from ..models import Collection, Video
 from .. import permissions as P
 from . import api
 from .decorators import require_perm
@@ -105,16 +105,40 @@ def _parse_upload_metadata():
     return tag_ids, game_id, title
 
 
+def _requested_collection():
+    """(collection id, None) for the collection an upload is to join, (None, None)
+    when it names none, or (None, an error Response).
+
+    Checked before any of the file is written, so a large upload isn't sent only
+    to be refused. Putting a video in a collection is managing the collection, so
+    it takes manage_collections on top of upload.
+    """
+    uuid = (request.form.get('collection') or '').strip()
+    if not uuid:
+        return None, None
+    if not current_user.can(P.MANAGE_COLLECTIONS):
+        return None, Response(status=403, response='You do not have permission to add videos to collections.')
+    collection = Collection.query.filter_by(uuid=uuid).first()
+    if not collection:
+        return None, Response(status=404, response='That collection no longer exists.')
+    return collection.id, None
+
+
 def _current_uploader_id():
     """The id to attribute an upload to, or None for an anonymous public upload."""
     return current_user.id if current_user.is_authenticated else None
 
 
-def _reject_duplicate(save_path):
+def _reject_duplicate(save_path, collection_id=None, uploader=None):
     """
     If the file just written to save_path has the same content hash as a video
     already in the library, delete it and return a 409 response pointing at the
     existing video. Returns None when the upload is genuinely new.
+
+    An upload meant for a collection still gets there: the video already in the
+    library is added to it instead, when the uploader may add that video. The
+    uploader is the signed-in user unless `uploader` names the account the upload
+    is made as (an upload token's owner).
 
     A row whose own file is missing from disk does not count: that upload is a
     restore, and scan-video flips the row back to available. Nor does the row
@@ -142,23 +166,35 @@ def _reject_duplicate(save_path):
         logger.warning(f"Could not remove duplicate upload {save_path}: {e}")
     title = existing.info.title if existing.info and existing.info.title else Path(existing.path).stem
     logger.info(f"Rejected duplicate upload {save_path}: identical to video {video_id} at {existing.path}")
+    added_to_collection = False
+    if collection_id is not None:
+        from .collection import add_video_to_collection, may_link_video
+        user = uploader if uploader is not None else current_user
+        collection = db.session.get(Collection, collection_id)
+        if collection and user.is_authenticated and may_link_video(existing, user):
+            add_video_to_collection(collection, video_id, added_by=user.id)
+            db.session.commit()
+            added_to_collection = True
     resp = jsonify({
         'error': 'duplicate',
-        'message': 'This video is already in the library.',
+        'message': ('This video is already in the library, so that one was added to the collection.'
+                    if added_to_collection else 'This video is already in the library.'),
         'video_id': video_id,
         'title': title,
         'url': f'/w/{video_id}',
+        'added_to_collection': added_to_collection,
     })
     resp.status_code = 409
     return resp
 
 
 def _launch_scan_video(save_path, config, tag_ids=None, game_id=None, title=None, uploaded_by=None,
-                       client_mtime=None):
+                       client_mtime=None, collection_id=None):
     """
     Launch scan-video and publish an initial transcoding-running status when
     auto-transcode is enabled so SSE subscribers can reflect upload-triggered work.
-    Optionally apply tag_ids and game_id to the video after the scan completes.
+    Optionally apply tag_ids and game_id to the video after the scan completes,
+    and add it to the collection with collection_id.
     client_mtime is the uploader's original modified time (see
     helpers.parse_client_mtime), the recorded date when the file has none.
     """
@@ -177,6 +213,8 @@ def _launch_scan_video(save_path, config, tag_ids=None, game_id=None, title=None
         cmd.append(f"--uploaded-by={int(uploaded_by)}")
     if client_mtime is not None:
         cmd.append(f"--client-mtime={float(client_mtime)}")
+    if collection_id is not None:
+        cmd.append(f"--collection-id={int(collection_id)}")
     scan_proc = Popen(cmd, shell=False, start_new_session=True)
 
     def reap_and_cleanup():
@@ -424,6 +462,10 @@ def upload_video():
             return Response(status=500, response="Invalid or corrupt config file")
         configfile.close()
 
+    collection_id, collection_error = _requested_collection()
+    if collection_error:
+        return collection_error
+
     upload_folder = config['app_config']['admin_upload_folder_name']
     requested_folder = sanitize_upload_folder(request.form.get('folder'))
     if requested_folder:
@@ -453,12 +495,13 @@ def upload_video():
         uid = ''.join(random.choice(string.ascii_lowercase + string.digits) for _ in range(6))
         save_path = os.path.join(paths['video'], upload_folder, f"{name_no_type}-{uid}.{filetype}")
     file.save(save_path)
-    duplicate = _reject_duplicate(save_path)
+    duplicate = _reject_duplicate(save_path, collection_id)
     if duplicate:
         return duplicate
     _launch_scan_video(save_path, config, *_parse_upload_metadata(),
                        uploaded_by=_current_uploader_id(),
-                       client_mtime=parse_client_mtime(request.form.get('lastModified')))
+                       client_mtime=parse_client_mtime(request.form.get('lastModified')),
+                       collection_id=collection_id)
     return Response(status=201)
 
 
@@ -472,6 +515,10 @@ def upload_videoChunked():
         except:
             return Response(status=500, response="Invalid or corrupt config file")
         configfile.close()
+
+    collection_id, collection_error = _requested_collection()
+    if collection_error:
+        return collection_error
 
     upload_folder = config['app_config']['admin_upload_folder_name']
     requested_folder = sanitize_upload_folder(request.form.get('folder'))
@@ -561,10 +608,11 @@ def upload_videoChunked():
         logger.exception(f"Could not reassemble upload {save_path}: {e}")
         return Response(status=500, response="Error reassembling file")
 
-    duplicate = _reject_duplicate(save_path)
+    duplicate = _reject_duplicate(save_path, collection_id)
     if duplicate:
         return duplicate
     _launch_scan_video(save_path, config, *_parse_upload_metadata(),
                        uploaded_by=_current_uploader_id(),
-                       client_mtime=parse_client_mtime(request.form.get('lastModified')))
+                       client_mtime=parse_client_mtime(request.form.get('lastModified')),
+                       collection_id=collection_id)
     return Response(status=201)

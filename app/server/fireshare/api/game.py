@@ -567,7 +567,7 @@ def delete_game(steamgriddb_id):
             return refusal
         # Delete all associated videos
         paths = current_app.config['PATHS']
-        from ..models import VideoInfo, VideoView, VideoTagLink, MediaFolder
+        from ..models import VideoInfo, VideoView, VideoTagLink, MediaFolder, CollectionVideo, VideoWatch
         orphaned_folder_ids = set()
         for link in video_links:
             video = link.video
@@ -588,6 +588,8 @@ def delete_game(steamgriddb_id):
 
             # Delete from database
             VideoGameLink.query.filter_by(video_id=video.video_id).delete()
+            CollectionVideo.query.filter_by(video_id=video.video_id).delete()
+            VideoWatch.query.filter_by(video_id=video.video_id).delete()
             VideoView.query.filter_by(video_id=video.video_id).delete()
             VideoInfo.query.filter_by(video_id=video.video_id).delete()
             Video.query.filter_by(video_id=video.video_id).delete()

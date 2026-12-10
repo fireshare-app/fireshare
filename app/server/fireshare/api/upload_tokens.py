@@ -43,7 +43,7 @@ from .. import db, logger, remote_storage
 from .. import permissions as P
 from ..constants import SUPPORTED_FILE_TYPES
 from ..ip_whitelist import get_client_ip
-from ..models import (CustomTag, FolderRule, GameMetadata, Image, ImageFolderRule, ImageInfo,
+from ..models import (Collection, CustomTag, FolderRule, GameMetadata, Image, ImageFolderRule, ImageInfo,
                       ImageTagLink, UploadToken, User, Video, VideoInfo, VideoTagLink)
 from . import api
 from .decorators import json_body, require_perm
@@ -400,7 +400,28 @@ def _supported_types_message():
     return f'Unsupported file type. Supported: {supported}.'
 
 
-def _prepare_upload(raw_filename, file_size, check_quota=True):
+def _requested_collection(token_user, media_type):
+    """(collection, None) for the collection a token upload is to join, (None, None)
+    when it names none, or (None, an error Response).
+
+    The browser's rule, held against the token's owner as the account is now:
+    putting a video in a collection is managing the collection, so it takes
+    manage_collections on top of upload. Collections hold videos only.
+    """
+    uuid = (request.form.get('collection') or '').strip()
+    if not uuid:
+        return None, None
+    if media_type != 'video':
+        return None, Response(status=400, response='Collections hold videos only.')
+    if not token_user.can(P.MANAGE_COLLECTIONS):
+        return None, Response(status=403, response="This token's account cannot add videos to collections.")
+    collection = Collection.query.filter_by(uuid=uuid).first()
+    if not collection:
+        return None, Response(status=404, response='That collection does not exist.')
+    return collection, None
+
+
+def _prepare_upload(raw_filename, file_size, token_user, check_quota=True):
     """Validate a token upload and work out where it belongs.
 
     Returns (plan, error_response). The plan carries everything both routes need
@@ -422,6 +443,12 @@ def _prepare_upload(raw_filename, file_size, check_quota=True):
     media_type = _media_type_for(filetype)
     if not media_type:
         return None, Response(status=400, response=_supported_types_message())
+
+    # Before the size check, so a refused upload is not counted against the
+    # storage limit that check reserves room in.
+    collection, collection_err = _requested_collection(token_user, media_type)
+    if collection_err:
+        return None, collection_err
 
     size_err = _check_upload_size(file_size, check_quota=check_quota)
     if size_err:
@@ -459,6 +486,8 @@ def _prepare_upload(raw_filename, file_size, check_quota=True):
         'tag_ids': tag_ids,
         'game_id': game_id,
         'title': title,
+        'collection_id': collection.id if collection else None,
+        'collection_uuid': collection.uuid if collection else None,
         # The chunked route sends this with every part, so the final one has it.
         'client_mtime': parse_client_mtime(request.form.get('lastModified')),
     }, None
@@ -471,23 +500,27 @@ def _finish_upload(plan, save_path, token_user):
                            tag_ids=plan['tag_ids'], title=plan['title'],
                            uploaded_by=token_user.id, client_mtime=plan['client_mtime'])
     else:
-        duplicate = _reject_duplicate(save_path)
+        # A video already in the library is still added to the collection asked for.
+        duplicate = _reject_duplicate(save_path, plan['collection_id'], uploader=token_user)
         if duplicate:
             return duplicate
         _launch_scan_video(save_path, plan['config'], plan['tag_ids'], plan['game_id'],
                            plan['title'], uploaded_by=token_user.id,
-                           client_mtime=plan['client_mtime'])
+                           client_mtime=plan['client_mtime'], collection_id=plan['collection_id'])
 
     logger.info(
         f"Token upload: {plan['media_type']} '{os.path.basename(save_path)}' into "
         f"'{plan['upload_folder']}' as '{token_user.username}'"
     )
-    return jsonify({
+    body = {
         'status': 'accepted',
         'media_type': plan['media_type'],
         'filename': os.path.basename(save_path),
         'folder': plan['upload_folder'],
-    }), 201
+    }
+    if plan['collection_uuid']:
+        body['collection'] = plan['collection_uuid']
+    return jsonify(body), 201
 
 
 @api.route('/api/upload/token', methods=['POST'])
@@ -502,6 +535,8 @@ def token_upload(token_user):
       game_id   optional Fireshare game id, or
       game      optional game name, resolved against existing games
       tag_ids   optional comma-separated tag ids
+      collection    optional collection uuid to add the video to; the token's
+                    account needs manage_collections, and images can't join one
       lastModified  optional original modified time, ms since the epoch; the
                     item's date when the file carries none of its own
     """
@@ -515,7 +550,7 @@ def token_upload(token_user):
     file_size = file.tell()
     file.seek(0)
 
-    plan, error = _prepare_upload(file.filename, file_size)
+    plan, error = _prepare_upload(file.filename, file_size, token_user)
     if error:
         return error
 
@@ -541,7 +576,7 @@ def token_upload_chunked(token_user):
       checkSum     caller-chosen id grouping the chunks, [A-Za-z0-9_-] (required)
       fileName     the finished file's name; its extension picks video or image (required)
       fileSize     the finished file's size in bytes, verified after reassembly (required)
-      title / folder / game_id / game / tag_ids / lastModified as for /api/upload/token
+      title / folder / game_id / game / tag_ids / collection / lastModified as for /api/upload/token
     """
     if 'blob' not in request.files:
         return Response(status=400, response='A "blob" part is required.')
@@ -558,7 +593,8 @@ def token_upload_chunked(token_user):
     if not check_sum:
         return Response(status=400, response='A checkSum grouping the chunks is required.')
 
-    plan, error = _prepare_upload(request.form.get('fileName'), file_size, check_quota=chunk_part == 1)
+    plan, error = _prepare_upload(request.form.get('fileName'), file_size, token_user,
+                                  check_quota=chunk_part == 1)
     if error:
         return error
     upload_directory = plan['upload_directory']
@@ -715,12 +751,18 @@ def _offerable_tags(user):
 @api.route('/api/upload/token/options', methods=['GET'])
 @upload_token_required
 def token_upload_options(token_user):
-    """The folders, games and tags an upload may name, so a tool can offer real choices.
+    """The folders, games, tags and collections an upload may name, so a tool can
+    offer real choices.
 
     Games are listed in full rather than through /api/games, which hides games
     with nothing linked to them yet: those are exactly the ones an upload might
     be the first to use, and `game` name resolution already accepts them. Tags
     are listed here for the same reason; see _offerable_tags for which.
+
+    Collections are listed only when the token's account may add to them (the
+    `collection` field takes manage_collections), and then all of them, as the
+    browser's upload dialog offers them. `access` tells a tool that an upload
+    into anything but a public collection starts private.
     """
     paths = current_app.config['PATHS']
     try:
@@ -770,6 +812,11 @@ def token_upload_options(token_user):
             for g in games
         ],
         'tags': [t.json() for t in _offerable_tags(token_user)],
+        'collections': [
+            {'uuid': c.uuid, 'title': c.title, 'access': c.access}
+            for c in (sorted(Collection.query.all(), key=lambda c: (c.title.lower(), c.id))
+                      if token_user.can(P.MANAGE_COLLECTIONS) else [])
+        ],
     })
 
 
