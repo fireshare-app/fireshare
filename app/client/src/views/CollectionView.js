@@ -1042,7 +1042,7 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
               pb: 3,
               maxWidth: 1200,
               mx: 'auto',
-              [PAGE_SM]: { flexDirection: 'row', alignItems: 'flex-end', gap: 3, px: 3 },
+              [PAGE_SM]: { flexDirection: 'row', alignItems: 'center', gap: 3, px: 3 },
               [PAGE_MD]: { px: 4, pt: 5 },
             }}
           >
