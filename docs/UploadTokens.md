@@ -44,6 +44,7 @@ extension — `mp4`, `m4v`, `mov`, `webm` for video; `jpg`, `jpeg`, `png`, `webp
 | `game_id` | no | Fireshare game id to link the upload to. |
 | `game` | no | Game *name*, matched case-insensitively against games already in the library. Ignored when `game_id` is given; a name that matches nothing is a 400. |
 | `tag_ids` | no | Comma-separated tag ids. |
+| `collection` | no | A collection's `uuid` (see [Collections](#collections)) to add the video to. Videos only. The token's account needs the **Manage collections** permission. |
 | `lastModified` | no | The file's original modified time, in milliseconds since the epoch. When the file carries no date in its metadata or its name, the item is dated by this instead of the moment the upload finished. Missing or future values are ignored. |
 
 The token goes in a header, never a query string — a URL ends up in proxy access
@@ -74,14 +75,21 @@ A successful upload returns `201` and describes where the file landed:
 scanning it in the background, exactly as it does for a browser upload. The item
 appears in the library once that finishes.
 
+An upload that named a `collection` also echoes its uuid back as `"collection"`.
+The video joins the end of that collection once the scan finishes. An upload into
+a collection that isn't public starts private, so it doesn't appear in the public
+feeds the collection itself stays out of.
+
 ### Responses
 
 | Status | Meaning |
 | --- | --- |
 | `201` | Stored; scanning has started. |
-| `400` | No file, unsupported extension, or an unknown game name. |
+| `400` | No file, unsupported extension, an unknown game name, or a `collection` named for an image. |
 | `401` | Missing, unknown, or revoked token. |
-| `409` | This video is already in the library; the body identifies the existing one. |
+| `403` | A `collection` was named, but the token's account can't manage collections. Nothing was stored. |
+| `404` | The `collection` doesn't exist. Nothing was stored. |
+| `409` | This video is already in the library; the body identifies the existing one. If the upload named a `collection`, the existing video is added to it instead and the body says `"added_to_collection": true` (`false` if it is a private video the token's account can't edit). |
 | `413` | The file is over the demo-mode upload limit (demo instances only). |
 | `429` | Too many invalid tokens from this address. Retry after the `Retry-After` header. |
 | `503` | An image was uploaded but `IMAGE_DIRECTORY` is not configured. |
@@ -124,7 +132,7 @@ parts are written into, so a chunk that names a different folder — or omits it
 and so lands in the default — leaves its part somewhere the completing request
 will not look. The set then never completes and the upload sits at `202` forever.
 
-`title`, `game_id`, `game`, `tag_ids` and `lastModified` are read from whichever request completes
+`title`, `game_id`, `game`, `tag_ids`, `collection` and `lastModified` are read from whichever request completes
 the set. Since you cannot know in advance which one that is, send them on every
 chunk as well.
 
@@ -196,6 +204,9 @@ curl https://fireshare.example.com/api/upload/token/options \
   ],
   "tags": [
     { "id": 7, "name": "Clutch", "color": "#FF5733" }
+  ],
+  "collections": [
+    { "uuid": "2f6fda39b9674cb08eee4ac5f22a0285", "title": "Intro Course", "access": "public" }
   ]
 }
 ```
@@ -228,6 +239,23 @@ earlier.
 
 An instance older than this field doesn't send `tags` at all, which is not the
 same as having no tags. Treat a missing key as "this Fireshare can't list tags".
+
+### Collections
+
+`collections` lists the collections an upload may join, sorted by title. Send one's
+`uuid` as the upload's `collection`.
+
+The list is empty unless the token's account has the **Manage collections**
+permission, because adding a video to a collection is managing it. With that
+permission every collection is listed, as in the browser's upload dialog.
+
+`access` is `public`, `private` (link only), `password` or `users`. Anything but
+`public` means the upload starts private, so a tool can say so before sending.
+
+An instance older than this field doesn't send `collections` at all, and doesn't
+accept the `collection` upload field either: it ignores it, and the upload lands
+in the library without joining anything. Treat a missing key as "this Fireshare
+can't add uploads to collections".
 
 ### Folder rules
 

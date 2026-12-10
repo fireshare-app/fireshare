@@ -223,14 +223,16 @@ def _listed(collection, state):
     return state is None
 
 
-def may_link_video(video):
-    """Whether the current user may put this video into a collection.
+def may_link_video(video, user=None):
+    """Whether the user may put this video into a collection: the signed-in one,
+    or `user` when the request is made as someone else (an upload token's owner).
 
     A public video can go anywhere. A private one is link-only, and a public
     collection would hand it to everyone, so only someone who could edit the
     video (and so could make it public anyway) may add it.
     """
-    if current_user.can_modify(video, 'edit'):
+    user = user if user is not None else current_user
+    if user.can_modify(video, 'edit'):
         return True
     return video.info is not None and not video.info.private
 
