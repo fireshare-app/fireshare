@@ -19,9 +19,15 @@ DISCORD_WEBHOOK_URL='https://discord.com/api/webhooks/123456789/abcdefghijklmnop
 
 ---
 
+### Private Videos
+
+A notification shares the video's link with everyone the webhook reaches, so a video that is added as private is not announced until it is made public (**Make public** on the video, or **Set Public** in the file manager). It is announced once: making it private and public again does not send a second notification. New videos are private unless **Default Media Privacy** in the General settings is set to public.
+
+---
+
 ### Waiting for Transcodes
 
-By default a notification goes out as soon as a new video is added, while its lower qualities (1080p, 720p, 480p) may still be transcoding. Anyone who opens the link straight away then plays the full-size original.
+By default a notification goes out as soon as a new video is added (or made public), while its lower qualities (1080p, 720p, 480p) may still be transcoding. Anyone who opens the link straight away then plays the full-size original.
 
 Turn on **Wait for transcodes to finish** on the Integrations page to hold each notification until that video's transcodes are done. It applies to both the Discord and the Generic Webhook, and only takes effect when transcoding is enabled (`ENABLE_TRANSCODING=true`) and **Automatically transcode new videos** is on. Otherwise there is nothing to wait for and notifications go out right away.
 

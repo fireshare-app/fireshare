@@ -934,6 +934,10 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
               {activeTab === 'integrations' && (
                 <Stack spacing={2} sx={{ maxWidth: 500, pt: 2 }}>
                   <header>Notifications</header>
+                  <Typography variant="caption" sx={{ color: 'text.secondary', mt: -1 }}>
+                    A new video is announced when it is added if it is public, or once it is made public if it starts
+                    out private.
+                  </Typography>
                   <TextField
                     size="small"
                     label="Discord Webhook URL"
@@ -1078,9 +1082,9 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
                   />
                   <Typography variant="caption" sx={{ color: 'text.secondary', mt: -1 }}>
                     {!transcodingStatus.enabled
-                      ? 'Transcoding is off on this server, so notifications go out as soon as a video is added.'
+                      ? 'Transcoding is off on this server, so notifications go out as soon as a video is added or made public.'
                       : updatedConfig.transcoding?.auto_transcode === false
-                        ? 'Automatic transcoding is off, so notifications go out as soon as a video is added.'
+                        ? 'Automatic transcoding is off, so notifications go out as soon as a video is added or made public.'
                         : 'Hold the notification for a new video until its lower qualities are ready, so the link plays smoothly for everyone who opens it right away.'}
                   </Typography>
 

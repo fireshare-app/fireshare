@@ -30,6 +30,7 @@ from .helpers import (
     delete_video_files,
     get_video_path,
     home_feed_own_uploads_only,
+    post_held_webhooks,
     resolve_media_subfolder,
     viewer_sees_private,
 )
@@ -785,6 +786,10 @@ def handle_video_details(id):
                             video.recorded_at = None
 
             db.session.commit()
+
+            # Made public: the webhooks held back while it was private can go out.
+            if editable.get('private') is False:
+                post_held_webhooks([id])
 
             # A tone map change is persisted first, so a crop saved in the same request
             # rebuilds with it. Re-applying the operator the video already plays with

@@ -23,6 +23,7 @@ from .helpers import (
     delete_video_files,
     get_or_create_media_folder as _get_or_create_media_folder,
     move_image_file,
+    post_held_webhooks,
     resolve_media_subfolder,
 )
 from .transcoding import _is_pid_running
@@ -747,6 +748,10 @@ def bulk_set_privacy():
         except Exception as e:
             db.session.rollback()
             results['errors'].append({'video_id': vid_id, 'error': str(e)})
+
+    # Made public: the webhooks held back while they were private can go out.
+    if not private:
+        post_held_webhooks(results['updated'])
 
     return jsonify(results)
 

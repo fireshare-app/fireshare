@@ -258,26 +258,51 @@ def _post_new_video_webhooks(video_id, config, domain):
             custom_payload=final_payload
         )
 
-def _notify_new_video(video_id, config, domain):
-    """Post a newly added video to the webhooks, or hold it for its transcodes."""
+def _notify_new_video(video_id, config):
+    """Post a newly added video to the webhooks, or hold them until it is due.
+
+    A private video is held until it is made public: the webhooks would hand its
+    link to everyone they reach. With the wait for transcodes on, a video is also
+    held until the transcode run is done with it. Whichever comes last posts it.
+    """
     if not _has_webhook(config):
         return
-    if _webhooks_wait_for_transcodes(config):
-        logger.info(f"Holding webhooks for {video_id} until its transcodes are made")
-        VideoInfo.query.filter_by(video_id=video_id).update({"webhook_pending": True})
-        db.session.commit()
-    else:
-        _post_new_video_webhooks(video_id, config, domain)
+    info = VideoInfo.query.filter_by(video_id=video_id).first()
+    if info is None:
+        return
+    wait = _webhooks_wait_for_transcodes(config)
+    held_for = [reason for reason, applies in
+                (("it is made public", info.private is not False), ("its transcodes are made", wait))
+                if applies]
+    if held_for:
+        logger.info(f"Holding webhooks for {video_id} until {' and '.join(held_for)}")
+    VideoInfo.query.filter_by(video_id=video_id).update(
+        {"webhook_pending": True, "webhook_awaiting_transcodes": wait}, synchronize_session=False)
+    db.session.commit()
+    # Posted through the claim even when nothing holds it, so a video made public
+    # while it was being added is posted once, here or by the request that did it.
+    _post_pending_webhooks({video_id})
+
+def _webhooks_due():
+    """The held videos whose webhooks can go out: public, and done waiting for transcodes."""
+    return (
+        VideoInfo.webhook_pending.is_(True),
+        VideoInfo.private.is_(False),
+        VideoInfo.webhook_awaiting_transcodes.isnot(True),
+    )
 
 def _post_pending_webhooks(video_ids=None):
-    """Post the webhooks held back for video_ids, or for every held video when None.
+    """Post the held webhooks that are now due, for video_ids or for every held
+    video when None. A video that is still private, or still waiting for its
+    transcodes, stays held.
 
     Each one is claimed with a conditional update before posting, so two processes
-    that finish with the same video (an upload's own transcode run and a scheduled
-    one) post it only once.
+    that make the same video due at once (an upload's own transcode run and a
+    scheduled one, or a transcode run and the request that makes it public) post
+    it only once.
     """
-    pending = [row.video_id for row in
-               db.session.query(VideoInfo.video_id).filter(VideoInfo.webhook_pending.is_(True)).all()]
+    due = _webhooks_due()
+    pending = [row.video_id for row in db.session.query(VideoInfo.video_id).filter(*due).all()]
     if video_ids is not None:
         pending = [vid for vid in pending if vid in video_ids]
     if not pending:
@@ -288,11 +313,28 @@ def _post_pending_webhooks(video_ids=None):
     domain = current_app.config['DOMAIN']
     for video_id in pending:
         claimed = (VideoInfo.query
-                   .filter_by(video_id=video_id, webhook_pending=True)
+                   .filter(VideoInfo.video_id == video_id, *due)
                    .update({"webhook_pending": False}, synchronize_session=False))
         db.session.commit()
         if claimed and _has_webhook(config):
             _post_new_video_webhooks(video_id, config, domain)
+
+def _transcodes_done(video_ids=None):
+    """The transcode run is done with video_ids, or with every video when None.
+
+    Their held webhooks stop waiting for transcodes, and go out unless the video is
+    still private.
+    """
+    waiting = [row.video_id for row in db.session.query(VideoInfo.video_id)
+               .filter(VideoInfo.webhook_awaiting_transcodes.is_(True)).all()]
+    if video_ids is not None:
+        waiting = [vid for vid in waiting if vid in video_ids]
+    if waiting:
+        (VideoInfo.query
+         .filter(VideoInfo.video_id.in_(waiting))
+         .update({"webhook_awaiting_transcodes": False}, synchronize_session=False))
+        db.session.commit()
+    _post_pending_webhooks(video_ids)
 
 def _get_or_create_media_folder(folder_cache, dirname, media_type):
     """Get or create a MediaFolder for (dirname, media_type), using folder_cache to avoid duplicate queries/inserts."""
@@ -516,7 +558,6 @@ def disable_mfa(username):
 def scan_videos(root):
     with create_app().app_context():
         paths = current_app.config['PATHS']
-        domain = current_app.config['DOMAIN']
         videos_path = paths["video"]
         video_links = paths["processed"] / "video_links"
 
@@ -678,7 +719,7 @@ def scan_videos(root):
             if not poster_ready:
                 logger.warning(f"Skipping webhook for {nv.video_id}: poster not ready")
                 continue
-            _notify_new_video(nv.video_id, config, domain)
+            _notify_new_video(nv.video_id, config)
 
         # Automatic game detection for new videos (skip already tagged)
         steamgriddb_api_key = config.get("integrations", {}).get("steamgriddb_api_key")
@@ -733,7 +774,6 @@ def scan_videos(root):
 def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, collection_id):
     with create_app().app_context():
         paths = current_app.config['PATHS']
-        domain = current_app.config['DOMAIN']
         videos_path = paths["video"]
         video_links = paths["processed"] / "video_links"
         thumbnail_skip = util.thumbnail_skip_fraction(current_app.config['THUMBNAIL_VIDEO_LOCATION'])
@@ -897,7 +937,7 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, co
 
                     poster_ready = poster_path.exists() and poster_path.stat().st_size > 0
                     if poster_ready:
-                        _notify_new_video(video_id, config, domain)
+                        _notify_new_video(video_id, config)
                     elif _has_webhook(config):
                         logger.warning(f"Skipping webhooks for {video_id}: poster not ready")
 
@@ -1333,7 +1373,7 @@ def transcode_videos(regenerate, video, include_corrupt):
                     )
                 logger.info("No videos need transcoding")
                 util.clear_transcoding_status(paths['data'])
-                _post_pending_webhooks(covered_ids)
+                _transcodes_done(covered_ids)
                 return
 
             # Remove any leftover *.tmp.mp4 files from a previous run that crashed
@@ -1360,7 +1400,7 @@ def transcode_videos(regenerate, video, include_corrupt):
                 # comes up the previous one's webhooks can go out, whether or not
                 # every transcode succeeded.
                 if previous_video_id is not None and previous_video_id != vi.video_id:
-                    _post_pending_webhooks({previous_video_id})
+                    _transcodes_done({previous_video_id})
                 previous_video_id = vi.video_id
 
                 # Skip if this video was marked corrupt during this run
@@ -1424,7 +1464,7 @@ def transcode_videos(regenerate, video, include_corrupt):
 
             util.clear_transcoding_status(paths['data'])
             logger.info("Transcoding complete")
-            _post_pending_webhooks(covered_ids)
+            _transcodes_done(covered_ids)
         finally:
             util.remove_lock(paths['data'], _TRANSCODE_LOCK)
 
@@ -1511,10 +1551,11 @@ def bulk_import(ctx, root):
             else:
                 logger.info("Skipping automatic transcoding (auto_transcode is disabled in settings)")
 
-        # Webhooks held for transcodes that are no longer coming go out now: the
-        # wait, transcoding or automatic transcoding was turned off since.
+        # Webhooks held for transcodes that are no longer coming go out now, unless
+        # the video is still private: the wait, transcoding or automatic transcoding
+        # was turned off since.
         if not _webhooks_wait_for_transcodes(_read_config()):
-            _post_pending_webhooks()
+            _transcodes_done()
 
         logger.info(f"Finished bulk import. Timing info: {json.dumps(timing)}")
         util.clear_transcoding_status(paths['data'])
