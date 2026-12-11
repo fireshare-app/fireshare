@@ -56,8 +56,8 @@ or uploaded into it.
 1. Create a private bucket and an access key that can read, write, list and delete
    in it.
 2. Set the variables below and restart Fireshare.
-3. Within five minutes the log shows `S3 storage: using bucket …`, or says why the
-   bucket can't be reached. Files start moving once they have been processed and
+3. When the first scan finishes (five minutes after startup by default), the log
+   shows `S3 storage: using bucket …`, or says why the bucket can't be reached. Files start moving once they have been processed and
    left alone for `S3_OFFLOAD_DELAY_MINUTES`.
 
 ```yaml
@@ -81,8 +81,10 @@ All the settings are listed in [Environment Variables](./EnvironmentVariables.md
 
 ## Running it by hand
 
-The job runs every 5 minutes, whether or not the automatic library scan is on. To
-run it at once:
+The job runs at the end of every library scan, including one that fails, so a long
+scan delays it but never skips it. With the automatic scan off
+(`MINUTES_BETWEEN_VIDEO_SCANS=0`) it runs every 5 minutes on its own instead. To run
+it at once:
 
 ```bash
 docker exec -it fireshare fireshare offload
