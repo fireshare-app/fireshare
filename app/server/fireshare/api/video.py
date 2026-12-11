@@ -28,8 +28,10 @@ from .helpers import (
     add_poster_cache_headers,
     cancel_pending_transcode_jobs,
     delete_video_files,
+    ensure_media_folder,
     get_video_path,
     home_feed_own_uploads_only,
+    media_path_taken,
     post_held_webhooks,
     resolve_media_subfolder,
     viewer_sees_private,
@@ -645,7 +647,7 @@ def move_video(id):
     if not resolved:
         return Response(status=400, response=f"Folder '{target_folder}' is not inside the video directory.")
     target_folder_path, target_folder = resolved
-    if not target_folder_path.is_dir():
+    if not ensure_media_folder('video', target_folder_path, target_folder):
         return Response(status=400, response=f"Folder '{target_folder}' does not exist.")
 
     old_file_path = video_path / video.path
@@ -656,7 +658,7 @@ def move_video(id):
     if old_file_path.resolve() == new_file_path.resolve():
         return Response(status=400, response='Video is already in that folder.')
 
-    if new_file_path.exists():
+    if media_path_taken('video', video_path, new_path):
         return Response(status=409, response=f"A file named '{filename}' already exists in '{target_folder}'.")
 
     try:

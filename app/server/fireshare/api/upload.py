@@ -1,8 +1,6 @@
 import json
 import os
-import random
 import re
-import string
 import threading
 from pathlib import Path
 from subprocess import Popen
@@ -16,7 +14,13 @@ from ..models import Collection, Video
 from .. import permissions as P
 from . import api
 from .decorators import require_perm
-from .helpers import parse_client_mtime, sanitize_upload_folder, secure_filename
+from .helpers import (
+    media_folder_names,
+    parse_client_mtime,
+    sanitize_upload_folder,
+    secure_filename,
+    unique_media_path,
+)
 from . import transcoding as _transcoding_mod
 
 
@@ -279,11 +283,7 @@ def public_upload_video():
         return size_err
     upload_directory = paths['video'] / upload_folder
     os.makedirs(upload_directory, exist_ok=True)
-    save_path = os.path.join(upload_directory, filename)
-    if (os.path.exists(save_path)):
-        name_no_type = ".".join(filename.split('.')[0:-1])
-        uid = ''.join(random.choice(string.ascii_lowercase + string.digits) for _ in range(6))
-        save_path = os.path.join(paths['video'], upload_folder, f"{name_no_type}-{uid}.{filetype}")
+    save_path = unique_media_path('video', paths['video'], upload_directory, filename)
     file.save(save_path)
     duplicate = _reject_duplicate(save_path)
     if duplicate:
@@ -357,12 +357,7 @@ def public_upload_videoChunked():
     if chunk_files is None:
         return Response(status=202)
 
-    save_path = os.path.join(upload_directory, filename)
-
-    if os.path.exists(save_path):
-        name_no_type = ".".join(filename.split('.')[0:-1])
-        uid = ''.join(random.choice(string.ascii_lowercase + string.digits) for _ in range(6))
-        save_path = os.path.join(paths['video'], upload_folder, f"{name_no_type}-{uid}.{filetype}")
+    save_path = unique_media_path('video', paths['video'], upload_directory, filename)
 
     try:
         with open(save_path, 'wb') as output_file:
@@ -400,15 +395,7 @@ def public_upload_videoChunked():
 @login_required
 def get_upload_folders():
     paths = current_app.config['PATHS']
-    video_path = paths['video']
-    folders = []
-    try:
-        for entry in os.scandir(video_path):
-            if entry.is_dir() and not entry.name.startswith('.'):
-                folders.append(entry.name)
-        folders.sort()
-    except Exception:
-        pass
+    folders = media_folder_names('video', paths['video'])
     default_folder = None
     try:
         with open(paths['data'] / 'config.json', 'r') as configfile:
@@ -434,15 +421,7 @@ def get_public_upload_folders():
     if not config.get('app_config', {}).get('allow_public_folder_selection', False):
         return Response(status=403)
 
-    video_path = paths['video']
-    folders = []
-    try:
-        for entry in os.scandir(video_path):
-            if entry.is_dir() and not entry.name.startswith('.'):
-                folders.append(entry.name)
-        folders.sort()
-    except Exception:
-        pass
+    folders = media_folder_names('video', paths['video'])
 
     default_folder = config['app_config'].get('public_upload_folder_name')
     if default_folder and default_folder not in folders:
@@ -489,11 +468,7 @@ def upload_video():
         return size_err
     upload_directory = paths['video'] / upload_folder
     os.makedirs(upload_directory, exist_ok=True)
-    save_path = os.path.join(upload_directory, filename)
-    if (os.path.exists(save_path)):
-        name_no_type = ".".join(filename.split('.')[0:-1])
-        uid = ''.join(random.choice(string.ascii_lowercase + string.digits) for _ in range(6))
-        save_path = os.path.join(paths['video'], upload_folder, f"{name_no_type}-{uid}.{filetype}")
+    save_path = unique_media_path('video', paths['video'], upload_directory, filename)
     file.save(save_path)
     duplicate = _reject_duplicate(save_path, collection_id)
     if duplicate:
@@ -574,12 +549,7 @@ def upload_videoChunked():
         return Response(status=202)
 
     # All chunks received, reassemble the file
-    save_path = os.path.join(upload_directory, fileName)
-
-    if os.path.exists(save_path):
-        name_no_type = ".".join(fileName.split('.')[0:-1])
-        uid = ''.join(random.choice(string.ascii_lowercase + string.digits) for _ in range(6))
-        save_path = os.path.join(upload_directory, f"{name_no_type}-{uid}.{filetype}")
+    save_path = unique_media_path('video', paths['video'], upload_directory, fileName)
 
     # Reassemble chunks in correct order
     try:
