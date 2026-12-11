@@ -54,6 +54,9 @@ import Select from 'react-select'
 import PersonIcon from '@mui/icons-material/Person'
 import VersionBox from './VersionBox'
 import ReleaseNotesDialog from '../modal/ReleaseNotesDialog'
+import SetupWizardDialog from '../setup/SetupWizardDialog'
+import SetupProgressCard from '../setup/SetupProgressCard'
+import { getSetupState, saveSetupState, useSetupState, wizardSteps } from '../../common/setupWizard'
 
 const drawerWidth = 240
 const minimizedDrawerWidth = 57
@@ -210,6 +213,23 @@ function MainNavbar({
 
   const [alert, setAlert] = React.useState({ open: false })
   const [uploadTick, setUploadTick] = React.useState(0)
+
+  // The first-time setup wizard. It opens by itself while its status is "pending"
+  // (a new instance, or a restart from Settings), and otherwise from the card that
+  // stands in for it in the sidebar.
+  const setupState = useSetupState(Boolean(authenticated && isAdmin))
+  const [setupOpen, setSetupOpen] = React.useState(false)
+  const [setupInitial, setSetupInitial] = React.useState(null)
+  const openSetup = React.useCallback(() => {
+    setSetupInitial(getSetupState())
+    setSetupOpen(true)
+  }, [])
+  React.useEffect(() => {
+    if (setupState?.status === 'pending' && !setupOpen) openSetup()
+  }, [setupState?.status, setupOpen, openSetup])
+  const setupSteps = wizardSteps(setupState)
+  const setupDone = setupSteps.filter((step) => (setupState?.done || []).includes(step.key)).length
+  const showSetupCard = setupState?.status === 'in_progress' && !setupOpen
   const registerUploadCard = React.useContext(RegisterUploadCardContext)
   const registerImageUploadCard = React.useContext(RegisterImageUploadCardContext)
   const [folderSuggestions, setFolderSuggestions] = React.useState({})
@@ -329,6 +349,18 @@ function MainNavbar({
   const memoizedHandleAlert = React.useCallback((alert) => {
     setAlert(alert)
   }, [])
+
+  // Files picked in the wizard's "Upload from this computer" go through the same
+  // upload cards a drop onto the page does.
+  const handleSetupUpload = React.useCallback(
+    (files) => {
+      const images = files.filter((f) => f.type.startsWith('image/'))
+      const videos = files.filter((f) => !f.type.startsWith('image/'))
+      if (images.length > 0 && registerImageUploadCard?.current) registerImageUploadCard.current.openFiles(images)
+      else if (videos.length > 0 && registerUploadCard?.current) registerUploadCard.current.openFiles(videos)
+    },
+    [registerUploadCard, registerImageUploadCard],
+  )
 
   // Load pending folder suggestions on mount
   React.useEffect(() => {
@@ -476,6 +508,17 @@ function MainNavbar({
         </Toolbar>
         <Divider />
       </Box>
+
+      {/* Outside the scrolling part, so it keeps the sidebar's full width and stays in view. */}
+      {showSetupCard && (
+        <SetupProgressCard
+          open={effectiveOpen}
+          doneCount={setupDone}
+          total={setupSteps.length}
+          onContinue={openSetup}
+          onHide={() => saveSetupState({ status: 'dismissed' })}
+        />
+      )}
 
       {/* ── Scrollable middle: nav + folder + slider + uploads ───────────────── */}
       <Box
@@ -863,7 +906,24 @@ function MainNavbar({
           uploadTick,
         })}
       </Box>
-      <ReleaseNotesDialog open={featureAlertOpen} onClose={handleReleaseNotesClose} authenticated={authenticated} />
+      {/* Held back while the setup wizard is up, so a new admin never gets two dialogs at once. */}
+      <ReleaseNotesDialog
+        open={featureAlertOpen && !setupOpen}
+        onClose={handleReleaseNotesClose}
+        authenticated={authenticated}
+      />
+      {setupOpen && (
+        <SetupWizardDialog
+          open
+          initialState={setupInitial}
+          onClose={() => setSetupOpen(false)}
+          onUploadFiles={handleSetupUpload}
+          onFinish={() => {
+            setSetupOpen(false)
+            navigate('/')
+          }}
+        />
+      )}
     </Box>
   )
 }

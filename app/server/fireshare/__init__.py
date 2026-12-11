@@ -135,7 +135,8 @@ def update_config(path):
         os.replace(tmp_path, target)
 
     from .constants import DEFAULT_CONFIG
-    if not path.exists():
+    fresh_install = not path.exists()
+    if fresh_install:
         atomic_write(path, json.dumps(DEFAULT_CONFIG, indent=2))
 
     with open(path, 'r') as configfile:
@@ -151,6 +152,10 @@ def update_config(path):
         if 'image_defaults' not in current.get('app_config', {}):
             video_private = current.get('app_config', {}).get('video_defaults', {}).get('private', True)
             current.setdefault('app_config', {})['image_defaults'] = {'private': video_private}
+        if 'setup_wizard' not in current:
+            # The setup wizard opens by itself only on a new instance. One that is
+            # upgrading has been set up already, and can start it from Settings.
+            current['setup_wizard'] = {'status': 'pending' if fresh_install else 'dismissed'}
         updated = combine(copy.deepcopy(DEFAULT_CONFIG), current)
         atomic_write(path, json.dumps(updated, indent=2))
 
@@ -330,11 +335,10 @@ def create_app(init_schedule=False):
         logger.warning(f"MINUTES_BETWEEN_VIDEO_SCANS={raw_scan_interval!r} is not a valid integer, "
                        "falling back to 5. Set it to 0 to disable the automatic scan.")
         app.config['MINUTES_BETWEEN_VIDEO_SCANS'] = 5
+    # Warnings that hold for as long as the server runs. The default-credentials one
+    # is not among them: the password can change at any time, so /api/admin/warnings
+    # works it out from the account on each request.
     app.config['WARNINGS'] = []
-
-    if (app.config['ADMIN_PASSWORD'] and app.config['ADMIN_USERNAME'] == "admin") and app.config["DISABLE_ADMINCREATE"] == False:
-        stdPasswordWarning = "You are using the Default Login-Credentials, please consider changing it."
-        app.config['WARNINGS'].append(stdPasswordWarning)
 
     # Check for SteamGridDB API key
     config_path = Path(app.config['DATA_DIRECTORY']) / 'config.json'
@@ -401,8 +405,9 @@ def create_app(init_schedule=False):
     # and the first one logs. If the sentinel cannot be created at all, each logs
     # rather than none. The dev server runs without gunicorn, so it always logs.
     # The UI shows the warnings either way.
-    if (init_schedule and claim_sentinel("fireshare_startup_warnings.lock", on_error=True)) \
-            or app.config['ENVIRONMENT'] == 'dev':
+    log_startup_warnings = (init_schedule and claim_sentinel("fireshare_startup_warnings.lock", on_error=True)) \
+        or app.config['ENVIRONMENT'] == 'dev'
+    if log_startup_warnings:
         for warning in app.config['WARNINGS']:
             logger.warning(warning)
 
@@ -590,6 +595,7 @@ def create_app(init_schedule=False):
         from sqlalchemy.exc import OperationalError
         from werkzeug.security import generate_password_hash, check_password_hash
         from .models import User as _User
+        from .default_credentials import DEFAULT_CREDENTIALS_WARNING, default_credentials_in_use
         try:
             from datetime import datetime as _datetime
 
@@ -692,6 +698,11 @@ def create_app(init_schedule=False):
                     else:
                         admin.username = app.config['ADMIN_USERNAME']
                         db.session.commit()
+            # Logged here rather than with the other startup warnings: only now has
+            # ADMIN_PASSWORD been applied, or left alone for a password changed in
+            # Fireshare.
+            if log_startup_warnings and default_credentials_in_use():
+                logger.warning(DEFAULT_CREDENTIALS_WARNING)
             # Remove the non-admin demo account when DEMO_MODE is off.
             if not app.config['DEMO_MODE']:
                 stale_demo = _User.query.filter_by(username='demo', admin=False).first()

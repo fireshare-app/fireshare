@@ -53,6 +53,8 @@ import ChangePassword from '../components/settings/ChangePassword'
 import UserManagement from '../components/settings/UserManagement'
 import SidebarPagesEditor from '../components/settings/SidebarPagesEditor'
 import RelinkMovedFilesDialog from '../components/settings/RelinkMovedFilesDialog'
+import SetupGuideRow from '../components/setup/SetupGuideRow'
+import { ADMIN_CONFIG_SAVED, restartSetup } from '../common/setupWizard'
 import { resolveSidebarPages, sidebarPagesPatch } from '../common/sidebarPages'
 
 import _ from 'lodash'
@@ -312,6 +314,27 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
     // Refetch if this account's access changes while Settings stays mounted:
     // AuthWrapper rechecks /api/loggedin on a timer and on tab focus.
   }, [canSeeConfig, canSeeFolderRules])
+
+  // The setup wizard saves settings too, and can be opened over this page. Take up
+  // what it saved, so a later Save here doesn't write the old values back, unless
+  // there are edits here still waiting for Save.
+  const configCopies = React.useRef({ config, updatedConfig })
+  configCopies.current = { config, updatedConfig }
+  React.useEffect(() => {
+    if (!canSeeConfig) return undefined
+    const takeUpSaved = () => {
+      ConfigService.getAdminConfig()
+        .then((res) => {
+          const { config: shown, updatedConfig: edited } = configCopies.current
+          if (!_.isEqual(shown, edited)) return
+          setConfig(res.data)
+          setUpdatedConfig(res.data)
+        })
+        .catch((err) => console.error(err))
+    }
+    window.addEventListener(ADMIN_CONFIG_SAVED, takeUpSaved)
+    return () => window.removeEventListener(ADMIN_CONFIG_SAVED, takeUpSaved)
+  }, [canSeeConfig])
 
   React.useEffect(() => {
     if (activeTab === 'folders') {
@@ -915,6 +938,14 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
                         ...prev,
                         app_config: { ...prev.app_config, admin_upload_folder_name: e.target.value },
                       }))
+                    }
+                  />
+                  <Divider />
+                  <SetupGuideRow
+                    onRestart={() =>
+                      restartSetup().catch(() =>
+                        setAlert({ open: true, type: 'error', message: "Couldn't restart the setup guide." }),
+                      )
                     }
                   />
                 </Stack>
