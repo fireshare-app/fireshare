@@ -444,6 +444,21 @@ def _dir_files(folder):
         return []
 
 
+def _too_new(kind, media_id, newest, delay, now):
+    """True while a file of this video or image changed less than the offload delay
+    ago. Says so in the log, so an owner watching for the move can see it's coming
+    and when, rather than offloads that pass it over without a word."""
+    age = now - newest
+    if age >= delay:
+        return False
+    minutes = int(age // 60)
+    changed = "under a minute ago" if minutes < 1 else f"{minutes} min ago"
+    logger.info(f"S3: {kind} {media_id} stays local for now: its files changed {changed}, "
+                f"and they move to the bucket once they're {delay // 60} min old "
+                f"(S3_OFFLOAD_DELAY_MINUTES), at the first offload after that")
+    return True
+
+
 def _same_as_row(stat, row):
     return row is not None and row.size == stat.st_size and row.mtime is not None and abs(row.mtime - stat.st_mtime) < 1
 
@@ -541,7 +556,7 @@ def _offload_video(video, delay, now):
     # was worked on too recently.
     if any('.tmp' in p.name or p.name.endswith('.download') for p in derived_files):
         return None
-    if now - _newest_mtime([c[2] for c in candidates] + derived_files) < delay:
+    if _too_new('video', vid, _newest_mtime([c[2] for c in candidates] + derived_files), delay, now):
         return None
     with util.video_lock(vid, wait=False) as held:
         if not held:
@@ -581,7 +596,7 @@ def _offload_image(img, delay, now):
     original = paths['images'] / img.path
     if not original.is_file() or not is_own_original('image', iid, original):
         return None
-    if now - _newest_mtime([original] + _dir_files(derived)) < delay:
+    if _too_new('image', iid, _newest_mtime([original] + _dir_files(derived)), delay, now):
         return None
     rows = rows_for('image', iid)
     try:
