@@ -45,7 +45,8 @@ def _count_expected_tasks(video_id, data_path):
 
 def _recover_stale_jobs(data_path):
     """Reset any 'running' jobs whose subprocess is no longer alive back to 'pending'.
-    Called once when the drain thread starts, before processing any jobs."""
+    Called when the drain thread starts, before processing any jobs, and by the one
+    web worker that recovers the queue at server start."""
     _TRANSCODE_LOCK = "fireshare_transcode.lock"
     if not util.lock_exists(data_path, _TRANSCODE_LOCK):
         stale = TranscodeJob.query.filter_by(status='running').all()
@@ -87,10 +88,14 @@ def _drain_queue(app, data_path):
                     _transcoding_process = None
                 break
 
+            # Kept as plain values: the commit below expires the loaded row, and
+            # reading it back after a failed flush raises instead of answering.
+            job_id, video_id = job.id, job.video_id
+
             # Atomically claim it — if another worker's drain thread beats us, rowcount == 0
             result = db.session.execute(
                 sa.update(TranscodeJob)
-                .where(sa.and_(TranscodeJob.id == job.id, TranscodeJob.status == 'pending'))
+                .where(sa.and_(TranscodeJob.id == job_id, TranscodeJob.status == 'pending'))
                 .values(status='running', started_at=datetime.utcnow())
             )
             db.session.commit()
@@ -100,22 +105,36 @@ def _drain_queue(app, data_path):
 
             try:
                 cmd = ['fireshare', 'transcode-videos']
-                if job.video_id is not None:
-                    cmd += ['--video', job.video_id]
+                if video_id is not None:
+                    cmd += ['--video', video_id]
                 _transcoding_process = subprocess.Popen(cmd, env=os.environ.copy(), start_new_session=True)
                 util.write_transcoding_status(data_path, 0, 0, None, _transcoding_process.pid)
                 returncode = _transcoding_process.wait()
-                job.status = 'complete' if returncode == 0 else 'failed'
-                job.completed_at = datetime.utcnow()
-                db.session.commit()
+                _finish_job(job_id, 'complete' if returncode == 0 else 'failed')
             except Exception as e:
-                logger.error(f'Transcoding drain failed for job {job.id} (video_id={job.video_id}): {e}')
+                # Roll back first: a failed flush leaves the session unusable, and
+                # without this the next query raises and ends the drain thread.
+                db.session.rollback()
+                logger.error(f'Transcoding drain failed for job {job_id} (video_id={video_id}): {e}')
                 try:
-                    job.status = 'failed'
-                    job.completed_at = datetime.utcnow()
-                    db.session.commit()
+                    _finish_job(job_id, 'failed')
                 except Exception:
-                    pass
+                    db.session.rollback()
+
+
+def _finish_job(job_id, status):
+    """Record how a job ended.
+
+    A plain UPDATE by id rather than a change to the loaded row, so a job whose row
+    is already gone, such as one Cancel removed while it ran, is left alone instead
+    of raising StaleDataError.
+    """
+    db.session.execute(
+        sa.update(TranscodeJob)
+        .where(TranscodeJob.id == job_id)
+        .values(status=status, completed_at=datetime.utcnow())
+    )
+    db.session.commit()
 
 
 def _ensure_drain_running(app, data_path):

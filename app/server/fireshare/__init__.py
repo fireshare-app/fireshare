@@ -457,33 +457,36 @@ def create_app(init_schedule=False):
     db.init_app(app)
     migrate.init_app(app, db)
 
-    # Reset any transcode jobs that were marked 'running' when the container
-    # last shut down — those processes are gone, so the jobs need to be retried.
-    # Also purge completed/failed rows from the previous session so their counts
-    # don't bleed into the next session's progress display.
-    try:
-        from .models import TranscodeJob
-        from .api.transcoding import _ensure_drain_running
-        with app.app_context():
-            purged = TranscodeJob.query.filter(
-                TranscodeJob.status.in_(['complete', 'failed'])
-            ).delete()
-            if purged:
-                logger.info(f"Purged {purged} completed/failed transcode job(s) from previous session")
+    # Recover the transcode queue once per server start: purge completed/failed
+    # rows from the previous session so their counts don't bleed into the next
+    # session's progress display, put jobs the last container left 'running' back
+    # to 'pending', and restart the queue if anything is waiting.
+    #
+    # Only one web worker does this. Every `fireshare` CLI process also runs
+    # create_app(): the scheduled scan and offload, and the `transcode-videos` run
+    # the queue itself launches. When they did this too, the job the queue had just
+    # started went back to 'pending', a second queue in the CLI process ran it,
+    # marked it complete and purged it while it was still encoding, and the real
+    # queue failed with a StaleDataError when its transcode finished.
+    # _recover_stale_jobs also leaves 'running' jobs alone while a transcode holds
+    # its lock, for when this runs in more than one worker. The dev server is not a
+    # web worker here; there the queue recovers when the next job is queued.
+    if init_schedule and claim_sentinel("fireshare_transcode_recovery.lock", on_error=True):
+        try:
+            from .models import TranscodeJob
+            from .api.transcoding import _ensure_drain_running, _recover_stale_jobs
+            with app.app_context():
+                purged = TranscodeJob.query.filter(
+                    TranscodeJob.status.in_(['complete', 'failed'])
+                ).delete()
+                db.session.commit()
+                if purged:
+                    logger.info(f"Purged {purged} completed/failed transcode job(s) from previous session")
 
-            stale = TranscodeJob.query.filter_by(status='running').all()
-            for job in stale:
-                job.status = 'pending'
-                job.started_at = None
-            if stale:
-                logger.info(f"Reset {len(stale)} stale transcode job(s) to pending on startup")
-
-            db.session.commit()
-
-            if stale:
+                _recover_stale_jobs(paths['data'])
                 _ensure_drain_running(app, paths['data'])
-    except Exception as e:
-        logger.warning(f"Could not reset stale transcode jobs: {e}")
+        except Exception as e:
+            logger.warning(f"Could not recover the transcode queue: {e}")
 
     login_manager = LoginManager()
     login_manager.init_app(app)
