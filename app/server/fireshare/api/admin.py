@@ -16,6 +16,7 @@ from sqlalchemy import func
 from .. import db, logger, remote_storage, util
 from ..models import Video, VideoInfo, VideoView, GameMetadata, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageView, TranscodeJob, MediaFolder, RemoteObject, CollectionVideo, VideoWatch
 from .. import permissions as perms
+from ..default_credentials import DEFAULT_CREDENTIALS_WARNING, default_credentials_in_use
 from . import api
 from .helpers import (
     MoveRefused,
@@ -66,6 +67,16 @@ def get_or_update_config():
             return Response(status=400, response='A config must be provided.')
         if not config_path.exists():
             return Response(status=500, response='Could not find a config to update.')
+        # The setup wizard's progress is saved through /api/admin/setup. Settings sends
+        # back the whole file as it loaded it, which would put an older step back.
+        try:
+            on_disk = json.loads(config_path.read_text())
+        except ValueError:
+            on_disk = {}
+        if isinstance(on_disk, dict) and 'setup_wizard' in on_disk:
+            config['setup_wizard'] = on_disk['setup_wizard']
+        else:
+            config.pop('setup_wizard', None)
         config_path.write_text(json.dumps(config, indent=2))
 
         # Check if SteamGridDB API key was added and remove warning if present
@@ -81,12 +92,12 @@ def get_or_update_config():
 @api.route('/api/admin/warnings', methods=["GET"])
 @admin_required
 def get_warnings():
-    warnings = current_app.config['WARNINGS']
-    if request.method == 'GET':
-        if len(warnings) == 0:
-            return jsonify({})
-        else:
-            return jsonify(warnings)
+    warnings = list(current_app.config['WARNINGS'])
+    if default_credentials_in_use():
+        warnings.insert(0, DEFAULT_CREDENTIALS_WARNING)
+    if len(warnings) == 0:
+        return jsonify({})
+    return jsonify(warnings)
 
 
 @api.route('/api/admin/stream')
