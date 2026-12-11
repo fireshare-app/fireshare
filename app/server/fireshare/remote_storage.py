@@ -377,13 +377,45 @@ def ensure_local_video(video):
     return ok
 
 
+def is_own_original(media_type, media_id, local_path):
+    """Whether the file at local_path is this video's or image's own original.
+
+    Whatever sits at a record's path is normally its file. The exception is a path
+    two records share: once a file has moved to the bucket nothing is on disk at
+    its path, and a different file can turn up there. Then the content decides,
+    since a video's or image's id is the hash of its first 16 MB.
+    """
+    from .models import Video, Image
+    from . import util
+    paths = current_app.config['PATHS']
+    root = paths['video'] if media_type == 'video' else paths.get('images')
+    if root is None:
+        return True
+    rel_path = os.path.relpath(str(local_path), str(root))
+    model, id_column = (Video, Video.video_id) if media_type == 'video' else (Image, Image.image_id)
+    shared = db.session.query(model.id).filter(model.path == rel_path, id_column != media_id).first()
+    if shared is None:
+        return True
+    hasher = util.video_id if media_type == 'video' else util.image_id
+    try:
+        return hasher(Path(local_path)) == media_id
+    except OSError:
+        return False
+
+
 def move_original(old_path, new_path, media_type, media_id):
     """Move a video's or image's original to its new folder.
 
     When the file is in the bucket rather than on local disk there is nothing to
     move: the bucket key never depends on the folder, so only the caller's
-    change to the row's path is needed.
+    change to the row's path is needed. Nor is a file at the old path moved when
+    it belongs to another video or image (see is_own_original).
     """
+    if os.path.lexists(old_path) and not is_own_original(media_type, media_id, old_path):
+        logger.warning(f"Not moving {old_path}: it is not the original of {media_type} {media_id}")
+        if has_original(media_type, media_id):
+            return
+        raise FileNotFoundError(f"The original of {media_type} {media_id} is not at {old_path}")
     try:
         shutil.move(str(old_path), str(new_path))
     except FileNotFoundError:
@@ -493,7 +525,10 @@ def _offload_video(video, delay, now):
         return None
     candidates = []
     original = paths['video'] / video.path
-    if original.is_file():
+    # A file at the video's path that is not its own original (see is_own_original)
+    # must neither stand in for it in the bucket nor be deleted after the upload.
+    own_original = original.is_file() and is_own_original('video', vid, original)
+    if own_original:
         candidates.append(('original', f"original{video.extension.lower()}", original))
     for suffix, flag in VIDEO_DERIVED:
         p = derived / f"{vid}-{suffix}.mp4"
@@ -514,7 +549,7 @@ def _offload_video(video, delay, now):
         rows = rows_for('video', vid)
         # Never leave a video with its derived files in the bucket and no original
         # anywhere.
-        if not original.is_file() and 'original' not in rows:
+        if not own_original and 'original' not in rows:
             return None
         stored = []
         for name, key_name, path in candidates:
@@ -544,7 +579,7 @@ def _offload_image(img, delay, now):
     if not info or not (derived / 'image.webp').exists() or not (derived / 'thumbnail.webp').exists():
         return None
     original = paths['images'] / img.path
-    if not original.is_file():
+    if not original.is_file() or not is_own_original('image', iid, original):
         return None
     if now - _newest_mtime([original] + _dir_files(derived)) < delay:
         return None

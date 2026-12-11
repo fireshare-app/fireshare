@@ -1,9 +1,7 @@
 import json
 import logging
 import os
-import random
 import re
-import string
 from datetime import datetime
 from pathlib import Path
 from subprocess import Popen
@@ -20,8 +18,11 @@ from .. import permissions as P
 from . import api
 from .helpers import (
     MoveRefused,
+    ensure_media_folder,
     home_feed_own_uploads_only,
+    media_folder_names,
     move_image_file,
+    unique_media_path,
     parse_client_mtime,
     resolve_media_subfolder,
     sanitize_upload_folder,
@@ -120,11 +121,7 @@ def upload_image():
         filetype = filename.rsplit('.', 1)[-1].lower()
         if filetype not in SUPPORTED_IMAGE_TYPES:
             continue
-        save_path = str(upload_dir / filename)
-        if os.path.exists(save_path):
-            stem = '.'.join(filename.split('.')[:-1])
-            uid = ''.join(random.choice(string.ascii_lowercase + string.digits) for _ in range(6))
-            save_path = str(upload_dir / f"{stem}-{uid}.{filetype}")
+        save_path = unique_media_path('image', image_directory, upload_dir, filename)
         file.save(save_path)
         _launch_scan_image(save_path, config, game_id=game_id, tag_ids=tag_ids,
                            title=title if len(files) == 1 else None,
@@ -187,11 +184,7 @@ def upload_image_public():
         filetype = filename.rsplit('.', 1)[-1].lower()
         if filetype not in SUPPORTED_IMAGE_TYPES:
             continue
-        save_path = str(upload_dir / filename)
-        if os.path.exists(save_path):
-            stem = '.'.join(filename.split('.')[:-1])
-            uid = ''.join(random.choice(string.ascii_lowercase + string.digits) for _ in range(6))
-            save_path = str(upload_dir / f"{stem}-{uid}.{filetype}")
+        save_path = unique_media_path('image', image_directory, upload_dir, filename)
         file.save(save_path)
         # Public endpoint: attributed only when the caller happens to be signed in.
         _launch_scan_image(save_path, config, game_id=game_id, tag_ids=tag_ids,
@@ -215,14 +208,7 @@ def get_image_upload_folders():
     image_directory = current_app.config.get('IMAGE_DIRECTORY')
     if not image_directory:
         return jsonify({'folders': [], 'default_folder': None})
-    folders = []
-    try:
-        for entry in os.scandir(image_directory):
-            if entry.is_dir() and not entry.name.startswith('.'):
-                folders.append(entry.name)
-        folders.sort()
-    except Exception:
-        pass
+    folders = media_folder_names('image', image_directory)
     default_folder = None
     try:
         with open(paths['data'] / 'config.json', 'r') as f:
@@ -249,15 +235,7 @@ def get_public_image_upload_folders():
     if not config.get('app_config', {}).get('allow_public_folder_selection', False):
         return Response(status=403)
 
-    folders = []
-    if image_directory:
-        try:
-            for entry in os.scandir(image_directory):
-                if entry.is_dir() and not entry.name.startswith('.'):
-                    folders.append(entry.name)
-            folders.sort()
-        except Exception:
-            pass
+    folders = media_folder_names('image', image_directory) if image_directory else []
 
     default_folder = config['app_config'].get('public_upload_folder_name', 'public uploads')
     if default_folder and default_folder not in folders:
@@ -388,7 +366,7 @@ def delete_image(image_id):
     image_directory = current_app.config.get('IMAGE_DIRECTORY')
     if image_directory:
         original_path = Path(image_directory) / img.path
-        if original_path.exists():
+        if original_path.exists() and remote_storage.is_own_original('image', image_id, original_path):
             original_path.unlink()
 
     # Remove symlink
@@ -435,7 +413,7 @@ def move_image(image_id):
     if not resolved:
         return Response(status=400, response=f"Folder '{target_folder}' is not inside the image directory.")
     target_folder_path, target_folder = resolved
-    if not target_folder_path.is_dir():
+    if not ensure_media_folder('image', target_folder_path, target_folder):
         return Response(status=400, response=f"Folder '{target_folder}' does not exist.")
 
     old_folder_id = img.folder_id
