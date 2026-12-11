@@ -594,13 +594,40 @@ def _offload_image(img, delay, now):
     return freed
 
 
+# The scheduler starts the scan and the offload on the same five-minute beat, and
+# the scan holds its lock for the seconds (on a big library, minutes) it takes, so
+# an offload that gave up whenever one was going never ran at all. It waits for the
+# scan, and the transcode check that follows it, to finish instead, up to this long.
+IDLE_WAIT_SECONDS = 10 * 60
+IDLE_POLL_SECONDS = 5
+
+
+def _scan_or_transcode_running(paths):
+    from . import util
+    return util.lock_exists(paths['data']) or util.lock_exists(paths['data'], 'fireshare_transcode.lock')
+
+
+def _wait_until_idle(paths, timeout=IDLE_WAIT_SECONDS, poll=IDLE_POLL_SECONDS):
+    """True once no scan or transcode run is going, False if one still is after timeout."""
+    deadline = time.monotonic() + timeout
+    waited = False
+    while _scan_or_transcode_running(paths):
+        if time.monotonic() >= deadline:
+            return False
+        if not waited:
+            logger.info("S3: waiting for the scan or transcode run to finish before offloading")
+            waited = True
+        time.sleep(poll)
+    return True
+
+
 def offload_pass():
     """One run of `fireshare offload`, which the scheduler starts every few minutes.
 
-    Skips videos while a scan or a transcode run is going, since both work through
-    every video and expect the files they listed to stay put.
+    Waits for a scan or transcode run to finish first (see IDLE_WAIT_SECONDS), and
+    skips videos if one is still going, since both work through every video and
+    expect the files they listed to stay put.
     """
-    from . import util
     from .models import Video, Image, TranscodeJob
     if not enabled():
         return
@@ -613,6 +640,7 @@ def offload_pass():
         except BlockingIOError:
             logger.info("S3: an offload is already running")
             return
+        idle = _wait_until_idle(paths)
         if not check_bucket(app):
             return
         forget_stale()
@@ -623,7 +651,7 @@ def offload_pass():
 
         busy = {vid for (vid,) in db.session.query(TranscodeJob.video_id)
                 .filter(TranscodeJob.status.in_(('pending', 'running')))}
-        if util.lock_exists(paths['data']) or util.lock_exists(paths['data'], 'fireshare_transcode.lock') or None in busy:
+        if not idle or _scan_or_transcode_running(paths) or None in busy:
             logger.info("S3: a scan or transcode run is going; videos wait for the next offload")
             videos = []
         else:
