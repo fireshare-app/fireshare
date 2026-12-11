@@ -11,12 +11,37 @@ from fireshare.models import User, Video, VideoInfo, FolderRule, VideoGameLink, 
 from werkzeug.security import generate_password_hash
 from pathlib import Path
 from sqlalchemy import func
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import InvalidRequestError
 import time
 import requests
 import re
 
 from .constants import SUPPORTED_FILE_EXTENSIONS
+
+def _write_json_file(path, data):
+    """Replace a JSON file in the data directory in one step. A reader sees the old
+    contents or the new, never a half-written file, which it would take for an empty
+    one and then write back with nothing but its own entry."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.urandom(4).hex()}.tmp")
+    try:
+        with open(tmp, 'w') as f:
+            json.dump(data, f)
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+# The game suggestions and corrupt video files are read, changed and written back
+# by every scan-video, and each finished upload runs one of its own. Two that did so
+# at the same moment both read the file before either wrote, so the second write
+# dropped the first one's entry. These locks make the read-change-write one step.
+def _suggestions_lock():
+    return util.data_file_lock('game_suggestions.json')
+
+def _corrupt_videos_lock():
+    return util.data_file_lock('corrupt_videos.json')
 
 # Helper functions for persistent game suggestions storage
 def _get_suggestions_file():
@@ -38,11 +63,8 @@ def _load_suggestions():
 
 def _save_suggestions(suggestions):
     """Save suggestions to JSON file"""
-    suggestions_file = _get_suggestions_file()
-    suggestions_file.parent.mkdir(parents=True, exist_ok=True)
     try:
-        with open(suggestions_file, 'w') as f:
-            json.dump(suggestions, f)
+        _write_json_file(_get_suggestions_file(), suggestions)
     except IOError as e:
         logger.error(f"Failed to save game suggestions: {e}")
 
@@ -53,25 +75,28 @@ def get_game_suggestion(video_id):
 
 def save_game_suggestion(video_id, suggestion):
     """Save a game suggestion for a video"""
-    suggestions = _load_suggestions()
-    suggestions[video_id] = suggestion
-    _save_suggestions(suggestions)
+    with _suggestions_lock():
+        suggestions = _load_suggestions()
+        suggestions[video_id] = suggestion
+        _save_suggestions(suggestions)
 
 def save_game_suggestions_batch(new_suggestions):
     """Save multiple game suggestions at once"""
     if not new_suggestions:
         return
-    suggestions = _load_suggestions()
-    suggestions.update(new_suggestions)
-    _save_suggestions(suggestions)
+    with _suggestions_lock():
+        suggestions = _load_suggestions()
+        suggestions.update(new_suggestions)
+        _save_suggestions(suggestions)
 
 def delete_game_suggestion(video_id):
     """Delete a game suggestion for a video"""
-    suggestions = _load_suggestions()
-    if video_id in suggestions:
-        del suggestions[video_id]
-        _save_suggestions(suggestions)
-        return True
+    with _suggestions_lock():
+        suggestions = _load_suggestions()
+        if video_id in suggestions:
+            del suggestions[video_id]
+            _save_suggestions(suggestions)
+            return True
     return False
 
 # Helper functions for persistent corrupt video tracking
@@ -94,11 +119,8 @@ def _load_corrupt_videos():
 
 def _save_corrupt_videos(corrupt_list):
     """Save corrupt videos list to JSON file"""
-    corrupt_file = _get_corrupt_videos_file()
-    corrupt_file.parent.mkdir(parents=True, exist_ok=True)
     try:
-        with open(corrupt_file, 'w') as f:
-            json.dump(corrupt_list, f)
+        _write_json_file(_get_corrupt_videos_file(), corrupt_list)
     except IOError as e:
         logger.error(f"Failed to save corrupt videos list: {e}")
 
@@ -109,20 +131,22 @@ def is_video_corrupt(video_id):
 
 def mark_video_corrupt(video_id):
     """Mark a video as corrupt"""
-    corrupt_list = _load_corrupt_videos()
-    if video_id not in corrupt_list:
-        corrupt_list.append(video_id)
-        _save_corrupt_videos(corrupt_list)
-        logger.info(f"Marked video {video_id} as corrupt")
+    with _corrupt_videos_lock():
+        corrupt_list = _load_corrupt_videos()
+        if video_id not in corrupt_list:
+            corrupt_list.append(video_id)
+            _save_corrupt_videos(corrupt_list)
+            logger.info(f"Marked video {video_id} as corrupt")
 
 def clear_video_corrupt(video_id):
     """Clear the corrupt status for a video"""
-    corrupt_list = _load_corrupt_videos()
-    if video_id in corrupt_list:
-        corrupt_list.remove(video_id)
-        _save_corrupt_videos(corrupt_list)
-        logger.info(f"Cleared corrupt status for video {video_id}")
-        return True
+    with _corrupt_videos_lock():
+        corrupt_list = _load_corrupt_videos()
+        if video_id in corrupt_list:
+            corrupt_list.remove(video_id)
+            _save_corrupt_videos(corrupt_list)
+            logger.info(f"Cleared corrupt status for video {video_id}")
+            return True
     return False
 
 def get_all_corrupt_videos():
@@ -131,8 +155,9 @@ def get_all_corrupt_videos():
 
 def clear_all_corrupt_videos():
     """Clear all corrupt video statuses"""
-    count = len(_load_corrupt_videos())
-    _save_corrupt_videos([])
+    with _corrupt_videos_lock():
+        count = len(_load_corrupt_videos())
+        _save_corrupt_videos([])
     logger.info(f"Cleared corrupt status for {count} video(s)")
     return count
 
@@ -344,13 +369,23 @@ def _get_or_create_media_folder(folder_cache, dirname, media_type):
         return folder
     folder = MediaFolder.query.filter_by(path=dirname, media_type=media_type).first()
     if not folder:
+        # Every finished upload runs a scan-video of its own, so two uploads into a
+        # folder the library doesn't have yet can both get here. With a plain insert
+        # the second failed on the (path, media_type) constraint, which aborted the
+        # scan of its video. ON CONFLICT DO NOTHING lets it use the row the first made.
         now = datetime.utcnow()
-        folder = MediaFolder(path=dirname, media_type=media_type, private=True, available=True,
-                              created_at=now, updated_at=now)
-        db.session.add(folder)
-        db.session.flush()
-        logger.info(f"Created MediaFolder '{dirname}' (media_type={media_type})")
-    elif not folder.available:
+        created = db.session.execute(
+            sqlite_insert(MediaFolder.__table__)
+            .values(path=dirname, media_type=media_type, private=True, available=True,
+                    created_at=now, updated_at=now)
+            .on_conflict_do_nothing()
+        ).rowcount
+        folder = MediaFolder.query.filter_by(path=dirname, media_type=media_type).one()
+        if created:
+            logger.info(f"Created MediaFolder '{dirname}' (media_type={media_type})")
+        else:
+            logger.info(f"MediaFolder '{dirname}' (media_type={media_type}) was just created by another scan")
+    if not folder.available:
         # A folder emptied by a previous scan is marked unavailable and never
         # revived elsewhere, which would hide it again as soon as new media lands in it.
         folder.available = True
