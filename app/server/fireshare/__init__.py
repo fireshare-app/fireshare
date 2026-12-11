@@ -593,11 +593,22 @@ def create_app(init_schedule=False):
         try:
             from datetime import datetime as _datetime
 
-            # ADMIN_USERNAME / ADMIN_PASSWORD are re-applied on every boot, so the
-            # account they own has to be identified unambiguously. Once a second
-            # administrator exists, "the first local admin" is an arbitrary row and
-            # this logic could rewrite the wrong person's credentials, so the
-            # bootstrap account is pinned with env_managed instead.
+            def _hash_matches(stored, password):
+                # False for no hash, and for one in a format werkzeug no longer
+                # reads (the old plain sha256), so that one is replaced instead.
+                if not stored:
+                    return False
+                try:
+                    return check_password_hash(stored, password)
+                except ValueError:
+                    return False
+
+            # ADMIN_USERNAME is re-applied on every boot and ADMIN_PASSWORD whenever
+            # its value changes, so the account they own has to be identified
+            # unambiguously. Once a second administrator exists, "the first local
+            # admin" is an arbitrary row and this logic could rewrite the wrong
+            # person's credentials, so the bootstrap account is pinned with
+            # env_managed instead.
             admin = _User.query.filter_by(env_managed=True).first()
             if not admin:
                 # Pre-upgrade install, or one where the pin was lost: adopt the
@@ -622,9 +633,12 @@ def create_app(init_schedule=False):
 
             if not admin and not app.config['DISABLE_ADMINCREATE']:
                 username = app.config['ADMIN_USERNAME'] or 'admin'
+                password_hash = generate_password_hash(app.config['ADMIN_PASSWORD'] or 'admin', method='pbkdf2:sha256')
                 admin_user = _User(
                     username=username,
-                    password=generate_password_hash(app.config['ADMIN_PASSWORD'] or 'admin', method='pbkdf2:sha256'),
+                    password=password_hash,
+                    # Recorded as applied, so the next boot leaves this password alone.
+                    env_password_hash=password_hash if app.config['ADMIN_PASSWORD'] else None,
                     admin=True,
                     env_managed=True,
                     created_at=_datetime.utcnow(),
@@ -638,15 +652,22 @@ def create_app(init_schedule=False):
                     admin.admin = True
                     admin.disabled = False
                     db.session.commit()
-                if app.config['ADMIN_PASSWORD']:
-                    try:
-                        password_mismatch = not check_password_hash(admin.password or '', app.config['ADMIN_PASSWORD'])
-                    except ValueError:
-                        password_mismatch = True  # old hash format (sha256), force reset to pbkdf2:sha256
-                    if password_mismatch:
-                        admin.password = generate_password_hash(app.config['ADMIN_PASSWORD'], method='pbkdf2:sha256')
+                env_password = app.config['ADMIN_PASSWORD']
+                # ADMIN_PASSWORD sets the password only when its value changes, so a
+                # password changed in Fireshare survives restarts and worker recycles.
+                # The images ship ADMIN_PASSWORD=admin, so re-applying it on every
+                # boot silently put most instances back on the default password.
+                # env_password_hash remembers the value last applied. With none
+                # recorded (the first boot after upgrading) it is applied as before.
+                if env_password and not _hash_matches(admin.env_password_hash, env_password):
+                    if not _hash_matches(admin.password, env_password):
+                        admin.password = generate_password_hash(env_password, method='pbkdf2:sha256')
                         admin.must_change_password = False
-                        db.session.commit()
+                        if admin.env_password_hash:
+                            logger.info(f"ADMIN_PASSWORD changed, so the password of '{admin.username}' "
+                                        "was set to it.")
+                    admin.env_password_hash = generate_password_hash(env_password, method='pbkdf2:sha256')
+                    db.session.commit()
                 if app.config['ADMIN_USERNAME'] and admin.username != app.config['ADMIN_USERNAME']:
                     # Only rename when the target name is free, otherwise the unique
                     # constraint would abort startup.

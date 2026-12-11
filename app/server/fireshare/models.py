@@ -25,10 +25,14 @@ class User(UserMixin, db.Model):
     # Granted capability keys as a JSON array. Ignored entirely when admin is set.
     permissions = db.Column(db.Text, nullable=True)
     disabled = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
-    # Marks the account whose username/password are re-asserted from ADMIN_USERNAME /
-    # ADMIN_PASSWORD on every boot. Pinning it to a specific row keeps that logic from
-    # rewriting an arbitrary administrator once more than one exists.
+    # Marks the account ADMIN_USERNAME / ADMIN_PASSWORD manage at boot. Pinning it to
+    # a specific row keeps that logic from rewriting an arbitrary administrator once
+    # more than one exists.
     env_managed = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
+    # Hash of the ADMIN_PASSWORD value last applied to this account. Boot sets the
+    # password only when ADMIN_PASSWORD no longer matches it, so a password changed
+    # in Fireshare is kept until the operator picks a new ADMIN_PASSWORD.
+    env_password_hash = db.Column(db.String(256), nullable=True)
     must_change_password = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
     invite_token_hash = db.Column(db.String(64), nullable=True, index=True)  # sha256 hex, never the raw token
     invite_expires_at = db.Column(db.DateTime(), nullable=True)
