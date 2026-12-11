@@ -14,6 +14,7 @@ from ..models import Image, ImageView, Video, VideoInfo, VideoView
 from ..cli import send_discord_webhook, send_generic_webhook, fill_webhook_placeholders, GENERIC_WEBHOOK_SAMPLE_VALUES
 from . import api
 from .decorators import admin_required, demo_restrict, strict_admin_required, browse_login_required
+from .helpers import get_steamgriddb_api_key
 
 
 # Cache for local app version and release list (persists until server restart)
@@ -118,6 +119,9 @@ def config():
             demo_mode and current_user.is_authenticated and current_user.username == 'demo'
         )
         public_config["transcoding_enabled"] = current_app.config.get('ENABLE_TRANSCODING', False)
+        # Whether a key is set (config.json or the env var), never the key itself:
+        # the Games page uses it to tell an admin to add one when it has nothing to show.
+        public_config["steamgriddb_configured"] = bool(get_steamgriddb_api_key())
         limit_mb = current_app.config.get('DEMO_UPLOAD_LIMIT_MB', 0)
         if limit_mb > 0 and current_app.config.get('DEMO_MODE'):
             public_config["upload_limit_mb"] = limit_mb
