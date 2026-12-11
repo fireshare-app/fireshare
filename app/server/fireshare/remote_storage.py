@@ -595,7 +595,9 @@ def _offload_image(img, delay, now):
 
 
 def offload_pass():
-    """One run of `fireshare offload`, which the scheduler starts every few minutes.
+    """Move processed files that are due to the bucket. Every scan ends with this;
+    with the automatic scan off, the scheduler runs `fireshare offload` every few
+    minutes instead.
 
     Skips videos while a scan or a transcode run is going, since both work through
     every video and expect the files they listed to stay put.
@@ -623,8 +625,14 @@ def offload_pass():
 
         busy = {vid for (vid,) in db.session.query(TranscodeJob.video_id)
                 .filter(TranscodeJob.status.in_(('pending', 'running')))}
-        if util.lock_exists(paths['data']) or util.lock_exists(paths['data'], 'fireshare_transcode.lock') or None in busy:
-            logger.info("S3: a scan or transcode run is going; videos wait for the next offload")
+        if util.lock_exists(paths['data']):
+            waiting_on = "a scan"
+        elif util.lock_exists(paths['data'], 'fireshare_transcode.lock') or None in busy:
+            waiting_on = "a transcode run"
+        else:
+            waiting_on = None
+        if waiting_on:
+            logger.info(f"S3: {waiting_on} is going; videos wait for the next offload")
             videos = []
         else:
             videos = Video.query.filter_by(available=True).order_by(Video.created_at).all()

@@ -92,6 +92,19 @@ def remove_lock(path: Path, filename: str = "fireshare.lock"):
         logger.debug(f"A lockfile has been removed at {str(lockfile)}")
         os.remove(lockfile)
 
+def remove_lock_if_mine(path: Path, filename: str = "fireshare.lock"):
+    """
+    Deletes the lock file only when this process created it. Once a process has
+    released its lock, another one may have taken it.
+    """
+    try:
+        with open(path / filename, 'r') as f:
+            mine = int(f.read().strip()) == os.getpid()
+    except (OSError, ValueError):
+        return
+    if mine:
+        remove_lock(path, filename)
+
 
 _VIDEO_LOCK_DIR = Path(tempfile.gettempdir()) / "fireshare-video-locks"
 
