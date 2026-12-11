@@ -117,7 +117,7 @@ chown -R 1000:1000 /path/to/data /path/to/processed /path/to/videos
 
 1. **Default credentials** are `admin` / `admin` if `ADMIN_USERNAME` and `ADMIN_PASSWORD` are not set.
 
-2. **Credentials set via environment variables are applied on every startup.** If you changed `ADMIN_PASSWORD` in your `docker-compose.yml` and restarted, the admin account password was updated to that value.
+2. **`ADMIN_PASSWORD` is applied only when its value changes.** If the admin password was changed in Fireshare, that password is the one that works, not the one in your `docker-compose.yml`. To reset a forgotten admin password, set `ADMIN_PASSWORD` to a new value and restart: the admin account's password becomes that value.
 
 3. **`DISABLE_ADMINCREATE=true` with no existing admin user** will result in no admin account existing. Remove this variable, restart to let the admin account be created, then re-enable it if needed.
 
