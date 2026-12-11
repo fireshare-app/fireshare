@@ -1539,54 +1539,77 @@ def bulk_import(ctx, root):
             logger.info(f"A scan process is currently active... Aborting. (Remove {paths['data']/'fireshare.lock'} to continue anyway)")
             return
         util.create_lock(paths["data"])
+        try:
+            thumbnail_skip = util.thumbnail_skip_fraction(current_app.config['THUMBNAIL_VIDEO_LOCATION'])
 
-        thumbnail_skip = util.thumbnail_skip_fraction(current_app.config['THUMBNAIL_VIDEO_LOCATION'])
+            timing = {}
+            s = time.time()
+            ctx.invoke(scan_videos, root=root)
+            timing['scan_videos'] = time.time() - s
+            s = time.time()
+            ctx.invoke(sync_metadata)
+            timing['sync_metadata'] = time.time() - s
+            s = time.time()
+            ctx.invoke(detect_hdr)
+            timing['detect_hdr'] = time.time() - s
+            s = time.time()
+            ctx.invoke(create_posters, skip=thumbnail_skip)
+            timing['create_posters'] = time.time() - s
 
-        timing = {}
-        s = time.time()
-        ctx.invoke(scan_videos, root=root)
-        timing['scan_videos'] = time.time() - s
-        s = time.time()
-        ctx.invoke(sync_metadata)
-        timing['sync_metadata'] = time.time() - s
-        s = time.time()
-        ctx.invoke(detect_hdr)
-        timing['detect_hdr'] = time.time() - s
-        s = time.time()
-        ctx.invoke(create_posters, skip=thumbnail_skip)
-        timing['create_posters'] = time.time() - s
-        
-        # Release the scan lock before transcoding — scanning and transcoding are
-        # independent, and holding the lock across a long transcode would cause
-        # every scheduled scan during that window to abort unnecessarily.
-        util.remove_lock(paths["data"])
+            # Release the scan lock before transcoding — scanning and transcoding are
+            # independent, and holding the lock across a long transcode would cause
+            # every scheduled scan during that window to abort unnecessarily.
+            util.remove_lock(paths["data"])
 
-        # Transcode videos if transcoding is enabled and auto_transcode is on
-        if current_app.config.get('ENABLE_TRANSCODING'):
-            # Check if auto_transcode is enabled in config.json
-            config_path = paths['data'] / 'config.json'
-            auto_transcode = True  # Default to True
-            if config_path.exists():
-                with open(config_path, 'r') as f:
-                    config = json.load(f)
-                    auto_transcode = config.get('transcoding', {}).get('auto_transcode', True)
+            # Transcode videos if transcoding is enabled and auto_transcode is on
+            if current_app.config.get('ENABLE_TRANSCODING'):
+                # Check if auto_transcode is enabled in config.json
+                config_path = paths['data'] / 'config.json'
+                auto_transcode = True  # Default to True
+                if config_path.exists():
+                    with open(config_path, 'r') as f:
+                        config = json.load(f)
+                        auto_transcode = config.get('transcoding', {}).get('auto_transcode', True)
 
-            if auto_transcode:
-                util.write_transcoding_status(paths['data'], 0, 0, None, os.getpid())
-                s = time.time()
-                ctx.invoke(transcode_videos)
-                timing['transcode_videos'] = time.time() - s
-            else:
-                logger.info("Skipping automatic transcoding (auto_transcode is disabled in settings)")
+                if auto_transcode:
+                    util.write_transcoding_status(paths['data'], 0, 0, None, os.getpid())
+                    s = time.time()
+                    ctx.invoke(transcode_videos)
+                    timing['transcode_videos'] = time.time() - s
+                else:
+                    logger.info("Skipping automatic transcoding (auto_transcode is disabled in settings)")
 
-        # Webhooks held for transcodes that are no longer coming go out now, unless
-        # the video is still private: the wait, transcoding or automatic transcoding
-        # was turned off since.
-        if not _webhooks_wait_for_transcodes(_read_config()):
-            _transcodes_done()
+            # Webhooks held for transcodes that are no longer coming go out now, unless
+            # the video is still private: the wait, transcoding or automatic transcoding
+            # was turned off since.
+            if not _webhooks_wait_for_transcodes(_read_config()):
+                _transcodes_done()
 
-        logger.info(f"Finished bulk import. Timing info: {json.dumps(timing)}")
-        util.clear_transcoding_status(paths['data'])
+            logger.info(f"Finished bulk import. Timing info: {json.dumps(timing)}")
+            util.clear_transcoding_status(paths['data'])
+        except Exception:
+            # A failed scan still ends with the offload, so a scan that keeps failing
+            # can't hold up moving files. The error is raised again afterwards.
+            db.session.rollback()
+            _offload_after_scan(paths)
+            raise
+        _offload_after_scan(paths)
+
+def _offload_after_scan(paths):
+    """Move the files that are due to the S3 bucket. Every scan ends with this, so
+    the offload never collides with a scan, however long the scan takes."""
+    # A scan that failed before releasing its lock still holds it, and the offload
+    # would wait on it. Only this process's lock goes: once released, a newer scan
+    # may hold it.
+    util.remove_lock_if_mine(paths["data"])
+    util.clear_transcoding_status_if_mine(paths["data"])
+    if not remote_storage.enabled():
+        return
+    try:
+        remote_storage.offload_pass()
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"S3: the offload after the scan failed: {e}")
 
 @cli.command()
 def relink_scan():
