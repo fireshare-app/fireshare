@@ -32,6 +32,13 @@ Moving, renaming and deleting work as usual. A file in the bucket is named after
 the video's or image's id, so moving it between folders in Fireshare never touches
 the bucket. Deleted media is removed from the bucket within a few minutes.
 
+A file in the bucket keeps its place in its folder, though nothing is left on disk
+there. A new file under the same name in that folder, whether uploaded or copied in
+by hand, gets a short suffix (`clip-x3k9a2.mp4`) so the two never share a path. A
+folder whose directory has gone from disk, as empty directories sometimes do, still
+appears in Fireshare while it holds media, and is made again when something is moved
+or uploaded into it.
+
 ## Before you turn it on
 
 - **Your video and image folders empty out.** Their files move to the bucket, so

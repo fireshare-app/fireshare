@@ -25,11 +25,9 @@ uploader attribution are all literally the same code paths the browser uses.
 import hashlib
 import json
 import os
-import random
 import re
 import secrets
 import shutil
-import string
 import threading
 import time
 from datetime import datetime, timezone
@@ -47,7 +45,7 @@ from ..models import (Collection, CustomTag, FolderRule, GameMetadata, Image, Im
                       ImageTagLink, UploadToken, User, Video, VideoInfo, VideoTagLink)
 from . import api
 from .decorators import json_body, require_perm
-from .helpers import parse_client_mtime, sanitize_upload_folder, secure_filename
+from .helpers import media_folder_names, parse_client_mtime, sanitize_upload_folder, secure_filename, unique_media_path
 from .image import SUPPORTED_IMAGE_TYPES, _launch_scan_image
 from .upload import (_check_upload_size, _launch_scan_video, _parse_chunk_numbers, _parse_upload_metadata,
                      _positive_int, _reject_duplicate)
@@ -377,14 +375,12 @@ def _resolve_game_id(game_id):
     return game.id, None
 
 
-def _unique_save_path(directory, filename, filetype):
-    """A path under `directory` for `filename`, suffixed if something is there."""
-    save_path = os.path.join(directory, filename)
-    if os.path.exists(save_path):
-        stem = '.'.join(filename.split('.')[:-1])
-        uid = ''.join(random.choice(string.ascii_lowercase + string.digits) for _ in range(6))
-        save_path = os.path.join(directory, f"{stem}-{uid}.{filetype}")
-    return save_path
+def _unique_save_path(media_type, directory, filename):
+    """A path under `directory` for `filename`, suffixed if the name is taken on
+    disk or by a record whose file is in the S3 bucket."""
+    paths = current_app.config['PATHS']
+    root = paths['video'] if media_type == 'video' else Path(current_app.config['IMAGE_DIRECTORY'])
+    return unique_media_path(media_type, root, directory, filename)
 
 
 def _media_type_for(filetype):
@@ -554,7 +550,7 @@ def token_upload(token_user):
     if error:
         return error
 
-    save_path = _unique_save_path(plan['upload_directory'], plan['filename'], plan['filetype'])
+    save_path = _unique_save_path(plan['media_type'], plan['upload_directory'], plan['filename'])
     file.save(save_path)
     return _finish_upload(plan, save_path, token_user)
 
@@ -645,7 +641,7 @@ def token_upload_chunked(token_user):
 
         # Claimed as late as possible, so the window in which a concurrent upload
         # could take the same name is as short as it can be made.
-        save_path = _unique_save_path(upload_directory, plan['filename'], plan['filetype'])
+        save_path = _unique_save_path(plan['media_type'], upload_directory, plan['filename'])
         os.rename(staging_path, save_path)
     except Exception as e:
         logger.warning(f"Failed to reassemble token upload {check_sum}: {e}")
@@ -666,19 +662,6 @@ def token_upload_chunked(token_user):
 # ---------------------------------------------------------------------------
 # Token-authenticated discovery
 # ---------------------------------------------------------------------------
-
-def _list_subfolders(root):
-    """Visible immediate subdirectories of a media root, sorted."""
-    folders = []
-    try:
-        for entry in os.scandir(root):
-            if entry.is_dir() and not entry.name.startswith('.'):
-                folders.append(entry.name)
-    except Exception:
-        return []
-    folders.sort()
-    return folders
-
 
 @api.route('/api/upload/token', methods=['GET'])
 @upload_token_required
@@ -772,9 +755,9 @@ def token_upload_options(token_user):
     except Exception:
         default_folder = None
 
-    video_folders = _list_subfolders(paths['video'])
+    video_folders = media_folder_names('video', paths['video'])
     image_directory = current_app.config.get('IMAGE_DIRECTORY')
-    image_folders = _list_subfolders(image_directory) if image_directory else []
+    image_folders = media_folder_names('image', image_directory) if image_directory else []
 
     # The default is offerable whether or not it has been created on disk yet.
     for folders in (video_folders, image_folders):
