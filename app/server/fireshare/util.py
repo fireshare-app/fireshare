@@ -1250,6 +1250,12 @@ def _get_encoder_candidates(use_gpu=False, encoder_preference='auto'):
 
     Returns:
         list: List of encoder configurations to try in order
+
+    The H.264 encoders are held to 8-bit 4:2:0 (pix_fmt), the High profile the player
+    describes every transcode as (avc1.640033). Left to follow the source, a 10-bit
+    one (an HDR video with no SDR copy) came out as High 10, which not every H.264
+    decoder plays: Firefox on Windows failed on it with a WMF decode error. AV1 keeps
+    10-bit, which browsers decode.
     """
     h264_cpu = {
         'name': 'H.264 CPU',
@@ -1258,6 +1264,7 @@ def _get_encoder_candidates(use_gpu=False, encoder_preference='auto'):
         'audio_bitrate': '128k',
         'extra_args': ['-preset', 'fast', '-crf', '23'],
         'cap_bitrate': True,
+        'pix_fmt': 'yuv420p',
     }
     av1_cpu = {
         'name': 'AV1 CPU',
@@ -1273,6 +1280,7 @@ def _get_encoder_candidates(use_gpu=False, encoder_preference='auto'):
         'audio_bitrate': '128k',
         'extra_args': ['-preset', 'p4', '-cq:v', '23'],
         'cap_bitrate': True,
+        'pix_fmt': 'yuv420p',
     }
     av1_nvenc = {
         'name': 'AV1 NVENC',
@@ -1447,6 +1455,8 @@ def _build_transcode_command(video_path, out_path, height, encoder, input_decode
     cmd.extend(['-vf', video_filter or f'scale=-2:{height}'])
     if output_args:
         cmd.extend(output_args)
+    if encoder.get('pix_fmt'):
+        cmd.extend(['-pix_fmt', encoder['pix_fmt']])
     cmd.extend(['-c:a', encoder['audio_codec'], '-b:a', encoder.get('audio_bitrate', '128k')])
     # The index goes at the front, so the player can start without first fetching the
     # end of the file, and again every time it switches quality.
