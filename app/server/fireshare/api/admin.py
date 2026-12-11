@@ -21,7 +21,11 @@ from .helpers import (
     MoveRefused,
     cancel_pending_transcode_jobs,
     delete_video_files,
+    ensure_media_folder,
+    folder_has_media,
     get_or_create_media_folder as _get_or_create_media_folder,
+    media_folder_names,
+    media_path_taken,
     move_image_file,
     post_held_webhooks,
     resolve_media_subfolder,
@@ -322,11 +326,9 @@ def get_admin_files():
 
     # Collect video file sizes in one scandir pass per folder
     size_map = {}
-    folders = []
     try:
         for entry in os.scandir(video_path):
             if entry.is_dir() and not entry.name.startswith('.'):
-                folders.append(entry.name)
                 try:
                     for f in os.scandir(entry.path):
                         if f.is_file():
@@ -338,9 +340,11 @@ def get_admin_files():
                     size_map[entry.name] = entry.stat().st_size
                 except Exception:
                     pass
-        folders.sort()
     except Exception:
         pass
+    # The folders on disk, and those whose videos are all in the S3 bucket if their
+    # directory is gone.
+    folders = media_folder_names('video', video_path)
 
     # Collect derived folder sizes in one pass over /processed/derived/{video_id}/
     derived_size_map = {}
@@ -490,7 +494,7 @@ def bulk_move_files():
         return Response(status=400, response=f"Folder '{target_folder}' is not inside the video directory.")
     target_folder_path, target_folder = resolved
 
-    if not target_folder_path.is_dir():
+    if not ensure_media_folder('video', target_folder_path, target_folder):
         return Response(status=400, response=f"Folder '{target_folder}' does not exist.")
 
     results = {'moved': [], 'errors': []}
@@ -510,7 +514,7 @@ def bulk_move_files():
             results['errors'].append({'video_id': vid_id, 'error': 'Already in that folder'})
             continue
 
-        if new_file_path.exists():
+        if media_path_taken('video', video_path, new_path):
             results['errors'].append({'video_id': vid_id, 'error': f"File '{filename}' already exists in '{target_folder}'"})
             continue
 
@@ -622,8 +626,8 @@ def delete_video_folder():
         if not folder_path.exists() or not folder_path.is_dir():
             results['errors'].append({'folder': folder_name, 'error': 'Folder not found'})
             continue
-        # Only delete if empty
-        if any(folder_path.iterdir()):
+        # Only delete if empty, counting videos whose files are in the S3 bucket
+        if any(folder_path.iterdir()) or folder_has_media('video', folder_name):
             results['errors'].append({'folder': folder_name, 'error': 'Folder is not empty'})
             continue
         try:
@@ -936,11 +940,9 @@ def get_admin_image_files():
 
     # Collect image file sizes in one scandir pass per folder
     size_map = {}
-    folders = []
     try:
         for entry in os.scandir(image_path):
             if entry.is_dir() and not entry.name.startswith('.'):
-                folders.append(entry.name)
                 try:
                     for f in os.scandir(entry.path):
                         if f.is_file():
@@ -952,9 +954,11 @@ def get_admin_image_files():
                     size_map[entry.name] = entry.stat().st_size
                 except Exception:
                     pass
-        folders.sort()
     except Exception:
         pass
+    # The folders on disk, and those whose images are all in the S3 bucket if their
+    # directory is gone.
+    folders = media_folder_names('image', image_path)
 
     # Collect derived folder sizes
     derived_size_map = {}
@@ -1035,7 +1039,7 @@ def bulk_delete_images():
             # Remove files
             if image_directory:
                 file_path = Path(image_directory) / img.path
-                if file_path.exists():
+                if file_path.exists() and remote_storage.is_own_original('image', img_id, file_path):
                     file_path.unlink()
             link_path = paths['processed'] / 'image_links' / f"{img_id}{img.extension}"
             if link_path.exists() or link_path.is_symlink():
@@ -1089,7 +1093,7 @@ def bulk_move_images():
     target_folder_path, target_folder = resolved
     paths = current_app.config['PATHS']
 
-    if not target_folder_path.is_dir():
+    if not ensure_media_folder('image', target_folder_path, target_folder):
         return Response(status=400, response=f"Folder '{target_folder}' does not exist.")
 
     results = {'moved': [], 'errors': []}
@@ -1254,7 +1258,7 @@ def delete_image_folder():
         if not folder_path.exists() or not folder_path.is_dir():
             results['errors'].append({'folder': folder_name, 'error': 'Folder not found'})
             continue
-        if any(folder_path.iterdir()):
+        if any(folder_path.iterdir()) or folder_has_media('image', folder_name):
             results['errors'].append({'folder': folder_name, 'error': 'Folder is not empty'})
             continue
         try:

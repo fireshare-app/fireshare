@@ -10,7 +10,7 @@ from pathlib import Path
 from datetime import datetime
 from flask import current_app, Response
 from .. import db, logger
-from ..models import TranscodeJob, Video, VideoInfo, MediaFolder, ImageFolderRule, ImageGameLink
+from ..models import TranscodeJob, Video, VideoInfo, Image, MediaFolder, ImageFolderRule, ImageGameLink
 
 
 def secure_filename(filename):
@@ -113,6 +113,89 @@ def resolve_media_subfolder(root, folder):
     return Path(candidate), ('' if relative == '.' else Path(relative).as_posix())
 
 
+# A media folder can't be judged from the disk alone. With S3 storage on, a video's
+# or image's file moves to the bucket and leaves nothing at its path, yet its record
+# still holds the path and its folder still holds the record. The helpers below ask
+# the database as well as the disk.
+
+def _media_model(media_type):
+    return Video if media_type == 'video' else Image
+
+
+def media_path_taken(media_type, root, rel_path):
+    """Whether rel_path, relative to the media root, is unavailable for a new file:
+    something is on disk there, or a record already has that path.
+
+    A second file at a path whose first file is in the bucket would be taken for
+    the first by every later move, delete and offload of it."""
+    if os.path.lexists(os.path.join(str(root), rel_path)):
+        return True
+    model = _media_model(media_type)
+    return db.session.query(model.id).filter(model.path == rel_path).first() is not None
+
+
+def unique_media_path(media_type, root, directory, filename):
+    """An absolute path in directory for a new file called filename: that name
+    when it is free (see media_path_taken), otherwise the name with a random
+    suffix before its extension."""
+    stem, dot, ext = filename.rpartition('.')
+    if not dot:
+        stem, ext = filename, ''
+    candidate = os.path.join(str(directory), filename)
+    while media_path_taken(media_type, root, os.path.relpath(candidate, str(root))):
+        uid = ''.join(secrets.choice('abcdefghijklmnopqrstuvwxyz0123456789') for _ in range(6))
+        candidate = os.path.join(str(directory), f"{stem}-{uid}.{ext}" if dot else f"{stem}-{uid}")
+    return candidate
+
+
+def folder_has_media(media_type, folder):
+    """Whether any available video (or image) lives in folder or below it,
+    including those whose files are in the bucket."""
+    model = _media_model(media_type)
+    folder = folder.strip('/')
+    return db.session.query(model.id).filter(
+        model.available.is_(True),
+        model.path.startswith(f"{folder}/", autoescape=True),
+    ).first() is not None
+
+
+def media_folder_names(media_type, root):
+    """The top-level folders of a media directory, sorted: the directories on disk,
+    and the folders available records live in. A folder can be missing from disk
+    while it still holds media in the bucket, for instance when something on the
+    host prunes empty directories."""
+    names = set()
+    try:
+        for entry in os.scandir(root):
+            if entry.is_dir() and not entry.name.startswith('.'):
+                names.add(entry.name)
+    except OSError:
+        pass
+    model = _media_model(media_type)
+    for (path,) in db.session.query(model.path).filter(model.available.is_(True), model.path.contains('/')):
+        top = path.split('/', 1)[0]
+        if top and not top.startswith('.'):
+            names.add(top)
+    return sorted(names)
+
+
+def ensure_media_folder(media_type, folder_path, folder):
+    """Whether a folder (from resolve_media_subfolder) can take files. A folder
+    missing from disk that records still live in is made again; any other missing
+    folder is refused, as before."""
+    if folder_path.is_dir():
+        return True
+    if not folder or not folder_has_media(media_type, folder):
+        return False
+    try:
+        folder_path.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        logger.warning(f"Could not recreate folder {folder_path}: {e}")
+        return False
+    logger.info(f"Recreated folder {folder_path}, which still holds media in the database")
+    return True
+
+
 def get_or_create_media_folder(dirname, media_type):
     folder = MediaFolder.query.filter_by(path=dirname, media_type=media_type).first()
     if folder:
@@ -148,7 +231,7 @@ def move_image_file(img, image_root, target_folder_path, target_folder, processe
 
     if old_file_path.resolve() == new_file_path.resolve():
         raise MoveRefused('Already in that folder.')
-    if new_file_path.exists():
+    if media_path_taken('image', image_root, new_path):
         raise MoveRefused(f"A file named '{filename}' already exists in '{target_folder}'.", status=409)
 
     from .. import remote_storage
@@ -224,8 +307,12 @@ def delete_video_files(video_id, file_path, link_path, derived_path):
 
     try:
         if file_path.exists():
-            file_path.unlink()
-            logger.info(f"Deleted video file: {file_path}")
+            from .. import remote_storage
+            if remote_storage.is_own_original('video', video_id, file_path):
+                file_path.unlink()
+                logger.info(f"Deleted video file: {file_path}")
+            else:
+                logger.warning(f"Left {file_path} in place: it is another video's file, not {video_id}'s")
     except OSError as e:
         errors.append(f"video file {file_path}: {e}")
 

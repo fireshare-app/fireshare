@@ -430,6 +430,24 @@ def _resolve_uploader(user_id):
     return user_id
 
 
+def _move_off_bucket_path(media_type, root, file_path, claimant):
+    """Give a newly found file a free name beside it, when its path belongs to a
+    record whose file is in the S3 bucket. Left where it is, the new file would
+    share that record's path and be taken for its original by every later move,
+    delete and offload. Returns the new path, or None when the rename failed."""
+    from fireshare.api.helpers import unique_media_path
+    new_path = Path(unique_media_path(media_type, root, file_path.parent, file_path.name))
+    try:
+        os.rename(file_path, new_path)
+    except OSError as e:
+        logger.warning(f"{file_path} is at the path of {media_type} {claimant}, whose file is in the S3 bucket, "
+                       f"and could not be renamed ({e}); skipping it")
+        return None
+    logger.warning(f"{file_path} is at the path of {media_type} {claimant}, whose file is in the S3 bucket; "
+                   f"renamed it to {new_path.name}")
+    return new_path
+
+
 def _root_admin():
     """The account that adopts media a library scan finds on disk.
 
@@ -595,6 +613,10 @@ def scan_videos(root):
         
         video_rows = Video.query.all()
         owner = _root_admin()
+        # Paths whose video is in the S3 bucket: nothing is on disk there, but the
+        # path is still that video's.
+        in_bucket = remote_storage.remote_original_ids('video')
+        bucket_paths = {vr.path: vr.video_id for vr in video_rows if vr.video_id in in_bucket}
 
         # Snapshot existing folder assignments before reassigning, for reconciliation
         folder_snapshot = {vr.id: vr.folder_id for vr in video_rows}
@@ -628,6 +650,12 @@ def scan_videos(root):
                     logger.debug(f"Updating Video {video_id}, updated_at={updated_at}")
                     db.session.query(Video).filter_by(video_id=existing.video_id).update({ "updated_at": updated_at })
             else:
+                claimant = bucket_paths.get(path)
+                if claimant:
+                    vf = _move_off_bucket_path('video', videos_path, vf, claimant)
+                    if vf is None:
+                        continue
+                    path = str(vf.relative_to(videos_path))
                 folder = _get_or_create_media_folder(folder_cache, top_level, "video") if top_level else None
                 created_at = datetime.fromtimestamp(os.path.getmtime(f"{videos_path}/{path}"))
                 updated_at = datetime.fromtimestamp(os.path.getmtime(f"{videos_path}/{path}"))
@@ -1602,6 +1630,8 @@ def scan_images(root):
 
         image_rows = Image.query.all()
         owner = _root_admin()
+        in_bucket = remote_storage.remote_original_ids('image')
+        bucket_paths = {ir.path: ir.image_id for ir in image_rows if ir.image_id in in_bucket}
 
         # Snapshot existing folder assignments before reassigning, for reconciliation
         folder_snapshot = {ir.id: ir.folder_id for ir in image_rows}
@@ -1652,6 +1682,12 @@ def scan_images(root):
                     db.session.commit()
                     logger.debug(f"Regenerated derived data for existing image {iid}")
             else:
+                claimant = bucket_paths.get(rel_path)
+                if claimant:
+                    img_file = _move_off_bucket_path('image', images_path, img_file, claimant)
+                    if img_file is None:
+                        continue
+                    rel_path = str(img_file.relative_to(images_path))
                 created_at = util.extract_date_from_image_file(img_file)
                 updated_at = datetime.fromtimestamp(os.path.getmtime(str(img_file)))
                 source_folder = rel_path.split('/')[0] if '/' in rel_path else None
