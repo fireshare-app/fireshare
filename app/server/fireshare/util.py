@@ -158,6 +158,17 @@ def video_lock(video_id, wait=True):
         os.close(fd)  # releases the lock
 
 
+@contextmanager
+def data_file_lock(filename):
+    """
+    Hold the lock on one file in the data directory while it is read, changed and
+    written back, so two processes doing that at once don't drop each other's change.
+    Waits for it. It is a video_lock under a name no video id can have.
+    """
+    with video_lock(f"data-{filename}"):
+        yield
+
+
 # Transcoding status file functions
 TRANSCODING_STATUS_FILE = "transcoding_status.json"
 
