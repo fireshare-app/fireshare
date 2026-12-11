@@ -1147,6 +1147,17 @@ def create_web_videos():
                 logger.warning(f"Missing or invalid symlink at {vpath} to video {v.video_id} (original location: {v.video.path})")
         
 
+def _preview_source(vi, processed_root):
+    """What a poster or boomerang preview of a video is taken from, and its length:
+    the local file, or its copy in the S3 bucket once the offload has moved it
+    there (which leaves the video_links symlink dangling). None when the video is
+    in neither place."""
+    source, duration = util.playback_source(vi, processed_root)
+    if isinstance(source, Path) and not source.exists():
+        return None
+    return source, duration
+
+
 @cli.command()
 @click.option("--regenerate", "-r", help="Overwrite existing posters", is_flag=True)
 @click.option("--skip", "-s", help="Amount to skip into the video before extracting a poster image, as a %, e.g. 0.05 for 5%", type=float, default=0)
@@ -1156,20 +1167,22 @@ def create_posters(regenerate, skip):
         vinfos = VideoInfo.query.all()
         logger.debug(f"Checking for videos with missing posters...")
         for vi in vinfos:
+            # The scan logs a video once when its file goes missing and marks it unavailable.
+            if vi.video is None or vi.video.available is False:
+                continue
             derived_path = Path(processed_root, "derived", vi.video_id)
-            video_path = Path(processed_root, "video_links", vi.video_id + vi.video.extension)
-            if not video_path.exists():
+            poster_path = Path(derived_path, "poster.jpg")
+            if poster_path.exists() and not regenerate:
+                logger.debug(f"Skipping creation of poster for video {vi.video_id} because it exists at {str(poster_path)}")
+                continue
+            source = _preview_source(vi, processed_root)
+            if source is None:
+                video_path = Path(processed_root, "video_links", vi.video_id + vi.video.extension)
                 logger.warning(f"Skipping creation of poster for video {vi.video_id} because the video at {str(video_path)} does not exist or is not accessible")
                 continue
-            poster_path = Path(derived_path, "poster.jpg")
-            should_create_poster = (not poster_path.exists() or regenerate)
-            if should_create_poster:
-                if not derived_path.exists():
-                    derived_path.mkdir(parents=True)
-                source_path, source_duration = util.playback_source(vi, processed_root)
-                util.create_poster(source_path, derived_path / "poster.jpg", int(source_duration * skip))
-            else:
-                logger.debug(f"Skipping creation of poster for video {vi.video_id} because it exists at {str(poster_path)}")
+            source_path, source_duration = source
+            derived_path.mkdir(parents=True, exist_ok=True)
+            util.create_poster(source_path, poster_path, int(source_duration * skip))
 
 @cli.command()
 @click.option("--regenerate", "-r", help="Overwrite existing posters", is_flag=True)
@@ -1183,19 +1196,20 @@ def create_boomerang_posters(regenerate):
             .all()
         )
         for vi in vinfos:
+            if vi.video is None or vi.video.available is False:
+                continue
             derived_path = Path(processed_root, "derived", vi.video_id)
-            video_path = Path(processed_root, "video_links", vi.video_id + vi.video.extension)
-            if not video_path.exists():
+            poster_path = Path(derived_path, "boomerang-preview.mp4")
+            if poster_path.exists() and not regenerate:
+                logger.debug(f"Skipping creation of boomerang poster for video {vi.video_id} because it already exists")
+                continue
+            source = _preview_source(vi, processed_root)
+            if source is None:
+                video_path = Path(processed_root, "video_links", vi.video_id + vi.video.extension)
                 logger.info(f"Skipping creation of boomerang poster for video {vi.video_id} because the video at {str(video_path)} does not exist or is not accessible")
                 continue
-            poster_path = Path(derived_path, "boomerang-preview.mp4")
-            should_create_poster = (not poster_path.exists() or regenerate)
-            if should_create_poster:
-                if not derived_path.exists():
-                    derived_path.mkdir(parents=True)
-                util.create_boomerang_preview(util.playback_source(vi, processed_root)[0], poster_path)
-            else:
-                logger.debug(f"Skipping creation of boomerang poster for video {vi.video_id} because it already exists")
+            derived_path.mkdir(parents=True, exist_ok=True)
+            util.create_boomerang_preview(source[0], poster_path)
 
 @cli.command()
 @click.option("--regenerate", "-r", help="Overwrite existing transcoded videos", is_flag=True)
