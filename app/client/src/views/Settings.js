@@ -1,4 +1,5 @@
 import React from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   Box,
   Button,
@@ -129,9 +130,17 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
     [isAdmin, can],
   )
 
+  // A link can open a tab directly: the Games page sends an admin with no
+  // SteamGridDB key to /settings?tab=integrations&focus=steamgriddb.
+  const [searchParams, setSearchParams] = useSearchParams()
+
   // Keyed rather than indexed: an index would point at a different pane
   // depending on which tabs this account is allowed to see.
-  const [activeTab, setActiveTab] = React.useState(() => (isAdmin ? 'general' : 'security'))
+  const [activeTab, setActiveTab] = React.useState(() => {
+    const requested = searchParams.get('tab')
+    if (requested && visibleTabs.some((t) => t.key === requested)) return requested
+    return isAdmin ? 'general' : 'security'
+  })
 
   // If the visible set changes under us (permissions refreshed), fall back to a
   // tab that still exists instead of rendering an empty panel.
@@ -140,6 +149,23 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
       setActiveTab(visibleTabs[0].key)
     }
   }, [visibleTabs, activeTab])
+
+  const focusSteamGridKeyField = React.useCallback(() => {
+    setActiveTab('integrations')
+    // The field mounts with its tab, so give it a moment to render.
+    setTimeout(() => {
+      const field = document.getElementById('steamgrid-api-key-field')
+      field?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      field?.focus()
+    }, 100)
+  }, [])
+
+  React.useEffect(() => {
+    if (searchParams.get('focus') !== 'steamgriddb') return
+    focusSteamGridKeyField()
+    // Drop the params so a refresh opens Settings as usual.
+    setSearchParams({}, { replace: true })
+  }, [searchParams, setSearchParams, focusSteamGridKeyField])
   // What tone map operators this server's ffmpeg can run, for the HDR default select.
   const [tonemapCaps, setTonemapCaps] = React.useState(null)
   const [transcodingStatus, setTranscodingStatus] = React.useState({
@@ -583,13 +609,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
                 href="#steamgrid-settings"
                 onClick={(e) => {
                   e.preventDefault()
-                  setActiveTab('transcoding')
-                  setTimeout(() => {
-                    document
-                      .getElementById('steamgrid-api-key-field')
-                      ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-                    document.getElementById('steamgrid-api-key-field')?.focus()
-                  }, 100)
+                  focusSteamGridKeyField()
                 }}
                 style={{ color: '#2684FF', textDecoration: 'underline', cursor: 'pointer', marginLeft: '4px' }}
               >
