@@ -5,9 +5,9 @@ Guardrails enforced here, all server-side:
 * The last enabled administrator cannot be demoted, disabled, or deleted, so an
   instance can never be locked out of its own settings.
 * Nobody can delete, disable, or demote their own account.
-* The env-managed account (the one ADMIN_USERNAME / ADMIN_PASSWORD are re-applied
-  to on every boot) cannot be demoted or deleted, because startup would simply
-  reinstate it and the UI would appear to lie.
+* The env-managed account (the one ADMIN_USERNAME / ADMIN_PASSWORD manage at
+  boot) cannot be demoted or deleted, because startup would simply reinstate it
+  and the UI would appear to lie.
 * Deleting a user never deletes their media. uploaded_by is cleared instead, so
   the content survives as unattributed.
 * Invite tokens are stored as a sha256 hash. The raw token exists only in the
