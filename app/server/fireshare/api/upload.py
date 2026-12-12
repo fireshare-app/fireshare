@@ -9,7 +9,7 @@ from flask import current_app, jsonify, request, Response
 from flask_login import login_required, current_user
 
 from .. import chunked_upload, db, logger, remote_storage, storage_usage, util
-from ..constants import SUPPORTED_FILE_TYPES
+from ..constants import SUPPORTED_FILE_TYPES, auto_transcode_default
 from ..models import Collection, Video
 from .. import permissions as P
 from . import api
@@ -251,7 +251,7 @@ def _launch_scan_video(save_path, config, tag_ids=None, game_id=None, title=None
     threading.Thread(target=reap_and_cleanup, daemon=True).start()
 
     transcoding_enabled = current_app.config.get('ENABLE_TRANSCODING', False)
-    auto_transcode = config.get('transcoding', {}).get('auto_transcode', True)
+    auto_transcode = config.get('transcoding', {}).get('auto_transcode', auto_transcode_default())
     transcode_already_running = _transcoding_mod._transcoding_process is not None and _transcoding_mod._transcoding_process.poll() is None
     if transcoding_enabled and auto_transcode and not transcode_already_running:
         try:
