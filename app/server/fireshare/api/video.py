@@ -22,6 +22,7 @@ from sqlalchemy.sql import text
 from .. import db, logger, util, remote_storage
 from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, FolderRule, MediaFolder, CollectionVideo, VideoWatch
 from .. import permissions as P
+from ..transcode_qualities import allowed_heights, enabled_heights
 from . import api
 from .helpers import (
     add_cache_headers,
@@ -104,15 +105,17 @@ def _wanted_heights(video_info, paths, had_480p, had_720p, had_1080p):
     plus any the scheduled scan would make. A save that lands while an earlier one is
     still being processed finds the flags already reset, so what the video had is not
     enough on its own, and the earlier save's thread stops without making them.
+    None the server's TRANSCODE_QUALITIES leaves out is made again.
     """
-    heights = {h for h, had in ((480, had_480p), (720, had_720p), (1080, had_1080p)) if had}
+    allowed = allowed_heights()
+    heights = {h for h, had in ((480, had_480p), (720, had_720p), (1080, had_1080p)) if had and h in allowed}
     if current_app.config.get('ENABLE_TRANSCODING'):
         transcoding = _transcoding_settings(paths)
         if transcoding.get('auto_transcode', True):
             # Same rule as the scan: only heights below the source's, or all of them
             # when its height is unknown.
-            heights |= {h for h in (480, 720, 1080)
-                        if transcoding.get(f'enable_{h}p', True) and (not video_info.height or video_info.height > h)}
+            heights |= {h for h in enabled_heights(transcoding, allowed)
+                        if not video_info.height or video_info.height > h}
     return sorted(heights)
 
 
