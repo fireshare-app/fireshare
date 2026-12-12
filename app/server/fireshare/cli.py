@@ -18,6 +18,7 @@ import requests
 import re
 
 from .constants import SUPPORTED_FILE_EXTENSIONS
+from .transcode_qualities import enabled_heights
 
 def _write_json_file(path, data):
     """Replace a JSON file in the data directory in one step. A reader sees the old
@@ -1216,7 +1217,7 @@ def create_boomerang_posters(regenerate):
 @click.option("--video", "-v", help="Transcode a specific video by id", default=None)
 @click.option("--include-corrupt", help="Include videos previously marked as corrupt", is_flag=True)
 def transcode_videos(regenerate, video, include_corrupt):
-    """Transcode videos to enabled resolution variants (1080p, 720p, 480p)"""
+    """Transcode videos to the enabled resolutions (1080p, 720p, 480p; see TRANSCODE_QUALITIES)"""
 
     _TRANSCODE_LOCK = "fireshare_transcode.lock"
 
@@ -1259,14 +1260,9 @@ def transcode_videos(regenerate, video, include_corrupt):
 
             encoder_preference = transcoding_config.get('encoder_preference', 'auto')
 
-            # Build list of enabled resolutions (highest to lowest)
-            resolutions = []
-            if transcoding_config.get('enable_1080p', True):
-                resolutions.append(1080)
-            if transcoding_config.get('enable_720p', True):
-                resolutions.append(720)
-            if transcoding_config.get('enable_480p', True):
-                resolutions.append(480)
+            # The resolutions switched on in Settings that TRANSCODE_QUALITIES allows,
+            # highest to lowest
+            resolutions = enabled_heights(transcoding_config)
 
             # Get videos to transcode
             vinfos = VideoInfo.query.filter(VideoInfo.video_id==video).all() if video else VideoInfo.query.all()

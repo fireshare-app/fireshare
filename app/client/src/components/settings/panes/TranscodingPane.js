@@ -84,6 +84,8 @@ export default function TranscodingPane({ draft, patch, status, tonemapCaps, onA
   const set = (key) => (value) => patch('transcoding', key, value)
   const tonemapValue = t.tonemap_default || 'auto'
   const tonemapShown = t.tonemap_default && t.tonemap_default !== 'auto' ? t.tonemap_default : tonemapCaps?.auto_default
+  // The server's TRANSCODE_QUALITIES can leave some out; those are never made.
+  const qualities = QUALITIES.filter((q) => !status.qualities || status.qualities.includes(q.label))
 
   return (
     <SettingsPage
@@ -113,18 +115,30 @@ export default function TranscodingPane({ draft, patch, status, tonemapCaps, onA
                   <option value="av1">AV1</option>
                 </SelectInput>
               </SettingRow>
-              <SettingRow title="Qualities to make" description="Each one is a copy of the video at that size." stack>
-                <Box role="group" aria-label="Qualities to make" sx={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                  {QUALITIES.map((q) => (
-                    <ChipToggle
-                      key={q.key}
-                      selected={t[q.key] !== false}
-                      onClick={() => set(q.key)(t[q.key] === false)}
-                    >
-                      {q.label}
-                    </ChipToggle>
-                  ))}
-                </Box>
+              <SettingRow
+                title="Qualities to make"
+                description={
+                  qualities.length === QUALITIES.length
+                    ? 'Each one is a copy of the video at that size.'
+                    : qualities.length
+                      ? 'Each one is a copy of the video at that size. Only these are available on this server.'
+                      : 'No qualities are available on this server.'
+                }
+                stack
+              >
+                {qualities.length > 0 && (
+                  <Box role="group" aria-label="Qualities to make" sx={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                    {qualities.map((q) => (
+                      <ChipToggle
+                        key={q.key}
+                        selected={t[q.key] !== false}
+                        onClick={() => set(q.key)(t[q.key] === false)}
+                      >
+                        {q.label}
+                      </ChipToggle>
+                    ))}
+                  </Box>
+                )}
               </SettingRow>
               <SwitchRow
                 id="auto-transcode"

@@ -238,6 +238,16 @@ The image ships with `NVIDIA_DRIVER_CAPABILITIES=compute,utility,video`, which i
    `NVIDIA_DRIVER_CAPABILITIES` is optional on current images, which already default to `compute,utility,video`. It is required on older images, and harmless to keep.
 3. Add `--gpus=all` to "Extra Parameters".
 
+#### Transcode Qualities
+
+Settings → Transcoding chooses which of 1080p, 720p and 480p are made. To restrict that list for a whole deployment, set `TRANSCODE_QUALITIES` to the qualities it may make:
+
+```
+TRANSCODE_QUALITIES=1080p,720p   # never make 480p
+```
+
+A quality left out is never made, by the automatic runs, **Transcode all videos** or a video's editor, and Settings no longer offers it, so it can't be switched back on there or through the API. Transcodes made before keep playing until you remove them. `none` allows no qualities at all. Leave it unset to offer all three, as before. Removing it later brings back each quality as it was set in Settings.
+
 #### Encoder Selection
 
 Fireshare automatically selects the best available encoder.
