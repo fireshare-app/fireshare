@@ -41,7 +41,7 @@ ABANDONED_UPLOAD_SECONDS = 24 * 60 * 60
 
 # Everything a chunked upload leaves on disk, named for the upload it belongs to:
 # its parts, a part caught mid-write, and the file its parts are joined into.
-_LEFTOVER = re.compile(r'^(?P<upload>.+?)\.(?:part\d{4}(?:\.[0-9a-f]+\.tmp)?|assembling)$')
+_LEFTOVER = re.compile(r'^(?P<upload>.+?)\.(?:part\d{4,}(?:\.[0-9a-f]+\.tmp)?|assembling)$')
 
 
 def part_path(directory, check_sum, part):

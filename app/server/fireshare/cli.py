@@ -6,7 +6,7 @@ import sys
 import click
 from datetime import datetime
 from flask import current_app, request
-from fireshare import create_app, db, util, logger, permissions, remote_storage
+from fireshare import create_app, db, util, logger, permissions, remote_storage, upload_claims
 from fireshare.models import User, Video, VideoInfo, FolderRule, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageFolderRule, MediaFolder, Collection
 from werkzeug.security import generate_password_hash
 from pathlib import Path
@@ -624,7 +624,7 @@ def scan_videos(root):
             video_links.mkdir()
 
         logger.info(f"Scanning {str(videos_path)} for {', '.join(SUPPORTED_FILE_EXTENSIONS)} video files")
-        CHUNK_FILE_PATTERN = re.compile(r'\.part\d{4}$')
+        CHUNK_FILE_PATTERN = re.compile(r'\.part\d{4,}$')
         TRANSCODE_PATTERN = re.compile(r'-(?:720p|1080p)\.mp4$', re.IGNORECASE)
         
         # Collect all video files and filter out transcoded versions
@@ -685,6 +685,10 @@ def scan_videos(root):
                     updated_at = datetime.fromtimestamp(os.path.getmtime(f"{videos_path}/{path}"))
                     logger.debug(f"Updating Video {video_id}, updated_at={updated_at}")
                     db.session.query(Video).filter_by(video_id=existing.video_id).update({ "updated_at": updated_at })
+            elif upload_claims.is_claimed(vf):
+                # An upload that its own scan-video is about to index, with the
+                # uploader, collection and privacy it asked for.
+                logger.debug(f"Skipping {path}: an upload's own scan is indexing it")
             else:
                 claimant = bucket_paths.get(path)
                 if claimant:
@@ -820,6 +824,12 @@ def scan_videos(root):
             if not file_path.exists() and ev.video_id not in in_bucket:
                 logger.warning(f"Video {ev.video_id} at {file_path} was not found")
                 db.session.query(Video).filter_by(video_id=ev.video_id).update({ "available": False})
+        # A video marked missing whose original is in the bucket was marked by a
+        # scan that couldn't see the bucket's rows; bring it back.
+        for mv in Video.query.filter_by(available=False).all():
+            if mv.video_id in in_bucket:
+                logger.info(f"Video {mv.video_id} is in the S3 bucket, marking it available again")
+                db.session.query(Video).filter_by(video_id=mv.video_id).update({ "available": True})
         db.session.commit()
 
         # Reconcile MediaFolder records (handle renamed/moved/removed folders)
@@ -839,6 +849,10 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, co
     with create_app().app_context():
         paths = current_app.config['PATHS']
         videos_path = paths["video"]
+        if path:
+            # The upload that launched this claimed the path; let scheduled scans
+            # have it again once this run ends, however it ends.
+            ctx.call_on_close(lambda claimed=videos_path / path: upload_claims.release(claimed))
         video_links = paths["processed"] / "video_links"
         thumbnail_skip = util.thumbnail_skip_fraction(current_app.config['THUMBNAIL_VIDEO_LOCATION'])
         
@@ -851,7 +865,7 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, co
         if not video_links.is_dir():
             video_links.mkdir()
         
-        CHUNK_FILE_PATTERN = re.compile(r'\.part\d{4}$')
+        CHUNK_FILE_PATTERN = re.compile(r'\.part\d{4,}$')
         TRANSCODE_PATTERN = re.compile(r'-(?:720p|1080p)\.mp4$', re.IGNORECASE)
         
         # Check if the file is a transcoded version and skip it
@@ -1544,8 +1558,15 @@ def transcode_videos(regenerate, video, include_corrupt):
 def _fetch_sources_for_transcode(vinfos, processed_root, resolutions, regenerate, transcoding_config):
     """Bring back from the S3 bucket the sources of every video this run has work
     for: a transcode it lacks, or an SDR copy it is due. Videos with nothing to do
-    stay in the bucket."""
+    stay in the bucket.
+
+    Sources stay on local disk until the offload after the run, so a run over a
+    large bucket could fill the disk. Each video is fetched only while the disk
+    keeps remote_storage.FETCH_RESERVE_BYTES free; the rest have no source this
+    run, are skipped by it, and are picked up by a later run once the offload has
+    freed the space again."""
     auto_tonemap = transcoding_config.get('auto_tonemap', False)
+    left_in_bucket = 0
     for vi in vinfos:
         if Path(processed_root, "video_links", vi.video_id + vi.video.extension).exists():
             continue
@@ -1560,8 +1581,16 @@ def _fetch_sources_for_transcode(vinfos, processed_root, resolutions, regenerate
                 (vi.tonemap_operator and (regenerate or not vi.sdr_error))
                 or (auto_tonemap and vi.tonemap is None and not vi.sdr_error)):
             needs = True
-        if needs:
-            remote_storage.ensure_local_video(vi.video)
+        if not needs:
+            continue
+        if not remote_storage.room_to_fetch(vi.video):
+            left_in_bucket += 1
+            continue
+        remote_storage.ensure_local_video(vi.video)
+    if left_in_bucket:
+        logger.warning(f"S3: left {left_in_bucket} video(s) in the bucket this run: fetching them back would leave "
+                       f"less than {remote_storage.FETCH_RESERVE_BYTES // 1024 ** 3} GB free. A later run "
+                       f"transcodes them once the offload has freed space.")
 
 
 @cli.command()
@@ -1842,6 +1871,10 @@ def scan_images(root):
             if not file_path.exists() and ei.image_id not in in_bucket:
                 logger.warning(f"Image {ei.image_id} at {file_path} not found, marking unavailable")
                 db.session.query(Image).filter_by(image_id=ei.image_id).update({"available": False})
+        for mi in Image.query.filter_by(available=False).all():
+            if mi.image_id in in_bucket:
+                logger.info(f"Image {mi.image_id} is in the S3 bucket, marking it available again")
+                db.session.query(Image).filter_by(image_id=mi.image_id).update({"available": True})
         db.session.commit()
 
         # Reconcile MediaFolder records (handle renamed/moved/removed folders)

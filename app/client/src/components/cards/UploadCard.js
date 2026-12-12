@@ -43,8 +43,11 @@ function summarizeBatch(succeeded, duplicates, failed, total) {
 }
 
 // Links to the existing copies of duplicate uploads. They open in a new tab so
-// the page the uploader is sitting on is left alone.
-function renderDuplicateLinks(items) {
+// the page the uploader is sitting on is left alone. The server leaves out the
+// link to a private video the uploader couldn't otherwise see, so those get none.
+function renderDuplicateLinks(allItems) {
+  const items = allItems.filter((item) => item.duplicate?.url)
+  if (items.length === 0) return null
   const link = (item, label) => (
     <Link
       href={item.duplicate.url}
@@ -57,7 +60,7 @@ function renderDuplicateLinks(items) {
       {label}
     </Link>
   )
-  if (items.length === 1) return link(items[0], 'Open the existing video')
+  if (allItems.length === 1) return link(items[0], 'Open the existing video')
   return (
     <>
       Open the existing videos:{' '}
@@ -593,7 +596,7 @@ const UploadCard = React.forwardRef(function UploadCard(
       // The server hashes every upload and answers 409 when that content is
       // already in the library. It has removed its copy; nothing more to do.
       const duplicate = err?.response?.status === 409 ? err.response.data : null
-      if (duplicate?.video_id) {
+      if (duplicate?.error === 'duplicate') {
         updateQueueItem(item.id, { status: 'duplicate', progress: 1, duplicate })
         if (duplicate.added_to_collection && onUploadComplete) onUploadComplete()
         return
