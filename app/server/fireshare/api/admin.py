@@ -35,6 +35,7 @@ from ..transcode_qualities import allowed_heights, effective_transcoding_config
 from .transcoding import _is_pid_running
 from .scan import game_scan_progress
 from .decorators import admin_required, demo_restrict
+from .setup import _write_config
 
 
 @api.route('/api/admin/config', methods=["GET", "PUT"])
@@ -89,7 +90,9 @@ def get_or_update_config():
             stored = on_disk.get('transcoding') if isinstance(on_disk, dict) else None
             config['transcoding'] = effective_transcoding_config(
                 config['transcoding'], on_disk=stored if isinstance(stored, dict) else {})
-        config_path.write_text(json.dumps(config, indent=2))
+        # Written beside it and renamed into place, so nothing that reads config.json
+        # (the browse-login gate on every listing, scans) ever sees half a file.
+        _write_config(config)
 
         # Check if SteamGridDB API key was added and remove warning if present
         steamgrid_api_key = config.get('integrations', {}).get('steamgriddb_api_key', '')

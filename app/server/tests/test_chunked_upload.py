@@ -253,6 +253,15 @@ class SweepAbandonedTest(TempDirTest):
         self.assertEqual(len(removed), 4)
         self.assertEqual(self.listing(), [])
 
+    def test_removes_parts_numbered_past_9999(self):
+        # part_path pads to four digits, so an upload of more than 9999 parts
+        # names the rest with five.
+        self.make('abc.part9999', self.DAY + 60)
+        self.make('abc.part10000', self.DAY + 30)
+        self.make('abc.part12345.0123456789abcdef0123456789abcdef.tmp', self.DAY + 10)
+        self.assertEqual(len(cu.sweep_abandoned([self.dir])), 3)
+        self.assertEqual(self.listing(), [])
+
     def test_keeps_an_upload_while_any_of_its_files_is_recent(self):
         # An upload that has been sending for more than a day, say a token upload
         # resumed the next morning, keeps its first parts.

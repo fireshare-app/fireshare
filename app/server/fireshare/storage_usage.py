@@ -6,19 +6,28 @@ together when the S3 tier is on. Uploads that would take it past the
 limit are refused with 507. The limit is in GiB (1024**3 bytes), the same unit
 the disk indicator in the sidebar shows, so a limit of 1024 reads as "1.0 TB".
 
-Walking a large library takes a while, so the total is cached for a minute per
-worker. Each accepted upload is added to the cached figure straight away, so a
-burst of uploads inside that minute is still counted.
+Walking a large library takes a while, so the total is cached for a minute.
+The cache is a small file in the data directory that every gunicorn worker
+shares, and each accepted upload is added to it straight away, so a burst of
+uploads inside that minute is counted whichever workers take them. A cache per
+worker let each worker see room the others had already handed out.
 """
+import fcntl
+import json
 import os
 import threading
 import time
+from contextlib import contextmanager
 
 from flask import Response, current_app
 
+from . import logger
+
 _TTL = 60  # seconds
+_STATE_FILE = 'storage_usage.json'
 _lock = threading.Lock()
-_cache = {'usage': None, 'expires_at': 0.0}
+# Used only when the shared file can't be opened.
+_memory = {}
 
 GIB = 1024 ** 3
 
@@ -109,23 +118,60 @@ def _measure():
     }
 
 
+@contextmanager
+def _shared_state():
+    """The cached usage, {'usage', 'expires_at', 'added'}, read and written under
+    an exclusive lock on its file, so it is one figure across every worker.
+
+    Changes made to the yielded dict are saved when the block ends without an
+    error.
+    """
+    with _lock:
+        try:
+            fd = os.open(current_app.config['PATHS']['data'] / _STATE_FILE, os.O_RDWR | os.O_CREAT, 0o644)
+        except OSError as e:
+            logger.warning(f"Could not open the shared storage usage cache, using this worker's own: {e}")
+            yield _memory
+            return
+        with os.fdopen(fd, 'r+') as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            try:
+                state = json.loads(f.read() or '{}')
+            except ValueError:
+                state = {}
+            if not isinstance(state, dict):
+                state = {}
+            yield state
+            f.seek(0)
+            f.truncate()
+            json.dump(state, f)
+
+
 def library_usage(refresh=False):
-    """Bytes used by videos, derived files and images, cached for a minute."""
-    with _lock:
-        if not refresh and _cache['usage'] is not None and time.time() < _cache['expires_at']:
-            return dict(_cache['usage'])
-    usage = _measure()
-    with _lock:
-        _cache['usage'] = usage
-        _cache['expires_at'] = time.time() + _TTL
-    return dict(usage)
+    """Bytes used by videos, derived files and images, cached for a minute.
+
+    The walk runs under the lock, so when the cache runs out one worker walks
+    the library and the rest wait for its figure rather than each walking too.
+    """
+    with _shared_state() as state:
+        usage = state.get('usage')
+        if not refresh and isinstance(usage, dict) and time.time() < state.get('expires_at', 0):
+            usage = dict(usage)
+            usage['used_bytes'] += state.get('added', 0)
+            return usage
+        usage = _measure()
+        state.clear()
+        state.update(usage=usage, expires_at=time.time() + _TTL, added=0)
+        return dict(usage)
 
 
 def note_added(size_bytes):
     """Count an accepted upload against the cached total before the next walk."""
-    with _lock:
-        if _cache['usage'] is not None and size_bytes:
-            _cache['usage']['used_bytes'] += size_bytes
+    if not size_bytes:
+        return
+    with _shared_state() as state:
+        if isinstance(state.get('usage'), dict):
+            state['added'] = state.get('added', 0) + size_bytes
 
 
 def summary(refresh=False):

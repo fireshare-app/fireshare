@@ -18,7 +18,7 @@ def demo_restrict(f):
     return decorated
 
 
-_browse_setting_cache = {'mtime': None, 'value': False}
+_browse_setting_cache = {'mtime': None, 'value': None}
 
 
 def browse_requires_login():
@@ -26,21 +26,25 @@ def browse_requires_login():
 
     Read from config.json, re-parsed only when the file changes, because the
     listing routes that ask run on almost every page load.
+
+    When the file can't be read (caught mid-write, or damaged) the answer is the
+    last one read, or True before any has been: a gate that opened whenever a
+    read failed would show a private library to anyone who asked at that moment.
+    A failed read isn't cached, so the next request reads the file again.
     """
     from ..constants import DEFAULT_CONFIG
     default = bool(DEFAULT_CONFIG['app_config'].get('require_login_to_browse', False))
     path = current_app.config['PATHS']['data'] / 'config.json'
     try:
         mtime = path.stat().st_mtime
-    except OSError:
-        return default
-    if _browse_setting_cache['mtime'] != mtime:
-        try:
+        if _browse_setting_cache['mtime'] != mtime:
             with open(path) as f:
-                value = bool(json.load(f).get('app_config', {}).get('require_login_to_browse', default))
-        except (OSError, ValueError):
-            value = default
-        _browse_setting_cache.update(mtime=mtime, value=value)
+                app_config = json.load(f).get('app_config', {})
+            value = bool(app_config.get('require_login_to_browse', default))
+            _browse_setting_cache.update(mtime=mtime, value=value)
+    except (OSError, ValueError, AttributeError):
+        last = _browse_setting_cache['value']
+        return True if last is None else last
     return _browse_setting_cache['value']
 
 
