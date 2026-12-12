@@ -134,10 +134,11 @@ def update_config(path):
             tmp_path = tmp.name
         os.replace(tmp_path, target)
 
-    from .constants import DEFAULT_CONFIG
+    from .constants import default_config
+    defaults = default_config()
     fresh_install = not path.exists()
     if fresh_install:
-        atomic_write(path, json.dumps(DEFAULT_CONFIG, indent=2))
+        atomic_write(path, json.dumps(defaults, indent=2))
 
     with open(path, 'r') as configfile:
         try:
@@ -146,8 +147,8 @@ def update_config(path):
             backup = path.with_suffix('.json.bak')
             logger.warning(f"Invalid config.json at {str(path)}, backing up to {str(backup)} and resetting to defaults")
             path.rename(backup)
-            atomic_write(path, json.dumps(DEFAULT_CONFIG, indent=2))
-            current = copy.deepcopy(DEFAULT_CONFIG)
+            atomic_write(path, json.dumps(defaults, indent=2))
+            current = copy.deepcopy(defaults)
         # If image_defaults is missing, inherit from video_defaults so privacy stays consistent
         if 'image_defaults' not in current.get('app_config', {}):
             video_private = current.get('app_config', {}).get('video_defaults', {}).get('private', True)
@@ -156,7 +157,7 @@ def update_config(path):
             # The setup wizard opens by itself only on a new instance. One that is
             # upgrading has been set up already, and can start it from Settings.
             current['setup_wizard'] = {'status': 'pending' if fresh_install else 'dismissed'}
-        updated = combine(copy.deepcopy(DEFAULT_CONFIG), current)
+        updated = combine(defaults, current)
         atomic_write(path, json.dumps(updated, indent=2))
 
 def _upload_roots(paths):
@@ -297,6 +298,14 @@ def create_app(init_schedule=False):
         logger.error(f"FATAL: TRANSCODE_QUALITIES has '{e}'. Use a comma-separated list of 1080p, 720p "
                      "and 480p, or none")
         sys.exit(1)
+    # Whether "Transcode new videos automatically" starts on in a new config.json (see
+    # constants.default_config). Existing settings keep what they say.
+    from .constants import parse_auto_transcode_default
+    try:
+        app.config['AUTO_TRANSCODE_DEFAULT'] = parse_auto_transcode_default(os.getenv('AUTO_TRANSCODE_DEFAULT'))
+    except ValueError as e:
+        logger.error(f"FATAL: AUTO_TRANSCODE_DEFAULT has '{e}'. Use true or false")
+        sys.exit(1)
 
     from .ip_whitelist import parse_ip_whitelist
     app.config['LOGIN_IP_WHITELIST'] = parse_ip_whitelist(os.getenv('LOGIN_IP_WHITELIST', ''))
@@ -427,6 +436,9 @@ def create_app(init_schedule=False):
         if app.config['TRANSCODE_QUALITIES'] != TRANSCODE_HEIGHTS:
             allowed = ', '.join(f'{h}p' for h in app.config['TRANSCODE_QUALITIES']) or 'none'
             logger.info(f"TRANSCODE_QUALITIES limits transcoding to: {allowed}")
+        if app.config['AUTO_TRANSCODE_DEFAULT'] is not None:
+            state = 'on' if app.config['AUTO_TRANSCODE_DEFAULT'] else 'off'
+            logger.info(f"AUTO_TRANSCODE_DEFAULT: automatic transcoding starts {state} where settings don't say")
 
     if _should_cleanup:
         # Only uploads that have gone stale (see chunked_upload.sweep_abandoned).

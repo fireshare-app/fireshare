@@ -23,6 +23,7 @@ from .. import db, logger, util, remote_storage
 from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, FolderRule, MediaFolder, CollectionVideo, VideoWatch
 from .. import permissions as P
 from ..transcode_qualities import allowed_heights, enabled_heights
+from ..constants import auto_transcode_default
 from . import api
 from .helpers import (
     add_cache_headers,
@@ -111,7 +112,7 @@ def _wanted_heights(video_info, paths, had_480p, had_720p, had_1080p):
     heights = {h for h, had in ((480, had_480p), (720, had_720p), (1080, had_1080p)) if had and h in allowed}
     if current_app.config.get('ENABLE_TRANSCODING'):
         transcoding = _transcoding_settings(paths)
-        if transcoding.get('auto_transcode', True):
+        if transcoding.get('auto_transcode', auto_transcode_default()):
             # Same rule as the scan: only heights below the source's, or all of them
             # when its height is unknown.
             heights |= {h for h in enabled_heights(transcoding, allowed)
