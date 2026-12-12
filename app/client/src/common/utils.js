@@ -72,6 +72,10 @@ export const useMobileFullScreenDialog = () => {
 
 export const getSetting = (setting) =>
   localStorage.getItem('config') && JSON.parse(localStorage.getItem('config'))[setting]
+
+/** Whether uploads are open: to an account that may upload when show_admin_upload is on, to anyone else when allow_public_upload is. */
+export const uploadsAllowed = (authenticated, uiConfig = getSetting('ui_config')) =>
+  authenticated ? !!uiConfig?.show_admin_upload : !!uiConfig?.allow_public_upload
 export const setSetting = (setting, value) => {
   if (localStorage.getItem('config')) {
     const settings = JSON.parse(localStorage.getItem('config'))

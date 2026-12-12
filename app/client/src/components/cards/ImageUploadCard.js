@@ -1,8 +1,6 @@
 import React from 'react'
 import {
   Box,
-  Grid,
-  Paper,
   Typography,
   Dialog,
   DialogTitle,
@@ -21,9 +19,11 @@ import CloudUploadIcon from '@mui/icons-material/CloudUpload'
 import ImageIcon from '@mui/icons-material/Image'
 import styled from '@emotion/styled'
 import { ImageService, GameService } from '../../services'
-import { appendLastModified, getSetting, uploadErrorReason } from '../../common/utils'
+import { appendLastModified, getSetting, uploadErrorReason, uploadsAllowed } from '../../common/utils'
 import { dialogTitleSx, inputSx, labelSx } from '../../common/modalStyles'
 import { useMobileFullScreenDialog } from '../../common/utils'
+import SidebarUploadButton from './SidebarUploadButton'
+import { ImageIcon as ImageStrokeIcon } from '../settings/settingsIcons'
 
 const Input = styled('input')({ display: 'none' })
 
@@ -36,6 +36,7 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
   const mobileFullScreen = useMobileFullScreenDialog()
 
   const [dialogOpen, setDialogOpen] = React.useState(false)
+  const inputRef = React.useRef(null)
   const [pendingFiles, setPendingFiles] = React.useState([])
   const [allGames, setAllGames] = React.useState([])
   const [selectedGame, setSelectedGame] = React.useState(null)
@@ -211,46 +212,25 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
   }
 
   const uiConfig = getSetting('ui_config')
-  const canUpload = authenticated ? !!uiConfig?.show_admin_upload : !!uiConfig?.allow_public_upload
-  if (!canUpload) return null
+  if (!uploadsAllowed(authenticated, uiConfig)) return null
 
   return (
     <>
-      {/* Sidebar upload button */}
-      <Grid item sx={{ mx: 1, mt: 1 }}>
-        <label htmlFor="image-upload-input">
-          <Input accept={ACCEPTED_IMAGE_TYPES} id="image-upload-input" type="file" multiple onChange={handleFilePick} />
-          <Paper
-            sx={{
-              width: '100%',
-              height: mini ? '52px' : '86px',
-              cursor: 'pointer',
-              background: '#001224',
-              overflow: 'hidden',
-              border: '2px solid',
-              borderColor: 'rgba(188, 0, 230, 0.25)',
-              borderRadius: '12px',
-              transition: 'border-color 0.2s, background 0.2s',
-              '&:hover': {
-                borderColor: 'rgba(188, 0, 230, 0.5)',
-                background: 'rgba(188, 0, 230, 0.1)',
-              },
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 1,
-            }}
-          >
-            <ImageIcon sx={{ fontSize: mini ? 18 : 22, color: '#fff' }} />
-            {!mini && (
-              <Typography sx={{ fontSize: 12, color: '#ffffff77', fontWeight: 500, letterSpacing: 0.2 }}>
-                Upload Images
-              </Typography>
-            )}
-          </Paper>
-        </label>
-      </Grid>
+      {/* The sidebar's Images button, beside Videos */}
+      <Input
+        ref={inputRef}
+        accept={ACCEPTED_IMAGE_TYPES}
+        id="image-upload-input"
+        type="file"
+        multiple
+        onChange={handleFilePick}
+      />
+      <SidebarUploadButton
+        icon={<ImageStrokeIcon size={18} />}
+        label="Images"
+        mini={mini}
+        onClick={() => inputRef.current?.click()}
+      />
 
       {/* Pre-upload metadata dialog */}
       <Dialog

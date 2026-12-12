@@ -1,0 +1,47 @@
+import React from 'react'
+import ButtonBase from '@mui/material/ButtonBase'
+import LightTooltip from '../ui/LightTooltip'
+
+/*
+ * One of the sidebar's two Upload buttons, Videos or Images: an outline button in
+ * the Settings style. In the collapsed sidebar it is a 40px square that names
+ * itself in a tooltip.
+ */
+const SidebarUploadButton = React.forwardRef(function SidebarUploadButton({ icon, label, mini, sx, ...rest }, ref) {
+  const name = `Upload ${label.toLowerCase()}`
+  return (
+    <LightTooltip arrow title={mini ? name : ''} placement="right">
+      <ButtonBase
+        ref={ref}
+        aria-label={name}
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '8px',
+          width: mini ? 40 : '100%',
+          minWidth: 0,
+          height: 40,
+          borderRadius: '8px',
+          border: '1px solid rgba(255, 255, 255, 0.18)',
+          color: '#fff',
+          fontFamily: 'inherit',
+          fontSize: 13,
+          fontWeight: 600,
+          lineHeight: 1,
+          whiteSpace: 'nowrap',
+          transition: 'background-color 0.15s, border-color 0.15s',
+          '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.07)', borderColor: 'rgba(255, 255, 255, 0.3)' },
+          '&.Mui-focusVisible': { outline: '2px solid #66B2FF', outlineOffset: 2 },
+          ...sx,
+        }}
+        {...rest}
+      >
+        {icon}
+        {!mini && label}
+      </ButtonBase>
+    </LightTooltip>
+  )
+})
+
+export default SidebarUploadButton
