@@ -425,10 +425,11 @@ def create_app(init_schedule=False):
         cutoff = _time.time() - _CHUNK_MAX_AGE_SECONDS
         # Images are swept too: token uploads can be chunked, and an image one
         # leaves its parts under the image root rather than the video root.
-        # '.assembling' is a chunked upload caught mid-reassembly; it never carries
-        # a media extension, so nothing will have scanned it.
+        # '.assembling' is a chunked upload caught mid-reassembly, and '.tmp' after a
+        # part number is a part caught mid-write (see chunked_upload); neither
+        # carries a media extension, so nothing will have scanned them.
         chunk_roots = [paths['video']] + ([paths['images']] if 'images' in paths else [])
-        chunk_patterns = ('*.part[0-9][0-9][0-9][0-9]', '*.assembling')
+        chunk_patterns = ('*.part[0-9][0-9][0-9][0-9]', '*.part[0-9][0-9][0-9][0-9].*.tmp', '*.assembling')
         chunk_files = [f for root in chunk_roots for pattern in chunk_patterns
                        for f in _glob.glob(str(root / '**' / pattern), recursive=True)]
         for chunk_file in chunk_files:
