@@ -25,6 +25,7 @@ from .helpers import (
     unique_media_path,
     parse_client_mtime,
     resolve_media_subfolder,
+    resolve_upload_directory,
     sanitize_upload_folder,
     secure_filename,
     viewer_sees_private,
@@ -108,7 +109,9 @@ def upload_image():
     game_id = int(game_id_raw) if game_id_raw.strip().isdigit() else None
     title = request.form.get('title', '').strip() or None
 
-    upload_dir = Path(image_directory) / upload_folder
+    upload_dir = resolve_upload_directory(image_directory, upload_folder)
+    if upload_dir is None:
+        return Response(status=400, response='That upload folder is not inside the image directory.')
     upload_dir.mkdir(parents=True, exist_ok=True)
 
     saved = 0
@@ -171,7 +174,9 @@ def upload_image_public():
     game_id_raw = request.form.get('game_id', '')
     game_id = int(game_id_raw) if game_id_raw.strip().isdigit() else None
 
-    upload_dir = Path(image_directory) / upload_folder
+    upload_dir = resolve_upload_directory(image_directory, upload_folder)
+    if upload_dir is None:
+        return Response(status=400, response='That upload folder is not inside the image directory.')
     upload_dir.mkdir(parents=True, exist_ok=True)
 
     saved = 0
