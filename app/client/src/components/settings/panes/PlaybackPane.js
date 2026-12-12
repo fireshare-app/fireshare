@@ -17,9 +17,15 @@ import { LayersIcon, ChevronRightIcon } from '../settingsIcons'
 
 // What viewers get when they press play. These apply whether or not the server
 // transcodes, which is why they are not on the Transcoding page.
-export default function PlaybackPane({ draft, patch, transcodingEnabled, onOpenTranscoding }) {
+const QUALITIES = ['1080p', '720p', '480p']
+
+export default function PlaybackPane({ draft, patch, transcodingEnabled, qualities, onOpenTranscoding }) {
   const ui = draft.ui_config || {}
   const setUi = (key) => (value) => patch('ui_config', key, value)
+  const defaultQuality = ui.default_quality || 'source'
+  // The qualities the server's TRANSCODE_QUALITIES allows, plus the one already chosen
+  // so the list still shows it.
+  const startingQualities = QUALITIES.filter((q) => !qualities || qualities.includes(q) || q === defaultQuality)
 
   return (
     <SettingsPage
@@ -56,14 +62,16 @@ export default function PlaybackPane({ draft, patch, transcodingEnabled, onOpenT
           >
             <SelectInput
               id="default-quality"
-              value={ui.default_quality || 'source'}
+              value={defaultQuality}
               onChange={(e) => setUi('default_quality')(e.target.value)}
               sx={{ width: { xs: '100%', sm: 180 } }}
             >
               <option value="source">Source</option>
-              <option value="1080p">1080p</option>
-              <option value="720p">720p</option>
-              <option value="480p">480p</option>
+              {startingQualities.map((q) => (
+                <option key={q} value={q}>
+                  {q}
+                </option>
+              ))}
             </SelectInput>
           </SettingRow>
           <SettingRow

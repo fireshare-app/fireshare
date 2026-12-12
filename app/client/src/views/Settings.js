@@ -302,6 +302,8 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
             ...prev,
             enabled: conf.data.transcoding_status.enabled,
             gpu_enabled: conf.data.transcoding_status.gpu_enabled,
+            // The qualities the server's TRANSCODE_QUALITIES allows.
+            qualities: conf.data.transcoding_status.qualities,
           }))
         }
         await checkForWarnings()
@@ -468,6 +470,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
             <PlaybackPane
               {...paneProps}
               transcodingEnabled={transcodingStatus.enabled}
+              qualities={transcodingStatus.qualities}
               onOpenTranscoding={() => goTo('transcoding')}
             />
           )

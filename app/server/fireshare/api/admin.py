@@ -31,6 +31,7 @@ from .helpers import (
     post_held_webhooks,
     resolve_media_subfolder,
 )
+from ..transcode_qualities import allowed_heights, effective_transcoding_config
 from .transcoding import _is_pid_running
 from .scan import game_scan_progress
 from .decorators import admin_required, demo_restrict
@@ -51,7 +52,12 @@ def get_or_update_config():
             config['transcoding_status'] = {
                 'enabled': current_app.config.get('ENABLE_TRANSCODING', False),
                 'gpu_enabled': current_app.config.get('TRANSCODE_GPU', False),
+                # The qualities TRANSCODE_QUALITIES allows; Settings offers only these.
+                'qualities': [f'{h}p' for h in allowed_heights()],
             }
+            # A quality TRANSCODE_QUALITIES leaves out shows as off, whatever is stored.
+            if isinstance(config.get('transcoding'), dict):
+                config['transcoding'] = effective_transcoding_config(config['transcoding'])
             # Strip sensitive API keys when the demo account is viewing config
             if demo_mode and current_user.username == 'demo':
                 config.get('integrations', {}).pop('steamgriddb_api_key', None)
@@ -77,6 +83,12 @@ def get_or_update_config():
             config['setup_wizard'] = on_disk['setup_wizard']
         else:
             config.pop('setup_wizard', None)
+        # A quality TRANSCODE_QUALITIES leaves out keeps its stored value, so it can't be
+        # switched on here, and comes back as it was if the variable is removed.
+        if isinstance(config.get('transcoding'), dict):
+            stored = on_disk.get('transcoding') if isinstance(on_disk, dict) else None
+            config['transcoding'] = effective_transcoding_config(
+                config['transcoding'], on_disk=stored if isinstance(stored, dict) else {})
         config_path.write_text(json.dumps(config, indent=2))
 
         # Check if SteamGridDB API key was added and remove warning if present

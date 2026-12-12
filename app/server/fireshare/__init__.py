@@ -283,6 +283,15 @@ def create_app(init_schedule=False):
     )
     app.config['SERVE_GAME_ASSETS_NGINX'] = os.getenv('ENVIRONMENT', '') == 'production'
     app.config['TRANSCODE_TIMEOUT'] = int(os.getenv('TRANSCODE_TIMEOUT', '7200'))  # Default: 2 hours
+    # The transcode qualities this server may make (see transcode_qualities.py). Unset
+    # allows all of them; one left out is never made and can't be switched on in Settings.
+    from .transcode_qualities import TRANSCODE_HEIGHTS, parse_transcode_qualities
+    try:
+        app.config['TRANSCODE_QUALITIES'] = parse_transcode_qualities(os.getenv('TRANSCODE_QUALITIES'))
+    except ValueError as e:
+        logger.error(f"FATAL: TRANSCODE_QUALITIES has '{e}'. Use a comma-separated list of 1080p, 720p "
+                     "and 480p, or none")
+        sys.exit(1)
 
     from .ip_whitelist import parse_ip_whitelist
     app.config['LOGIN_IP_WHITELIST'] = parse_ip_whitelist(os.getenv('LOGIN_IP_WHITELIST', ''))
@@ -410,6 +419,9 @@ def create_app(init_schedule=False):
     if log_startup_warnings:
         for warning in app.config['WARNINGS']:
             logger.warning(warning)
+        if app.config['TRANSCODE_QUALITIES'] != TRANSCODE_HEIGHTS:
+            allowed = ', '.join(f'{h}p' for h in app.config['TRANSCODE_QUALITIES']) or 'none'
+            logger.info(f"TRANSCODE_QUALITIES limits transcoding to: {allowed}")
 
     if _should_cleanup:
         import glob as _glob
