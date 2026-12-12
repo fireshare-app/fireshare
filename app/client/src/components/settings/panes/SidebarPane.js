@@ -1,10 +1,10 @@
 import React from 'react'
 import Box from '@mui/material/Box'
 import { SettingsPage, SettingsSection, SettingsCard, SwitchRow, SETTINGS_COLORS as C } from '../SettingsUI'
-import SidebarPagesEditor, { PAGE_ICONS } from '../SidebarPagesEditor'
+import SidebarPagesEditor from '../SidebarPagesEditor'
 import { SIDEBAR_PAGES, resolveSidebarPages, sidebarPagesPatch } from '../../../common/sidebarPages'
 
-const TITLES = Object.fromEntries(SIDEBAR_PAGES.map((p) => [p.key, p.title]))
+const PAGES_BY_KEY = Object.fromEntries(SIDEBAR_PAGES.map((p) => [p.key, p]))
 
 const smallLabelSx = {
   fontSize: 12,
@@ -35,7 +35,7 @@ function SidebarPreview({ pages }) {
           <Box sx={{ p: '8px 10px', fontSize: 13, color: C.muted }}>Every page is hidden. Visitors open on Videos.</Box>
         )}
         {shown.map((p, i) => {
-          const Icon = PAGE_ICONS[p.key]
+          const { Icon, title } = PAGES_BY_KEY[p.key]
           return (
             <Box
               key={p.key}
@@ -52,8 +52,8 @@ function SidebarPreview({ pages }) {
                 backgroundImage: i === 0 ? 'linear-gradient(140deg, #BC00E6DF, #FF3729D9)' : 'none',
               }}
             >
-              <Icon size={18} />
-              {TITLES[p.key]}
+              <Icon sx={{ fontSize: 19 }} />
+              {title}
             </Box>
           )
         })}
