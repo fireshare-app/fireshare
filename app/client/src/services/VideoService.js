@@ -1,5 +1,9 @@
 import Api from './Api'
 
+// One hour: a part sent alongside others shares the connection's speed with
+// them, so it takes several times longer than it would alone.
+const CHUNK_TIMEOUT_MS = 60 * 60 * 1000
+
 const service = {
   getVideos(sort = 'updated_at desc') {
     return Api().get('/api/videos', {
@@ -105,35 +109,28 @@ const service = {
       },
     })
   },
-  uploadChunked(formData, uploadProgress, totalSize, alreadyUploaded) {
+  // One part of a chunked upload. onProgress gets the share of this part sent so
+  // far, from 0 to 1. The upload card sends several parts at once, and each can
+  // wait in the browser's queue behind the others, so the timeout is generous.
+  uploadChunked(formData, onProgress) {
     return Api().post('/api/uploadChunked', formData, {
-      timeout: 600000,
+      timeout: CHUNK_TIMEOUT_MS,
       headers: {
         'Content-Type': 'multipart/form-data',
       },
       onUploadProgress: (progressEvent) => {
-        const progressTotal = (progressEvent.loaded + alreadyUploaded) / totalSize
-        const progress = progressEvent.loaded / progressEvent.total
-        uploadProgress(progress, progressTotal, {
-          loaded: (progressEvent.loaded + alreadyUploaded) / Math.pow(10, 6),
-          total: totalSize / Math.pow(10, 6),
-        })
+        if (progressEvent.total) onProgress(progressEvent.loaded / progressEvent.total)
       },
     })
   },
-  publicUploadChunked(formData, uploadProgress, totalSize, alreadyUploaded) {
+  publicUploadChunked(formData, onProgress) {
     return Api().post('/api/uploadChunked/public', formData, {
-      timeout: 600000,
+      timeout: CHUNK_TIMEOUT_MS,
       headers: {
         'Content-Type': 'multipart/form-data',
       },
       onUploadProgress: (progressEvent) => {
-        const progressTotal = (progressEvent.loaded + alreadyUploaded) / totalSize
-        const progress = progressEvent.loaded / progressEvent.total
-        uploadProgress(progress, progressTotal, {
-          loaded: (progressEvent.loaded + alreadyUploaded) / Math.pow(10, 6),
-          total: totalSize / Math.pow(10, 6),
-        })
+        if (progressEvent.total) onProgress(progressEvent.loaded / progressEvent.total)
       },
     })
   },
