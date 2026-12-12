@@ -3,28 +3,7 @@ import { Reorder, useDragControls } from 'framer-motion'
 import Box from '@mui/material/Box'
 import { SIDEBAR_PAGES } from '../../common/sidebarPages'
 import { IconBtn, Pill, SETTINGS_COLORS as C } from './SettingsUI'
-import {
-  BookmarkIcon,
-  EyeIcon,
-  EyeOffIcon,
-  FolderIcon,
-  GamepadIcon,
-  GripIcon,
-  HomeIcon,
-  ImageIcon,
-  TagIcon,
-  VideoIcon,
-} from './settingsIcons'
-
-export const PAGE_ICONS = {
-  home: HomeIcon,
-  videos: VideoIcon,
-  images: ImageIcon,
-  games: GamepadIcon,
-  tags: TagIcon,
-  folders: FolderIcon,
-  collections: BookmarkIcon,
-}
+import { EyeIcon, EyeOffIcon, GripIcon } from './settingsIcons'
 
 // The divider is itself a member of the reorderable list. It cannot be picked
 // up, but rows dragged past it displace it like any other item, which is what
@@ -40,7 +19,7 @@ const HIDDEN_BG = '#071423'
 // phone a finger on the label still scrolls the page and only the handle drags.
 function PageRow({ page, enabled, landing, ruled, onToggle }) {
   const controls = useDragControls()
-  const Icon = PAGE_ICONS[page.key]
+  const { Icon } = page
   return (
     <Reorder.Item
       value={page.key}
@@ -81,7 +60,7 @@ function PageRow({ page, enabled, landing, ruled, onToggle }) {
         >
           <GripIcon size={18} />
         </Box>
-        <Icon size={20} sx={{ color: enabled ? C.link : C.faint }} />
+        <Icon sx={{ fontSize: 20, color: enabled ? C.link : C.faint }} />
         <Box
           sx={{
             flex: 1,
