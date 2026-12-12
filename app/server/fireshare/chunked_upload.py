@@ -13,11 +13,19 @@ requests can finish at nearly the same moment. Two rules keep that safe:
   are joined into it and it is renamed to its media name only when complete: a
   crash partway never leaves a truncated file under a media extension for the
   bulk import to pick up.
+
+Nothing tells the server when an upload stops for good: a closed tab, a lost
+connection and a cancelled upload all just stop sending. sweep_abandoned removes
+what such uploads leave behind, at startup and every hour (see schedule.py).
 """
+import logging
 import os
+import re
 import shutil
 import time
 import uuid
+
+logger = logging.getLogger('fireshare')
 
 COPY_BUFFER = 1024 * 1024
 
@@ -25,6 +33,15 @@ COPY_BUFFER = 1024 * 1024
 # that died while joining. Its modification time moves with every write, so a
 # live join, however large the file, never looks stale.
 STALE_STAGING_SECONDS = 10 * 60
+
+# An upload none of whose files has been written to for this long is abandoned.
+# One in progress writes a part far more often: the browser gives each part an
+# hour, and a part's name appears when it is complete.
+ABANDONED_UPLOAD_SECONDS = 24 * 60 * 60
+
+# Everything a chunked upload leaves on disk, named for the upload it belongs to:
+# its parts, a part caught mid-write, and the file its parts are joined into.
+_LEFTOVER = re.compile(r'^(?P<upload>.+?)\.(?:part\d{4}(?:\.[0-9a-f]+\.tmp)?|assembling)$')
 
 
 def part_path(directory, check_sum, part):
@@ -123,3 +140,44 @@ def assemble(directory, check_sum, total_chunks, now=None):
             except OSError:
                 pass
         raise
+
+
+def sweep_abandoned(roots, max_idle=ABANDONED_UPLOAD_SECONDS, now=None):
+    """Remove what abandoned chunked uploads left under `roots`; return what was removed.
+
+    An upload's files go together: all of them once none has been written to for
+    `max_idle` seconds, or none. Judging each part by its own age would break an
+    upload that has been sending for longer than that, a slow token upload resumed
+    the next day say, by removing its first parts while it sends its last.
+    """
+    now = time.time() if now is None else now
+    uploads = {}
+    for root in roots:
+        for directory, _, names in os.walk(root):
+            for name in names:
+                match = _LEFTOVER.match(name)
+                if not match:
+                    continue
+                path = os.path.join(directory, name)
+                try:
+                    modified = os.path.getmtime(path)
+                except OSError:
+                    continue  # joined or removed since the listing
+                files = uploads.setdefault((directory, match.group('upload')), [])
+                files.append((path, modified))
+
+    removed = []
+    for files in uploads.values():
+        if now - max(modified for _, modified in files) < max_idle:
+            continue
+        for path, _ in files:
+            try:
+                os.remove(path)
+                removed.append(path)
+            except FileNotFoundError:
+                pass
+            except OSError as e:
+                logger.warning(f"Failed to remove abandoned upload file {path}: {e}")
+    if removed:
+        logger.info(f"Removed {len(removed)} file(s) of abandoned uploads: {', '.join(removed)}")
+    return removed
