@@ -35,7 +35,7 @@ Videos are discovered by a background scan that runs every `MINUTES_BETWEEN_VIDE
 
 3. **Check supported file extensions.** Only `.mp4`, `.mov`, and `.webm` files are scanned. Files with other extensions are ignored.
 
-4. **Chunk files are skipped.** Files with extensions like `.part0000` (in-progress uploads) are intentionally ignored until complete.
+4. **Chunk files are skipped.** Files with extensions like `.part0001` (in-progress uploads) are intentionally ignored until complete. The parts of an upload that stopped partway, a closed tab or a lost connection, are deleted once none of them has been written to for 24 hours: at startup and every hour.
 
 5. **macOS sidecar files are skipped.** Files prefixed with `._` are skipped automatically.
 
