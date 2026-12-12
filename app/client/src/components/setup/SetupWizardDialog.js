@@ -9,6 +9,7 @@ import Api from '../../services/Api'
 import { getSetting, setSetting } from '../../common/utils'
 import { loadUiConfig } from '../../common/uiConfig'
 import { ADMIN_CONFIG_SAVED, saveSetupState, wizardSteps } from '../../common/setupWizard'
+import PipeWizard, { PIPE_WIZARD_HEADROOM } from './PipeWizard'
 
 /*
  * The first-time setup wizard. Its look follows the "First-time setup wizard" design
@@ -242,6 +243,9 @@ const resumePosition = (state, steps) => {
 
 export default function SetupWizardDialog({ open, initialState, onClose, onUploadFiles, onFinish }) {
   const fullSize = useMediaQuery('(min-width:808px)')
+  // The pipe-smoking wizard on the top edge needs the dialog's full width below him
+  // and his own height free above it.
+  const showWizard = useMediaQuery(`(min-width:808px) and (min-height:${560 + 48 + PIPE_WIZARD_HEADROOM}px)`)
   const [steps] = React.useState(() => wizardSteps(initialState))
   const keys = steps.map((s) => s.key)
   const [pos, setPos] = React.useState(() => resumePosition(initialState, steps))
@@ -1258,6 +1262,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
         padding: '28px 14px 24px',
         background: '#FFFFFF05',
         borderRight: '1px solid #FFFFFF14',
+        borderRadius: '11px 0 0 11px',
         display: 'flex',
         flexDirection: 'column',
         gap: '20px',
@@ -1455,8 +1460,9 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
           width: 760,
           maxWidth: 'calc(100% - 48px)',
           height: 560,
-          maxHeight: 'calc(100% - 48px)',
+          maxHeight: showWizard ? `calc(100% - ${48 + PIPE_WIZARD_HEADROOM}px)` : 'calc(100% - 48px)',
           m: 3,
+          ...(showWizard && { mt: `${24 + PIPE_WIZARD_HEADROOM}px` }),
           boxSizing: 'border-box',
           display: 'flex',
           flexDirection: 'row',
@@ -1465,7 +1471,9 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
           border: '1px solid #FFFFFF1A',
           borderRadius: '12px',
           boxShadow: '0 16px 48px #00000099',
-          overflow: 'hidden',
+          // Visible so the wizard can sit above the top edge; the rail and the main
+          // column clip themselves to the rounded corners instead.
+          overflow: 'visible',
           fontFamily: FONT,
           // The mock sits in a plain page, so its text uses the browser's normal line
           // height, not the 1.5 the app's body sets.
@@ -1477,7 +1485,17 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
       }}
     >
       {fullSize && rail}
-      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', position: 'relative' }}>
+      <div
+        style={{
+          flex: 1,
+          minWidth: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          position: 'relative',
+          overflow: 'hidden',
+          borderRadius: fullSize ? '0 11px 11px 0' : '11px',
+        }}
+      >
         <Box
           component="button"
           type="button"
@@ -1529,6 +1547,9 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
           {footer}
         </footer>
       </div>
+      {showWizard && (
+        <PipeWizard style={{ position: 'absolute', top: -1 - PIPE_WIZARD_HEADROOM, right: 24 }} />
+      )}
     </Dialog>
   )
 }
