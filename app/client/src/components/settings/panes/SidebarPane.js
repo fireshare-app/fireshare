@@ -1,0 +1,102 @@
+import React from 'react'
+import Box from '@mui/material/Box'
+import { SettingsPage, SettingsSection, SettingsCard, SwitchRow, SETTINGS_COLORS as C } from '../SettingsUI'
+import SidebarPagesEditor, { PAGE_ICONS } from '../SidebarPagesEditor'
+import { SIDEBAR_PAGES, resolveSidebarPages, sidebarPagesPatch } from '../../../common/sidebarPages'
+
+const TITLES = Object.fromEntries(SIDEBAR_PAGES.map((p) => [p.key, p.title]))
+
+const smallLabelSx = {
+  fontSize: 12,
+  fontWeight: 700,
+  letterSpacing: '0.08em',
+  textTransform: 'uppercase',
+  color: C.faint,
+}
+
+// The sidebar as it will look once saved, with the page it opens on selected.
+function SidebarPreview({ pages }) {
+  const shown = pages.filter((p) => p.enabled)
+  return (
+    <Box sx={{ flex: '0 1 220px', minWidth: 200, display: 'flex', flexDirection: 'column', gap: '10px' }}>
+      <Box sx={smallLabelSx}>Preview</Box>
+      <Box
+        sx={{
+          p: '10px',
+          borderRadius: '14px',
+          bgcolor: C.card,
+          border: `1px solid ${C.cardBorder}`,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '4px',
+        }}
+      >
+        {shown.length === 0 && (
+          <Box sx={{ p: '8px 10px', fontSize: 13, color: C.muted }}>Every page is hidden. Visitors open on Videos.</Box>
+        )}
+        {shown.map((p, i) => {
+          const Icon = PAGE_ICONS[p.key]
+          return (
+            <Box
+              key={p.key}
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px',
+                height: 38,
+                px: '10px',
+                borderRadius: '8px',
+                fontSize: 14,
+                fontWeight: 600,
+                color: i === 0 ? '#fff' : '#CDD2D7',
+                backgroundImage: i === 0 ? 'linear-gradient(140deg, #BC00E6DF, #FF3729D9)' : 'none',
+              }}
+            >
+              <Icon size={18} />
+              {TITLES[p.key]}
+            </Box>
+          )
+        })}
+      </Box>
+      <Box sx={{ fontSize: 12.5, lineHeight: 1.5, color: C.muted }}>
+        Updates as you drag, so you can see the sidebar before you save.
+      </Box>
+    </Box>
+  )
+}
+
+export default function SidebarPane({ draft, patch, setDraft }) {
+  const ui = draft.ui_config || {}
+  const pages = React.useMemo(() => resolveSidebarPages(ui), [ui])
+
+  const setPages = (next) =>
+    setDraft((prev) => ({ ...prev, ui_config: { ...prev.ui_config, ...sidebarPagesPatch(next) } }))
+
+  return (
+    <SettingsPage title="Sidebar" description="Choose which pages appear in the sidebar, and in what order.">
+      <SettingsSection
+        title="Pages"
+        description="Drag to reorder, or use the eye to hide a page. The page at the top is the one your address opens on."
+      >
+        <Box sx={{ display: 'flex', gap: 3, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+          <Box sx={{ flex: '1 1 380px', minWidth: 0 }}>
+            <SidebarPagesEditor pages={pages} onChange={setPages} />
+          </Box>
+          <SidebarPreview pages={pages} />
+        </Box>
+      </SettingsSection>
+
+      <SettingsSection title="Browsing">
+        <SettingsCard>
+          <SwitchRow
+            id="show-folder-dropdown"
+            title="Folder filter on Videos and Images"
+            description="Adds a folder picker to the toolbar on the Videos and Images pages, when there's more than one folder to pick from."
+            checked={ui.show_folder_dropdown === true}
+            onChange={(value) => patch('ui_config', 'show_folder_dropdown', value)}
+          />
+        </SettingsCard>
+      </SettingsSection>
+    </SettingsPage>
+  )
+}

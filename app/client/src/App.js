@@ -95,7 +95,7 @@ export default function App() {
               path="/settings"
               element={
                 <AuthWrapper collapsed={!drawerOpen} redirect={'/login'}>
-                  <MainNavbar page="/settings">
+                  <MainNavbar page="/settings" mainPadding={0}>
                     <Settings />
                   </MainNavbar>
                 </AuthWrapper>

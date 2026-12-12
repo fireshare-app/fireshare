@@ -1,0 +1,148 @@
+import React from 'react'
+import { SettingsPage, SettingsSection, SettingsCard, SettingRow, SwitchRow, Segmented, TextInput } from '../SettingsUI'
+import { GlobeIcon, LockIcon } from '../settingsIcons'
+
+const fieldWidth = { xs: '100%', sm: 240 }
+
+export default function GeneralPane({ draft, patch, setDraft }) {
+  const app = draft.app_config || {}
+  const ui = draft.ui_config || {}
+  const setApp = (key) => (value) => patch('app_config', key, value)
+  const setUi = (key) => (value) => patch('ui_config', key, value)
+  const publicUpload = Boolean(app.allow_public_upload)
+
+  // One choice sets both: new videos and new images start out the same way.
+  const setDefaultPrivacy = (value) =>
+    setDraft((prev) => ({
+      ...prev,
+      app_config: {
+        ...prev.app_config,
+        video_defaults: { ...prev.app_config?.video_defaults, private: value === 'private' },
+        image_defaults: { ...prev.app_config?.image_defaults, private: value === 'private' },
+      },
+    }))
+
+  return (
+    <SettingsPage title="General" description="How this server shares media, takes uploads and greets visitors.">
+      <SettingsSection title="Sharing & privacy">
+        <SettingsCard>
+          <SettingRow
+            title="Default visibility for new media"
+            description="Applies to videos and images as they're added. You can change any of them later."
+            stack
+          >
+            <Segmented
+              label="Default visibility for new media"
+              fullWidth="xs"
+              value={app.video_defaults?.private ? 'private' : 'public'}
+              onChange={setDefaultPrivacy}
+              options={[
+                { value: 'public', label: 'Public', icon: <GlobeIcon /> },
+                { value: 'private', label: 'Private', icon: <LockIcon /> },
+              ]}
+            />
+          </SettingRow>
+          <SwitchRow
+            id="require-login-to-browse"
+            title="Require sign-in to browse"
+            description="Direct links to a video, image or shared folder still open for anyone. Browsing pages, profiles and the RSS feed ask visitors to sign in first."
+            checked={Boolean(app.require_login_to_browse)}
+            onChange={setApp('require_login_to_browse')}
+          />
+          <SettingRow
+            title="Share link domain"
+            description="Links you copy use this address instead of the one you're browsing from."
+            htmlFor="shareable-link-domain"
+            stack
+          >
+            <TextInput
+              id="shareable-link-domain"
+              placeholder="clips.example.com"
+              value={ui.shareable_link_domain || ''}
+              onChange={(e) => setUi('shareable_link_domain')(e.target.value)}
+              sx={{ width: fieldWidth }}
+            />
+          </SettingRow>
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsSection title="Uploads" description="Who can add media, and where it's saved.">
+        <SettingsCard>
+          <SwitchRow
+            id="show-admin-upload"
+            title="Show the upload card"
+            description="Adds the upload card to the sidebar while you're signed in as an administrator."
+            checked={Boolean(ui.show_admin_upload)}
+            onChange={setUi('show_admin_upload')}
+          />
+          <SettingRow
+            title="Upload folder"
+            description="Where uploads from signed-in accounts are saved."
+            htmlFor="admin-upload-folder"
+            stack
+          >
+            <TextInput
+              id="admin-upload-folder"
+              value={app.admin_upload_folder_name || ''}
+              onChange={(e) => setApp('admin_upload_folder_name')(e.target.value)}
+              sx={{ width: fieldWidth }}
+            />
+          </SettingRow>
+          <SwitchRow
+            id="allow-public-upload"
+            title="Allow public uploads"
+            description="Anyone who can open Fireshare can upload, without signing in."
+            checked={publicUpload}
+            onChange={setApp('allow_public_upload')}
+          />
+          <SettingRow
+            title="Public upload folder"
+            description="Where visitors' uploads are saved."
+            htmlFor="public-upload-folder"
+            nested
+            disabled={!publicUpload}
+            stack
+          >
+            <TextInput
+              id="public-upload-folder"
+              value={app.public_upload_folder_name || ''}
+              disabled={!publicUpload}
+              onChange={(e) => setApp('public_upload_folder_name')(e.target.value)}
+              sx={{ width: fieldWidth }}
+            />
+          </SettingRow>
+          <SwitchRow
+            id="allow-public-folder-selection"
+            title="Let visitors choose a folder"
+            description="Visitors can pick another folder instead of the public upload folder."
+            checked={Boolean(app.allow_public_folder_selection)}
+            onChange={setApp('allow_public_folder_selection')}
+            nested
+            disabled={!publicUpload}
+          />
+          <SwitchRow
+            id="allow-public-game-tag"
+            title="Let visitors tag a game"
+            description="Visitors can say which game a clip is from as they upload it."
+            checked={Boolean(app.allow_public_game_tag)}
+            onChange={setApp('allow_public_game_tag')}
+            nested
+            disabled={!publicUpload}
+          />
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsSection title="Home page">
+        <SettingsCard>
+          <SwitchRow
+            id="home-own-uploads-only"
+            title="Show only your own uploads on Home"
+            description="Each signed-in uploader sees just their own videos and images on Home. Viewers, visitors, and the Videos and Images pages still show everything."
+            checked={Boolean(ui.home_own_uploads_only)}
+            onChange={setUi('home_own_uploads_only')}
+          />
+        </SettingsCard>
+      </SettingsSection>
+    </SettingsPage>
+  )
+}
