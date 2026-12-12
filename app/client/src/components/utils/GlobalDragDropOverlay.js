@@ -4,7 +4,7 @@ import { Box, Typography } from '@mui/material'
 import CloudUploadIcon from '@mui/icons-material/CloudUpload'
 import { useLocation } from 'react-router-dom'
 import { AuthService } from '../../services'
-import { getSetting } from '../../common/utils'
+import { getSetting, uploadsAllowed } from '../../common/utils'
 
 const DISABLED_PATHS = ['/login']
 
@@ -39,7 +39,7 @@ export default function GlobalDragDropOverlay({ children }) {
     setUiConfig(getSetting('ui_config'))
   }, [location.pathname])
 
-  const canUpload = authenticated ? !!uiConfig?.show_admin_upload : !!uiConfig?.allow_public_upload
+  const canUpload = uploadsAllowed(authenticated, uiConfig)
   const isPathDisabled = DISABLED_PATHS.includes(location.pathname)
   const active = canUpload && !disabled && !isPathDisabled
 
