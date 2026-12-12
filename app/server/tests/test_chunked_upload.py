@@ -231,5 +231,110 @@ class StoreChunkTest(TempDirTest):
         self.assertEqual(self.listing(), [])
 
 
+
+class SweepAbandonedTest(TempDirTest):
+    DAY = cu.ABANDONED_UPLOAD_SECONDS
+
+    def make(self, name, age, folder=''):
+        directory = os.path.join(self.dir, folder)
+        os.makedirs(directory, exist_ok=True)
+        path = os.path.join(directory, name)
+        Path(path).write_bytes(b'x')
+        then = time.time() - age
+        os.utime(path, (then, then))
+        return path
+
+    def test_removes_every_file_of_an_upload_idle_for_a_day(self):
+        self.make('abc.part0001', self.DAY + 60)
+        self.make('abc.part0003', self.DAY + 30)
+        self.make('abc.part0002.0123456789abcdef0123456789abcdef.tmp', self.DAY + 10)
+        self.make('abc.assembling', self.DAY + 5)
+        removed = cu.sweep_abandoned([self.dir])
+        self.assertEqual(len(removed), 4)
+        self.assertEqual(self.listing(), [])
+
+    def test_keeps_an_upload_while_any_of_its_files_is_recent(self):
+        # An upload that has been sending for more than a day, say a token upload
+        # resumed the next morning, keeps its first parts.
+        self.make('abc.part0001', self.DAY * 2)
+        self.make('abc.part0002', 60)
+        self.assertEqual(cu.sweep_abandoned([self.dir]), [])
+        self.assertEqual(self.listing(), ['abc.part0001', 'abc.part0002'])
+
+    def test_judges_each_upload_on_its_own(self):
+        self.make('old.part0001', self.DAY + 1)
+        self.make('new.part0001', 60)
+        cu.sweep_abandoned([self.dir])
+        self.assertEqual(self.listing(), ['new.part0001'])
+
+    def test_the_same_upload_in_two_folders_is_two_uploads(self):
+        self.make('abc.part0001', self.DAY + 1, folder='public uploads')
+        self.make('abc.part0001', 60, folder='clips')
+        cu.sweep_abandoned([self.dir])
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'public uploads', 'abc.part0001')))
+        self.assertTrue(os.path.exists(os.path.join(self.dir, 'clips', 'abc.part0001')))
+
+    def test_leaves_media_and_other_files_alone(self):
+        names = ['clip.mp4', 'abc.part1', 'abc.part0001.mp4', 'abc.part0001.tmp', 'notes.assembling.txt']
+        for name in names:
+            self.make(name, self.DAY * 30)
+        self.assertEqual(cu.sweep_abandoned([self.dir]), [])
+        self.assertEqual(self.listing(), sorted(names))
+
+    def test_a_missing_root_is_skipped(self):
+        self.make('abc.part0001', self.DAY + 1)
+        cu.sweep_abandoned([os.path.join(self.dir, 'nope'), self.dir])
+        self.assertEqual(self.listing(), [])
+
+
+class SweepScheduleTest(TempDirTest):
+    def setUp(self):
+        super().setUp()
+        self.schedulers = []
+
+    def tearDown(self):
+        # Before the jobstore's folder goes, or their threads complain about it.
+        for scheduler in self.schedulers:
+            if scheduler.running:
+                scheduler.shutdown(wait=True)
+        super().tearDown()
+
+    def start(self, **kwargs):
+        from fireshare.schedule import init_schedule
+        scheduler = init_schedule(f"sqlite:///{os.path.join(self.dir, 'jobs.sqlite')}", **kwargs)
+        if scheduler is not None:
+            self.schedulers.append(scheduler)
+        return scheduler
+
+    def job_ids(self, scheduler):
+        return sorted(job.id for job in scheduler.get_jobs())
+
+    def test_uploads_are_swept_hourly_even_with_scans_off(self):
+        scheduler = self.start(mins_between_scan=0, offload=False, upload_roots=[self.dir])
+        self.assertEqual(self.job_ids(scheduler), ['fireshare_sweep_uploads'])
+        job = scheduler.get_job('fireshare_sweep_uploads')
+        self.assertEqual(job.trigger.interval.total_seconds(), 3600)
+        self.assertEqual(job.args, ([self.dir],))
+        # Run as the scheduler would.
+        part = os.path.join(self.dir, 'abc.part0001')
+        Path(part).write_bytes(b'x')
+        then = time.time() - cu.ABANDONED_UPLOAD_SECONDS - 1
+        os.utime(part, (then, then))
+        job.func(*job.args)
+        self.assertFalse(os.path.exists(part))
+
+    def test_alongside_the_scan(self):
+        scheduler = self.start(mins_between_scan=5, offload=False, upload_roots=[self.dir])
+        self.assertEqual(self.job_ids(scheduler), ['fireshare_scan', 'fireshare_sweep_uploads'])
+
+    def test_no_jobs_means_no_scheduler(self):
+        self.assertIsNone(self.start(mins_between_scan=0, offload=False))
+
+    def test_a_sweep_job_left_by_an_earlier_run_is_removed(self):
+        self.start(mins_between_scan=5, upload_roots=[self.dir]).shutdown(wait=False)
+        scheduler = self.start(mins_between_scan=5)
+        self.assertEqual(self.job_ids(scheduler), ['fireshare_scan'])
+
+
 if __name__ == '__main__':
     unittest.main()
