@@ -44,7 +44,14 @@ from ..models import (Collection, CustomTag, FolderRule, GameMetadata, Image, Im
                       ImageTagLink, UploadToken, User, Video, VideoInfo, VideoTagLink)
 from . import api
 from .decorators import json_body, require_perm
-from .helpers import media_folder_names, parse_client_mtime, sanitize_upload_folder, secure_filename, unique_media_path
+from .helpers import (
+    media_folder_names,
+    parse_client_mtime,
+    resolve_upload_directory,
+    sanitize_upload_folder,
+    secure_filename,
+    unique_media_path,
+)
 from .image import SUPPORTED_IMAGE_TYPES, _launch_scan_image
 from .upload import (_check_upload_size, _launch_scan_video, _parse_chunk_numbers, _parse_upload_metadata,
                      _positive_int, _reject_duplicate)
@@ -466,9 +473,11 @@ def _prepare_upload(raw_filename, file_size, token_user, check_quota=True):
         image_directory = current_app.config.get('IMAGE_DIRECTORY')
         if not image_directory:
             return None, Response(status=503, response='IMAGE_DIRECTORY is not configured.')
-        upload_directory = Path(image_directory) / upload_folder
+        upload_directory = resolve_upload_directory(image_directory, upload_folder)
     else:
-        upload_directory = paths['video'] / upload_folder
+        upload_directory = resolve_upload_directory(paths['video'], upload_folder)
+    if upload_directory is None:
+        return None, Response(status=400, response='That upload folder is not inside the media directory.')
     upload_directory.mkdir(parents=True, exist_ok=True)
 
     return {
