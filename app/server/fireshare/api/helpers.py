@@ -71,6 +71,9 @@ def post_held_webhooks(video_ids):
 # ("Zenless Zone Zero"), and rejecting those would silently drop the upload back
 # into the default folder.
 _INVALID_FOLDER_CHARS = re.compile(r"[/\\\x00-\x1F\x7F]")
+# Any run of dots and whitespace at the start, Unicode spaces included (\s matches
+# what str.strip() removes).
+_LEADING_DOTS_AND_SPACE = re.compile(r"^[\s.]+")
 
 
 def sanitize_upload_folder(name):
@@ -79,11 +82,26 @@ def sanitize_upload_folder(name):
     Returns the cleaned name, or None when nothing usable is left and the caller
     should fall back to the configured default folder.
     """
-    folder = _INVALID_FOLDER_CHARS.sub('-', name or '').strip()
+    folder = _INVALID_FOLDER_CHARS.sub('-', name or '')
     # Leading dots would both escape the media root ("..") and hide the folder from
-    # the upload folder listing, which skips dotfiles.
-    folder = folder.lstrip('.').strip()
-    return folder or None
+    # the upload folder listing, which skips dotfiles. Dots and whitespace go in one
+    # pass: stripping the dots and then the whitespace turned ". .." into "..".
+    folder = _LEADING_DOTS_AND_SPACE.sub('', folder).strip()
+    if not folder or folder.startswith('.'):
+        return None
+    return folder
+
+
+def resolve_upload_directory(root, folder):
+    """The directory an upload into `folder` is saved in, under the media root, or
+    None when it would be anywhere else.
+
+    Every upload route builds its directory here, whether the folder came from the
+    client (through sanitize_upload_folder) or from the configured default, so a
+    gap in either can never put a file outside the library.
+    """
+    resolved = resolve_media_subfolder(root, folder)
+    return resolved[0] if resolved else None
 
 
 def resolve_media_subfolder(root, folder):

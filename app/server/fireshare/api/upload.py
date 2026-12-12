@@ -17,6 +17,7 @@ from .decorators import require_perm
 from .helpers import (
     media_folder_names,
     parse_client_mtime,
+    resolve_upload_directory,
     sanitize_upload_folder,
     secure_filename,
     unique_media_path,
@@ -299,7 +300,9 @@ def public_upload_video():
     file.seek(0)
     if size_err:
         return size_err
-    upload_directory = paths['video'] / upload_folder
+    upload_directory = resolve_upload_directory(paths['video'], upload_folder)
+    if upload_directory is None:
+        return Response(status=400, response='That upload folder is not inside the video directory.')
     os.makedirs(upload_directory, exist_ok=True)
     save_path = unique_media_path('video', paths['video'], upload_directory, filename)
     file.save(save_path)
@@ -360,7 +363,9 @@ def public_upload_videoChunked():
         if requested_folder:
             upload_folder = requested_folder
 
-    upload_directory = paths['video'] / upload_folder
+    upload_directory = resolve_upload_directory(paths['video'], upload_folder)
+    if upload_directory is None:
+        return Response(status=400, response='That upload folder is not inside the video directory.')
     os.makedirs(upload_directory, exist_ok=True)
 
     save_path, response = _store_chunk(paths, upload_directory, checkSum, chunkPart, totalChunks,
@@ -452,7 +457,9 @@ def upload_video():
     file.seek(0)
     if size_err:
         return size_err
-    upload_directory = paths['video'] / upload_folder
+    upload_directory = resolve_upload_directory(paths['video'], upload_folder)
+    if upload_directory is None:
+        return Response(status=400, response='That upload folder is not inside the video directory.')
     os.makedirs(upload_directory, exist_ok=True)
     save_path = unique_media_path('video', paths['video'], upload_directory, filename)
     file.save(save_path)
@@ -516,7 +523,9 @@ def upload_videoChunked():
     if size_err:
         return size_err
 
-    upload_directory = paths['video'] / upload_folder
+    upload_directory = resolve_upload_directory(paths['video'], upload_folder)
+    if upload_directory is None:
+        return Response(status=400, response='That upload folder is not inside the video directory.')
     os.makedirs(upload_directory, exist_ok=True)
 
     save_path, response = _store_chunk(paths, upload_directory, checkSum, chunkPart, totalChunks,
