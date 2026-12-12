@@ -2,20 +2,19 @@ import React from 'react'
 import {
   Box,
   Button,
-  Chip,
   CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
-  Stack,
   TextField,
   Typography,
 } from '@mui/material'
-import SecurityIcon from '@mui/icons-material/Security'
 import { AuthService } from '../../services'
 import SnackbarAlert from '../alert/SnackbarAlert'
 import { dialogPaperSx, dialogTitleSx, inputSx, helperTextSx } from '../../common/modalStyles'
+import { SettingsSection, SettingsCard, SettingRow, IconTile, Pill, SButton } from './SettingsUI'
+import { PhoneCheckIcon } from './settingsIcons'
 
 const SecuritySettings = () => {
   const [status, setStatus] = React.useState(null)
@@ -74,7 +73,11 @@ const SecuritySettings = () => {
       setAlert({ type: 'success', message: 'Two-factor authentication has been disabled.', open: true })
       await fetchStatus()
     } catch (err) {
-      setAlert({ type: 'error', message: errorMessage(err, 'Failed to disable two-factor authentication.'), open: true })
+      setAlert({
+        type: 'error',
+        message: errorMessage(err, 'Failed to disable two-factor authentication.'),
+        open: true,
+      })
     }
     setLoading(false)
   }
@@ -99,43 +102,62 @@ const SecuritySettings = () => {
     />
   )
 
+  const enabled = Boolean(status?.enabled)
+
   return (
-    <Stack spacing={2} sx={{ maxWidth: 500, pt: 2 }}>
+    <SettingsSection title="Two-factor authentication">
       <SnackbarAlert severity={alert.type} open={alert.open} setOpen={(open) => setAlert({ ...alert, open })}>
         {alert.message}
       </SnackbarAlert>
 
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-        <SecurityIcon sx={{ color: '#3399FF' }} />
-        <Typography variant="h6" sx={{ fontWeight: 700 }}>
-          Two-Factor Authentication
-        </Typography>
-        {status?.enabled && <Chip label="Enabled" color="success" size="small" sx={{ fontWeight: 700 }} />}
-      </Box>
-
-      <Typography sx={helperTextSx}>
-        Protect your account with a one-time code from an authenticator app (such as Google Authenticator, Authy, or
-        Bitwarden) in addition to your password.
-      </Typography>
-
-      {!status ? (
-        <CircularProgress size={24} />
-      ) : !status.supported ? (
-        <Typography sx={helperTextSx}>
-          Two-factor authentication is disabled in demo mode.
-        </Typography>
-      ) : status.enabled ? (
-        <Button variant="outlined" color="error" onClick={() => { setCode(''); setDisableOpen(true) }} sx={{ maxWidth: 400 }}>
-          Disable Two-Factor Authentication
-        </Button>
-      ) : (
-        <Button variant="contained" disabled={loading} onClick={handleEnableClick} sx={{ maxWidth: 400 }}>
-          Enable Two-Factor Authentication
-        </Button>
-      )}
+      <SettingsCard>
+        <SettingRow
+          sx={{ flexWrap: 'wrap' }}
+          icon={
+            <IconTile>
+              <PhoneCheckIcon size={20} />
+            </IconTile>
+          }
+          title={
+            <>
+              Authenticator app
+              {status?.supported && (enabled ? <Pill tone="on">On</Pill> : <Pill tone="off">Off</Pill>)}
+            </>
+          }
+          description={
+            status && !status.supported
+              ? 'Two-factor authentication is turned off in demo mode.'
+              : 'Ask for a one-time code from an app like Authy, Bitwarden or Google Authenticator each time you sign in, as well as your password.'
+          }
+        >
+          {!status ? (
+            <CircularProgress size={22} />
+          ) : !status.supported ? null : enabled ? (
+            <SButton
+              variant="danger"
+              onClick={() => {
+                setCode('')
+                setDisableOpen(true)
+              }}
+            >
+              Turn off
+            </SButton>
+          ) : (
+            <SButton variant="primary" disabled={loading} onClick={handleEnableClick}>
+              Set up
+            </SButton>
+          )}
+        </SettingRow>
+      </SettingsCard>
 
       {/* Enable dialog: QR + confirmation code */}
-      <Dialog open={enableOpen} onClose={() => setEnableOpen(false)} PaperProps={{ sx: dialogPaperSx }} maxWidth="xs" fullWidth>
+      <Dialog
+        open={enableOpen}
+        onClose={() => setEnableOpen(false)}
+        PaperProps={{ sx: dialogPaperSx }}
+        maxWidth="xs"
+        fullWidth
+      >
         <DialogTitle sx={dialogTitleSx}>Set up Two-Factor Authentication</DialogTitle>
         <DialogContent>
           <Typography sx={helperTextSx}>
@@ -152,7 +174,9 @@ const SecuritySettings = () => {
               <Typography sx={{ ...helperTextSx, fontSize: 12, mt: 2 }}>
                 Can't scan? Enter this key manually:
               </Typography>
-              <Typography sx={{ fontFamily: 'monospace', fontSize: 13, color: 'white', wordBreak: 'break-all', mt: 0.5 }}>
+              <Typography
+                sx={{ fontFamily: 'monospace', fontSize: 13, color: 'white', wordBreak: 'break-all', mt: 0.5 }}
+              >
                 {setupData.secret}
               </Typography>
             </Box>
@@ -163,14 +187,25 @@ const SecuritySettings = () => {
           <Button onClick={() => setEnableOpen(false)} sx={{ textTransform: 'none' }}>
             Cancel
           </Button>
-          <Button variant="contained" disabled={code.length !== 6 || loading} onClick={handleConfirm} sx={{ textTransform: 'none' }}>
+          <Button
+            variant="contained"
+            disabled={code.length !== 6 || loading}
+            onClick={handleConfirm}
+            sx={{ textTransform: 'none' }}
+          >
             {loading ? <CircularProgress size={20} /> : 'Confirm'}
           </Button>
         </DialogActions>
       </Dialog>
 
       {/* Disable dialog: requires a current code */}
-      <Dialog open={disableOpen} onClose={() => setDisableOpen(false)} PaperProps={{ sx: dialogPaperSx }} maxWidth="xs" fullWidth>
+      <Dialog
+        open={disableOpen}
+        onClose={() => setDisableOpen(false)}
+        PaperProps={{ sx: dialogPaperSx }}
+        maxWidth="xs"
+        fullWidth
+      >
         <DialogTitle sx={dialogTitleSx}>Disable Two-Factor Authentication</DialogTitle>
         <DialogContent>
           <Typography sx={helperTextSx}>
@@ -193,7 +228,7 @@ const SecuritySettings = () => {
           </Button>
         </DialogActions>
       </Dialog>
-    </Stack>
+    </SettingsSection>
   )
 }
 
