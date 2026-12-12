@@ -17,7 +17,7 @@ import time
 import requests
 import re
 
-from .constants import SUPPORTED_FILE_EXTENSIONS
+from .constants import SUPPORTED_FILE_EXTENSIONS, auto_transcode_default
 from .transcode_qualities import enabled_heights
 
 def _write_json_file(path, data):
@@ -218,7 +218,7 @@ def _webhooks_wait_for_transcodes(config):
     return bool(
         config.get("integrations", {}).get("webhook_wait_for_transcodes", False)
         and current_app.config.get('ENABLE_TRANSCODING')
-        and config.get("transcoding", {}).get("auto_transcode", True)
+        and config.get("transcoding", {}).get("auto_transcode", auto_transcode_default())
     )
 
 _WEBHOOK_PLACEHOLDER = re.compile(r"\[\[(\w+)\]\]")
@@ -1006,7 +1006,7 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, co
                         logger.warning(f"Skipping webhooks for {video_id}: poster not ready")
 
                     if current_app.config.get('ENABLE_TRANSCODING'):
-                        auto_transcode = config.get('transcoding', {}).get('auto_transcode', True)
+                        auto_transcode = config.get('transcoding', {}).get('auto_transcode', auto_transcode_default())
                         if auto_transcode:
                             logger.info(f"Auto-transcoding uploaded video {video_id}")
                             ctx.invoke(transcode_videos, video=video_id)
@@ -1610,11 +1610,11 @@ def bulk_import(ctx, root):
             if current_app.config.get('ENABLE_TRANSCODING'):
                 # Check if auto_transcode is enabled in config.json
                 config_path = paths['data'] / 'config.json'
-                auto_transcode = True  # Default to True
+                auto_transcode = auto_transcode_default()
                 if config_path.exists():
                     with open(config_path, 'r') as f:
                         config = json.load(f)
-                        auto_transcode = config.get('transcoding', {}).get('auto_transcode', True)
+                        auto_transcode = config.get('transcoding', {}).get('auto_transcode', auto_transcode_default())
 
                 if auto_transcode:
                     util.write_transcoding_status(paths['data'], 0, 0, None, os.getpid())

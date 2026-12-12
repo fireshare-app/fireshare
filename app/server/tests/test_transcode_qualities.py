@@ -89,6 +89,8 @@ class _AppTestCase(unittest.TestCase):
     """A Fireshare app in a temporary directory, with an admin signed in."""
 
     env = {}
+    # Written as config.json before the app starts, to stand for an existing install.
+    existing_config = None
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix='fireshare-test-')
@@ -110,8 +112,13 @@ class _AppTestCase(unittest.TestCase):
         patcher = mock.patch.dict(os.environ, env)
         patcher.start()
         self.addCleanup(patcher.stop)
-        if 'TRANSCODE_QUALITIES' not in self.env:
-            os.environ.pop('TRANSCODE_QUALITIES', None)
+        for name in ('TRANSCODE_QUALITIES', 'AUTO_TRANSCODE_DEFAULT'):
+            if name not in self.env:
+                os.environ.pop(name, None)
+        if self.existing_config is not None:
+            os.makedirs(env['DATA_DIRECTORY'], exist_ok=True)
+            with open(os.path.join(env['DATA_DIRECTORY'], 'config.json'), 'w') as f:
+                json.dump(self.existing_config, f)
 
         from fireshare import create_app, db
         from fireshare.models import User
