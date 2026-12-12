@@ -1,3 +1,11 @@
+import HomeIcon from '@mui/icons-material/Home'
+import VideoLibraryIcon from '@mui/icons-material/VideoLibrary'
+import PhotoLibraryIcon from '@mui/icons-material/PhotoLibrary'
+import SportsEsportsIcon from '@mui/icons-material/SportsEsports'
+import LocalOfferIcon from '@mui/icons-material/LocalOffer'
+import FolderCopyIcon from '@mui/icons-material/FolderCopy'
+import CollectionsBookmarkIcon from '@mui/icons-material/CollectionsBookmark'
+
 // The content pages an administrator can reorder or hide under Settings → Sidebar.
 // The account group (My Profile, File Manager, Settings) is deliberately not part
 // of this list: whether those appear depends on who is signed in, not on taste.
@@ -6,14 +14,23 @@
 // that used to hide it: installs configured before the ordered list existed
 // still carry only those flags, and anything else that reads them keeps working
 // because saving writes both.
+//
+// `Icon` is the one the sidebar draws. The Settings → Sidebar editor and its
+// preview read it from here too, so the rows there always match the real thing.
 export const SIDEBAR_PAGES = [
-  { key: 'home', href: '/home', title: 'Home', legacyFlag: 'show_home' },
-  { key: 'videos', href: '/videos', title: 'Videos', legacyFlag: 'show_videos' },
-  { key: 'images', href: '/images', title: 'Images', legacyFlag: 'show_images' },
-  { key: 'games', href: '/games', title: 'Games', legacyFlag: 'show_games' },
-  { key: 'tags', href: '/tags', title: 'Tags', legacyFlag: 'show_tags' },
-  { key: 'folders', href: '/folders', title: 'Folders', legacyFlag: 'show_folders' },
-  { key: 'collections', href: '/collections', title: 'Collections', legacyFlag: 'show_collections' },
+  { key: 'home', href: '/home', title: 'Home', Icon: HomeIcon, legacyFlag: 'show_home' },
+  { key: 'videos', href: '/videos', title: 'Videos', Icon: VideoLibraryIcon, legacyFlag: 'show_videos' },
+  { key: 'images', href: '/images', title: 'Images', Icon: PhotoLibraryIcon, legacyFlag: 'show_images' },
+  { key: 'games', href: '/games', title: 'Games', Icon: SportsEsportsIcon, legacyFlag: 'show_games' },
+  { key: 'tags', href: '/tags', title: 'Tags', Icon: LocalOfferIcon, legacyFlag: 'show_tags' },
+  { key: 'folders', href: '/folders', title: 'Folders', Icon: FolderCopyIcon, legacyFlag: 'show_folders' },
+  {
+    key: 'collections',
+    href: '/collections',
+    title: 'Collections',
+    Icon: CollectionsBookmarkIcon,
+    legacyFlag: 'show_collections',
+  },
 ]
 
 const KNOWN = new Map(SIDEBAR_PAGES.map((p) => [p.key, p]))

@@ -16,21 +16,14 @@ import MuiAppBar from '@mui/material/AppBar'
 import { styled } from '@mui/material/styles'
 
 import MenuIcon from '@mui/icons-material/Menu'
-import HomeIcon from '@mui/icons-material/Home'
 import SearchIcon from '@mui/icons-material/Search'
 import CloseIcon from '@mui/icons-material/Close'
-import VideoLibraryIcon from '@mui/icons-material/VideoLibrary'
 import SettingsIcon from '@mui/icons-material/Settings'
 import LogoutIcon from '@mui/icons-material/Logout'
 import LoginIcon from '@mui/icons-material/Login'
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
-import SportsEsportsIcon from '@mui/icons-material/SportsEsports'
-import LocalOfferIcon from '@mui/icons-material/LocalOffer'
 import FolderOpenIcon from '@mui/icons-material/FolderOpen'
-import FolderCopyIcon from '@mui/icons-material/FolderCopy'
-import PhotoLibraryIcon from '@mui/icons-material/PhotoLibrary'
-import CollectionsBookmarkIcon from '@mui/icons-material/CollectionsBookmark'
 
 import { useMediaQuery, useTheme } from '@mui/material'
 import { useNavigate, useLocation } from 'react-router-dom'
@@ -41,7 +34,7 @@ import Search from './Search'
 import LightTooltip from '../ui/LightTooltip'
 import SnackbarAlert from '../alert/SnackbarAlert'
 import { getSetting, setSetting, uploadsAllowed } from '../../common/utils'
-import { resolveSidebarPages } from '../../common/sidebarPages'
+import { SIDEBAR_PAGES, resolveSidebarPages } from '../../common/sidebarPages'
 import GameScanStatus from './GameScanStatus'
 import TranscodingStatus from './TranscodingStatus'
 import FolderSuggestionInline from './FolderSuggestionInline'
@@ -84,13 +77,7 @@ const PAGES_WITHOUT_TOP_BAR = ['/files', '/settings', '/image', '/profile']
 // (see common/sidebarPages.js). Entries without a key form the fixed account
 // group that always follows them.
 const allPages = [
-  { key: 'home', title: 'Home', icon: <HomeIcon />, href: '/home', private: false },
-  { key: 'videos', title: 'Videos', icon: <VideoLibraryIcon />, href: '/videos', private: false },
-  { key: 'images', title: 'Images', icon: <PhotoLibraryIcon />, href: '/images', private: false },
-  { key: 'games', title: 'Games', icon: <SportsEsportsIcon />, href: '/games', private: false },
-  { key: 'tags', title: 'Tags', icon: <LocalOfferIcon />, href: '/tags', private: false },
-  { key: 'folders', title: 'Folders', icon: <FolderCopyIcon />, href: '/folders', private: false },
-  { key: 'collections', title: 'Collections', icon: <CollectionsBookmarkIcon />, href: '/collections', private: false },
+  ...SIDEBAR_PAGES.map(({ key, title, Icon, href }) => ({ key, title, icon: <Icon />, href, private: false })),
   // Every /api/admin/files* endpoint checks current_user.admin, so gating this on
   // manage_library would advertise a page whose every request answers 403.
   { title: 'File Manager', icon: <FolderOpenIcon />, href: '/files', private: true, adminOnly: true },
