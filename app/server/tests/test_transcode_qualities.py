@@ -200,6 +200,7 @@ class RestrictedServerTest(_AppTestCase):
         video = SimpleNamespace(height=2160)
         with self.app.app_context():
             # A video transcoded to 480p before the variable was set.
+            self.store_transcoding(auto_transcode=True)
             self.assertEqual(_wanted_heights(video, paths, True, True, False), [720, 1080])
             self.store_transcoding(auto_transcode=False)
             self.assertEqual(_wanted_heights(video, paths, True, False, False), [])
