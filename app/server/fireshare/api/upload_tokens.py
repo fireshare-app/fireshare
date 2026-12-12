@@ -36,7 +36,7 @@ from pathlib import Path
 from flask import current_app, jsonify, request, Response
 from flask_login import current_user
 
-from .. import chunked_upload, db, logger, remote_storage
+from .. import chunked_upload, db, logger, remote_storage, upload_claims
 from .. import permissions as P
 from ..constants import SUPPORTED_FILE_TYPES
 from ..ip_whitelist import get_client_ip
@@ -46,8 +46,8 @@ from . import api
 from .decorators import json_body, require_perm
 from .helpers import media_folder_names, parse_client_mtime, sanitize_upload_folder, secure_filename, unique_media_path
 from .image import SUPPORTED_IMAGE_TYPES, _launch_scan_image
-from .upload import (_check_upload_size, _launch_scan_video, _parse_chunk_numbers, _parse_upload_metadata,
-                     _positive_int, _reject_duplicate)
+from .upload import (_check_chunk_room, _check_upload_size, _launch_scan_video, _parse_chunk_numbers,
+                     _parse_upload_metadata, _positive_int, _reject_duplicate)
 
 # Identifies a Fireshare upload token on sight, the way `ghp_` does for GitHub.
 # Secret scanners and log filters can key on it, and a user who pastes the wrong
@@ -376,10 +376,14 @@ def _resolve_game_id(game_id):
 
 def _unique_save_path(media_type, directory, filename):
     """A path under `directory` for `filename`, suffixed if the name is taken on
-    disk or by a record whose file is in the S3 bucket."""
+    disk or by a record whose file is in the S3 bucket. A video's path is claimed
+    for the scan-video run the upload launches (see upload_claims)."""
     paths = current_app.config['PATHS']
     root = paths['video'] if media_type == 'video' else Path(current_app.config['IMAGE_DIRECTORY'])
-    return unique_media_path(media_type, root, directory, filename)
+    save_path = unique_media_path(media_type, root, directory, filename)
+    if media_type == 'video':
+        upload_claims.claim(save_path)
+    return save_path
 
 
 def _media_type_for(filetype):
@@ -588,10 +592,12 @@ def token_upload_chunked(token_user):
     if not check_sum:
         return Response(status=400, response='A checkSum grouping the chunks is required.')
 
-    plan, error = _prepare_upload(request.form.get('fileName'), file_size, token_user,
-                                  check_quota=chunk_part == 1)
+    plan, error = _prepare_upload(request.form.get('fileName'), file_size, token_user, check_quota=False)
     if error:
         return error
+    room_err = _check_chunk_room(blob, file_size, chunk_part)
+    if room_err:
+        return room_err
     upload_directory = plan['upload_directory']
 
     temp_path = os.path.join(upload_directory, f"{check_sum}.part{chunk_part:04d}")

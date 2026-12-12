@@ -92,8 +92,25 @@ def upload(local_path, key, app=None):
     )
 
 
-def presigned_url(key, download_name=None, app=None):
-    """A URL the browser can fetch the object from for S3_URL_TTL seconds.
+# How long a browser's link to the bucket lasts. Access is checked when Fireshare
+# hands the link out, and a link keeps working until it expires whatever changes
+# after (a new password, the video made private or deleted), so it lasts only as
+# long as it is needed. An image is fetched once. A video is read again on every
+# seek, so its link lasts an hour, or twice the video's length plus a quarter of an
+# hour for a long one, enough to pause and come back. S3_URL_TTL caps both.
+IMAGE_URL_TTL = 15 * 60
+VIDEO_URL_TTL = 60 * 60
+
+
+def video_url_ttl(duration):
+    """Seconds a playback or download link to a video of `duration` seconds lasts,
+    before the S3_URL_TTL cap."""
+    return max(VIDEO_URL_TTL, int(2 * (duration or 0)) + IMAGE_URL_TTL)
+
+
+def presigned_url(key, download_name=None, app=None, ttl=None):
+    """A URL the browser can fetch the object from for `ttl` seconds, never more
+    than S3_URL_TTL.
 
     With `download_name` the bucket answers with Content-Disposition: attachment,
     so the browser saves the file under that name instead of playing it.
@@ -102,8 +119,9 @@ def presigned_url(key, download_name=None, app=None):
     params = {'Bucket': app.config['S3_BUCKET'], 'Key': key}
     if download_name:
         params['ResponseContentDisposition'] = _attachment(download_name)
+    limit = int(app.config.get('S3_URL_TTL') or 21600)
     return _client(for_browser=True, app=app).generate_presigned_url(
-        'get_object', Params=params, ExpiresIn=int(app.config.get('S3_URL_TTL') or 21600))
+        'get_object', Params=params, ExpiresIn=min(limit, int(ttl)) if ttl else limit)
 
 
 def _attachment(name):
@@ -196,10 +214,25 @@ def derived_flag(name):
     return None
 
 
+# The lookups below read the RemoteObject rows whether or not S3_BUCKET is set:
+# the rows are the record of which files are in the bucket, and that stays true
+# while the bucket is unset. Answering "nothing" then would have scans mark every
+# offloaded video missing and let a reset delete the only rows that lead to their
+# originals, which the next offload would then remove from the bucket as unused.
+# What needs the bucket itself (redirects, downloads, the offload) checks enabled().
+
+def _has_app():
+    try:
+        current_app._get_current_object()
+    except RuntimeError:  # no app context: nothing here can reach the database
+        return False
+    return True
+
+
 def rows_for(media_type, media_id):
     """{name: RemoteObject} for one video or image."""
     from .models import RemoteObject
-    if not enabled():
+    if not _has_app():
         return {}
     return {r.name: r for r in RemoteObject.query.filter_by(media_type=media_type, media_id=media_id)}
 
@@ -207,7 +240,7 @@ def rows_for(media_type, media_id):
 def has_original(media_type, media_id):
     """Whether the original of this video or image is in the bucket."""
     from .models import RemoteObject
-    if not enabled():
+    if not _has_app():
         return False
     return db.session.query(RemoteObject.id).filter_by(
         media_type=media_type, media_id=media_id, name='original').first() is not None
@@ -216,7 +249,7 @@ def has_original(media_type, media_id):
 def remote_original_ids(media_type):
     """The ids of every video (or image) whose original is in the bucket."""
     from .models import RemoteObject
-    if not enabled():
+    if not _has_app():
         return set()
     return {mid for (mid,) in db.session.query(RemoteObject.media_id)
             .filter_by(media_type=media_type, name='original')}
@@ -226,7 +259,7 @@ def remote_names_by_id(media_type):
     """{media_id: set of names} for everything of one type in the bucket."""
     from .models import RemoteObject
     index = {}
-    if not enabled():
+    if not _has_app():
         return index
     for mid, name in db.session.query(RemoteObject.media_id, RemoteObject.name).filter_by(media_type=media_type):
         index.setdefault(mid, set()).add(name)
@@ -244,8 +277,8 @@ def _video_local_path(video, name):
 # Serving
 # ---------------------------------------------------------------------------
 
-def _redirect_to(key, download_name=None):
-    resp = redirect(presigned_url(key, download_name=download_name), code=302)
+def _redirect_to(key, ttl, download_name=None):
+    resp = redirect(presigned_url(key, download_name=download_name, ttl=ttl), code=302)
     # The URL it points at expires, so the redirect itself must not be kept.
     resp.headers['Cache-Control'] = 'no-store'
     return resp
@@ -287,7 +320,8 @@ def video_redirect(video, quality, fallback=True, download_name=None):
         if _video_local_path(video, name).exists():
             return None
         if name in rows:
-            return _redirect_to(rows[name].key, download_name=download_name)
+            duration = video.info.duration if video.info else None
+            return _redirect_to(rows[name].key, video_url_ttl(duration), download_name=download_name)
     return None
 
 
@@ -301,7 +335,7 @@ def image_original_redirect(img, download_name=None):
         return None
     rows = rows_for('image', img.image_id)
     if 'original' in rows:
-        return _redirect_to(rows['original'].key, download_name=download_name)
+        return _redirect_to(rows['original'].key, IMAGE_URL_TTL, download_name=download_name)
     return None
 
 
@@ -338,6 +372,45 @@ def _marker(video_id):
     return current_app.config['PATHS']['processed'] / 'derived' / video_id / '.local-copy'
 
 
+def _sources_to_fetch(video, rows):
+    """(name, local path) of each source ensure_local_video would download: the
+    original, crop and SDR copy that are in the bucket and not on local disk."""
+    vi = video.info
+    wanted = ['original']
+    if vi and vi.has_crop:
+        wanted.append(f"{video.video_id}-cropped.mp4")
+    if vi and vi.has_sdr:
+        wanted.append(f"{video.video_id}-sdr.mp4")
+    missing = []
+    for name in wanted:
+        local = _video_local_path(video, name)
+        if name in rows and not local.exists():
+            missing.append((name, local))
+    return missing
+
+
+# What a transcode run leaves free on the disks it brings sources back to, for
+# the transcodes it then writes and for everything else the server writes.
+FETCH_RESERVE_BYTES = 5 * 1024 ** 3
+
+
+def room_to_fetch(video):
+    """Whether bringing this video's sources back (ensure_local_video) still
+    leaves FETCH_RESERVE_BYTES free on each disk they go to."""
+    rows = rows_for('video', video.video_id)
+    missing = _sources_to_fetch(video, rows)
+    needed = sum(rows[name].size or 0 for name, _ in missing)
+    if not needed:
+        return True
+    for _, local in missing:
+        folder = local.parent
+        while not folder.exists() and folder != folder.parent:
+            folder = folder.parent
+        if shutil.disk_usage(folder).free - needed < FETCH_RESERVE_BYTES:
+            return False
+    return True
+
+
 def ensure_local_video(video):
     """Download a video's sources back to local disk: the original, and the crop
     and SDR copy when it has them. For jobs that make new derived files (the crop
@@ -345,24 +418,20 @@ def ensure_local_video(video):
 
     The copies keep their bucket objects, so the next offload only has to delete
     them again. A marker in the derived folder holds that off for
-    S3_OFFLOAD_DELAY_MINUTES. Returns False when a download failed.
+    S3_OFFLOAD_DELAY_MINUTES. Returns False when a download failed, or when a
+    source is in the bucket and S3_BUCKET is not set.
     """
-    if not enabled() or video is None:
+    if video is None:
         return True
     rows = rows_for('video', video.video_id)
     if not rows:
         return True
-    vi = video.info
-    wanted = ['original']
-    if vi and vi.has_crop:
-        wanted.append(f"{video.video_id}-cropped.mp4")
-    if vi and vi.has_sdr:
-        wanted.append(f"{video.video_id}-sdr.mp4")
     marker = _marker(video.video_id)
     ok = True
-    for name in wanted:
-        local = _video_local_path(video, name)
-        if local.exists() or name not in rows:
+    for name, local in _sources_to_fetch(video, rows):
+        if not enabled():
+            logger.error(f"S3: {name} of video {video.video_id} is in the bucket, but S3_BUCKET is not set")
+            ok = False
             continue
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.touch()
@@ -618,8 +687,11 @@ def offload_pass():
     every video and expect the files they listed to stay put.
     """
     from . import util
-    from .models import Video, Image, TranscodeJob
+    from .models import Video, Image, TranscodeJob, RemoteObject
     if not enabled():
+        if db.session.query(RemoteObject.id).first() is not None:
+            logger.warning("S3: some files are in the S3 bucket, but S3_BUCKET is not set, so they "
+                           "can't be played or downloaded until it is set again")
         return
     app = current_app._get_current_object()
     paths = app.config['PATHS']

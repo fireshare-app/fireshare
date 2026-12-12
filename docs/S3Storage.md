@@ -19,10 +19,13 @@ and deletes the local copies.
 
 When someone plays or downloads a file that is in the bucket, Fireshare checks they
 may have it (the same password and permission checks as for local files) and
-redirects their browser to a link to the bucket that expires after `S3_URL_TTL`
-seconds. The video's bytes come straight from the bucket and never pass through
-your server. With Cloudflare R2, which charges nothing for downloads, that makes
-playback free however much it is watched.
+redirects their browser to a link to the bucket. A link keeps working until it
+expires, even if the video is then made private, given a new password or deleted,
+so it lasts only as long as it's needed: 15 minutes for an image, and an hour or
+twice the video's length, whichever is longer, for a video. No link lasts longer
+than `S3_URL_TTL` seconds. The video's bytes come straight from the bucket and
+never pass through your server. With Cloudflare R2, which charges nothing for
+downloads, that makes playback free however much it is watched.
 
 Fireshare brings files back to local disk on its own when it needs them: when you
 crop a video or change its tone map, and when a transcode run has something to make

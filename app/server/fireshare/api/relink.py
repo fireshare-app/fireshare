@@ -33,7 +33,7 @@ from .decorators import demo_restrict, json_body, require_perm
 from .scan import _get_or_create_media_folder
 
 # Same exclusions the library scan applies.
-_CHUNK_FILE_PATTERN = re.compile(r'\.part\d{4}$')
+_CHUNK_FILE_PATTERN = re.compile(r'\.part\d{4,}$')
 _TRANSCODE_PATTERN = re.compile(r'-(?:720p|1080p)\.mp4$', re.IGNORECASE)
 
 # The scan runs in a process of its own (`fireshare relink-scan`), so a gunicorn

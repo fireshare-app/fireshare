@@ -8,7 +8,7 @@ from subprocess import Popen
 from flask import current_app, jsonify, request, Response
 from flask_login import login_required, current_user
 
-from .. import chunked_upload, db, logger, remote_storage, storage_usage, util
+from .. import chunked_upload, db, logger, remote_storage, storage_usage, upload_claims, util
 from ..constants import SUPPORTED_FILE_TYPES, auto_transcode_default
 from ..models import Collection, Video
 from .. import permissions as P
@@ -28,9 +28,8 @@ def _check_upload_size(file_size_bytes, check_quota=True):
     """A 413 Response if the file exceeds DEMO_UPLOAD_LIMIT_MB, a 507 if it would
     take the library past STORAGE_LIMIT_GB, else None.
 
-    Chunked routes pass check_quota only with the first chunk: by later chunks the
-    parts already written count towards the total, so checking the whole file again
-    could turn away an upload that was accepted when it started.
+    Chunked routes pass check_quota=False and count each chunk with
+    _check_chunk_room instead.
     """
     if current_app.config.get('DEMO_MODE'):
         limit_mb = current_app.config.get('DEMO_UPLOAD_LIMIT_MB', 0)
@@ -44,6 +43,40 @@ def _check_upload_size(file_size_bytes, check_quota=True):
         if quota_err:
             return quota_err
         storage_usage.note_added(file_size_bytes)
+    return None
+
+
+def _stream_size(stream):
+    """Bytes in an uploaded part. Werkzeug has already spooled it to memory or a
+    temporary file, so this measures it without reading it."""
+    position = stream.tell()
+    stream.seek(0, os.SEEK_END)
+    size = stream.tell()
+    stream.seek(position)
+    return size
+
+
+def _check_chunk_room(blob, file_size, chunk_part):
+    """A Response when one chunk of a chunked upload can't be taken, else None.
+
+    Every chunk counts against STORAGE_LIMIT_GB for the bytes it adds, as it
+    arrives. Counting only the declared fileSize, once, on part 1 let a client
+    skip part 1, or declare a small file and send large parts, and write past the
+    limit; parts of an upload that never completes stay on disk until the sweep.
+    Part 1 still checks the whole declared size as well, so an upload that cannot
+    fit is turned away before the rest of it is sent.
+    """
+    part_bytes = _stream_size(blob.stream)
+    if part_bytes > file_size:
+        return Response(status=400, response='A chunk cannot be larger than the whole file.')
+    if chunk_part == 1:
+        quota_err = storage_usage.check_room(file_size)
+        if quota_err:
+            return quota_err
+    quota_err = storage_usage.check_room(part_bytes)
+    if quota_err:
+        return quota_err
+    storage_usage.note_added(part_bytes)
     return None
 
 
@@ -80,6 +113,14 @@ def _parse_chunk_numbers():
     return chunk_part, total_chunks, None
 
 
+def _new_video_path(paths, upload_directory, filename):
+    """The path an uploaded video is saved at, claimed for the scan-video run the
+    upload launches (see upload_claims) before anything is written there."""
+    save_path = unique_media_path('video', paths['video'], upload_directory, filename)
+    upload_claims.claim(save_path)
+    return save_path
+
+
 def _store_chunk(paths, upload_directory, check_sum, chunk_part, total_chunks, blob, file_size, filename):
     """Store one part of a browser chunked upload, and join the file once every part is in.
 
@@ -112,7 +153,7 @@ def _store_chunk(paths, upload_directory, check_sum, chunk_part, total_chunks, b
         return None, Response(status=500, response="File size mismatch after reassembly")
     # The media name is taken only now, so the window in which another upload
     # could take the same name is as short as it can be.
-    save_path = unique_media_path('video', paths['video'], upload_directory, filename)
+    save_path = _new_video_path(paths, upload_directory, filename)
     os.rename(staging, save_path)
     return save_path, None
 
@@ -186,28 +227,46 @@ def _reject_duplicate(save_path, collection_id=None, uploader=None):
         os.remove(save_path)
     except OSError as e:
         logger.warning(f"Could not remove duplicate upload {save_path}: {e}")
-    title = existing.info.title if existing.info and existing.info.title else Path(existing.path).stem
+    upload_claims.release(save_path)
     logger.info(f"Rejected duplicate upload {save_path}: identical to video {video_id} at {existing.path}")
+    user = uploader if uploader is not None else current_user
     added_to_collection = False
     if collection_id is not None:
         from .collection import add_video_to_collection, may_link_video
-        user = uploader if uploader is not None else current_user
         collection = db.session.get(Collection, collection_id)
         if collection and user.is_authenticated and may_link_video(existing, user):
             add_video_to_collection(collection, video_id, added_by=user.id)
             db.session.commit()
             added_to_collection = True
-    resp = jsonify({
+    body = {
         'error': 'duplicate',
         'message': ('This video is already in the library, so that one was added to the collection.'
                     if added_to_collection else 'This video is already in the library.'),
-        'video_id': video_id,
-        'title': title,
-        'url': f'/w/{video_id}',
         'added_to_collection': added_to_collection,
-    })
+    }
+    if _may_see_existing(existing, user):
+        body.update(
+            video_id=video_id,
+            title=existing.info.title if existing.info and existing.info.title else Path(existing.path).stem,
+            url=f'/w/{video_id}',
+        )
+    resp = jsonify(body)
     resp.status_code = 409
     return resp
+
+
+def _may_see_existing(video, user):
+    """Whether a duplicate upload's answer may say which video it duplicates.
+
+    A private video is link-only and its id is its link, so naming it to anyone
+    who uploads the same file (an anonymous visitor, on a public upload) would
+    hand them the video's link and title. It is named only when it is public, or
+    to someone who could find it anyway: its editors and accounts that see
+    private videos.
+    """
+    if video.info is not None and not video.info.private:
+        return True
+    return user.is_authenticated and (user.can(P.VIEW_PRIVATE) or user.can_modify(video, 'edit'))
 
 
 def _launch_scan_video(save_path, config, tag_ids=None, game_id=None, title=None, uploaded_by=None,
@@ -301,7 +360,7 @@ def public_upload_video():
         return size_err
     upload_directory = paths['video'] / upload_folder
     os.makedirs(upload_directory, exist_ok=True)
-    save_path = unique_media_path('video', paths['video'], upload_directory, filename)
+    save_path = _new_video_path(paths, upload_directory, filename)
     file.save(save_path)
     duplicate = _reject_duplicate(save_path)
     if duplicate:
@@ -351,9 +410,12 @@ def public_upload_videoChunked():
     filetype = filename.split('.')[-1]  # TODO, probe filetype with fmpeg instead and remux to supporrted
     if filetype.lower() not in SUPPORTED_FILE_TYPES:
         return Response(status=400)
-    size_err = _check_upload_size(fileSize, check_quota=chunkPart == 1)
+    size_err = _check_upload_size(fileSize, check_quota=False)
     if size_err:
         return size_err
+    room_err = _check_chunk_room(blob, fileSize, chunkPart)
+    if room_err:
+        return room_err
 
     if config['app_config'].get('allow_public_folder_selection', False):
         requested_folder = sanitize_upload_folder(request.form.get('folder'))
@@ -454,7 +516,7 @@ def upload_video():
         return size_err
     upload_directory = paths['video'] / upload_folder
     os.makedirs(upload_directory, exist_ok=True)
-    save_path = unique_media_path('video', paths['video'], upload_directory, filename)
+    save_path = _new_video_path(paths, upload_directory, filename)
     file.save(save_path)
     duplicate = _reject_duplicate(save_path, collection_id)
     if duplicate:
@@ -512,9 +574,12 @@ def upload_videoChunked():
     if filetype.lower() not in SUPPORTED_FILE_TYPES:
         return Response(status=400)
 
-    size_err = _check_upload_size(fileSize, check_quota=chunkPart == 1)
+    size_err = _check_upload_size(fileSize, check_quota=False)
     if size_err:
         return size_err
+    room_err = _check_chunk_room(blob, fileSize, chunkPart)
+    if room_err:
+        return room_err
 
     upload_directory = paths['video'] / upload_folder
     os.makedirs(upload_directory, exist_ok=True)
