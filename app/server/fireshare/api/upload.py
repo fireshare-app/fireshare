@@ -8,7 +8,7 @@ from subprocess import Popen
 from flask import current_app, jsonify, request, Response
 from flask_login import login_required, current_user
 
-from .. import db, logger, remote_storage, storage_usage, util
+from .. import chunked_upload, db, logger, remote_storage, storage_usage, util
 from ..constants import SUPPORTED_FILE_TYPES
 from ..models import Collection, Video
 from .. import permissions as P
@@ -80,23 +80,41 @@ def _parse_chunk_numbers():
     return chunk_part, total_chunks, None
 
 
-def _complete_chunk_set(upload_directory, check_sum, total_chunks):
-    """The paths of every part of a browser chunked upload in order, or None while any is missing.
+def _store_chunk(paths, upload_directory, check_sum, chunk_part, total_chunks, blob, file_size, filename):
+    """Store one part of a browser chunked upload, and join the file once every part is in.
 
-    Looks at the last part first, then stops at the first missing one. The browser
-    sends parts in order, so every request but the last costs one stat rather than
-    one per part, and no request can make the server look at more parts than have
-    actually been sent. Checking every part on every request let an anonymous
-    request with totalChunks at the cap cost 20000 lookups, which on a network
-    share can hold a worker for seconds.
+    Parts may arrive in any order: the browser sends the first alone, then
+    several at once (see chunked_upload). Returns (save_path, None) to the one
+    request that joined the file, and (None, a Response) to every other: 202
+    while parts are missing or another request is joining them, 400 or 500.
     """
-    def part(i):
-        return os.path.join(upload_directory, f"{check_sum}.part{i:04d}")
+    part = chunked_upload.part_path(upload_directory, check_sum, chunk_part)
+    # Guard against path traversal: ensure the resolved path stays within upload_directory
+    if not os.path.realpath(part).startswith(os.path.realpath(upload_directory) + os.sep):
+        return None, Response(status=400)
 
-    if not os.path.exists(part(total_chunks)):
-        return None
-    paths = [part(i) for i in range(1, total_chunks + 1)]
-    return paths if all(os.path.exists(p) for p in paths) else None
+    chunked_upload.write_part(upload_directory, check_sum, chunk_part, blob.stream)
+    if chunked_upload.complete_part_set(upload_directory, check_sum, total_chunks) is None:
+        return None, Response(status=202)
+
+    try:
+        staging = chunked_upload.assemble(upload_directory, check_sum, total_chunks)
+    except PermissionError:
+        raise  # the API's PermissionError handler logs it and explains the cause
+    except Exception as e:
+        logger.exception(f"Could not reassemble upload {check_sum} in {upload_directory}: {e}")
+        return None, Response(status=500, response="Error reassembling file")
+    if staging is None:
+        return None, Response(status=202)  # another request is joining these parts
+
+    if os.path.getsize(staging) != file_size:
+        os.remove(staging)
+        return None, Response(status=500, response="File size mismatch after reassembly")
+    # The media name is taken only now, so the window in which another upload
+    # could take the same name is as short as it can be.
+    save_path = unique_media_path('video', paths['video'], upload_directory, filename)
+    os.rename(staging, save_path)
+    return save_path, None
 
 
 def _parse_upload_metadata():
@@ -345,42 +363,10 @@ def public_upload_videoChunked():
     upload_directory = paths['video'] / upload_folder
     os.makedirs(upload_directory, exist_ok=True)
 
-    tempPath = os.path.join(upload_directory, f"{checkSum}.part{chunkPart:04d}")
-    # Guard against path traversal: ensure the resolved path stays within upload_directory
-    if not os.path.realpath(tempPath).startswith(os.path.realpath(upload_directory) + os.sep):
-        return Response(status=400)
-
-    with open(tempPath, 'wb') as f:
-        f.write(blob.read())
-
-    chunk_files = _complete_chunk_set(upload_directory, checkSum, totalChunks)
-    if chunk_files is None:
-        return Response(status=202)
-
-    save_path = unique_media_path('video', paths['video'], upload_directory, filename)
-
-    try:
-        with open(save_path, 'wb') as output_file:
-            for i in range(1, totalChunks + 1):
-                chunk_path = os.path.join(upload_directory, f"{checkSum}.part{i:04d}")
-                with open(chunk_path, 'rb') as chunk_file:
-                    output_file.write(chunk_file.read())
-                os.remove(chunk_path)
-
-        if os.path.getsize(save_path) != fileSize:
-            os.remove(save_path)
-            return Response(status=500, response="File size mismatch after reassembly")
-
-    except Exception as e:
-        for chunk_path in chunk_files:
-            if os.path.exists(chunk_path):
-                os.remove(chunk_path)
-        if os.path.exists(save_path):
-            os.remove(save_path)
-        if isinstance(e, PermissionError):
-            raise  # the API's PermissionError handler logs it and explains the cause
-        logger.exception(f"Could not reassemble upload {save_path}: {e}")
-        return Response(status=500, response="Error reassembling file")
+    save_path, response = _store_chunk(paths, upload_directory, checkSum, chunkPart, totalChunks,
+                                       blob, fileSize, filename)
+    if response is not None:
+        return response
 
     duplicate = _reject_duplicate(save_path)
     if duplicate:
@@ -533,50 +519,10 @@ def upload_videoChunked():
     upload_directory = paths['video'] / upload_folder
     os.makedirs(upload_directory, exist_ok=True)
 
-    # Store chunks with part number to ensure proper ordering
-    tempPath = os.path.join(upload_directory, f"{checkSum}.part{chunkPart:04d}")
-    # Guard against path traversal: ensure the resolved path stays within upload_directory
-    if not os.path.realpath(tempPath).startswith(os.path.realpath(upload_directory) + os.sep):
-        return Response(status=400)
-
-    # Write this specific chunk
-    with open(tempPath, 'wb') as f:
-        f.write(blob.read())
-
-    # If we don't have all chunks yet, return 202
-    chunk_files = _complete_chunk_set(upload_directory, checkSum, totalChunks)
-    if chunk_files is None:
-        return Response(status=202)
-
-    # All chunks received, reassemble the file
-    save_path = unique_media_path('video', paths['video'], upload_directory, fileName)
-
-    # Reassemble chunks in correct order
-    try:
-        with open(save_path, 'wb') as output_file:
-            for i in range(1, totalChunks + 1):
-                chunk_path = os.path.join(upload_directory, f"{checkSum}.part{i:04d}")
-                with open(chunk_path, 'rb') as chunk_file:
-                    output_file.write(chunk_file.read())
-                # Clean up chunk file
-                os.remove(chunk_path)
-
-        # Verify file size
-        if os.path.getsize(save_path) != fileSize:
-            os.remove(save_path)
-            return Response(status=500, response="File size mismatch after reassembly")
-
-    except Exception as e:
-        # Clean up on error
-        for chunk_path in chunk_files:
-            if os.path.exists(chunk_path):
-                os.remove(chunk_path)
-        if os.path.exists(save_path):
-            os.remove(save_path)
-        if isinstance(e, PermissionError):
-            raise  # the API's PermissionError handler logs it and explains the cause
-        logger.exception(f"Could not reassemble upload {save_path}: {e}")
-        return Response(status=500, response="Error reassembling file")
+    save_path, response = _store_chunk(paths, upload_directory, checkSum, chunkPart, totalChunks,
+                                       blob, fileSize, fileName)
+    if response is not None:
+        return response
 
     duplicate = _reject_duplicate(save_path, collection_id)
     if duplicate:

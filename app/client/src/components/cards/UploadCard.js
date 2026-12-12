@@ -469,6 +469,12 @@ const UploadCard = React.forwardRef(function UploadCard(
   const runUpload = async (item) => {
     const { file, metadata } = item
     const chunkSize = 90 * 1024 * 1024 // 90MB chunk size
+    // Parts of a large file in flight at once, after the first. One connection's
+    // upload speed is often far below the line's, especially from far away: from
+    // Firefox on Windows 50 ms from the server, one part at a time ran at about
+    // 8 MB/s and four at once at 19 MB/s. Over HTTP/2 the parts share a single
+    // connection, which gains nothing but costs nothing either.
+    const chunksAtOnce = 4
     const { tag_ids, game_id, folder, title, collection } = metadata
 
     // Per-item throttled progress reporting
@@ -484,10 +490,6 @@ const UploadCard = React.forwardRef(function UploadCard(
           status: progress >= 1 ? 'processing' : 'uploading',
         })
       }
-    }
-    const reportProgressChunked = (progress, progressTotal, rate) => {
-      if (progressTotal >= 0 && progressTotal <= 1) reportProgress(progressTotal, rate)
-      else reportProgress(progress, rate)
     }
 
     const appendMetadata = (formData) => {
@@ -520,7 +522,14 @@ const UploadCard = React.forwardRef(function UploadCard(
           checksum = (h >>> 0).toString(16).padStart(8, '0')
         }
 
-        for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++) {
+        // Bytes sent of each part, for one progress figure across the parts in flight.
+        const sent = new Array(totalChunks).fill(0)
+        const reportSent = () => {
+          const loaded = sent.reduce((sum, bytes) => sum + bytes, 0)
+          reportProgress(loaded / file.size, { loaded: loaded / Math.pow(10, 6), total: file.size / Math.pow(10, 6) })
+        }
+
+        const sendChunk = (chunkIndex) => {
           const start = chunkIndex * chunkSize
           const end = Math.min(start + chunkSize, file.size)
           const chunk = file.slice(start, end)
@@ -536,10 +545,37 @@ const UploadCard = React.forwardRef(function UploadCard(
           formData.append('fileType', file.type)
           appendMetadata(formData)
 
-          authenticated
-            ? await VideoService.uploadChunked(formData, reportProgressChunked, file.size, start)
-            : await VideoService.publicUploadChunked(formData, reportProgressChunked, file.size, start)
+          const onProgress = (share) => {
+            sent[chunkIndex] = Math.min(share, 1) * (end - start)
+            reportSent()
+          }
+          return authenticated
+            ? VideoService.uploadChunked(formData, onProgress)
+            : VideoService.publicUploadChunked(formData, onProgress)
         }
+
+        // The first part goes alone: the server checks the file's size and the
+        // storage limit on it, so an upload it refuses fails before more is sent.
+        await sendChunk(0)
+
+        // Then the rest, several at once. The server joins the file when the last
+        // part arrives, in whatever order they finish. After a failure no new
+        // part starts; the error reaches the catch below.
+        let nextChunk = 1
+        let failed = false
+        const sendRemaining = async () => {
+          while (!failed && nextChunk < totalChunks) {
+            const chunkIndex = nextChunk++
+            try {
+              await sendChunk(chunkIndex)
+            } catch (err) {
+              failed = true
+              throw err
+            }
+          }
+        }
+        const senders = Math.min(chunksAtOnce, totalChunks - 1)
+        await Promise.all(Array.from({ length: senders }, sendRemaining))
       } else {
         const formData = new FormData()
         formData.append('file', file)

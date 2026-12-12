@@ -27,7 +27,6 @@ import json
 import os
 import re
 import secrets
-import shutil
 import threading
 import time
 from datetime import datetime, timezone
@@ -37,7 +36,7 @@ from pathlib import Path
 from flask import current_app, jsonify, request, Response
 from flask_login import current_user
 
-from .. import db, logger, remote_storage
+from .. import chunked_upload, db, logger, remote_storage
 from .. import permissions as P
 from ..constants import SUPPORTED_FILE_TYPES
 from ..ip_whitelist import get_client_ip
@@ -601,13 +600,16 @@ def token_upload_chunked(token_user):
     if not os.path.realpath(temp_path).startswith(os.path.realpath(upload_directory) + os.sep):
         return Response(status=400)
 
-    with open(temp_path, 'wb') as f:
-        f.write(blob.read())
+    chunked_upload.write_part(upload_directory, check_sum, chunk_part, blob.stream)
 
-    chunk_paths = [os.path.join(upload_directory, f"{check_sum}.part{i:04d}")
+    chunk_paths = [chunked_upload.part_path(upload_directory, check_sum, i)
                    for i in range(1, total_chunks + 1)]
     held = sum(1 for p in chunk_paths if os.path.exists(p))
     if held != total_chunks:
+        if os.path.exists(chunked_upload.staging_path(upload_directory, check_sum)):
+            # Another request is joining this set and removes parts as it goes:
+            # the count below would make a finished upload look lost.
+            return jsonify({'status': 'assembling', 'received': total_chunks, 'total': total_chunks}), 202
         # How many parts are really here, rather than a bare "not yet". A caller
         # that believes it has sent more than this has lost its set — the startup
         # sweep ran, or the media directory was cleared underneath it — and must
@@ -620,21 +622,22 @@ def token_upload_chunked(token_user):
             'total': total_chunks,
         }), 202
 
-    # Reassemble under a staging name and rename into place. A crash partway
-    # through the copy would otherwise leave a truncated file under a real media
-    # extension, and the scheduled bulk-import picks such a file up within minutes
-    # and ingests it as a genuine video. os.rename is atomic within a filesystem,
-    # and the staging file sits in the destination directory precisely so that
-    # holds.
-    staging_path = os.path.join(upload_directory, f"{check_sum}.assembling")
+    # Joined under a staging name that exactly one request can create, then
+    # renamed into place (see chunked_upload). A crash partway through the copy
+    # would otherwise leave a truncated file under a real media extension, and the
+    # scheduled bulk-import picks such a file up within minutes and ingests it as
+    # a genuine video. os.rename is atomic within a filesystem, and the staging
+    # file sits in the destination directory precisely so that holds.
+    try:
+        staging_path = chunked_upload.assemble(upload_directory, check_sum, total_chunks)
+    except Exception as e:
+        logger.warning(f"Failed to reassemble token upload {check_sum}: {e}")
+        return Response(status=500, response='Error reassembling file.')
+    if staging_path is None:
+        return jsonify({'status': 'assembling', 'received': total_chunks, 'total': total_chunks}), 202
+
     save_path = None
     try:
-        with open(staging_path, 'wb') as output_file:
-            for chunk_path in chunk_paths:
-                with open(chunk_path, 'rb') as chunk_file:
-                    shutil.copyfileobj(chunk_file, output_file)
-                os.remove(chunk_path)
-
         if os.path.getsize(staging_path) != file_size:
             os.remove(staging_path)
             return Response(status=500, response='File size mismatch after reassembly.')
@@ -644,11 +647,8 @@ def token_upload_chunked(token_user):
         save_path = _unique_save_path(plan['media_type'], upload_directory, plan['filename'])
         os.rename(staging_path, save_path)
     except Exception as e:
-        logger.warning(f"Failed to reassemble token upload {check_sum}: {e}")
-        leftovers = chunk_paths + [staging_path]
-        if save_path:
-            leftovers.append(save_path)
-        for leftover in leftovers:
+        logger.warning(f"Failed to finish token upload {check_sum}: {e}")
+        for leftover in [staging_path] + ([save_path] if save_path else []):
             try:
                 if os.path.exists(leftover):
                     os.remove(leftover)
