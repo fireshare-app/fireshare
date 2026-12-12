@@ -45,6 +45,9 @@ services:
       - ENABLE_TRANSCODING=false
       # Enable GPU acceleration for transcoding using NVENC (requires nvidia-docker runtime, default: false)
       - TRANSCODE_GPU=false
+      # Optional: the transcode qualities this server may make (default: all of 1080p, 720p and 480p).
+      # Ones left out are never made and can't be switched on in Settings, e.g. 1080p,720p.
+      # - TRANSCODE_QUALITIES=1080p,720p,480p
       # Optional: the image already sets NVIDIA_DRIVER_CAPABILITIES=compute,utility,video.
       # If you override it, it must include "video" (or be "all") or NVENC will not be available.
       # - NVIDIA_DRIVER_CAPABILITIES=compute,utility,video

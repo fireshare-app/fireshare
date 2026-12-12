@@ -11,6 +11,7 @@ from flask_login import login_required
 
 from .. import db, logger, util
 from ..models import TranscodeJob, VideoInfo
+from ..transcode_qualities import enabled_heights
 from .. import permissions as P
 from . import api
 from .decorators import demo_restrict, require_perm
@@ -28,15 +29,11 @@ def _count_expected_tasks(video_id, data_path):
     if video_id is None:
         return 0  # bulk: unknown until CLI starts; status.total takes over once running
     config_path = data_path / 'config.json'
-    resolutions = []
+    tc = {}
     if config_path.exists():
         with open(config_path) as f:
             tc = json.load(f).get('transcoding', {})
-        if tc.get('enable_1080p', True): resolutions.append(1080)
-        if tc.get('enable_720p', True): resolutions.append(720)
-        if tc.get('enable_480p', True): resolutions.append(480)
-    else:
-        resolutions = [1080, 720, 480]
+    resolutions = enabled_heights(tc)
     vi = VideoInfo.query.filter_by(video_id=video_id).first()
     original_height = vi.height or 0 if vi else 0
     count = sum(1 for h in resolutions if original_height > h)
