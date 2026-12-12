@@ -40,7 +40,7 @@ import logo from '../../assets/logo.png'
 import Search from './Search'
 import LightTooltip from '../ui/LightTooltip'
 import SnackbarAlert from '../alert/SnackbarAlert'
-import { getSetting, setSetting } from '../../common/utils'
+import { getSetting, setSetting, uploadsAllowed } from '../../common/utils'
 import { resolveSidebarPages } from '../../common/sidebarPages'
 import GameScanStatus from './GameScanStatus'
 import TranscodingStatus from './TranscodingStatus'
@@ -59,6 +59,17 @@ import SetupProgressCard from '../setup/SetupProgressCard'
 import { getSetupState, saveSetupState, useSetupState, wizardSteps } from '../../common/setupWizard'
 
 const drawerWidth = 240
+
+// The Upload group's label, as the Settings menu labels its groups.
+const UPLOAD_LABEL_SX = {
+  px: '4px',
+  fontSize: 11,
+  fontWeight: 700,
+  letterSpacing: '0.09em',
+  textTransform: 'uppercase',
+  color: '#8A9BAD',
+  lineHeight: 1.4,
+}
 const minimizedDrawerWidth = 57
 const CARD_SIZE = 300
 const DEMO_BANNER_HEIGHT = 34
@@ -570,20 +581,39 @@ function MainNavbar({
         {/* A signed-in account without the upload permission has no more upload
             rights than a visitor, so it is handed the public upload path — which
             still appears only when public uploads are enabled. */}
-        <UploadCard
-          ref={registerUploadCard}
-          authenticated={authenticated && can('upload')}
-          handleAlert={memoizedHandleAlert}
-          mini={!effectiveOpen}
-          onUploadComplete={() => setUploadTick((t) => t + 1)}
-        />
-        <ImageUploadCard
-          ref={registerImageUploadCard}
-          authenticated={authenticated && can('upload')}
-          handleAlert={memoizedHandleAlert}
-          mini={!effectiveOpen}
-          onUploadComplete={() => setUploadTick((t) => t + 1)}
-        />
+        {uploadsAllowed(authenticated && can('upload')) && (
+          <Box sx={{ px: 1, pt: effectiveOpen ? '14px' : 1, pb: 1, display: 'flex', flexDirection: 'column', gap: 1 }}>
+            {effectiveOpen && <Box sx={UPLOAD_LABEL_SX}>Upload</Box>}
+            {/* Videos and Images side by side (stacked when collapsed); a video's
+                progress card spans the row below them. */}
+            <Box
+              sx={{
+                display: 'grid',
+                gridTemplateColumns: effectiveOpen ? 'repeat(2, minmax(0, 1fr))' : '40px',
+                justifyContent: 'center',
+                gap: 1,
+              }}
+            >
+              <UploadCard
+                ref={registerUploadCard}
+                authenticated={authenticated && can('upload')}
+                handleAlert={memoizedHandleAlert}
+                mini={!effectiveOpen}
+                onUploadComplete={() => setUploadTick((t) => t + 1)}
+              />
+              <ImageUploadCard
+                ref={registerImageUploadCard}
+                authenticated={authenticated && can('upload')}
+                handleAlert={memoizedHandleAlert}
+                mini={!effectiveOpen}
+                onUploadComplete={() => setUploadTick((t) => t + 1)}
+              />
+            </Box>
+            {effectiveOpen && (
+              <Box sx={{ px: '4px', fontSize: 11, lineHeight: 1.4, color: '#8A9BAD' }}>or drop files anywhere</Box>
+            )}
+          </Box>
+        )}
       </Box>
 
       {/* ── Fixed footer: status indicators + logout + info boxes ────────────── */}
