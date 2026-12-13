@@ -23,7 +23,7 @@ from .. import db, logger, util, remote_storage
 from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, FolderRule, MediaFolder, CollectionVideo, VideoWatch
 from .. import permissions as P
 from ..transcode_qualities import allowed_heights, enabled_heights
-from ..constants import auto_transcode_default
+from ..constants import auto_transcode_default, video_mimetype
 from . import api
 from .helpers import (
     add_cache_headers,
@@ -67,7 +67,7 @@ def _stream_video_file(video_path):
       allowing browsers (especially Firefox) to discover range support.
     - Requests with a Range header receive 206 Partial Content with Content-Range.
     """
-    return send_file(video_path, mimetype='video/mp4', conditional=True)
+    return send_file(video_path, mimetype=video_mimetype(video_path), conditional=True)
 
 
 def _delete_if_exists(path):
@@ -1011,7 +1011,7 @@ def get_original_video():
             if moved:
                 return moved
         video_path = get_video_path(video.video_id, request.args.get('subid'), quality=None)
-        return send_file(video_path, mimetype='video/mp4', conditional=True)
+        return send_file(video_path, mimetype=video_mimetype(video_path), conditional=True)
     except Exception as e:
         logger.error(f"Error serving original video {video.video_id}: {e}")
         return Response(status=404)

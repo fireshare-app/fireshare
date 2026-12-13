@@ -4,7 +4,7 @@ import { Box, Typography } from '@mui/material'
 import CloudUploadIcon from '@mui/icons-material/CloudUpload'
 import { useLocation } from 'react-router-dom'
 import { AuthService } from '../../services'
-import { getSetting, uploadsAllowed } from '../../common/utils'
+import { getSetting, isVideoFile, uploadsAllowed } from '../../common/utils'
 
 const DISABLED_PATHS = ['/login']
 
@@ -72,7 +72,8 @@ export default function GlobalDragDropOverlay({ children }) {
       const files = Array.from(e.dataTransfer?.files || [])
       if (files.length === 0) return
       const imageFiles = files.filter((f) => f.type.startsWith('image/'))
-      const videoFiles = files.filter((f) => f.type.startsWith('video/'))
+      // By extension: browsers give .mkv and .ts files differing types, or none.
+      const videoFiles = files.filter(isVideoFile)
       if (imageFiles.length > 0 && registeredImageCardRef.current) {
         registeredImageCardRef.current.openFiles(imageFiles)
       } else if (videoFiles.length > 0 && registeredCardRef.current) {

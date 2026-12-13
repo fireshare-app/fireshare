@@ -20,7 +20,7 @@ import CloudUploadIcon from '@mui/icons-material/CloudUpload'
 import styled from '@emotion/styled'
 import { keyframes } from '@emotion/react'
 import { VideoService, GameService, TagService, CollectionService } from '../../services'
-import { appendLastModified, getSetting, uploadErrorReason, uploadsAllowed } from '../../common/utils'
+import { VIDEO_ACCEPT, appendLastModified, getSetting, uploadErrorReason, uploadsAllowed } from '../../common/utils'
 
 const FINISHED_STATUSES = new Set(['done', 'error', 'duplicate'])
 const isFinished = (item) => FINISHED_STATUSES.has(item.status)
@@ -1184,7 +1184,7 @@ const UploadCard = React.forwardRef(function UploadCard(
       <Input
         ref={inputRef}
         id="icon-button-file"
-        accept="video/mp4,video/webm,video/mov"
+        accept={VIDEO_ACCEPT}
         type="file"
         name="file"
         multiple

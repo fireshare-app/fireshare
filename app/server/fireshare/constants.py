@@ -68,10 +68,32 @@ DEFAULT_CONFIG = {
   }
 }
 
+# The video files Fireshare takes, and the Content-Type each is served with. The player
+# demuxes with FFmpeg, so these are the containers it reads, not only the ones a
+# browser's own <video> can open. MPEG-TS goes by three names: .ts from recorders and
+# streams, .m2ts and .mts from Blu-ray and AVCHD cameras.
 # Lower case. Compare a file's extension with .lower(): Steam's exporter and many
 # cameras name their files .MP4.
-SUPPORTED_FILE_TYPES = ['mp4', 'm4v', 'mov', 'webm']
-SUPPORTED_FILE_EXTENSIONS = ['.mp4', '.m4v', '.mov', '.webm']
+VIDEO_MIME_TYPES = {
+    '.mp4': 'video/mp4',
+    '.m4v': 'video/mp4',
+    '.mov': 'video/quicktime',
+    '.webm': 'video/webm',
+    '.mkv': 'video/x-matroska',
+    '.avi': 'video/x-msvideo',
+    '.ts': 'video/mp2t',
+    '.m2ts': 'video/mp2t',
+    '.mts': 'video/mp2t',
+}
+SUPPORTED_FILE_EXTENSIONS = list(VIDEO_MIME_TYPES)
+SUPPORTED_FILE_TYPES = [ext[1:] for ext in SUPPORTED_FILE_EXTENSIONS]
+
+
+def video_mimetype(path):
+    """The Content-Type to serve a video file with. Transcodes, crops and SDR copies
+    are all MP4, and so is anything unrecognised: the player reads the bytes, not the
+    header."""
+    return VIDEO_MIME_TYPES.get(os.path.splitext(str(path))[1].lower(), 'video/mp4')
 
 # HDR -> SDR tone map operators, in the order the UI lists them. All run through
 # libplacebo when it has a GPU; hable, mobius and reinhard can also run through the

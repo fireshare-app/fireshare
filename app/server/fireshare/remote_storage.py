@@ -28,6 +28,7 @@ from urllib.parse import quote
 from flask import current_app, redirect
 
 from . import db, logger
+from .constants import VIDEO_MIME_TYPES
 
 _client_lock = threading.Lock()
 _clients = {}
@@ -82,7 +83,10 @@ def key_for(media_type, media_id, name, app=None):
 def upload(local_path, key, app=None):
     """Copy one local file to the bucket. Multipart for big files, retried."""
     from boto3.s3.transfer import TransferConfig
-    content_type = mimetypes.guess_type(str(local_path))[0] or 'application/octet-stream'
+    # Videos by Fireshare's own table: the system's guess calls a .ts file Qt Linguist
+    # translations on many Linux hosts.
+    content_type = (VIDEO_MIME_TYPES.get(Path(local_path).suffix.lower())
+                    or mimetypes.guess_type(str(local_path))[0] or 'application/octet-stream')
     _client(app=app).upload_file(
         str(local_path),
         (app or current_app).config['S3_BUCKET'],

@@ -39,7 +39,7 @@ import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline'
 import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked'
 import DoneAllIcon from '@mui/icons-material/DoneAll'
 import { CollectionService, VideoService } from '../services'
-import { copyToClipboard, getPosterUrl, getPublicWatchUrl, getVideoSources } from '../common/utils'
+import { VIDEO_ACCEPT, copyToClipboard, getPosterUrl, getPublicWatchUrl, getVideoSources } from '../common/utils'
 import { loadUiConfig } from '../common/uiConfig'
 import {
   getCollectionPlace,
@@ -55,7 +55,7 @@ import { inputSx } from '../common/modalStyles'
 import NotFound from './NotFound'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
-import VideoJSPlayer from '../components/player/VideoJSPlayer'
+import VideoPlayer from '../components/player/VideoPlayer'
 import UploaderMention from '../components/user/UploaderMention'
 import { RegisterUploadCardContext } from '../components/utils/GlobalDragDropOverlay'
 import CollectionVideoRow, { formatVideoDate, videoDate } from '../components/collections/CollectionVideoRow'
@@ -351,12 +351,12 @@ const CollectionPlayer = ({ video, uiConfig, unlocked, authenticated, serverWatc
         [PAGE_SM]: { borderRadius: '12px' },
         overflow: 'hidden',
         boxShadow: '0 12px 40px #00000099',
-        '& > div': { borderRadius: 0 },
+        '& > div, & > movi-player': { borderRadius: 0 },
       }}
     >
       {unlocked ? (
         sources && (
-          <VideoJSPlayer
+          <VideoPlayer
             sources={sources}
             hardwareFallback={uiConfig?.hardware_decode_fallback !== false}
             poster={getPosterUrl(id)}
@@ -793,7 +793,7 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
           })
         }}
       />
-      <input ref={fileInputRef} type="file" accept="video/*" multiple hidden onChange={handleUploadPick} />
+      <input ref={fileInputRef} type="file" accept={VIDEO_ACCEPT} multiple hidden onChange={handleUploadPick} />
     </>
   )
 

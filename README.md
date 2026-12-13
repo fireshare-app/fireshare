@@ -41,8 +41,9 @@ If Fireshare is useful to you, [GitHub Sponsors](https://github.com/sponsors/Sha
 
 - Share videos through unique links
 - Public / private feeds (private is link-only)
+- [Plays MKV, AVI and MPEG-TS as well as MP4, MOV and WebM, with multiple audio tracks and embedded subtitles](#supported-video-formats)
 - [Video transcoding with CPU or GPU](#transcoding-optional)
-- [HDR to SDR tone mapping for washed-out HDR captures](#hdr-videos)
+- [HDR playback, and HDR to SDR tone mapping for washed-out HDR captures](#hdr-videos)
 - Password protected videos
 - Game-based organization with cover art, including games you add by hand with your own artwork
 - Folder sharing
@@ -62,16 +63,26 @@ If Fireshare is useful to you, [GitHub Sponsors](https://github.com/sponsors/Sha
 
 ## Supported Video Formats
 
-| Container   | Extension | Notes                                     |
-| ----------- | --------- | ----------------------------------------- |
-| MP4         | `.mp4`    | Most compatible, recommended              |
-| MP4 (Apple) | `.m4v`    | Identical to MP4, common on Apple devices |
-| QuickTime   | `.mov`    | Common on macOS / iOS                     |
-| WebM        | `.webm`   | Open format, browser-native               |
+Fireshare's player reads the file itself (FFmpeg compiled to WebAssembly) and decodes it with the browser's hardware decoder where there is one, so it plays files a browser's own video player cannot open.
 
-**Supported encodings:** H.264 (AVC), H.265 (HEVC), AV1, VP9.
+| Container      | Extensions               | Notes                                                    |
+| -------------- | ------------------------ | -------------------------------------------------------- |
+| MP4            | `.mp4`, `.m4v`           | Most compatible, recommended                             |
+| QuickTime      | `.mov`                   | Common on macOS / iOS and from cameras                   |
+| WebM           | `.webm`                  |                                                          |
+| Matroska       | `.mkv`                   | OBS's crash-safe recording format                        |
+| AVI            | `.avi`                   | Older cameras and captures                               |
+| MPEG-TS        | `.ts`, `.m2ts`, `.mts`   | Stream and TV recordings, Blu-ray, AVCHD camcorders      |
 
-Files must be in a supported format because the original file is always served directly to the viewer. Transcoding (when enabled) only generates additional lower-quality versions for adaptive streaming; the original is never modified.
+**Video:** H.264 (AVC), H.265 (HEVC), AV1 and VP9, decoded in hardware where the device has a decoder. MPEG-4 Part 2 (Xvid, DivX), MPEG-2 and Motion JPEG play too, decoded in software. DivX 3, WMV and VC-1 video can't be decoded in the browser: such a video plays only from a transcode, so it needs [transcoding](#transcoding-optional) on, and a transcode is only made below the video's own height.
+
+**Audio:** AAC, MP3, Opus, FLAC, AC-3, E-AC-3, MP2 and PCM.
+
+**Audio tracks:** every audio track in a file is kept and can be switched in the player: a recording with game audio, voice chat and microphone on separate tracks (as OBS can record them), or a film with several languages. Transcodes and trims keep every track too, under its own name.
+
+**Subtitles:** text subtitle tracks embedded in the file, as most MKVs carry them, can be turned on in the player. SRT plays as written; ASS/SSA subtitles show as plain text, without their styling. They play from the original only: transcodes and trims are MP4 files, which leave them out, so a trimmed video plays without them.
+
+The original file is always served directly to the viewer and is never modified. Transcoding (when enabled) only generates additional lower-quality versions for adaptive streaming.
 
 ## Navigation
 
@@ -279,7 +290,7 @@ Fireshare automatically selects the best available encoder.
 
 #### HDR Videos
 
-HDR captures (10-bit BT.2020 with the PQ or HLG transfer, as NVIDIA and console recorders produce) play back flat and washed out in most browsers, and plain transcodes inherit the problem. Fireshare flags these videos and can make a tone-mapped SDR copy at the source resolution, which then plays as the **Source** quality and is what the lower qualities are made from. The original file is never modified, and the copy can be removed again from the video's editor.
+HDR captures (10-bit BT.2020 with the PQ or HLG transfer, as NVIDIA and console recorders produce) play as HDR in Chromium-based browsers on an HDR display, and are tone mapped to SDR in the player everywhere else, Firefox included. Plain transcodes, though, come out flat and washed out. Fireshare flags these videos and can make a tone-mapped SDR copy at the source resolution, which is what the lower qualities are then made from. The player's **HDR** button switches between the HDR original and the SDR copy, and remembers the choice on that device. The original file is never modified, and the copy can be removed again from the video's editor.
 
 Open an HDR video, choose **Edit**, and use the **Dynamic Range** row: pick an operator and apply it, or **Compare** the operators side by side on a few random frames of the video before choosing. Under Settings → Transcoding you can set the default operator and turn on automatic conversion of every HDR video (`transcoding.tonemap_default` and `transcoding.auto_tonemap` in `config.json`).
 

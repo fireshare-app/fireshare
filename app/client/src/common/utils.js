@@ -31,17 +31,37 @@ export const getPublicWatchUrl = () => {
     : `${window.location.protocol}//${window.location.hostname}${portWithColon}/w/`
 }
 
-// Extensions are stored as the file has them, and cameras and Steam's exporter write .MP4
-// or .MKV, so compare them in lower case. Paths keep the stored case: that is the name on
-// disk.
-const hasExtension = (extension, ext) => extension?.toLowerCase() === ext
+// Paths keep the extension's stored case: that is the name on disk. Cameras and Steam's
+// exporter write .MP4 or .MKV, so anything that compares extensions lower-cases them.
+export const getVideoPath = (id, extension) => `${id}${extension}`
 
-export const getVideoPath = (id, extension) => {
-  if (hasExtension(extension, '.mkv')) {
-    return `${id}-1.mp4`
-  }
-  return `${id}${extension}`
+// The video files Fireshare takes (the server's VIDEO_MIME_TYPES): every container the
+// player's FFmpeg reads, not only those a browser's own <video> opens.
+export const VIDEO_MIME_TYPES = {
+  '.mp4': 'video/mp4',
+  '.m4v': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.webm': 'video/webm',
+  '.mkv': 'video/x-matroska',
+  '.avi': 'video/x-msvideo',
+  '.ts': 'video/mp2t',
+  '.m2ts': 'video/mp2t',
+  '.mts': 'video/mp2t',
 }
+
+export const VIDEO_EXTENSIONS = Object.keys(VIDEO_MIME_TYPES)
+
+/** For a file input's accept: by extension, since browsers give .mkv and .ts files
+ *  differing types, or none. */
+export const VIDEO_ACCEPT = VIDEO_EXTENSIONS.join(',')
+
+/** Whether a picked or dropped file is a video Fireshare takes, by its extension. */
+export const isVideoFile = (file) => {
+  const dot = file?.name?.lastIndexOf('.') ?? -1
+  return dot >= 0 && file.name.slice(dot).toLowerCase() in VIDEO_MIME_TYPES
+}
+
+const videoMimeType = (extension) => VIDEO_MIME_TYPES[extension?.toLowerCase()] || 'video/mp4'
 
 export const useDebounce = (value, delay) => {
   const [debouncedValue, setDebouncedValue] = React.useState(value)
@@ -248,7 +268,7 @@ export const getVideoUrl = (videoId, quality, extension, version) => {
     const videoPath = getVideoPath(videoId, extension)
     return withVersion(`${URL}/_content/video/${videoPath}`, version)
   }
-  return withVersion(`${URL}/api/video?id=${hasExtension(extension, '.mkv') ? `${videoId}&subid=1` : videoId}`, version)
+  return withVersion(`${URL}/api/video?id=${videoId}`, version)
 }
 
 /**
@@ -323,54 +343,39 @@ export const getImageApiUrl = (imageId) => `${getUrl()}/api/image?id=${imageId}`
 const TRANSCODE_CODEC = 'avc1.640033'
 
 // Rough bits per pixel per frame, for a file that does not record its bitrate. The
-// browser decides on codec, size and frame rate; the bitrate only has to be plausible.
+// player only compares bitrates against each other and against the link, so they have
+// to be plausible and in the right order, not exact.
 const ESTIMATED_BITS_PER_PIXEL = 0.1
 
-const describeMedia = (contentType, width, height, framerate, bitrate) => {
-  if (!width || !height) return null
+const estimateBitrate = (width, height, fps) => Math.round(width * height * fps * ESTIMATED_BITS_PER_PIXEL)
+
+/**
+ * A rendition in the terms MoviPlayer's canPlaySmoothly asks about (codec, size, frame
+ * rate, bitrate), so the player can check it will play smoothly before starting on it.
+ */
+const describeMedia = (codec, width, height, framerate, bitrate) => {
+  if (!codec || !width || !height) return null
   const fps = framerate > 0 ? framerate : 30
-  return {
-    contentType,
-    width,
-    height,
-    framerate: fps,
-    bitrate: bitrate > 0 ? bitrate : Math.round(width * height * fps * ESTIMATED_BITS_PER_PIXEL),
-  }
+  return { codec, width, height, fps, bitrate: bitrate > 0 ? bitrate : estimateBitrate(width, height, fps) }
 }
 
 /**
- * What the source file is, in the terms navigator.mediaCapabilities asks for, so the
- * player can check it will play smoothly before starting on it.
+ * What the source file is, so the player can check it will play smoothly before
+ * starting on it.
  *
  * Null when that is unknown or must not matter: the editor always needs the uncut
- * original, and an .mkv's source is Fireshare's own H.264 conversion rather than the
- * file the stored codec describes.
+ * original. A crop is a stream copy, so it keeps the codec.
  */
-const getSourceMedia = (videoInfo, extension, { hasCrop, forceOriginal, hdrFormat }) => {
-  if (forceOriginal || hasExtension(extension, '.mkv') || !videoInfo?.codec) return null
-  // A crop is a stream copy into MP4, so it keeps the original's codec.
-  const container = hasExtension(extension, '.webm') && !hasCrop ? 'video/webm' : 'video/mp4'
-  const media = describeMedia(
-    `${container}; codecs="${videoInfo.codec}"`,
-    videoInfo.width,
-    videoInfo.height,
-    videoInfo.framerate,
-    videoInfo.bitrate,
-  )
-  if (media && hdrFormat) {
-    // So the browser answers for HDR playback specifically: a device that decodes the
-    // codec but cannot present PQ/HLG on this display reports it as unsupported.
-    media.colorGamut = 'rec2020'
-    media.transferFunction = hdrFormat === 'hlg' ? 'hlg' : 'pq'
-    if (hdrFormat !== 'hlg') media.hdrMetadataType = 'smpteSt2086'
-  }
-  return media
+const getSourceMedia = (videoInfo, { forceOriginal }) => {
+  if (forceOriginal || !videoInfo?.codec) return null
+  return describeMedia(videoInfo.codec, videoInfo.width, videoInfo.height, videoInfo.framerate, videoInfo.bitrate)
 }
 
-// Firefox answers the HDR media queries like any other browser but does not render HDR
-// video to match: nothing on macOS and Linux, and on Windows only from Firefox 153 with
-// mixed results, so a PQ original plays flat and grey. It gets the SDR copy unless the
-// viewer picks the original by hand (see getHdrPreference).
+// MoviPlayer shows HDR only where the browser can draw a canvas in an HDR colour space,
+// which Firefox cannot: there it tone maps the original to SDR in a shader. That plays
+// correctly, but no better than the SDR copy, which is lighter to decode. So Firefox
+// starts on the SDR copy unless the viewer picks the original by hand (see
+// getHdrPreference).
 const isFirefox = typeof navigator !== 'undefined' && /firefox/i.test(navigator.userAgent)
 
 /**
@@ -419,10 +424,27 @@ export const rememberSourceChoice = (source) => {
 const getTranscodeMedia = (videoInfo, height) => {
   if (!videoInfo?.width || !videoInfo?.height) return null
   const width = Math.round((videoInfo.width * height) / videoInfo.height / 2) * 2
-  return describeMedia(`video/mp4; codecs="${TRANSCODE_CODEC}"`, width, height, videoInfo.framerate)
+  return describeMedia(TRANSCODE_CODEC, width, height, videoInfo.framerate)
 }
 
 const TRANSCODE_HEIGHTS = { '1080p': 1080, '720p': 720, '480p': 480 }
+
+// MoviPlayer's own guess at an H.264 rendition's bitrate at these heights, which it
+// uses for a rendition that declares none.
+const TRANSCODE_BITRATE = { 1080: 5_000_000, 720: 2_800_000, 480: 1_400_000 }
+
+/**
+ * The bitrate a rendition is declared at, for the player's Auto quality, which picks
+ * the highest bitrate the measured link carries. Nothing records a transcode's real
+ * bitrate, so it is the player's own guess, but never more than the source scaled down
+ * to that size: a heavily compressed source must still rank above its transcodes, or
+ * Auto would pick a 1080p transcode over a 1440p source that costs less to stream.
+ */
+const transcodeBitrate = (height, sourceHeight, sourceBitrate) => {
+  const guess = TRANSCODE_BITRATE[height]
+  if (!sourceBitrate || !sourceHeight) return guess
+  return Math.min(guess, Math.round(sourceBitrate * (height / sourceHeight) ** 2))
+}
 
 /**
  * Move `selected` to the quality an admin set videos to start at (ui_config's
@@ -436,21 +458,24 @@ const applyDefaultQuality = (sources, sourceHeight, quality) => {
   if (!target || (sourceHeight && sourceHeight <= target)) return sources
   const index = sources.findIndex((s) => TRANSCODE_HEIGHTS[s.label] <= target)
   if (index < 0) return sources
-  return sources.map((s, i) => ({ ...s, selected: i === index }))
+  return sources.map((s, i) => ({ ...s, selected: i === index, pinned: i === index }))
 }
 
 /**
- * Generates video sources array for Video.js player with quality options
- * Defaults to original quality (or the admin's default quality), with 720p and 1080p as alternatives. Each source
- * carries a `media` description so the player can move the default to a transcode
- * when this device cannot play the original smoothly.
+ * The player's quality ladder for a video: the source first (for a tone-mapped video,
+ * its SDR copy and the HDR original, the one this display should get first), then the
+ * transcodes from 1080p down. `selected` is where playback starts when the viewer is
+ * not on Auto quality: the source, or the admin's starting quality (which also marks it
+ * `pinned`, so the player starts there rather than on Auto). Each source carries a
+ * `media` description so the player can move the start to a transcode when this device
+ * cannot play the original smoothly, and a `height` and `bitrate` for Auto quality.
  * @param {string} videoId - The video ID
  * @param {Object} videoInfo - Video info object containing has_720p, has_1080p flags
  * @param {string} extension - Video file extension (e.g., '.mp4', '.mkv')
  * @param {Object} [options]
  * @param {boolean} [options.forceOriginal] - Only the uncut original selected (the editor)
  * @param {string} [options.defaultQuality] - ui_config's default_quality
- * @returns {Array} Array of video sources for Video.js
+ * @returns {Array} The sources, best first
  */
 export const getVideoSources = (videoId, videoInfo, extension, { forceOriginal = false, defaultQuality } = {}) => {
   const sources = []
@@ -463,6 +488,13 @@ export const getVideoSources = (videoId, videoInfo, extension, { forceOriginal =
   const hasCrop = videoInfo?.has_crop
   const hasSdr = videoInfo?.has_sdr
   const version = getMediaVersion(videoInfo)
+  const sourceHeight = videoInfo?.height || 0
+  const sourceBitrate =
+    videoInfo?.bitrate > 0
+      ? videoInfo.bitrate
+      : videoInfo?.width && sourceHeight
+        ? estimateBitrate(videoInfo.width, sourceHeight, videoInfo.framerate > 0 ? videoInfo.framerate : 30)
+        : 0
 
   const derivedUrl = (name, quality) =>
     withVersion(
@@ -479,18 +511,22 @@ export const getVideoSources = (videoId, videoInfo, extension, { forceOriginal =
   const originalUrl = forceOriginal
     ? SERVED_BY === 'nginx'
       ? `${URL}/_content/video-raw/${videoId}${extension}`
-      : `${URL}/api/video/original?id=${hasExtension(extension, '.mkv') ? `${videoId}&subid=1` : videoId}`
+      : `${URL}/api/video/original?id=${videoId}`
     : hasCrop
       ? derivedUrl('cropped', 'cropped')
       : getVideoUrl(videoId, 'original', extension, version)
+  // A crop is always an MP4, whatever the original's container.
+  const originalType = !forceOriginal && hasCrop ? 'video/mp4' : videoMimeType(extension)
 
   if (hasSdr && !forceOriginal) {
     // A tone-mapped video has two sources: the SDR copy, and the HDR original (or its
-    // crop) for displays that can show it. The player starts on the first source the
-    // browser can decode smoothly, so the one this display should get is listed first.
+    // crop) for displays that can show it. The one this display should get is listed
+    // first and starts, unless this device cannot play it smoothly and can play the
+    // other (an HEVC original where there is no HEVC decoder; the SDR copy is H.264).
     // On an SDR display the original carries no media description, so it is never
-    // picked automatically and stays a manual choice in the quality menu. A variant the
-    // viewer picked by hand before, on this device, wins over the detection.
+    // picked automatically. A variant the viewer picked before, on this device, wins
+    // over the detection. The player puts one of the two in its quality menu and
+    // switches between them with its HDR button (see MoviVideoPlayer's buildLadder).
     const preference = getHdrPreference()
     const hdrDisplay = preference ? preference === 'hdr' : displaySupportsHdr()
     const sdrSource = {
@@ -498,61 +534,69 @@ export const getVideoSources = (videoId, videoInfo, extension, { forceOriginal =
       type: 'video/mp4',
       label: 'Source',
       variant: 'sdr',
+      height: sourceHeight,
+      bitrate: sourceBitrate,
       selected: !hdrDisplay,
       // The SDR copy is encoded like a transcode, at the source's size.
-      media: getTranscodeMedia(videoInfo, videoInfo.height),
+      media: getTranscodeMedia(videoInfo, sourceHeight),
     }
     const hdrSource = {
       src: originalUrl,
-      type: 'video/mp4',
+      type: originalType,
       label: 'Source (HDR)',
       variant: 'hdr',
+      hdr: true,
+      height: sourceHeight,
+      bitrate: sourceBitrate,
       selected: hdrDisplay,
-      media: hdrDisplay
-        ? getSourceMedia(videoInfo, extension, { hasCrop, forceOriginal, hdrFormat: videoInfo.hdr_format })
-        : null,
+      media: hdrDisplay ? getSourceMedia(videoInfo, { forceOriginal }) : null,
     }
     sources.push(...(hdrDisplay ? [hdrSource, sdrSource] : [sdrSource, hdrSource]))
   } else {
     sources.push({
       src: originalUrl,
-      type: 'video/mp4',
+      type: originalType,
       label: 'Source',
+      hdr: Boolean(videoInfo?.is_hdr),
+      height: sourceHeight,
+      bitrate: sourceBitrate,
       selected: true,
-      media: getSourceMedia(videoInfo, extension, { hasCrop, forceOriginal }),
+      media: getSourceMedia(videoInfo, { forceOriginal }),
     })
   }
 
-  if (has1080p) {
+  const transcodes = [
+    [has1080p, '1080p', 1080],
+    [has720p, '720p', 720],
+    [has480p, '480p', 480],
+  ]
+  for (const [has, label, height] of transcodes) {
+    if (!has) continue
     sources.push({
-      src: getVideoUrl(videoId, '1080p', extension, version),
+      src: getVideoUrl(videoId, label, extension, version),
       type: 'video/mp4',
-      label: '1080p',
-      media: getTranscodeMedia(videoInfo, 1080),
-    })
-  }
-
-  if (has720p) {
-    sources.push({
-      src: getVideoUrl(videoId, '720p', extension, version),
-      type: 'video/mp4',
-      label: '720p',
-      media: getTranscodeMedia(videoInfo, 720),
-    })
-  }
-
-  if (has480p) {
-    sources.push({
-      src: getVideoUrl(videoId, '480p', extension, version),
-      type: 'video/mp4',
-      label: '480p',
-      media: getTranscodeMedia(videoInfo, 480),
+      label,
+      height,
+      bitrate: transcodeBitrate(height, sourceHeight, sourceBitrate),
+      media: getTranscodeMedia(videoInfo, height),
     })
   }
 
   // The editor always shows the original.
   if (forceOriginal) return sources
-  return applyDefaultQuality(sources, videoInfo?.height, defaultQuality)
+
+  // An original in a codec the player cannot decode at all (DivX 3, WMV) would only
+  // buffer. When there is a transcode or an SDR copy to play, it is left out.
+  if (videoInfo?.source_decodable === false) {
+    const decodable = sources.filter((s) => s.src !== originalUrl)
+    if (decodable.length) {
+      const start = decodable.some((s) => s.selected)
+        ? decodable
+        : decodable.map((s, i) => ({ ...s, selected: i === 0 }))
+      return applyDefaultQuality(start, sourceHeight, defaultQuality)
+    }
+  }
+  return applyDefaultQuality(sources, sourceHeight, defaultQuality)
 }
 
 export const formatSize = (bytes) => {

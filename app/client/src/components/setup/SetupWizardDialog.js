@@ -6,7 +6,7 @@ import useMediaQuery from '@mui/material/useMediaQuery'
 import logo from '../../assets/logo.png'
 import { AuthService, ConfigService, ImageService, UserService, VideoService } from '../../services'
 import Api from '../../services/Api'
-import { getSetting, setSetting } from '../../common/utils'
+import { VIDEO_ACCEPT, getSetting, setSetting } from '../../common/utils'
 import { loadUiConfig } from '../../common/uiConfig'
 import { ADMIN_CONFIG_SAVED, saveSetupState, wizardSteps } from '../../common/setupWizard'
 import PipeWizard, { PIPE_WIZARD_HEADROOM } from './PipeWizard'
@@ -1134,7 +1134,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
               ref={fileInputRef}
               type="file"
               multiple
-              accept="video/*,image/*"
+              accept={`${VIDEO_ACCEPT},image/*`}
               hidden
               onChange={(e) => {
                 const files = Array.from(e.target.files || [])

@@ -33,7 +33,7 @@ Videos are discovered by a background scan that runs every `MINUTES_BETWEEN_VIDE
    - /path/to/your/clips:/videos
    ```
 
-3. **Check supported file extensions.** Only `.mp4`, `.mov`, and `.webm` files are scanned. Files with other extensions are ignored.
+3. **Check supported file extensions.** Only `.mp4`, `.m4v`, `.mov`, `.webm`, `.mkv`, `.avi`, `.ts`, `.m2ts` and `.mts` files are scanned. Files with other extensions are ignored. See [Supported Video Formats](../README.md#supported-video-formats).
 
 4. **Chunk files are skipped.** Files with extensions like `.part0001` (in-progress uploads) are intentionally ignored until complete. The parts of an upload that stopped partway, a closed tab or a lost connection, are deleted once none of them has been written to for 24 hours: at startup and every hour.
 
@@ -53,10 +53,10 @@ Videos are discovered by a background scan that runs every `MINUTES_BETWEEN_VIDE
 If video playback is slow, buffering, or failing:
 
 - **Reduce source file size or bitrate.** High-bitrate files require adequate upload bandwidth on the host.
-- **Use browser-compatible formats.** MP4 with H.264 video is the most universally supported format for browser playback. Some codecs (AV1, HEVC) may not play in all browsers.
-- **Enable transcoding with H.264.** Setting `ENABLE_TRANSCODING=true` can produce more compatible versions, but only if the encoder preference is set to H.264 in Settings → Transcoding. AV1 transcodes may still not play in all browsers.
-- **Test in another browser.** Some codecs are only supported in certain browsers. Chrome supports more formats than Safari/Firefox in some cases.
-- **Check `.webm` files.** WebM files must use VP8, VP9, or AV1 video codecs to play natively in browsers.
+- **Check the video codec.** The player decodes H.264, HEVC, AV1 and VP9 with the device's hardware decoder where it has one, and MPEG-4 Part 2 (Xvid, DivX), MPEG-2 and Motion JPEG in software, which takes more of the viewer's CPU. A high-resolution HEVC or AV1 file on a device with no decoder for it is decoded in software too, and may not keep up. With transcodes available, the player starts on one this device can play smoothly instead.
+- **DivX 3, WMV and VC-1 video doesn't play from the original.** The player can't decode it. Turn on transcoding (`ENABLE_TRANSCODING=true`) and the video plays from its transcodes; a transcode is only made below the video's own height, so a 480p or smaller video in one of these codecs has to be re-encoded before it is added.
+- **Enable transcoding with H.264.** Setting `ENABLE_TRANSCODING=true` makes lower-quality versions the player switches to on a slow connection or a device that can't decode the original smoothly. H.264 transcodes play on the most devices; set the encoder preference in Settings → Transcoding.
+- **Test in another browser.** Hardware decoders differ between browsers and devices: HEVC, for example, has a hardware decoder in Safari and in Chrome or Edge on most recent hardware, but not everywhere.
 
 ---
 

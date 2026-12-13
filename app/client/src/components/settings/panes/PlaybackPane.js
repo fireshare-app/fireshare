@@ -55,7 +55,7 @@ export default function PlaybackPane({ draft, patch, transcodingEnabled, qualiti
         <SettingsCard>
           <SettingRow
             title="Starting quality"
-            description="Videos start at this quality, or the next one down when a video doesn't have it. A video that hasn't been transcoded, or whose source is no larger, plays its source."
+            description="Auto starts each viewer on the best quality their connection and device can play, up to the source, and steps down and back up as their connection changes. A fixed quality starts there, or on the next one down when a video doesn't have it; a video that hasn't been transcoded, or whose source is no larger, plays its source. Viewers who pick a quality or Auto in the player keep their choice."
             htmlFor="default-quality"
             top
             stack
@@ -66,7 +66,7 @@ export default function PlaybackPane({ draft, patch, transcodingEnabled, qualiti
               onChange={(e) => setUi('default_quality')(e.target.value)}
               sx={{ width: { xs: '100%', sm: 180 } }}
             >
-              <option value="source">Source</option>
+              <option value="source">Auto</option>
               {startingQualities.map((q) => (
                 <option key={q} value={q}>
                   {q}

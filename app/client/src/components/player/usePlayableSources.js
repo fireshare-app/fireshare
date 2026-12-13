@@ -1,14 +1,19 @@
 import { useEffect, useState } from 'react'
+import { MoviElement } from 'movi-player/element/slim'
 
-// How long to wait for the browser's answer before starting on the source anyway.
-// decodingInfo() normally answers in a few milliseconds; the player is held back
-// until it does, so a browser that never answers must not leave it blank.
-const DECODING_INFO_TIMEOUT_MS = 1500
+// How long to wait for the answer before starting on the source anyway. The check
+// normally answers in a few milliseconds; the player is held back until it does, so a
+// browser that never answers must not leave it blank.
+const ASSESS_TIMEOUT_MS = 1500
 
-const decodingInfo = (media) =>
+// MoviPlayer's own judgement, the same one it acts on when it picks a rendition, so the
+// answer and the player cannot disagree. It asks WebCodecs, which is what MoviPlayer
+// decodes with, not the <video> element: Firefox plays HEVC through WebCodecs where its
+// <video> refuses it.
+const assess = (media) =>
   Promise.race([
-    navigator.mediaCapabilities.decodingInfo({ type: 'file', video: media }),
-    new Promise((_, reject) => setTimeout(() => reject(new Error('decodingInfo timed out')), DECODING_INFO_TIMEOUT_MS)),
+    MoviElement.canPlaySmoothly(media),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('canPlaySmoothly timed out')), ASSESS_TIMEOUT_MS)),
   ])
 
 /**
@@ -19,51 +24,45 @@ const decodingInfo = (media) =>
  * above.
  *
  * The source can be something a transcode never is, such as 3440x1440 AV1 at 60 fps.
- * A browser without an AV1 decoder in hardware falls back to software, which cannot
- * keep up: the audio plays on while the picture freezes, then skips ahead out of sync.
- * Nothing buffers, so the stall-based downgrade never sees it.
- *
- * getVideoSources lists the source first and the transcodes from 1080p down, so the
- * first match is the best one. On a device with no hardware decoding at all nothing
- * is power efficient, and the source is kept, exactly as before.
+ * A browser without an AV1 decoder in hardware falls back to software, which may not
+ * keep up. getVideoSources lists the source first and the transcodes from 1080p down,
+ * so the first match is the best one. On a device with no hardware decoding at all
+ * nothing is power efficient, and the source is kept.
  *
  * With `preferHardware` off (an admin turned off ui_config's hardware_decode_fallback)
- * the selected source is kept whenever the browser can play it at all, software
- * decoding included, and only one it cannot play (HEVC in most Firefox builds, an HDR
- * original on a display that cannot show it) moves down to the best one it can.
- * Software AV1 is fine on many machines: Firefox on Windows decodes AV1 in software
- * unless Microsoft's AV1 Video Extension is installed, even on a GPU that Chrome
- * uses for it.
+ * the selected source is kept whenever the device can play it at all, software
+ * decoding included, and only one it cannot play moves down to the best one it can.
+ *
+ * This only decides where a fixed quality starts. On Auto quality MoviPlayer makes the
+ * same check itself, against the measured link as well.
  */
 const pickStartingIndex = async (sources, preferHardware) => {
   const selected = Math.max(0, sources.findIndex((s) => s.selected))
   const results = await Promise.allSettled(
-    sources.map((s, i) => (i >= selected && s.media ? decodingInfo(s.media) : Promise.reject())),
+    sources.map((s, i) => (i >= selected && s.media ? assess(s.media) : Promise.reject())),
   )
   const info = results.map((r) => (r.status === 'fulfilled' ? r.value : null))
 
   if (!preferHardware) {
     // A source with no description, or no answer in time, is assumed playable.
-    if (info[selected]?.supported !== false) return selected
-    const playable = info.findIndex((r) => r?.supported)
+    if (info[selected]?.playable !== false) return selected
+    const playable = info.findIndex((r) => r?.playable)
     return playable >= 0 ? playable : selected
   }
 
-  const hardware = info.findIndex((r) => r?.supported && r.smooth && r.powerEfficient)
+  const hardware = info.findIndex((r) => r?.playable && r.smooth && r.powerEfficient)
   if (hardware >= 0) return hardware
-  const smooth = info.findIndex((r) => r?.supported && r.smooth)
+  const smooth = info.findIndex((r) => r?.playable && r.smooth)
   if (smooth >= 0) return smooth
   return selected
 }
 
 /**
  * The player's sources with `selected` moved to the one this device will actually
- * play well, or null while the browser is being asked.
+ * play well, or null while that is being worked out.
  *
  * Returns the sources unchanged, without waiting, whenever there is nothing to
- * decide: one source, no codec known for the selected one, or no Media
- * Capabilities API (which browsers only expose to secure contexts, so a plain-http
- * instance behaves as it always has).
+ * decide: one source, or no codec known for the selected one.
  *
  * `preferHardware` is ui_config's hardware_decode_fallback; see pickStartingIndex.
  */
@@ -71,7 +70,7 @@ const usePlayableSources = (sources, { preferHardware = true } = {}) => {
   const key = sources?.map((s) => s.src).join('\n') || ''
   const decisionKey = `${preferHardware}\n${key}`
   const selectedMedia = sources?.find((s) => s.selected)?.media
-  const needsCheck = Boolean(sources?.length > 1 && selectedMedia && navigator.mediaCapabilities?.decodingInfo)
+  const needsCheck = Boolean(sources?.length > 1 && selectedMedia)
   const [decision, setDecision] = useState({ key: null, index: null })
 
   useEffect(() => {

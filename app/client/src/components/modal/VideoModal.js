@@ -40,7 +40,7 @@ import {
 import { loadUiConfig } from '../../common/uiConfig'
 import { VideoService, GameService, TagService } from '../../services'
 import SnackbarAlert from '../alert/SnackbarAlert'
-import VideoJSPlayer from '../player/VideoJSPlayer'
+import VideoPlayer from '../player/VideoPlayer'
 import SuggestionCard from '../cards/SuggestionCard'
 import WaveformCropper from './WaveformCropper'
 import TonemapControls from './TonemapControls'
@@ -510,26 +510,21 @@ const VideoModal = ({
     setThumbnailLoaded(false)
   }
 
-  const handleCaptureThumbnail = () => {
-    const videoEl = playerRef.current?.el()
-    if (!videoEl || videoEl.readyState < 2) {
+  const handleCaptureThumbnail = async () => {
+    const player = playerRef.current
+    if (!player || (player.el()?.readyState ?? 0) < 2) {
       setAlert({ type: 'warning', message: 'Play the video first before capturing a frame', open: true })
       return
     }
-    const canvas = document.createElement('canvas')
-    canvas.width = videoEl.videoWidth
-    canvas.height = videoEl.videoHeight
-    canvas.getContext('2d').drawImage(videoEl, 0, 0)
-    canvas.toBlob((blob) => {
-      if (!blob) {
-        setAlert({ type: 'error', message: 'Failed to capture frame', open: true })
-        return
-      }
-      if (pendingThumbnailPreview) window.URL.revokeObjectURL(pendingThumbnailPreview)
-      setPendingThumbnailFile(new File([blob], 'capture.webp', { type: 'image/webp' }))
-      setPendingThumbnailPreview(window.URL.createObjectURL(blob))
-      setThumbnailLoaded(false)
-    }, 'image/webp')
+    const blob = await player.captureFrame()
+    if (!blob) {
+      setAlert({ type: 'error', message: 'Failed to capture frame', open: true })
+      return
+    }
+    if (pendingThumbnailPreview) window.URL.revokeObjectURL(pendingThumbnailPreview)
+    setPendingThumbnailFile(new File([blob], 'capture.webp', { type: 'image/webp' }))
+    setPendingThumbnailPreview(window.URL.createObjectURL(blob))
+    setThumbnailLoaded(false)
   }
 
   const handleClearThumbnail = async () => {
@@ -565,8 +560,8 @@ const VideoModal = ({
         onClose={onClose}
         aspectRatio={ar}
         stageSx={{
-          // Override VideoJS default 8px border-radius responsively
-          '& > div': {
+          // Round the player's corners to the modal's, responsively
+          '& > div, & > movi-player': {
             borderRadius: {
               xs: '0 !important',
               md: editMode ? '8px 0 0 0 !important' : '8px 0 0 8px !important',
@@ -576,7 +571,7 @@ const VideoModal = ({
         stage={
           <>
             {sources && (
-              <VideoJSPlayer
+              <VideoPlayer
                 key={`${vid.video_id}-${playerVersion}`}
                 sources={sources}
                 hardwareFallback={uiConfig?.hardware_decode_fallback !== false}

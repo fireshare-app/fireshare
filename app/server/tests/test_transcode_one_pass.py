@@ -16,9 +16,10 @@ from unittest import mock
 from fireshare import util
 
 
-def stream(index, kind, width=None, height=None, channels=None, default=False, attached_pic=False):
-    return {'index': index, 'codec_type': kind, 'width': width, 'height': height, 'channels': channels,
-            'disposition': {'default': int(default), 'attached_pic': int(attached_pic)}}
+def stream(index, kind, width=None, height=None, channels=None, default=False, attached_pic=False, codec=None):
+    codec = codec or {'video': 'h264', 'audio': 'aac', 'subtitle': 'subrip'}.get(kind)
+    return {'index': index, 'codec_type': kind, 'codec_name': codec, 'width': width, 'height': height,
+            'channels': channels, 'disposition': {'default': int(default), 'attached_pic': int(attached_pic)}}
 
 
 class DefaultStreamTest(unittest.TestCase):
@@ -28,29 +29,53 @@ class DefaultStreamTest(unittest.TestCase):
 
     def test_a_plain_recording(self):
         self.assertEqual(self.pick([stream(0, 'video', 1920, 1080, default=True),
-                                    stream(1, 'audio', channels=2, default=True)]), (0, 1))
+                                    stream(1, 'audio', channels=2, default=True)]), (0, [1]))
 
-    def test_the_largest_video_and_the_audio_with_most_channels(self):
+    def test_the_largest_video(self):
         self.assertEqual(self.pick([stream(0, 'video', 1280, 720), stream(1, 'video', 2560, 1440),
-                                    stream(2, 'audio', channels=2), stream(3, 'audio', channels=6)]), (1, 3))
+                                    stream(2, 'audio', channels=2)]), (1, [2]))
 
-    def test_default_streams_come_first(self):
-        self.assertEqual(self.pick([stream(0, 'video', 2560, 1440), stream(1, 'video', 1920, 1080, default=True),
-                                    stream(2, 'audio', channels=6), stream(3, 'audio', channels=2, default=True)]),
-                         (1, 3))
+    def test_a_default_video_comes_first(self):
+        self.assertEqual(self.pick([stream(0, 'video', 2560, 1440), stream(1, 'video', 1920, 1080, default=True)]),
+                         (1, []))
 
     def test_cover_art_is_passed_over(self):
         self.assertEqual(self.pick([stream(0, 'video', 3000, 3000, attached_pic=True, default=True),
-                                    stream(1, 'video', 1920, 1080)]), (1, None))
+                                    stream(1, 'video', 1920, 1080)]), (1, []))
 
-    def test_ties_go_to_the_first(self):
-        # OBS records extra audio tracks of the same layout; ffmpeg takes the first.
+    def test_every_audio_track_is_kept_in_order(self):
+        # OBS records game, voice and mic on their own tracks; a film has its languages.
         self.assertEqual(self.pick([stream(0, 'video', 1920, 1080), stream(1, 'audio', channels=2),
-                                    stream(2, 'audio', channels=2)]), (0, 1))
+                                    stream(2, 'audio', channels=6, codec='ac3'),
+                                    stream(3, 'audio', channels=2, default=True, codec='opus')]), (0, [1, 2, 3]))
+
+    def test_subtitles_and_unreadable_audio_are_left_out(self):
+        self.assertEqual(self.pick([stream(0, 'video', 1920, 1080), stream(1, 'audio', channels=2),
+                                    stream(2, 'subtitle'), stream(3, 'audio', channels=0),
+                                    {**stream(4, 'audio', channels=2), 'codec_name': None}]), (0, [1]))
 
     def test_no_video_or_no_probe(self):
         self.assertIsNone(self.pick([stream(0, 'audio', channels=2)]))
         self.assertIsNone(self.pick(None))
+
+    def test_map_args(self):
+        streams = [stream(0, 'video', 1920, 1080), stream(1, 'audio', channels=2), stream(2, 'audio', channels=2)]
+        with mock.patch.object(util, 'get_media_info', return_value=streams):
+            self.assertEqual(util._stream_map_args('clip.mkv'), ['-map', '0:0', '-map', '0:1', '-map', '0:2'])
+        with mock.patch.object(util, 'get_media_info', return_value=None):
+            self.assertEqual(util._stream_map_args('clip.mkv'), [])
+
+    def test_audio_track_names_reach_the_handler_name(self):
+        # Matroska titles, and an MP4's own track names, are what the player can't see
+        # in an MP4 unless they are its handler name.
+        streams = [stream(0, 'video', 1920, 1080),
+                   {**stream(1, 'audio', channels=2), 'tags': {'title': 'Game'}},
+                   {**stream(2, 'audio', channels=2), 'tags': {'language': 'eng'}},
+                   {**stream(3, 'audio', channels=2), 'tags': {'NAME': 'Mic'}}]
+        with mock.patch.object(util, 'get_media_info', return_value=streams):
+            self.assertEqual(util._stream_map_args('clip.mkv'), [
+                '-map', '0:0', '-map', '0:1', '-map', '0:2', '-map', '0:3',
+                '-metadata:s:a:0', 'handler_name=Game', '-metadata:s:a:2', 'handler_name=Mic'])
 
 
 class OnePassTest(unittest.TestCase):
@@ -94,7 +119,7 @@ class OnePassTest(unittest.TestCase):
         cmd, timeout = self.commands[0]
         self.assertEqual(cmd.count('-i'), 1)
         self.assertEqual(timeout, 1800)  # one height's allowance for each
-        # Each output maps the default video and audio, scales to its own height, and
+        # Each output maps the video and every audio track, scales to its own height, and
         # gets its own bitrate ceiling.
         outputs = []
         start = cmd.index(str(self.source)) + 1
@@ -213,3 +238,23 @@ class BackgroundPriorityTest(unittest.TestCase):
                     mock.patch.object(cli_module, '_app_context', side_effect=RuntimeError('stop here')):
                 CliRunner().invoke(cli_module.cli, [command])
             self.assertEqual(mock.call(10) in nice.call_args_list, lowered, command)
+
+
+class CropCodecTest(unittest.TestCase):
+    def args(self, streams):
+        with mock.patch.object(util, 'get_media_info', return_value=streams):
+            return util._crop_codec_args('clip.mkv')
+
+    def test_every_audio_track_copied_or_made_aac(self):
+        streams = [stream(0, 'video', 1920, 1080, codec='hevc'), stream(1, 'audio', channels=2),
+                   stream(2, 'audio', channels=6, codec='dts'), stream(3, 'subtitle'),
+                   stream(4, 'audio', channels=2, codec='opus')]
+        self.assertEqual(self.args(streams), [
+            '-map', '0:0', '-c:v', 'copy', '-tag:v', 'hvc1',
+            '-map', '0:1', '-c:a:0', 'copy',
+            '-map', '0:2', '-c:a:1', 'aac', '-b:a:1', '192k',
+            '-map', '0:4', '-c:a:2', 'copy',
+        ])
+
+    def test_unreadable_file_leaves_ffmpegs_choice(self):
+        self.assertEqual(self.args(None), [])

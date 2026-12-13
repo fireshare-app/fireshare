@@ -33,8 +33,9 @@ Content-Type: multipart/form-data
 ```
 
 One file per request. Whether it is filed as a video or an image is decided by its
-extension — `mp4`, `m4v`, `mov`, `webm` for video; `jpg`, `jpeg`, `png`, `webp`,
-`gif` for images. Anything else is rejected with a 400.
+extension — `mp4`, `m4v`, `mov`, `webm`, `mkv`, `avi`, `ts`, `m2ts`, `mts` for
+video; `jpg`, `jpeg`, `png`, `webp`, `gif` for images. Anything else is rejected
+with a 400.
 
 | Field | Required | Description |
 | --- | --- | --- |
@@ -338,7 +339,7 @@ curl https://fireshare.example.com/api/upload/token \
   "username": "shane",
   "default_folder": "uploads",
   "images_enabled": true,
-  "supported_video_types": ["m4v", "mov", "mp4", "webm"],
+  "supported_video_types": ["avi", "m2ts", "m4v", "mkv", "mov", "mp4", "mts", "ts", "webm"],
   "supported_image_types": ["gif", "jpeg", "jpg", "png", "webp"]
 }
 ```

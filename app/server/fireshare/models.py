@@ -297,6 +297,9 @@ class VideoInfo(db.Model):
             # What the player needs to ask the browser whether the source will
             # play smoothly, before choosing it over a transcode.
             "codec": media_codecs.codec_string(stream),
+            # False for a codec it cannot decode at all (DivX 3, WMV): the player then
+            # leaves the source out when there is a transcode to play instead.
+            "source_decodable": media_codecs.player_decodes(stream),
             "bitrate": media_codecs.stream_bitrate(stream),
             "has_480p": self.has_480p,
             "has_720p": self.has_720p,

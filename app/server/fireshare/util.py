@@ -491,11 +491,42 @@ def calculate_transcode_timeout(video_path, base_timeout=7200):
         logger.debug(f"Could not determine video duration, using base timeout: {base_timeout}s")
         return base_timeout
 
+# Audio an MP4 holds as it is. A crop copies these and re-encodes the rest (PCM from a
+# camera, DTS, TrueHD, Vorbis, FLAC) to AAC.
+_MP4_AUDIO_CODECS = {'aac', 'mp3', 'ac3', 'eac3', 'opus', 'alac'}
+
+
+def _crop_codec_args(source_path):
+    """The -map and codec options for a crop of source_path: the video stream and every
+    audio track (see _default_stream_indexes), each copied when an MP4 can hold it.
+    Empty when ffprobe can't read the file, which leaves ffmpeg's own choice."""
+    streams = get_media_info(source_path)
+    selected = _select_streams(streams)
+    if selected is None:
+        return []
+    video_index, audio_indexes = selected
+    codecs = {s.get('index'): s for s in streams}
+    args = ['-map', f'0:{video_index}', '-c:v', 'copy']
+    # Safari and the native player know HEVC in MP4 only by this tag; Matroska's
+    # HEVC is muxed as hev1 otherwise.
+    if (codecs.get(video_index) or {}).get('codec_name') == 'hevc':
+        args += ['-tag:v', 'hvc1']
+    for out_index, index in enumerate(audio_indexes):
+        args += ['-map', f'0:{index}']
+        if (codecs.get(index) or {}).get('codec_name') in _MP4_AUDIO_CODECS:
+            args += [f'-c:a:{out_index}', 'copy']
+        else:
+            args += [f'-c:a:{out_index}', 'aac', f'-b:a:{out_index}', '192k']
+    return args + _audio_name_args(streams, audio_indexes)
+
+
 def create_video_crop(source_path, out_path, start_time=None, end_time=None):
     """
-    Stream-copy a segment of source_path into out_path using FFmpeg.
+    Cut a segment of source_path into out_path, an MP4, using FFmpeg.
     start_time / end_time are in seconds (float). None means file start/end.
-    Uses -c copy (no re-encode) so this is fast even for large files.
+    The video and every audio track are stream-copied where an MP4 can hold them, so
+    this is fast even for large files. A video an MP4 can't hold (an old AVI's) is
+    re-encoded to H.264 instead. Subtitles are left out; the original keeps them.
     Returns True on success, False on failure.
     """
     out_path = Path(out_path)
@@ -503,21 +534,30 @@ def create_video_crop(source_path, out_path, start_time=None, end_time=None):
     # place of the original as soon as it exists, and +faststart rewrites the whole file
     # in a second pass, so a crop still being written must never appear under its name.
     tmp_path = out_path.parent / (out_path.stem + '.tmp.mp4')
-    cmd = ['ffmpeg', '-y']
+    seek = []
     if start_time:
-        cmd += ['-ss', str(start_time)]
+        seek += ['-ss', str(start_time)]
     if end_time:
-        cmd += ['-to', str(end_time)]
-    cmd += ['-i', str(source_path), '-c', 'copy', '-movflags', '+faststart', str(tmp_path)]
-    logger.debug(f"$ {' '.join(cmd)}")
-    result = sp.call(background_priority(cmd))
-    if result == 0:
-        os.replace(tmp_path, out_path)
-        logger.info(f'Created crop {str(out_path)} (start={start_time}, end={end_time})')
-    else:
+        seek += ['-to', str(end_time)]
+    copy_args = _crop_codec_args(source_path)
+    attempts = [('copy', copy_args or ['-c', 'copy'])]
+    if copy_args:
+        reencode = [a for a in copy_args if a not in ('-tag:v', 'hvc1')]
+        reencode[reencode.index('-c:v') + 1] = 'libx264'
+        attempts.append(('re-encode', reencode + ['-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p']))
+    for how, codec_args in attempts:
+        cmd = ['ffmpeg', '-y', *seek, '-i', str(source_path), *codec_args,
+               '-avoid_negative_ts', 'make_zero', '-movflags', '+faststart', str(tmp_path)]
+        logger.debug(f"$ {' '.join(cmd)}")
+        result = sp.call(background_priority(cmd))
+        if result == 0:
+            os.replace(tmp_path, out_path)
+            logger.info(f'Created crop {str(out_path)} (start={start_time}, end={end_time}, {how})')
+            return True
         tmp_path.unlink(missing_ok=True)
-        logger.error(f'Failed to create crop {str(out_path)} (exit code {result})')
-    return result == 0
+        logger.warning(f'Could not {how} the crop {str(out_path)} (exit code {result})')
+    logger.error(f'Failed to create crop {str(out_path)}')
+    return False
 
 
 def has_audio_stream(path):
@@ -1494,12 +1534,13 @@ TRANSCODE_BITRATE_CAPS = {
 }
 
 def _build_transcode_command(video_path, out_path, height, encoder, input_decoder=None, framerate=None,
-                             video_filter=None, input_args=None, output_args=None):
+                             video_filter=None, input_args=None, output_args=None, stream_maps=None):
     """Build an ffmpeg command for transcoding with the given encoder.
 
     height is the target height to scale to, or None to keep the source size, in
     which case video_filter (e.g. a tone map chain) does any conversion. input_args
     go before -i (hardware device setup); output_args before the output path.
+    stream_maps are the -map options from _stream_map_args.
     """
     cmd = ['ffmpeg', '-v', 'warning', '-stats', '-y']
     if input_args:
@@ -1508,6 +1549,8 @@ def _build_transcode_command(video_path, out_path, height, encoder, input_decode
         cmd.extend(['-c:v', input_decoder])
     cmd.append('-i')
     cmd.append(str(video_path))
+    if stream_maps:
+        cmd.extend(stream_maps)
     cmd.extend(_transcode_output_args(height, encoder, framerate, video_filter, output_args))
     cmd.append(str(out_path))
     return cmd
@@ -1584,6 +1627,7 @@ def transcode_video_quality(video_path, out_path, height, use_gpu=False, timeout
     total_duration = get_video_duration(video_path) or 0
     # Picks which set of bitrate ceilings applies
     framerate = get_video_framerate(video_path)
+    stream_maps = _stream_map_args(video_path)
 
     # Calculate smart timeout based on video duration if not provided
     if timeout_seconds is None:
@@ -1616,7 +1660,8 @@ def transcode_video_quality(video_path, out_path, height, use_gpu=False, timeout
         # Build ffmpeg command using the cached encoder
         logger.info(f"Transcoding video to {target} using {encoder['name']}")
         cmd = _build_transcode_command(video_path, tmp_path, height, encoder, input_decoder=preferred_decoder, framerate=framerate,
-                                       video_filter=video_filter, input_args=input_args, output_args=output_args)
+                                       video_filter=video_filter, input_args=input_args, output_args=output_args,
+                                       stream_maps=stream_maps)
 
         logger.debug(f"$: {' '.join(cmd)}")
 
@@ -1763,7 +1808,8 @@ def transcode_video_quality(video_path, out_path, height, use_gpu=False, timeout
 
         # Build ffmpeg command targeting the temp path
         cmd = _build_transcode_command(video_path, tmp_path, height, encoder, input_decoder=preferred_decoder, framerate=framerate,
-                                       video_filter=video_filter, input_args=input_args, output_args=output_args)
+                                       video_filter=video_filter, input_args=input_args, output_args=output_args,
+                                       stream_maps=stream_maps)
 
         logger.debug(f"$: {' '.join(cmd)}")
 
@@ -1820,35 +1866,74 @@ def transcode_video_quality(video_path, out_path, height, use_gpu=False, timeout
 
 
 def _default_stream_indexes(path):
-    """The video and audio streams ffmpeg would pick for an output on its own, as
-    (video index, audio index or None), or None when ffprobe can't read the file.
+    """The streams a transcode keeps, as (video index, [audio indexes]), or None when
+    ffprobe can't read the file. See _select_streams."""
+    return _select_streams(get_media_info(path))
 
-    An output given any -map picks nothing by itself, so the one-pass transcode names
-    these. The choice is ffmpeg's: the video stream with the most pixels, a default one
-    ahead of the rest and cover art last; the audio stream with the most channels, a
-    default one ahead; the first of any tie.
+
+def _select_streams(streams):
+    """The streams a transcode keeps out of ffprobe's list, as (video index, [audio
+    indexes]), or None when there is no video.
+
+    The video stream is the one ffmpeg would pick by itself: the most pixels, a default
+    one ahead of the rest, cover art last, the first of any tie. Every audio track is
+    kept, in the file's order, so a recording with game, voice and mic on separate
+    tracks keeps all three, and so does a film with several languages; the player
+    switches between them. A track ffprobe can't name a codec or channel count for is
+    left out, since it could only fail the encode. Subtitles are not kept: an MP4 can't
+    hold most of them, and the original still has them.
     """
-    streams = get_media_info(path)
     if not streams:
         return None
-    best = {'video': (0, None), 'audio': (0, None)}
+    best_video = (0, None)
+    audio = []
     for stream in streams:
         kind = stream.get('codec_type')
-        if kind not in best:
-            continue
         disposition = stream.get('disposition') or {}
-        default = 5_000_000 if disposition.get('default') else 0
         if kind == 'video':
-            score = (stream.get('width') or 0) * (stream.get('height') or 0) + default
+            score = (stream.get('width') or 0) * (stream.get('height') or 0)
+            score += 5_000_000 if disposition.get('default') else 0
             if disposition.get('attached_pic'):
                 score = 1
-        else:
-            score = (stream.get('channels') or 0) + default
-        if score > best[kind][0]:
-            best[kind] = (score, stream.get('index'))
-    if best['video'][1] is None:
+            if score > best_video[0]:
+                best_video = (score, stream.get('index'))
+        elif kind == 'audio' and stream.get('codec_name') and (stream.get('channels') or 0) > 0:
+            audio.append(stream.get('index'))
+    if best_video[1] is None:
         return None
-    return best['video'][1], best['audio'][1]
+    return best_video[1], audio
+
+
+def _audio_name_args(streams, audio_indexes):
+    """Options naming each kept audio track in an MP4 the way the player reads it.
+
+    The player labels an MP4's tracks by their handler name, which ffmpeg fills with
+    "SoundHandler"; a Matroska track's title (or an MP4's own track name) would
+    otherwise reach the copy only where the player doesn't look.
+    """
+    by_index = {s.get('index'): s for s in streams or []}
+    args = []
+    for out_index, index in enumerate(audio_indexes):
+        tags = {k.lower(): v for k, v in ((by_index.get(index) or {}).get('tags') or {}).items()}
+        name = (tags.get('title') or tags.get('name') or '').strip()
+        if name:
+            args += [f'-metadata:s:a:{out_index}', f'handler_name={name}']
+    return args
+
+
+def _stream_map_args(path):
+    """-map options for a transcode of `path` (see _select_streams), with each audio
+    track's name, or none, leaving ffmpeg's own choice of one video and one audio
+    stream, when ffprobe can't read it."""
+    streams = get_media_info(path)
+    selected = _select_streams(streams)
+    if selected is None:
+        return []
+    video_index, audio_indexes = selected
+    args = ['-map', f'0:{video_index}']
+    for index in audio_indexes:
+        args.extend(['-map', f'0:{index}'])
+    return args + _audio_name_args(streams, audio_indexes)
 
 
 # Encoders a one-pass run has failed with in this process. Each failure is followed by
@@ -1923,10 +2008,9 @@ def _transcode_in_one_pass(video_path, targets, use_gpu, encoder_preference, dat
         logger.error(f"Source video validation failed: {error_msg}")
         logger.warning("Skipping transcoding for this video due to file corruption or read errors")
         return {height: (False, 'corruption') for height, _ in targets}
-    streams = _default_stream_indexes(video_path)
-    if streams is None:
+    stream_maps = _stream_map_args(video_path)
+    if not stream_maps:
         return None
-    video_index, audio_index = streams
     total_duration = get_video_duration(video_path) or 0
     framerate = get_video_framerate(video_path)
     # The run does every height's encoding, so it gets every height's time.
@@ -1947,9 +2031,7 @@ def _transcode_in_one_pass(video_path, targets, use_gpu, encoder_preference, dat
         cmd.extend(['-c:v', preferred_decoder])
     cmd.extend(['-i', str(video_path)])
     for (height, _), tmp_path in zip(targets, tmp_paths):
-        cmd.extend(['-map', f'0:{video_index}'])
-        if audio_index is not None:
-            cmd.extend(['-map', f'0:{audio_index}'])
+        cmd.extend(stream_maps)
         cmd.extend(_transcode_output_args(height, encoder, framerate))
         cmd.append(str(tmp_path))
 

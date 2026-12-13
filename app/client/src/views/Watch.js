@@ -12,7 +12,7 @@ import NotFound from './NotFound'
 import { VideoService, GameService } from '../services'
 import { getServedBy, getUrl, getPublicWatchUrl, copyToClipboard, getVideoSources } from '../common/utils'
 import { loadUiConfig } from '../common/uiConfig'
-import VideoJSPlayer from '../components/player/VideoJSPlayer'
+import VideoPlayer from '../components/player/VideoPlayer'
 import UploaderMention from '../components/user/UploaderMention'
 
 const URL = getUrl()
@@ -283,10 +283,10 @@ const Watch = ({ authenticated }) => {
         {unlocked ? (
           <Box
             style={{ flex: '1 1 auto', minHeight: 0, width: '100%', position: 'relative', backgroundColor: '#000' }}
-            sx={{ '& > div': { borderRadius: 0 } }}
+            sx={{ '& > div, & > movi-player': { borderRadius: 0 } }}
           >
             {sources && (
-              <VideoJSPlayer
+              <VideoPlayer
                 sources={sources}
                 hardwareFallback={uiConfig?.hardware_decode_fallback !== false}
                 poster={getPosterUrl()}

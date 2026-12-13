@@ -151,11 +151,63 @@ def _av1(stream):
     return f"av01.{profile}.{level:02d}M.{depth:02d}"
 
 
+# MPEG-4 Part 2 (Xvid, DivX) profile_and_level_indication values, ISO/IEC 14496-2
+# Annex G, by ffprobe's profile name and level. RFC 6381 writes them in decimal.
+_MPEG4_SIMPLE_LEVELS = {0: 0x08, 1: 0x01, 2: 0x02, 3: 0x03, 4: 0x04, 5: 0x05, 6: 0x06}
+_MPEG4_ADVANCED_SIMPLE_LEVELS = {level: 0xF0 + level for level in range(6)}
+
+# MPEG-2 video's object type indications, by ffprobe's profile name.
+_MPEG2_PROFILES = {
+    'simple': 0x60,
+    'main': 0x61,
+    'snr scalable': 0x62,
+    'spatially scalable': 0x63,
+    'high': 0x64,
+    '4:2:2': 0x65,
+}
+
+
+def _mpeg4(stream):
+    # These matter less for the exact profile than for the codec: no browser decodes
+    # MPEG-4 Part 2, so the player learns from this that the source would have to be
+    # decoded in software, and that a transcode is the better start. Without a codec it
+    # opens the file to find out, and its Auto quality can keep doing that. So an
+    # unrecognised profile or level still gets the codec's most common description.
+    profile = (stream.get('profile') or '').lower()
+    level = _int(stream.get('level'))
+    if profile == 'advanced simple profile':
+        indication = _MPEG4_ADVANCED_SIMPLE_LEVELS.get(level, 0xF5)
+    else:
+        indication = _MPEG4_SIMPLE_LEVELS.get(level, 0x01)
+    return f"mp4v.20.{indication}"
+
+
+def _mpeg2(stream):
+    # As with MPEG-4 Part 2: the codec is what counts. Main profile is DVD, broadcast
+    # and most camcorders.
+    profile = _MPEG2_PROFILES.get((stream.get('profile') or '').lower(), 0x61)
+    return f"mp4v.{profile:02x}"
+
+
+def _mjpeg(stream):
+    # Old cameras' AVIs. 0x6C is the object type for JPEG; as above, the point is
+    # telling the player this is decoded in software.
+    return "mp4v.6c"
+
+
 _BUILDERS = {
     'h264': _h264,
     'hevc': _hevc,
     'av1': _av1,
+    'mpeg4': _mpeg4,
+    'mpeg2video': _mpeg2,
+    'mjpeg': _mjpeg,
 }
+
+# The video codecs the player decodes: through the browser's WebCodecs, or in software
+# with its own FFmpeg (MPEG-4 Part 2, MPEG-2, Motion JPEG). Its FFmpeg leaves out the
+# rest, such as DivX 3 (msmpeg4v3), WMV and VC-1, which play only from a transcode.
+PLAYER_VIDEO_CODECS = {'h264', 'hevc', 'av1', 'vp8', 'vp9', 'mpeg4', 'mpeg2video', 'mjpeg'}
 
 
 def codec_string(stream):
@@ -164,6 +216,14 @@ def codec_string(stream):
         return None
     build = _BUILDERS.get((stream.get('codec_name') or '').lower())
     return build(stream) if build else None
+
+
+def player_decodes(stream):
+    """Whether the player can decode this ffprobe video stream at all; None when there
+    is no stream to tell by."""
+    if not stream or not stream.get('codec_name'):
+        return None
+    return stream['codec_name'].lower() in PLAYER_VIDEO_CODECS
 
 
 def stream_bitrate(stream):

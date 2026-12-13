@@ -11,6 +11,7 @@ from sqlalchemy import func, text
 
 from .. import db, logger, storage_usage
 from ..models import Image, ImageView, Video, VideoInfo, VideoView
+from ..constants import video_mimetype
 from ..cli import send_discord_webhook, send_generic_webhook, fill_webhook_placeholders, GENERIC_WEBHOOK_SAMPLE_VALUES
 from . import api
 from .decorators import admin_required, demo_restrict, strict_admin_required, browse_login_required
@@ -245,7 +246,8 @@ def rss_feed():
             'guid': video.video_id,
             'enclosure': {
                 'url': video_url,
-                'type': 'video/mp4'  # Or appropriate mimetype
+                # The link serves the crop, which is always MP4, when there is one.
+                'type': 'video/mp4' if video.info and video.info.has_crop else video_mimetype(video.extension),
             },
             'media_thumbnail': poster_url
         }
