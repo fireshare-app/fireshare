@@ -21,6 +21,34 @@ const numInputSx = {
 
 const TIMELINE_HEIGHT = 20 // px
 
+// Firefox on Windows draws 2D canvases on the GPU, and on a page where MoviPlayer is
+// showing video those canvases come out empty: the waveform and the timeline stay
+// blank until gfx.canvas.accelerated is turned off. A context created with
+// willReadFrequently is drawn on the CPU instead, in every browser, and these canvases
+// are small enough for that. wavesurfer creates its canvases itself and asks for a
+// plain 2D context, so the ones it draws inside a container carrying CPU_CANVAS get
+// the hint here. Its progress canvas is copied from the waveform canvas before it is
+// put in the page, so the attribute goes on each canvas too, and the copy keeps it.
+const CPU_CANVAS = 'data-cpu-canvas'
+const CPU_CONTEXT = { willReadFrequently: true }
+
+const drawsOnCpu = (canvas) =>
+  canvas.hasAttribute(CPU_CANVAS) || Boolean(canvas.getRootNode()?.host?.closest?.(`[${CPU_CANVAS}]`))
+
+let cpuCanvasHintInstalled = false
+const installCpuCanvasHint = () => {
+  if (cpuCanvasHintInstalled || typeof HTMLCanvasElement === 'undefined') return
+  cpuCanvasHintInstalled = true
+  const getContext = HTMLCanvasElement.prototype.getContext
+  HTMLCanvasElement.prototype.getContext = function (type, options, ...rest) {
+    if (type === '2d' && drawsOnCpu(this)) {
+      this.setAttribute(CPU_CANVAS, '')
+      return getContext.call(this, type, { ...options, ...CPU_CONTEXT }, ...rest)
+    }
+    return getContext.call(this, type, options, ...rest)
+  }
+}
+
 // A video with no audio track gets silence from the server, so the crop still has a
 // timeline to sit on. Said in words, because a flat line looks like a waveform that
 // failed to draw.
@@ -135,7 +163,7 @@ const WaveformCropper = React.forwardRef(
         canvas.width = cssWidth * dpr
         canvas.height = cssHeight * dpr
 
-        const ctx = canvas.getContext('2d')
+        const ctx = canvas.getContext('2d', CPU_CONTEXT)
         ctx.scale(dpr, dpr)
         ctx.clearRect(0, 0, cssWidth, cssHeight)
 
@@ -182,6 +210,7 @@ const WaveformCropper = React.forwardRef(
       }
       drawTimelineRef.current = drawTimeline
 
+      installCpuCanvasHint()
       const regionsPlugin = RegionsPlugin.create()
       regionsPluginRef.current = regionsPlugin
 
@@ -422,7 +451,7 @@ const WaveformCropper = React.forwardRef(
               }}
             >
               {/* Waveform canvas */}
-              <div ref={containerRef} style={{ width: '100%', overflow: 'hidden' }} />
+              <div ref={containerRef} data-cpu-canvas="" style={{ width: '100%', overflow: 'hidden' }} />
               {/* Custom timeline canvas — sits below the waveform bars */}
               <canvas
                 ref={timelineCanvasRef}
