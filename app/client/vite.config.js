@@ -1,7 +1,20 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig, transformWithEsbuild } from 'vite'
 import react from '@vitejs/plugin-react'
 
+const src = (path) => fileURLToPath(new URL(`./src/${path}`, import.meta.url))
+
 export default defineConfig({
+  resolve: {
+    // The Video.js skin source in src/components/videojs comes from the Video.js shadcn
+    // registry and imports through these aliases. They are kept so an updated copy of it
+    // drops in unchanged. The repo ignores lib/ folders, so its class name helper sits at
+    // the top of that folder instead.
+    alias: [
+      { find: '@/lib/resolve-class-name', replacement: src('components/videojs/resolve-class-name.ts') },
+      { find: /^@\/components\//, replacement: `${src('components')}/` },
+    ],
+  },
   plugins: [
     {
       name: 'treat-js-files-as-jsx',
