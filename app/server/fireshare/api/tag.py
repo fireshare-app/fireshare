@@ -5,6 +5,7 @@ from pathlib import Path
 from flask import current_app, jsonify, request, Response
 from flask_login import login_required, current_user
 from sqlalchemy import func
+from sqlalchemy.orm import joinedload
 from sqlalchemy.exc import IntegrityError
 
 from .. import db, logger, remote_storage, util
@@ -16,6 +17,8 @@ from .helpers import (
     cancel_pending_transcode_jobs,
     delete_video_files,
     refuse_unless_can_delete_all,
+    video_tags,
+    video_view_counts,
     viewer_sees_private,
 )
 
@@ -191,18 +194,27 @@ def get_tag_videos(tag_id):
     if not tag:
         return Response(status=404, response='Tag not found.')
 
-    videos_json = []
-    for link in tag.videos:
+    links = (VideoTagLink.query.options(joinedload(VideoTagLink.video))
+             .filter(VideoTagLink.tag_id == tag.id)
+             .order_by(VideoTagLink.id).all())
+    sees_private = viewer_sees_private()
+    shown = []
+    for link in links:
         if not link.video:
             continue
-        if not viewer_sees_private():
+        if not sees_private:
             if not link.video.available:
                 continue
             if not link.video.info or link.video.info.private:
                 continue
+        shown.append(link)
+    ids = [link.video_id for link in shown]
+    views, tags = video_view_counts(ids), video_tags(ids)
+    videos_json = []
+    for link in shown:
         vjson = link.video.json()
-        vjson["view_count"] = VideoView.count(link.video_id)
-        vjson["tags"] = [l.tag.json() for l in VideoTagLink.query.filter_by(video_id=link.video_id).all() if l.tag is not None]
+        vjson["view_count"] = views.get(link.video_id, 0)
+        vjson["tags"] = tags.get(link.video_id, [])
         videos_json.append(vjson)
 
     return jsonify(videos_json)

@@ -130,12 +130,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libbz2-dev libreadline-dev libsqlite3-dev \
     liblzma-dev uuid-dev \
     && rm -rf /var/lib/apt/lists/*
+# --enable-optimizations builds Python, times its own test suite, and builds it
+# again tuned by that profile (PGO); --with-lto optimises across its source files.
+# It is how python.org's and the python:3.14 images' interpreters are built (the
+# lite image uses one), and runs Python code roughly 10-20% faster than a plain
+# build, for a build that takes several minutes longer.
 RUN wget -q https://www.python.org/ftp/python/${PYTHON_VERSION}/Python-${PYTHON_VERSION}.tar.xz && \
     tar -xf Python-${PYTHON_VERSION}.tar.xz && \
     cd Python-${PYTHON_VERSION} && \
     ./configure \
         --prefix=/opt/python3.14 \
         --enable-shared \
+        --enable-optimizations \
+        --with-lto \
         --with-ensurepip=install \
         LDFLAGS="-Wl,-rpath /opt/python3.14/lib" && \
     make -j$(nproc) && \

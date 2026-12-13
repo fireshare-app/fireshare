@@ -13,7 +13,7 @@ import json
 import secrets
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
-from sqlalchemy.pool import NullPool
+from sqlalchemy.pool import QueuePool
 from sqlite3 import Connection as SQLite3Connection
 
 logger = logging.getLogger('fireshare')
@@ -84,8 +84,10 @@ def set_sqlite_pragma(dbapi_conn, connection_record):
         # (default is 1000 pages ~4MB; 10000 pages ~40MB smooths out periodic flushes)
         cursor.execute("PRAGMA wal_autocheckpoint = 10000")
         
-        # Increase cache size (default is 2MB, increase to 64MB)
-        cursor.execute("PRAGMA cache_size = -64000")
+        # Page cache per connection. Connections are pooled, so this stays warm
+        # between requests; most reads come straight from the memory map below,
+        # so a few MB is plenty and a pool of them stays small.
+        cursor.execute("PRAGMA cache_size = -8000")
         
         # Synchronous = NORMAL for better performance (still safe with WAL)
         cursor.execute("PRAGMA synchronous = NORMAL")
@@ -165,7 +167,11 @@ def _upload_roots(paths):
     the image root, everything else under the video root."""
     return [str(paths['video'])] + ([str(paths['images'])] if 'images' in paths else [])
 
-def create_app(init_schedule=False):
+def create_app(init_schedule=False, cli=False):
+    """Build the app. init_schedule is set for the gunicorn web workers. cli is set
+    for the `fireshare` command's own processes (the scheduled scans, transcodes and
+    offloads among them), which run for one job and leave the once-per-start setup
+    below (config.json upkeep, the admin account) to the server."""
     # Before anything else, including the migration step that also builds the app:
     # refuse to run while an LDAP configuration is still present.
     ldap_retired.abort_if_ldap_configured(logger)
@@ -338,11 +344,17 @@ def create_app(init_schedule=False):
 
     app.config['SQLALCHEMY_DATABASE_URI'] = f'sqlite:///{app.config["DATA_DIRECTORY"]}/db.sqlite'
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
-    # Configure SQLite connection for thread safety with Flask's --with-threads
-    # NullPool creates a fresh connection per request, avoiding thread conflicts
-    # WAL mode (set in pragma) handles concurrent reads/writes efficiently
+    # A few connections are kept open per process and handed to one thread at a time.
+    # The NullPool this used opened a new one for every request, about a millisecond
+    # each with the pragmas above against microseconds for a kept one, and threw its
+    # page cache away. max_overflow=-1 never makes a thread wait for a connection:
+    # past pool_size, extra ones are opened as needed and closed when returned. No
+    # connection crosses a fork: gunicorn does not preload the app, and the
+    # processes the app launches exec a new program.
     app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
-        'poolclass': NullPool,
+        'poolclass': QueuePool,
+        'pool_size': 5,
+        'max_overflow': -1,
         'connect_args': {
             'check_same_thread': False,
         },
@@ -454,9 +466,13 @@ def create_app(init_schedule=False):
         logger.info(f"Creating game_assets directory at {str(game_assets_dir.absolute())}")
         game_assets_dir.mkdir(parents=True, exist_ok=True)
     
-    update_config(paths['data'] / 'config.json')
+    # A `fireshare` process only creates config.json when there is none yet. Merging
+    # in new defaults and applying the environment is the server's to do at start;
+    # every scan ran it several times over, rewriting the file each time.
+    if not cli or not (paths['data'] / 'config.json').exists():
+        update_config(paths['data'] / 'config.json')
 
-    if app.config['DEMO_MODE']:
+    if app.config['DEMO_MODE'] and not cli:
         _demo_config_path = paths['data'] / 'config.json'
         with open(_demo_config_path, 'r+') as _f:
             _cfg = json.load(_f)
@@ -564,6 +580,9 @@ def create_app(init_schedule=False):
         else:
             app.logger.error("FATAL: Generic Webhook PAYLOAD must be a JSON object (dictionary).")
             sys.exit(1)
+
+    if cli:
+        return app
 
     from .constants import DEFAULT_CONFIG
     if 'integrations' not in DEFAULT_CONFIG:

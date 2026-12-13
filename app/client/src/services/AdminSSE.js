@@ -10,6 +10,12 @@ const getAdminStreamBaseUrl = () => {
   return getUrl()
 }
 
+// A tab left in the background closes its stream after this long. Each open
+// stream holds one of the server's request threads, and a hidden tab shows nothing.
+// The stream reopens when the tab is shown again, and the server sends the current
+// state the moment it does.
+const HIDDEN_CLOSE_MS = 60 * 1000
+
 class AdminSSEManager {
   constructor() {
     this.eventSource = null
@@ -17,6 +23,39 @@ class AdminSSEManager {
     this.lastTranscodingStatus = null
     this.gameScanSubscribers = new Set()
     this.lastGameScanStatus = null
+    this.hiddenTimer = null
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => this.onVisibilityChange())
+    }
+  }
+
+  hasSubscribers() {
+    return this.transcodingSubscribers.size > 0 || this.gameScanSubscribers.size > 0
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // VISIBILITY
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  onVisibilityChange() {
+    if (document.visibilityState === 'hidden') {
+      this.scheduleHiddenClose()
+    } else {
+      clearTimeout(this.hiddenTimer)
+      this.hiddenTimer = null
+      if (!this.eventSource && this.hasSubscribers()) this.connect()
+    }
+  }
+
+  scheduleHiddenClose() {
+    if (!this.eventSource || this.hiddenTimer) return
+    this.hiddenTimer = setTimeout(() => {
+      this.hiddenTimer = null
+      // The last statuses are kept, so a transcode that started while hidden still
+      // announces itself once the stream reopens.
+      this.eventSource?.close()
+      this.eventSource = null
+    }, HIDDEN_CLOSE_MS)
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -53,6 +92,7 @@ class AdminSSEManager {
 
   connect() {
     this.eventSource = new EventSource(`${getAdminStreamBaseUrl()}/api/admin/stream`, { withCredentials: true })
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') this.scheduleHiddenClose()
 
     this.eventSource.addEventListener('transcoding', (e) => {
       const data = JSON.parse(e.data)
@@ -71,6 +111,8 @@ class AdminSSEManager {
   }
 
   disconnect() {
+    clearTimeout(this.hiddenTimer)
+    this.hiddenTimer = null
     this.eventSource?.close()
     this.eventSource = null
     this.lastTranscodingStatus = null

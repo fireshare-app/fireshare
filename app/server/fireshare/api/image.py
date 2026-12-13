@@ -20,6 +20,9 @@ from .helpers import (
     MoveRefused,
     ensure_media_folder,
     home_feed_own_uploads_only,
+    image_games,
+    image_tags,
+    image_view_counts,
     media_folder_names,
     move_image_file,
     unique_media_path,
@@ -270,15 +273,21 @@ def get_images():
     elif not viewer_sees_private():
         query = query.filter(ImageInfo.private == False)
     images = query.order_by(text(sort)).all()
+    return jsonify({"images": _image_list_json(images), "own_uploads_only": own_uploads_only})
+
+
+def _image_list_json(images):
+    """Each image's json with its view count, tags and game, fetched for the list at once."""
+    ids = [img.image_id for img in images]
+    views, tags, games = image_view_counts(ids), image_tags(ids), image_games(ids)
     result = []
     for img in images:
         j = img.json()
-        j['view_count'] = ImageView.count(img.image_id)
-        j['tags'] = [l.tag.json() for l in ImageTagLink.query.filter_by(image_id=img.image_id).all() if l.tag]
-        game_link = ImageGameLink.query.filter_by(image_id=img.image_id).first()
-        j['game'] = game_link.game.json() if game_link and game_link.game else None
+        j['view_count'] = views.get(img.image_id, 0)
+        j['tags'] = tags.get(img.image_id, [])
+        j['game'] = games.get(img.image_id)
         result.append(j)
-    return jsonify({"images": result, "own_uploads_only": own_uploads_only})
+    return result
 
 
 @api.route('/api/images/public')
@@ -292,15 +301,7 @@ def get_public_images():
     images = (Image.query.join(ImageInfo)
               .filter(Image.available == True, ImageInfo.private == False)
               .order_by(text(sort)).all())
-    result = []
-    for img in images:
-        j = img.json()
-        j['view_count'] = ImageView.count(img.image_id)
-        j['tags'] = [l.tag.json() for l in ImageTagLink.query.filter_by(image_id=img.image_id).all() if l.tag]
-        game_link = ImageGameLink.query.filter_by(image_id=img.image_id).first()
-        j['game'] = game_link.game.json() if game_link and game_link.game else None
-        result.append(j)
-    return jsonify({"images": result})
+    return jsonify({"images": _image_list_json(images)})
 
 
 # ---------------------------------------------------------------------------

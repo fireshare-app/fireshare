@@ -267,15 +267,16 @@ def get_user_videos(username):
         query = query.order_by(text(sort))
 
     from .video import _is_session_unlocked
+    from .helpers import video_tags, video_view_counts
 
+    videos = query.all()
+    ids = [v.video_id for v in videos]
+    views, tags = video_view_counts(ids), video_tags(ids)
     videos_json = []
-    for v in query.all():
+    for v in videos:
         vjson = v.json()
-        vjson['view_count'] = VideoView.count(v.video_id)
-        vjson['tags'] = [
-            l.tag.json() for l in VideoTagLink.query.filter_by(video_id=v.video_id).all()
-            if l.tag is not None
-        ]
+        vjson['view_count'] = views.get(v.video_id, 0)
+        vjson['tags'] = tags.get(v.video_id, [])
         if vjson.get('info', {}).get('has_password'):
             vjson['info']['session_unlocked'] = _is_session_unlocked(v.video_id)
         videos_json.append(vjson)
@@ -303,17 +304,8 @@ def get_user_images(username):
     if not _can_view_private_media(user):
         query = query.filter(ImageInfo.private == False)
 
-    result = []
-    for img in query.order_by(text(sort)).all():
-        j = img.json()
-        j['view_count'] = ImageView.count(img.image_id)
-        j['tags'] = [
-            l.tag.json() for l in ImageTagLink.query.filter_by(image_id=img.image_id).all()
-            if l.tag
-        ]
-        game_link = ImageGameLink.query.filter_by(image_id=img.image_id).first()
-        j['game'] = game_link.game.json() if game_link and game_link.game else None
-        result.append(j)
+    from .image import _image_list_json
+    result = _image_list_json(query.order_by(text(sort)).all())
 
     return jsonify({'images': result})
 

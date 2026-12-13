@@ -36,6 +36,8 @@ from .helpers import (
     media_path_taken,
     post_held_webhooks,
     resolve_media_subfolder,
+    video_tags,
+    video_view_counts,
     viewer_sees_private,
 )
 from .decorators import demo_restrict, require_perm, browse_login_required
@@ -276,22 +278,25 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
         if boomerang_path.exists():
             util.create_boomerang_preview(source_path, boomerang_path)
 
-        for height in heights:
-            if not still_current():
+        if not heights or not still_current():
+            return
+        # Every quality in one ffmpeg run that decodes the source once. A newer save
+        # stops it within a few seconds, as it stopped the per-quality runs between steps.
+        util.write_transcoding_status(data_path, step + 1, steps_total, title,
+                                      resolution=', '.join(f'{height}p' for height in heights))
+        results = util.transcode_video_qualities(
+            source_path, [(height, derived_dir / f"{video_id}-{height}p.mp4") for height in heights],
+            use_gpu, encoder_preference, data_path=data_path, should_stop=lambda: not still_current(),
+        )
+        with app.app_context():
+            vi = current_info()
+            if not vi:
                 return
-            step += 1
-            util.write_transcoding_status(data_path, step, steps_total, title, resolution=f'{height}p')
-            success, _ = util.transcode_video_quality(
-                source_path, derived_dir / f"{video_id}-{height}p.mp4", height, use_gpu, None, encoder_preference,
-                data_path=data_path,
-            )
-            with app.app_context():
-                vi = current_info()
-                if not vi:
-                    return
-                if success:
-                    setattr(vi, f'has_{height}p', True)
-                    db.session.commit()
+            made = [height for height in heights if results[height][0]]
+            for height in made:
+                setattr(vi, f'has_{height}p', True)
+            if made:
+                db.session.commit()
 
     threading.Thread(target=run, daemon=True).start()
 
@@ -326,11 +331,13 @@ def get_videos():
     else:
         videos = query.order_by(text(sort)).all()
 
+    ids = [v.video_id for v in videos]
+    views, tags = video_view_counts(ids), video_tags(ids)
     videos_json = []
     for v in videos:
         vjson = v.json()
-        vjson["view_count"] = VideoView.count(v.video_id)
-        vjson["tags"] = [l.tag.json() for l in VideoTagLink.query.filter_by(video_id=v.video_id).all() if l.tag is not None]
+        vjson["view_count"] = views.get(v.video_id, 0)
+        vjson["tags"] = tags.get(v.video_id, [])
         if vjson.get("info", {}).get("has_password"):
             vjson["info"]["session_unlocked"] = _is_session_unlocked(v.video_id)
         videos_json.append(vjson)
@@ -498,10 +505,11 @@ def get_video_suggestions():
         for link in VideoGameLink.query.filter(VideoGameLink.video_id.in_(pool_ids)).all()
     } if pool_ids else {}
 
+    views = video_view_counts([video.video_id for video in pool[:count]])
     result = []
     for video in pool[:count]:
         video_json = video.json()
-        video_json['view_count'] = VideoView.count(video.video_id)
+        video_json['view_count'] = views.get(video.video_id, 0)
         game_link = game_links_map.get(video.video_id)
         if game_link:
             video_json['game'] = game_link.game.json()
@@ -528,17 +536,19 @@ def get_public_videos():
         return jsonify({"error": "Invalid sort parameter"}), 400
 
     if "views" in sort:
-        videos = Video.query.join(VideoInfo).filter_by(private=False)
+        videos = Video.query.join(VideoInfo).filter_by(private=False).all()
     else:
-        videos = Video.query.join(VideoInfo).filter_by(private=False).order_by(text(sort))
+        videos = Video.query.join(VideoInfo).filter_by(private=False).order_by(text(sort)).all()
 
+    ids = [v.video_id for v in videos if v.available]
+    views, tags = video_view_counts(ids), video_tags(ids)
     videos_json = []
     for v in videos:
         vjson = v.json()
         if (not vjson["available"]):
             continue
-        vjson["view_count"] = VideoView.count(v.video_id)
-        vjson["tags"] = [l.tag.json() for l in VideoTagLink.query.filter_by(video_id=v.video_id).all() if l.tag is not None]
+        vjson["view_count"] = views.get(v.video_id, 0)
+        vjson["tags"] = tags.get(v.video_id, [])
         if vjson.get("info", {}).get("has_password"):
             vjson["info"]["session_unlocked"] = _is_session_unlocked(v.video_id)
         videos_json.append(vjson)
@@ -587,7 +597,8 @@ def get_videos_by_date(date):
         query = query.filter(VideoInfo.private.is_(False))
 
     videos = query.order_by(Video.recorded_at.desc()).all()
-    videos_json = [{"view_count": VideoView.count(v.video_id), **v.json()} for v in videos]
+    views = video_view_counts([v.video_id for v in videos])
+    videos_json = [{"view_count": views.get(v.video_id, 0), **v.json()} for v in videos]
     return jsonify({"videos": videos_json, "date": date})
 
 
