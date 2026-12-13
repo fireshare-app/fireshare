@@ -1345,11 +1345,24 @@ def transcode_videos(regenerate, video, include_corrupt):
 
     _TRANSCODE_LOCK = "fireshare_transcode.lock"
 
-    # Store data_path for signal handler access
-    _transcode_state = {'data_path': None}
+    # Store data_path for signal handler access, and the video whose SDR copy is being
+    # made while it is
+    _transcode_state = {'data_path': None, 'sdr_video_id': None}
 
     def handle_cancel(signum, frame):
         logger.info("Transcoding cancelled by user")
+        # The copy is recorded as cancelled, so the editor offers to make it again rather
+        # than waiting on it, and the next scan leaves it alone as it does a failed one.
+        sdr_video_id = _transcode_state['sdr_video_id']
+        if sdr_video_id:
+            try:
+                db.session.rollback()
+                vi = VideoInfo.query.filter_by(video_id=sdr_video_id).first()
+                if vi and not vi.has_sdr:
+                    vi.sdr_error = util.sdr_failure_message('cancelled')
+                    db.session.commit()
+            except Exception as ex:
+                logger.warning(f"Could not record the cancelled SDR copy of {sdr_video_id}: {ex}")
         if _transcode_state['data_path']:
             util.clear_transcoding_status(_transcode_state['data_path'])
             util.remove_lock(_transcode_state['data_path'], _TRANSCODE_LOCK)
@@ -1461,10 +1474,14 @@ def transcode_videos(regenerate, video, include_corrupt):
                     cropped_path = derived_path / f"{vi.video_id}-cropped.mp4"
                     source_path = cropped_path if vi.has_crop and cropped_path.exists() else video_path
                     logger.info(f"[{idx}/{len(sdr_items)}] Tone mapping {vi.video_id} to SDR with {vi.tonemap_operator} ({vi.video.path})")
-                    success, failure_reason = util.create_sdr_video(
-                        source_path, sdr_path, vi.tonemap_operator, use_gpu, encoder_preference,
-                        data_path=paths['data'], assume_pq=util.stream_needs_pq_assumed(vi.vcodec),
-                    )
+                    _transcode_state['sdr_video_id'] = vi.video_id
+                    try:
+                        success, failure_reason = util.create_sdr_video(
+                            source_path, sdr_path, vi.tonemap_operator, use_gpu, encoder_preference,
+                            data_path=paths['data'], assume_pq=util.stream_needs_pq_assumed(vi.vcodec),
+                        )
+                    finally:
+                        _transcode_state['sdr_video_id'] = None
                     if success:
                         vi.has_sdr = True
                         vi.sdr_error = None

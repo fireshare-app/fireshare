@@ -88,6 +88,9 @@ def _reset_derived_videos(video_id, video_info, derived_dir, keep_crop=False):
         shutil.rmtree(derived_dir / "tonemap-preview", ignore_errors=True)
         video_info.has_crop = False
     video_info.has_sdr = False
+    # The rebuild makes the SDR copy again and records how that went. A failure left
+    # from an earlier copy would tell the editor this one had failed already.
+    video_info.sdr_error = None
     video_info.has_480p = False
     video_info.has_720p = False
     video_info.has_1080p = False
@@ -178,6 +181,10 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
     a second save waits for this one instead of racing it. Whichever save is current
     once the lock is free does the work: a thread whose crop has since been changed or
     cleared stops at its next step, and the newer save's thread redoes everything.
+
+    Cancelling transcoding after the save came in (util.request_transcode_cancel) stops
+    the SDR copy and the transcodes. The crop is still cut; an SDR copy that was stopped
+    or never started is recorded as cancelled, so the editor offers to make it again.
     """
     video_id = video.video_id
     derived_dir = paths["processed"] / "derived" / video_id
@@ -200,6 +207,13 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
             return current_info() is not None
 
     data_path = paths['data']
+    requested_at = _time.time()
+
+    def cancelled():
+        return util.transcode_cancel_requested_since(data_path, requested_at)
+
+    def should_stop():
+        return cancelled() or not still_current()
 
     def run():
         with util.video_lock(video_id):
@@ -254,11 +268,15 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
         if tonemap:
             if not still_current():
                 return
-            step += 1
-            util.write_transcoding_status(data_path, step, steps_total, title, resolution='SDR')
-            success, failure_reason = util.create_sdr_video(
-                source_path, sdr_path, tonemap, use_gpu, encoder_preference, data_path=data_path, assume_pq=assume_pq
-            )
+            if cancelled():
+                success, failure_reason = False, 'cancelled'
+            else:
+                step += 1
+                util.write_transcoding_status(data_path, step, steps_total, title, resolution='SDR', editor=True)
+                success, failure_reason = util.create_sdr_video(
+                    source_path, sdr_path, tonemap, use_gpu, encoder_preference, data_path=data_path,
+                    assume_pq=assume_pq, should_stop=should_stop,
+                )
             sdr_codec = util.video_codec_string(sdr_path) if success else None
             with app.app_context():
                 vi = current_info()
@@ -273,7 +291,10 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
                     # The transcodes are still made, from the HDR source, so the video
                     # keeps playing; the editor sees why there is no SDR copy.
                     vi.sdr_error = util.sdr_failure_message(failure_reason)
-                    logger.error(f"SDR copy of {video_id} failed: {vi.sdr_error}")
+                    if failure_reason == 'cancelled':
+                        logger.info(f"SDR copy of {video_id} cancelled")
+                    else:
+                        logger.error(f"SDR copy of {video_id} failed: {vi.sdr_error}")
                 db.session.commit()
 
         # Regenerate the thumbnail, and the hover preview if there is one, from whichever file now plays
@@ -284,15 +305,15 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
         if boomerang_path.exists():
             util.create_boomerang_preview(source_path, boomerang_path)
 
-        if not heights or not still_current():
+        if not heights or not still_current() or cancelled():
             return
         # Every quality in one ffmpeg run that decodes the source once. A newer save
         # stops it within a few seconds, as it stopped the per-quality runs between steps.
         util.write_transcoding_status(data_path, step + 1, steps_total, title,
-                                      resolution=', '.join(f'{height}p' for height in heights))
+                                      resolution=', '.join(f'{height}p' for height in heights), editor=True)
         results = util.transcode_video_qualities(
             source_path, [(height, derived_dir / f"{video_id}-{height}p.mp4") for height in heights],
-            use_gpu, encoder_preference, data_path=data_path, should_stop=lambda: not still_current(),
+            use_gpu, encoder_preference, data_path=data_path, should_stop=should_stop,
         )
         made = [height for height in heights if results[height][0]]
         made_codecs = {height: util.video_codec_string(derived_dir / f"{video_id}-{height}p.mp4") for height in made}

@@ -109,6 +109,8 @@ const VideoModal = ({
   const [pendingThumbnailPreview, setPendingThumbnailPreview] = React.useState(null)
   const [thumbnailLoaded, setThumbnailLoaded] = React.useState(false)
   const [suggestions, setSuggestions] = React.useState([])
+  // What a saved crop is waiting on: 'crop' while it is cut, then 'sdr' while a
+  // tone-mapped video's SDR copy is made from it; false once it can be watched.
   const [cropProcessing, setCropProcessing] = React.useState(false)
   const [playerVersion, setPlayerVersion] = React.useState(0)
 
@@ -386,7 +388,7 @@ const VideoModal = ({
       }))
     }
     if (cropApplied) {
-      setCropProcessing(true)
+      setCropProcessing('crop')
     }
     if (cropCleared) {
       setPlayerVersion((v) => v + 1)
@@ -423,13 +425,20 @@ const VideoModal = ({
         cropPollRef.current = setInterval(async () => {
           try {
             const res = await VideoService.getDetails(videoId)
-            if (res.data?.info?.has_crop) {
-              clearInterval(cropPollRef.current)
-              setVideo((prev) => ({ ...prev, info: { ...prev.info, ...res.data.info } }))
-              setPlayerVersion((v) => v + 1)
-              setCropProcessing(false)
-              setPosterCacheKey(Date.now())
+            const info = res.data?.info
+            if (!info?.has_crop) return
+            // A tone-mapped video's SDR copy is made from the crop once it is cut, and
+            // until then the crop is the only file there is: the player would come
+            // back with the HDR crop alone, no SDR copy and no HDR button.
+            if (info.tonemap && !info.has_sdr && !info.sdr_error) {
+              setCropProcessing('sdr')
+              return
             }
+            clearInterval(cropPollRef.current)
+            setVideo((prev) => ({ ...prev, info: { ...prev.info, ...info } }))
+            setPlayerVersion((v) => v + 1)
+            setCropProcessing(false)
+            setPosterCacheKey(Date.now())
           } catch {
             // ignore transient poll errors
           }
@@ -625,7 +634,7 @@ const VideoModal = ({
                 <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1.5 }}>
                   <CircularProgress size={48} sx={{ color: '#fff' }} />
                   <Typography variant="body2" sx={{ color: '#fff', fontWeight: 500, letterSpacing: '0.02em' }}>
-                    Cropping video...
+                    {cropProcessing === 'sdr' ? 'Making the SDR copy...' : 'Cropping video...'}
                   </Typography>
                 </Box>
               </Box>
