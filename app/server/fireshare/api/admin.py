@@ -13,21 +13,30 @@ from werkzeug.security import generate_password_hash
 
 from sqlalchemy import func
 
-from .. import db, logger, util
-from ..models import Video, VideoInfo, VideoView, GameMetadata, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageView, TranscodeJob, MediaFolder
+from .. import db, logger, remote_storage, util
+from ..models import Video, VideoInfo, VideoView, GameMetadata, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageView, TranscodeJob, MediaFolder, RemoteObject, CollectionVideo, VideoWatch
 from .. import permissions as perms
+from ..default_credentials import DEFAULT_CREDENTIALS_WARNING, default_credentials_in_use
 from . import api
 from .helpers import (
     MoveRefused,
     cancel_pending_transcode_jobs,
     delete_video_files,
+    ensure_media_folder,
+    folder_has_media,
     get_or_create_media_folder as _get_or_create_media_folder,
+    media_folder_names,
+    media_path_taken,
     move_image_file,
+    post_held_webhooks,
+    withhold_collection_links,
     resolve_media_subfolder,
 )
+from ..transcode_qualities import allowed_heights, effective_transcoding_config
 from .transcoding import _is_pid_running
 from .scan import game_scan_progress
 from .decorators import admin_required, demo_restrict
+from .setup import _write_config
 
 
 @api.route('/api/admin/config', methods=["GET", "PUT"])
@@ -45,7 +54,12 @@ def get_or_update_config():
             config['transcoding_status'] = {
                 'enabled': current_app.config.get('ENABLE_TRANSCODING', False),
                 'gpu_enabled': current_app.config.get('TRANSCODE_GPU', False),
+                # The qualities TRANSCODE_QUALITIES allows; Settings offers only these.
+                'qualities': [f'{h}p' for h in allowed_heights()],
             }
+            # A quality TRANSCODE_QUALITIES leaves out shows as off, whatever is stored.
+            if isinstance(config.get('transcoding'), dict):
+                config['transcoding'] = effective_transcoding_config(config['transcoding'])
             # Strip sensitive API keys when the demo account is viewing config
             if demo_mode and current_user.username == 'demo':
                 config.get('integrations', {}).pop('steamgriddb_api_key', None)
@@ -61,7 +75,25 @@ def get_or_update_config():
             return Response(status=400, response='A config must be provided.')
         if not config_path.exists():
             return Response(status=500, response='Could not find a config to update.')
-        config_path.write_text(json.dumps(config, indent=2))
+        # The setup wizard's progress is saved through /api/admin/setup. Settings sends
+        # back the whole file as it loaded it, which would put an older step back.
+        try:
+            on_disk = json.loads(config_path.read_text())
+        except ValueError:
+            on_disk = {}
+        if isinstance(on_disk, dict) and 'setup_wizard' in on_disk:
+            config['setup_wizard'] = on_disk['setup_wizard']
+        else:
+            config.pop('setup_wizard', None)
+        # A quality TRANSCODE_QUALITIES leaves out keeps its stored value, so it can't be
+        # switched on here, and comes back as it was if the variable is removed.
+        if isinstance(config.get('transcoding'), dict):
+            stored = on_disk.get('transcoding') if isinstance(on_disk, dict) else None
+            config['transcoding'] = effective_transcoding_config(
+                config['transcoding'], on_disk=stored if isinstance(stored, dict) else {})
+        # Written beside it and renamed into place, so nothing that reads config.json
+        # (the browse-login gate on every listing, scans) ever sees half a file.
+        _write_config(config)
 
         # Check if SteamGridDB API key was added and remove warning if present
         steamgrid_api_key = config.get('integrations', {}).get('steamgriddb_api_key', '')
@@ -76,12 +108,107 @@ def get_or_update_config():
 @api.route('/api/admin/warnings', methods=["GET"])
 @admin_required
 def get_warnings():
-    warnings = current_app.config['WARNINGS']
-    if request.method == 'GET':
-        if len(warnings) == 0:
-            return jsonify({})
-        else:
-            return jsonify(warnings)
+    warnings = list(current_app.config['WARNINGS'])
+    if default_credentials_in_use():
+        warnings.insert(0, DEFAULT_CREDENTIALS_WARNING)
+    if len(warnings) == 0:
+        return jsonify({})
+    return jsonify(warnings)
+
+
+class _StatusBroadcaster:
+    """One poller per worker process for every open /api/admin/stream.
+
+    Each stream used to start a thread of its own that read the status file and
+    queried the transcode queue every 1.5 seconds for as long as its tab stayed
+    open, and the navbar opens one for every signed-in tab. Now one thread polls
+    while any stream is open and hands each change to all of them; it stops when
+    the last one closes.
+    """
+
+    POLL_SECONDS = 1.5
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._subscribers = set()
+        self._latest = {}  # event name -> the last message sent for it
+        self._thread = None
+
+    def subscribe(self, app, paths, enabled, gpu_enabled):
+        """A queue that receives the current state at once, then every change."""
+        queue = Queue()
+        with self._lock:
+            self._subscribers.add(queue)
+            for message in self._latest.values():
+                queue.put(message)
+            if self._thread is None:
+                self._thread = threading.Thread(
+                    target=self._run, args=(app, paths, enabled, gpu_enabled), daemon=True)
+                self._thread.start()
+        return queue
+
+    def unsubscribe(self, queue):
+        with self._lock:
+            self._subscribers.discard(queue)
+
+    def _publish(self, event, state):
+        message = f"event: {event}\ndata: {json.dumps(state)}\n\n"
+        with self._lock:
+            if self._latest.get(event) == message:
+                return
+            self._latest[event] = message
+            for queue in self._subscribers:
+                queue.put(message)
+
+    def _run(self, app, paths, enabled, gpu_enabled):
+        failing = False
+        with app.app_context():
+            while True:
+                with self._lock:
+                    if not self._subscribers:
+                        # The next stream to open starts a fresh poller, which
+                        # sends it the state as it is then.
+                        self._thread = None
+                        self._latest.clear()
+                        return
+                try:
+                    progress = util.read_transcoding_status(paths['data'])
+                    pid = progress.get('pid')
+                    is_running = progress.get('is_running', False) and (pid is None or _is_pid_running(pid))
+
+                    if progress.get('is_running') and not is_running:
+                        util.clear_transcoding_status(paths['data'])
+                        progress = {"current": 0, "total": 0, "current_video": None}
+
+                    pending_jobs = TranscodeJob.query.filter_by(status='pending').all()
+                    completed_count = TranscodeJob.query.filter_by(status='complete').count()
+                    self._publish('transcoding', {
+                        "enabled": enabled,
+                        "gpu_enabled": gpu_enabled,
+                        "is_running": is_running,
+                        "current": progress.get('current', 0),
+                        "total": progress.get('total', 0),
+                        "current_video": progress.get('current_video'),
+                        "percent": progress.get('percent'),
+                        "eta_seconds": progress.get('eta_seconds'),
+                        "resolution": progress.get('resolution'),
+                        "queue_tasks": sum(j.task_count for j in pending_jobs),
+                        "completed_tasks": completed_count,
+                    })
+                    self._publish('gameScan', game_scan_progress())
+                    failing = False
+                except Exception as e:
+                    if not failing:
+                        logger.error(f"SSE poll error: {e}")
+                    failing = True
+                finally:
+                    # Hand the connection back between polls rather than holding
+                    # one of the pool's for as long as any tab is open.
+                    db.session.remove()
+                time.sleep(self.POLL_SECONDS)
+
+
+_status_broadcaster = _StatusBroadcaster()
 
 
 @api.route('/api/admin/stream')
@@ -98,66 +225,14 @@ def admin_event_stream():
     enabled = current_app.config.get('ENABLE_TRANSCODING', False)
     gpu_enabled = current_app.config.get('TRANSCODE_GPU', False)
 
-    # Use a queue to communicate between polling thread and generator
-    event_queue = Queue()
-    stop_event = threading.Event()
-
-    def poll_status():
-        last_transcoding_state = None
-        last_game_scan_state = None
-        with app.app_context():
-            while not stop_event.is_set():
-                try:
-                    progress = util.read_transcoding_status(paths['data'])
-                    pid = progress.get('pid')
-                    is_running = progress.get('is_running', False) and (pid is None or _is_pid_running(pid))
-
-                    if progress.get('is_running') and not is_running:
-                        util.clear_transcoding_status(paths['data'])
-                        progress = {"current": 0, "total": 0, "current_video": None}
-
-                    pending_jobs = TranscodeJob.query.filter_by(status='pending').all()
-                    completed_count = TranscodeJob.query.filter_by(status='complete').count()
-                    transcoding_state = {
-                        "enabled": enabled,
-                        "gpu_enabled": gpu_enabled,
-                        "is_running": is_running,
-                        "current": progress.get('current', 0),
-                        "total": progress.get('total', 0),
-                        "current_video": progress.get('current_video'),
-                        "percent": progress.get('percent'),
-                        "eta_seconds": progress.get('eta_seconds'),
-                        "resolution": progress.get('resolution'),
-                        "queue_tasks": sum(j.task_count for j in pending_jobs),
-                        "completed_tasks": completed_count,
-                    }
-
-                    if transcoding_state != last_transcoding_state:
-                        event_queue.put(f"event: transcoding\ndata: {json.dumps(transcoding_state)}\n\n")
-                        last_transcoding_state = transcoding_state.copy()
-
-                    game_scan_state = game_scan_progress()
-
-                    if game_scan_state != last_game_scan_state:
-                        event_queue.put(f"event: gameScan\ndata: {json.dumps(game_scan_state)}\n\n")
-                        last_game_scan_state = game_scan_state.copy()
-
-                    time.sleep(1.5)
-                except Exception as e:
-                    logger.error(f"SSE poll error: {e}")
-                    break
-
     def generate():
-        # Start polling in background thread
-        poll_thread = threading.Thread(target=poll_status, daemon=True)
-        poll_thread.start()
-
+        queue = _status_broadcaster.subscribe(app, paths, enabled, gpu_enabled)
         last_heartbeat = time.time()
         try:
             while True:
                 try:
                     # Wait for events with timeout for heartbeat
-                    event = event_queue.get(timeout=10)
+                    event = queue.get(timeout=10)
                     yield event
                     last_heartbeat = time.time()
                 except Empty:
@@ -165,10 +240,8 @@ def admin_event_stream():
                     if time.time() - last_heartbeat >= 30:
                         yield ": heartbeat\n\n"
                         last_heartbeat = time.time()
-        except GeneratorExit:
-            pass
         finally:
-            stop_event.set()
+            _status_broadcaster.unsubscribe(queue)
 
     return Response(generate(), mimetype='text/event-stream',
                     headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
@@ -211,6 +284,14 @@ def reset_database():
         reset_video_metadata = bool(options.get("video_metadata"))
         reset_game_suggestions = bool(options.get("game_suggestions"))
 
+        # A reset keeps the original files so a scan can rebuild the library from
+        # them. Originals in the S3 bucket are only reachable through their rows,
+        # and the next offload would delete them as unused, so this is refused.
+        if reset_videos and remote_storage.remote_original_ids('video'):
+            return Response(status=409, response=(
+                "Some videos are stored in the S3 bucket, and resetting the video list would "
+                "lose them. Reset the other items, or delete videos from the library instead."))
+
         if reset_game_suggestions:
             suggestions_file = paths['data'] / 'game_suggestions.json'
             if suggestions_file.exists():
@@ -240,6 +321,10 @@ def reset_database():
             current_app.logger.info("Reset video titles and descriptions")
 
         if reset_videos:
+            # The collections themselves stay, empty, as tags do.
+            CollectionVideo.query.delete()
+            VideoWatch.query.delete()
+            current_app.logger.info("Deleted all collection links")
             VideoInfo.query.delete()
             current_app.logger.info("Deleted all video info")
             Video.query.delete()
@@ -309,11 +394,9 @@ def get_admin_files():
 
     # Collect video file sizes in one scandir pass per folder
     size_map = {}
-    folders = []
     try:
         for entry in os.scandir(video_path):
             if entry.is_dir() and not entry.name.startswith('.'):
-                folders.append(entry.name)
                 try:
                     for f in os.scandir(entry.path):
                         if f.is_file():
@@ -325,9 +408,11 @@ def get_admin_files():
                     size_map[entry.name] = entry.stat().st_size
                 except Exception:
                     pass
-        folders.sort()
     except Exception:
         pass
+    # The folders on disk, and those whose videos are all in the S3 bucket if their
+    # directory is gone.
+    folders = media_folder_names('video', video_path)
 
     # Collect derived folder sizes in one pass over /processed/derived/{video_id}/
     derived_size_map = {}
@@ -349,6 +434,16 @@ def get_admin_files():
     except OSError:
         pass
 
+    # Files moved to the S3 bucket count at the size they had on disk.
+    bucket_original, bucket_derived = {}, {}
+    if remote_storage.enabled():
+        for media_id, name, size in db.session.query(RemoteObject.media_id, RemoteObject.name, RemoteObject.size) \
+                .filter_by(media_type='video'):
+            if name == 'original':
+                bucket_original[media_id] = size
+            else:
+                bucket_derived[media_id] = bucket_derived.get(media_id, 0) + size
+
     files = []
     for v in videos:
         parts = v.path.replace('\\', '/').split('/')
@@ -362,8 +457,9 @@ def get_admin_files():
             'folder': folder,
             'path': v.path,
             'extension': v.extension,
-            'size': size_map.get(normalized_path),
-            'derived_size': derived_size_map.get(v.video_id, 0),
+            'size': size_map.get(normalized_path, bucket_original.get(v.video_id)),
+            'derived_size': derived_size_map.get(v.video_id, 0) + bucket_derived.get(v.video_id, 0),
+            'in_bucket': v.video_id in bucket_original and normalized_path not in size_map,
             'title': v.info.title if v.info else None,
             'duration': round(v.info._cropped_duration()) if v.info and v.info.duration else 0,
             'width': v.info.width if v.info else None,
@@ -424,6 +520,8 @@ def bulk_delete_files():
             VideoInfo.query.filter_by(video_id=vid_id).delete()
             VideoGameLink.query.filter_by(video_id=vid_id).delete()
             VideoTagLink.query.filter_by(video_id=vid_id).delete()
+            CollectionVideo.query.filter_by(video_id=vid_id).delete()
+            VideoWatch.query.filter_by(video_id=vid_id).delete()
             VideoView.query.filter_by(video_id=vid_id).delete()
             Video.query.filter_by(video_id=vid_id).delete()
             db.session.commit()
@@ -464,7 +562,7 @@ def bulk_move_files():
         return Response(status=400, response=f"Folder '{target_folder}' is not inside the video directory.")
     target_folder_path, target_folder = resolved
 
-    if not target_folder_path.is_dir():
+    if not ensure_media_folder('video', target_folder_path, target_folder):
         return Response(status=400, response=f"Folder '{target_folder}' does not exist.")
 
     results = {'moved': [], 'errors': []}
@@ -484,12 +582,13 @@ def bulk_move_files():
             results['errors'].append({'video_id': vid_id, 'error': 'Already in that folder'})
             continue
 
-        if new_file_path.exists():
+        if media_path_taken('video', video_path, new_path):
             results['errors'].append({'video_id': vid_id, 'error': f"File '{filename}' already exists in '{target_folder}'"})
             continue
 
         try:
-            shutil.move(str(old_file_path), str(new_file_path))
+            from .. import remote_storage
+            remote_storage.move_original(old_file_path, new_file_path, 'video', vid_id)
 
             link_path = paths['processed'] / 'video_links' / f"{vid_id}{video.extension}"
             if link_path.exists() or link_path.is_symlink():
@@ -595,8 +694,8 @@ def delete_video_folder():
         if not folder_path.exists() or not folder_path.is_dir():
             results['errors'].append({'folder': folder_name, 'error': 'Folder not found'})
             continue
-        # Only delete if empty
-        if any(folder_path.iterdir()):
+        # Only delete if empty, counting videos whose files are in the S3 bucket
+        if any(folder_path.iterdir()) or folder_has_media('video', folder_name):
             results['errors'].append({'folder': folder_name, 'error': 'Folder is not empty'})
             continue
         try:
@@ -715,12 +814,19 @@ def bulk_set_privacy():
             results['errors'].append({'video_id': vid_id, 'error': 'Not found'})
             continue
         try:
+            # Made private: it stops being listed in public collections too.
+            if private and video_info.private is False:
+                withhold_collection_links([vid_id])
             video_info.private = bool(private)
             db.session.commit()
             results['updated'].append(vid_id)
         except Exception as e:
             db.session.rollback()
             results['errors'].append({'video_id': vid_id, 'error': str(e)})
+
+    # Made public: the webhooks held back while they were private can go out.
+    if not private:
+        post_held_webhooks(results['updated'])
 
     return jsonify(results)
 
@@ -905,11 +1011,9 @@ def get_admin_image_files():
 
     # Collect image file sizes in one scandir pass per folder
     size_map = {}
-    folders = []
     try:
         for entry in os.scandir(image_path):
             if entry.is_dir() and not entry.name.startswith('.'):
-                folders.append(entry.name)
                 try:
                     for f in os.scandir(entry.path):
                         if f.is_file():
@@ -921,9 +1025,11 @@ def get_admin_image_files():
                     size_map[entry.name] = entry.stat().st_size
                 except Exception:
                     pass
-        folders.sort()
     except Exception:
         pass
+    # The folders on disk, and those whose images are all in the S3 bucket if their
+    # directory is gone.
+    folders = media_folder_names('image', image_path)
 
     # Collect derived folder sizes
     derived_size_map = {}
@@ -1004,7 +1110,7 @@ def bulk_delete_images():
             # Remove files
             if image_directory:
                 file_path = Path(image_directory) / img.path
-                if file_path.exists():
+                if file_path.exists() and remote_storage.is_own_original('image', img_id, file_path):
                     file_path.unlink()
             link_path = paths['processed'] / 'image_links' / f"{img_id}{img.extension}"
             if link_path.exists() or link_path.is_symlink():
@@ -1058,7 +1164,7 @@ def bulk_move_images():
     target_folder_path, target_folder = resolved
     paths = current_app.config['PATHS']
 
-    if not target_folder_path.is_dir():
+    if not ensure_media_folder('image', target_folder_path, target_folder):
         return Response(status=400, response=f"Folder '{target_folder}' does not exist.")
 
     results = {'moved': [], 'errors': []}
@@ -1223,7 +1329,7 @@ def delete_image_folder():
         if not folder_path.exists() or not folder_path.is_dir():
             results['errors'].append({'folder': folder_name, 'error': 'Folder not found'})
             continue
-        if any(folder_path.iterdir()):
+        if any(folder_path.iterdir()) or folder_has_media('image', folder_name):
             results['errors'].append({'folder': folder_name, 'error': 'Folder is not empty'})
             continue
         try:

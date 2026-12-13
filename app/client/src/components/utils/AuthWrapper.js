@@ -2,16 +2,18 @@ import React from 'react'
 import { Navigate } from 'react-router-dom'
 import { AuthService } from '../../services'
 import ForcePasswordChange from './ForcePasswordChange'
+import PrivateInstance from './PrivateInstance'
 
 const RECHECK_INTERVAL = 12 * 60 * 60 * 1000 // 12 hours
 let lastCheckTime = 0
 
-const AuthWrapper = ({ children, redirect }) => {
+const AuthWrapper = ({ children, redirect, browse = false }) => {
   const [authed, setAuthed] = React.useState(true)
   const [checkingAuth, setCheckingAuth] = React.useState(true)
   const [isAdmin, setIsAdmin] = React.useState(false)
   const [latestRelease, setLatestRelease] = React.useState(null)
   const [loginAllowed, setLoginAllowed] = React.useState(true)
+  const [browseRequiresLogin, setBrowseRequiresLogin] = React.useState(false)
   const [currentUser, setCurrentUser] = React.useState(null)
   const [permissions, setPermissions] = React.useState([])
 
@@ -23,6 +25,7 @@ const AuthWrapper = ({ children, redirect }) => {
         setIsAdmin(response.admin || false)
         setLatestRelease(response.latest_release || null)
         setLoginAllowed(response.login_allowed !== false)
+        setBrowseRequiresLogin(Boolean(response.browse_requires_login))
         setPermissions(response.permissions || [])
         setCurrentUser(
           response.authenticated
@@ -91,6 +94,17 @@ const AuthWrapper = ({ children, redirect }) => {
     // Admins bypass every server-side check, so `can` mirrors that rather than
     // relying on the permission list being populated for them.
     can: (permission) => isAdmin || permissions.includes(permission),
+  }
+
+  // "Require login to browse": the pages that list media send a visitor who is not
+  // signed in to the login page, and back here afterwards. Direct links to a video,
+  // an image or a shared folder are not `browse` routes, so they still open. When
+  // this visitor's IP may not log in at all, the login page would only bounce them
+  // back here, so they get a plain "this Fireshare is private" page instead.
+  if (browse && !authed && browseRequiresLogin) {
+    if (!loginAllowed) return <PrivateInstance />
+    const next = `${window.location.pathname}${window.location.search}`
+    return <Navigate to={`/login?next=${encodeURIComponent(next)}`} replace />
   }
 
   if (!redirect) return React.cloneElement(children, childProps)

@@ -134,8 +134,14 @@ fi
 # ── Nginx ─────────────────────────────────────────────────────────────────────
 section "Nginx"
 FIRESHARE_PORT=${FIRESHARE_PORT:-80}
-log "Configuring nginx to listen on port ${FIRESHARE_PORT}"
-sed "s/__FIRESHARE_PORT__/${FIRESHARE_PORT}/" \
+NGINX_WORKER_PROCESSES=${NGINX_WORKER_PROCESSES:-2}
+if ! [[ "$NGINX_WORKER_PROCESSES" =~ ^([1-9][0-9]*|auto)$ ]]; then
+    warn "NGINX_WORKER_PROCESSES=$NGINX_WORKER_PROCESSES is not a positive number or auto — using 2"
+    NGINX_WORKER_PROCESSES=2
+fi
+log "Configuring nginx to listen on port ${FIRESHARE_PORT} with ${NGINX_WORKER_PROCESSES} worker process(es)"
+sed -e "s/__FIRESHARE_PORT__/${FIRESHARE_PORT}/" \
+    -e "s/__NGINX_WORKER_PROCESSES__/${NGINX_WORKER_PROCESSES}/" \
     /etc/nginx/nginx.conf.template > /etc/nginx/nginx.conf
 log "Starting nginx"
 nginx -g 'daemon on;'

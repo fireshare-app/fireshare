@@ -1,3 +1,6 @@
+import copy
+import os
+
 DEFAULT_CONFIG = {
   "app_config": {
     "video_defaults": {
@@ -9,6 +12,11 @@ DEFAULT_CONFIG = {
     "allow_public_upload": True,
     "allow_public_folder_selection": True,
     "allow_public_game_tag": True,
+    # Visitors who are not signed in can still open a direct link to a video, an
+    # image or a shared folder, but the pages that list media (Videos, Images,
+    # Games, Tags, Folders, Collections, profiles, the RSS feed) ask them to sign
+    # in first.
+    "require_login_to_browse": False,
     "public_upload_folder_name": "public uploads",
     "admin_upload_folder_name": "uploads"
   },
@@ -38,6 +46,9 @@ DEFAULT_CONFIG = {
     "generic_webhook_payload": {},
     # Hold new-video webhooks until the video's transcodes are made.
     "webhook_wait_for_transcodes": False,
+    # Announce private (link-only) videos when they are added, as public ones are.
+    # Off: they are announced once they are made public.
+    "webhook_announce_private": False,
     "steamgriddb_api_key": "",
   },
   "rss_config": {
@@ -71,3 +82,33 @@ TONEMAP_PLACEBO_ONLY = ('bt2390', 'spline', 'bt2446a')
 # Stored in VideoInfo.tonemap when the tone map was removed on purpose, so the
 # automatic scan does not put the default back. NULL means nothing was ever chosen.
 TONEMAP_OFF = 'none'
+
+
+def parse_auto_transcode_default(value):
+    """AUTO_TRANSCODE_DEFAULT as True or False, or None when it's unset or blank.
+
+    Raises ValueError, with the value, for anything but true/false, 1/0, yes/no or on/off.
+    """
+    cleaned = (value or '').strip().lower()
+    if not cleaned:
+        return None
+    if cleaned in ('true', '1', 'yes', 'on'):
+        return True
+    if cleaned in ('false', '0', 'no', 'off'):
+        return False
+    raise ValueError(value.strip())
+
+
+def auto_transcode_default():
+    """What "Transcode new videos automatically" starts as where config.json doesn't say:
+    AUTO_TRANSCODE_DEFAULT, or on when it's unset. create_app refuses to start on a bad value."""
+    chosen = parse_auto_transcode_default(os.getenv('AUTO_TRANSCODE_DEFAULT'))
+    return DEFAULT_CONFIG['transcoding']['auto_transcode'] if chosen is None else chosen
+
+
+def default_config():
+    """DEFAULT_CONFIG with the defaults the environment sets. config.json is written from this
+    on a new install, and keys missing from an existing one are filled in from it."""
+    config = copy.deepcopy(DEFAULT_CONFIG)
+    config['transcoding']['auto_transcode'] = auto_transcode_default()
+    return config

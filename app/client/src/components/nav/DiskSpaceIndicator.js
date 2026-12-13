@@ -15,14 +15,20 @@ const actionIconSx = {
   },
 }
 
+// The fill colour once a storage limit is set: blue, then amber from 90%, red when full.
+const usageColor = (percent) => {
+  if (percent == null || percent < 90) return '#2684FF'
+  return percent < 100 ? '#FFA726' : '#F44336'
+}
+
 const DiskSpaceIndicator = ({ open, visible }) => {
-  const [folderSize, setFolderSize] = React.useState(null)
+  const [usage, setUsage] = React.useState(null)
   const [refreshing, setRefreshing] = React.useState(false)
 
-  const fetchFolderSize = React.useCallback(async () => {
+  const fetchFolderSize = React.useCallback(async (refresh = false) => {
     try {
-      const data = await StatsService.getFolderSize()
-      setFolderSize(data.size_pretty)
+      const data = await StatsService.getFolderSize(refresh)
+      setUsage(data)
     } catch (error) {
       console.error('Error fetching folder size:', error)
     }
@@ -35,17 +41,41 @@ const DiskSpaceIndicator = ({ open, visible }) => {
   const handleRefresh = async (e) => {
     e.stopPropagation()
     setRefreshing(true)
-    await fetchFolderSize()
+    await fetchFolderSize(true)
     setRefreshing(false)
   }
 
   if (!visible) return null
 
-  const loading = folderSize === null
+  const loading = usage === null
+  const limited = !loading && !!usage.limit_bytes
+  const percent = limited ? usage.used_percent : null
+  const color = usageColor(percent)
+  const label = loading ? '—' : limited ? `${usage.size_pretty} / ${usage.limit_pretty}` : usage.size_pretty
+  const tooltip = loading
+    ? 'Loading disk usage…'
+    : limited
+      ? `Disk Usage: ${usage.size_pretty} of ${usage.limit_pretty} (${Math.round(percent)}%)`
+      : `Disk Usage: ${usage.size_pretty}`
+
+  // A thin fill along the bottom edge shows how close the library is to its limit.
+  const fillBar = limited && (
+    <Box
+      aria-hidden
+      sx={{
+        position: 'absolute',
+        left: 0,
+        bottom: 0,
+        height: 2,
+        width: `${Math.min(100, percent)}%`,
+        bgcolor: color,
+      }}
+    />
+  )
 
   if (!open) {
     return (
-      <LightTooltip arrow title={loading ? 'Loading disk usage…' : `Disk Usage: ${folderSize}`} placement="right">
+      <LightTooltip arrow title={tooltip} placement="right">
         <Box
           sx={{
             display: 'flex',
@@ -58,13 +88,16 @@ const DiskSpaceIndicator = ({ open, visible }) => {
             borderRadius: '8px',
             color: 'rgba(194, 224, 255, 0.5)',
             cursor: 'default',
+            position: 'relative',
+            overflow: 'hidden',
             '&:hover': {
               backgroundColor: 'rgba(194, 224, 255, 0.08)',
               color: '#EBEBEB',
             },
           }}
         >
-          <StorageIcon fontSize="small" sx={{ ...(loading && { opacity: 0.4 }) }} />
+          <StorageIcon fontSize="small" sx={{ ...(loading && { opacity: 0.4 }), ...(percent >= 90 && { color }) }} />
+          {fillBar}
         </Box>
       </LightTooltip>
     )
@@ -81,8 +114,10 @@ const DiskSpaceIndicator = ({ open, visible }) => {
         border: '1px solid rgba(194, 224, 255, 0.18)',
         borderRadius: '8px',
         overflow: 'hidden',
+        position: 'relative',
       }}
     >
+      {fillBar}
       {/* Left: icon + label + value */}
       <Box
         sx={{
@@ -96,32 +131,36 @@ const DiskSpaceIndicator = ({ open, visible }) => {
         }}
       >
         <StorageIcon sx={{ fontSize: 16, color: 'rgba(194, 224, 255, 0.6)', flexShrink: 0 }} />
+        {/* With a limit set, the used / limit text needs the room; the icon says what it is. */}
+        {!limited && (
+          <Typography
+            sx={{
+              fontFamily: 'monospace',
+              fontWeight: 600,
+              fontSize: 12,
+              color: 'rgba(194, 224, 255, 0.6)',
+              userSelect: 'none',
+              flexShrink: 0,
+            }}
+          >
+            Disk
+          </Typography>
+        )}
         <Typography
-          sx={{
-            fontFamily: 'monospace',
-            fontWeight: 600,
-            fontSize: 12,
-            color: 'rgba(194, 224, 255, 0.6)',
-            userSelect: 'none',
-            flexShrink: 0,
-          }}
-        >
-          Disk
-        </Typography>
-        <Typography
+          title={tooltip}
           sx={{
             fontFamily: 'monospace',
             fontWeight: 700,
             fontSize: 12,
-            color: loading ? 'rgba(194, 224, 255, 0.3)' : '#2684FF',
-            letterSpacing: '0.04em',
+            color: loading ? 'rgba(194, 224, 255, 0.3)' : color,
+            letterSpacing: limited ? 0 : '0.04em',
             userSelect: 'none',
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
           }}
         >
-          {loading ? '—' : folderSize}
+          {label}
         </Typography>
       </Box>
 

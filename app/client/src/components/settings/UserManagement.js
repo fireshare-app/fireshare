@@ -4,7 +4,6 @@ import {
   Box,
   Button,
   Checkbox,
-  Chip,
   CircularProgress,
   Dialog,
   DialogActions,
@@ -13,35 +12,17 @@ import {
   DialogTitle,
   Divider,
   FormControlLabel,
-  IconButton,
-  InputAdornment,
-  ListItemIcon,
   Menu,
   MenuItem,
   Stack,
   Switch,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableRow,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
   Tooltip,
   Typography,
 } from '@mui/material'
-import PersonAddIcon from '@mui/icons-material/PersonAdd'
-import MoreVertIcon from '@mui/icons-material/MoreVert'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
-import KeyIcon from '@mui/icons-material/Key'
-import LinkIcon from '@mui/icons-material/Link'
-import BlockIcon from '@mui/icons-material/Block'
-import CheckCircleIcon from '@mui/icons-material/CheckCircle'
-import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
-import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined'
-import TuneIcon from '@mui/icons-material/Tune'
-import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import { CopyToClipboard } from 'react-copy-to-clipboard'
 
 import { UserService } from '../../services'
@@ -49,6 +30,39 @@ import SnackbarAlert from '../alert/SnackbarAlert'
 import UserAvatar from '../user/UserAvatar'
 import { dialogPaperSx, dialogTitleSx, inputSx, helperTextSx, switchLabelSx } from '../../common/modalStyles'
 import { useMobileFullScreenDialog } from '../../common/utils'
+import {
+  SettingsPage,
+  SButton,
+  IconBtn,
+  Pill,
+  Segmented,
+  SearchInput,
+  menuPaperSx,
+  menuItemSx,
+  monoSx,
+  parseUtc,
+  shortDate,
+  relativeTime,
+  SETTINGS_COLORS as C,
+} from './SettingsUI'
+import {
+  BanIcon,
+  CheckCircleIcon,
+  ClockIcon,
+  EyeIcon,
+  FolderIcon,
+  KeyIcon,
+  LinkIcon,
+  LockIcon,
+  MoreIcon,
+  ShieldCheckIcon,
+  ShieldIcon,
+  ShieldOffIcon,
+  SlidersIcon,
+  TrashIcon,
+  UploadIcon,
+  UserPlusIcon,
+} from './settingsIcons'
 
 const PASSWORD_MIN = 8
 
@@ -59,33 +73,273 @@ const PASSWORD_MIN = 8
  */
 const absoluteUrl = (url) => (url && url.startsWith('/') ? `${window.location.origin}${url}` : url)
 
-const STATUS_STYLES = {
-  active: { label: 'Active', color: '#1DB45A', bg: 'rgba(29,180,90,0.14)', border: 'rgba(29,180,90,0.36)' },
-  invited: { label: 'Invited', color: '#FFDC48', bg: 'rgba(255,220,72,0.14)', border: 'rgba(255,220,72,0.36)' },
-  disabled: { label: 'Disabled', color: '#FF6B6B', bg: 'rgba(255,107,107,0.14)', border: 'rgba(255,107,107,0.36)' },
+const PAGE_DESCRIPTION = "Everyone who can sign in to this server, and what they're allowed to do."
+
+const visuallyHidden = {
+  position: 'absolute',
+  width: '1px',
+  height: '1px',
+  overflow: 'hidden',
+  clip: 'rect(0 0 0 0)',
+  whiteSpace: 'nowrap',
 }
 
-const StatusPill = ({ status }) => {
-  const s = STATUS_STYLES[status] || STATUS_STYLES.active
+const tableSx = {
+  width: '100%',
+  borderCollapse: 'separate',
+  borderSpacing: 0,
+  overflow: 'clip',
+  border: `1px solid ${C.cardBorder}`,
+  borderRadius: '14px',
+  bgcolor: C.card,
+  '& tbody tr:last-child > *': { borderBottom: 0 },
+  '& tbody tr:hover > *': { bgcolor: 'rgba(194, 224, 255, 0.03)' },
+}
+const thSx = {
+  p: '11px 16px',
+  borderBottom: `1px solid ${C.rowBorder}`,
+  bgcolor: 'rgba(194, 224, 255, 0.03)',
+  textAlign: 'left',
+  fontSize: 12,
+  fontWeight: 600,
+  color: C.muted,
+}
+const tdSx = {
+  p: '12px 16px',
+  borderBottom: `1px solid ${C.rowBorder}`,
+  verticalAlign: 'middle',
+  textAlign: 'left',
+  fontWeight: 400,
+}
+const subSx = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: '5px',
+  mt: '3px',
+  fontSize: 12.5,
+  color: C.muted,
+  whiteSpace: 'nowrap',
+  '& svg': { width: 14, height: 14 },
+}
+const smallPillSx = { height: 20, px: '7px' }
+
+const PRESET_ROLES = {
+  curator: { label: 'Curator', Icon: FolderIcon },
+  contributor: { label: 'Contributor', Icon: UploadIcon },
+  viewer: { label: 'Viewer', Icon: EyeIcon },
+}
+
+const roleSx = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: '6px',
+  height: 24,
+  px: '9px',
+  borderRadius: '7px',
+  fontSize: 12.5,
+  fontWeight: 600,
+  color: C.soft,
+  bgcolor: 'rgba(194, 224, 255, 0.07)',
+  whiteSpace: 'nowrap',
+  '& svg': { width: 14, height: 14 },
+}
+
+function AccessCell({ user }) {
+  if (user.admin) {
+    return (
+      <>
+        <Box component="span" sx={{ ...roleSx, color: C.warn, bgcolor: 'rgba(255, 220, 72, 0.1)' }}>
+          <ShieldIcon />
+          Administrator
+        </Box>
+        {user.env_managed && (
+          <Tooltip title="ADMIN_USERNAME and ADMIN_PASSWORD manage this account" placement="bottom-start">
+            <Box sx={{ ...subSx, width: 'fit-content' }}>
+              <LockIcon />
+              Set by environment
+            </Box>
+          </Tooltip>
+        )}
+      </>
+    )
+  }
+  const role = PRESET_ROLES[user.preset]
+  if (role) {
+    const { Icon, label } = role
+    return (
+      <Box component="span" sx={roleSx}>
+        <Icon />
+        {label}
+      </Box>
+    )
+  }
+  const n = (user.permissions || []).length
   return (
-    <Box
-      component="span"
-      sx={{
-        display: 'inline-block',
-        fontSize: 10,
-        fontWeight: 800,
-        letterSpacing: '0.06em',
-        textTransform: 'uppercase',
-        px: 0.9,
-        py: 0.3,
-        borderRadius: '4px',
-        color: s.color,
-        bgcolor: s.bg,
-        border: `1px solid ${s.border}`,
-      }}
-    >
-      {s.label}
+    <>
+      <Box
+        component="span"
+        title={user.permissions_label}
+        sx={{ ...roleSx, bgcolor: 'transparent', border: '1px dashed rgba(194, 224, 255, 0.3)', color: C.muted }}
+      >
+        <SlidersIcon />
+        Custom
+      </Box>
+      <Box sx={subSx}>{n === 0 ? 'No permissions' : `${n} ${n === 1 ? 'permission' : 'permissions'}`}</Box>
+    </>
+  )
+}
+
+function SignInCell({ user }) {
+  if (user.status === 'invited') {
+    const expires = parseUtc(user.invite_expires_at)
+    const expired = expires && expires.getTime() < Date.now()
+    return (
+      <>
+        <Box sx={{ fontSize: 13.5, color: C.muted }}>Not yet</Box>
+        {expires && (
+          <Box sx={{ ...subSx, color: expired ? C.danger : C.warn }}>
+            <ClockIcon />
+            {expired ? 'Setup link expired' : `Expires ${shortDate(expires)}`}
+          </Box>
+        )}
+      </>
+    )
+  }
+  const when = relativeTime(user.last_login_at)
+  return (
+    <>
+      <Box sx={{ fontSize: 13.5, color: user.disabled || !when ? C.muted : C.soft }}>{when || 'Never'}</Box>
+      {user.mfa_enabled ? (
+        <Box sx={{ ...subSx, color: C.soft }}>
+          <ShieldCheckIcon />
+          Two-factor on
+        </Box>
+      ) : (
+        <Box sx={{ ...subSx, color: C.faint }}>
+          <ShieldIcon />
+          No two-factor
+        </Box>
+      )}
+    </>
+  )
+}
+
+function UserIdentity({ user }) {
+  const invited = user.status === 'invited'
+  const name = user.name || user.username
+  return (
+    <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center' }}>
+      {invited ? (
+        <Box
+          sx={{
+            width: 36,
+            height: 36,
+            borderRadius: '50%',
+            display: 'grid',
+            placeItems: 'center',
+            flexShrink: 0,
+            border: '1.5px dashed #6F7E8C',
+            boxSizing: 'border-box',
+            color: C.muted,
+            fontSize: 13,
+            fontWeight: 700,
+          }}
+        >
+          {name.trim().charAt(0).toUpperCase()}
+        </Box>
+      ) : (
+        <UserAvatar
+          user={user}
+          size={36}
+          radius="50%"
+          sx={user.disabled ? { filter: 'grayscale(1)', opacity: 0.5 } : undefined}
+        />
+      )}
+      <Box sx={{ minWidth: 0 }}>
+        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+          {invited ? (
+            <Box component="span" sx={{ fontSize: 14, fontWeight: 600 }}>
+              {name}
+            </Box>
+          ) : (
+            // A real anchor, so cmd-click and middle-click behave. A hidden profile
+            // stays reachable by an administrator, so this never opens a 404.
+            <Box
+              component="a"
+              href={`/profile/${encodeURIComponent(user.username)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              sx={{
+                fontSize: 14,
+                fontWeight: 600,
+                color: user.disabled ? C.muted : '#fff',
+                textDecoration: 'none',
+                '&:hover': { textDecoration: 'underline' },
+              }}
+            >
+              {name}
+            </Box>
+          )}
+          {user.is_self && (
+            <Pill tone="blue" dot={false} sx={smallPillSx}>
+              You
+            </Pill>
+          )}
+          {invited && (
+            <Pill tone="warn" sx={smallPillSx}>
+              Invited
+            </Pill>
+          )}
+          {user.disabled && (
+            <Pill tone="red" sx={smallPillSx}>
+              Disabled
+            </Pill>
+          )}
+        </Box>
+        <Box sx={{ ...monoSx, color: user.disabled ? C.faint : C.muted, mt: '2px' }}>@{user.username}</Box>
+      </Box>
     </Box>
+  )
+}
+
+function UserRow({ user, menuOpen, onMenu, onNewLink, onEnable }) {
+  const rowBg = menuOpen ? { bgcolor: 'rgba(194, 224, 255, 0.04)' } : {}
+  const name = user.name || user.username
+  return (
+    <tr>
+      <Box component="th" scope="row" sx={{ ...tdSx, ...rowBg }}>
+        <UserIdentity user={user} />
+      </Box>
+      <Box component="td" sx={{ ...tdSx, ...rowBg }}>
+        <AccessCell user={user} />
+      </Box>
+      <Box component="td" sx={{ ...tdSx, ...rowBg }}>
+        <SignInCell user={user} />
+      </Box>
+      <Box component="td" sx={{ ...tdSx, ...rowBg, textAlign: 'right' }}>
+        <Box sx={{ display: 'inline-flex', gap: '4px', alignItems: 'center' }}>
+          {user.status === 'invited' && (
+            <SButton size="sm" onClick={onNewLink}>
+              New setup link
+            </SButton>
+          )}
+          {user.disabled && (
+            <SButton size="sm" startIcon={<CheckCircleIcon />} onClick={onEnable}>
+              Enable
+            </SButton>
+          )}
+          <IconBtn
+            aria-label={`More for ${name}`}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={(e) => onMenu(e.currentTarget)}
+            sx={menuOpen ? { bgcolor: 'rgba(194, 224, 255, 0.1)', color: '#fff' } : undefined}
+          >
+            <MoreIcon />
+          </IconBtn>
+        </Box>
+      </Box>
+    </tr>
   )
 }
 
@@ -101,8 +355,8 @@ const InviteLinkBlock = ({ url, onCopied }) => (
     }}
   >
     <Typography sx={{ fontSize: 12.5, color: '#B2BAC2', mb: 1 }}>
-      Send this link to the new user. It works once and expires in 7 days. Fireshare cannot show it
-      again — reissue a new link if it gets lost.
+      Send this link to the new user. It works once and expires in 7 days. Fireshare cannot show it again — reissue a
+      new link if it gets lost.
     </Typography>
     <Stack direction="row" spacing={1} alignItems="center">
       <TextField
@@ -213,9 +467,7 @@ const UserManagement = () => {
   const togglePermission = (key) =>
     setForm((f) => ({
       ...f,
-      permissions: f.permissions.includes(key)
-        ? f.permissions.filter((p) => p !== key)
-        : [...f.permissions, key],
+      permissions: f.permissions.includes(key) ? f.permissions.filter((p) => p !== key) : [...f.permissions, key],
     }))
 
   const createUser = async () => {
@@ -350,9 +602,9 @@ const UserManagement = () => {
           closeMenu()
           onClick()
         }}
-        sx={danger ? { color: '#FF6B6B' } : undefined}
+        sx={menuItemSx(danger)}
       >
-        <ListItemIcon sx={{ color: 'inherit', minWidth: 32 }}>{icon}</ListItemIcon>
+        {icon}
         {label}
       </MenuItem>
     )
@@ -366,136 +618,183 @@ const UserManagement = () => {
     )
   }
 
+  const [query, setQuery] = React.useState('')
+  const [filter, setFilter] = React.useState('all')
+
+  const counts = {
+    all: users.length,
+    admins: users.filter((u) => u.admin).length,
+    invited: users.filter((u) => u.status === 'invited').length,
+    disabled: users.filter((u) => u.disabled).length,
+  }
+  const needle = query.trim().toLowerCase()
+  const shown = users.filter((u) => {
+    if (filter === 'admins' && !u.admin) return false
+    if (filter === 'invited' && u.status !== 'invited') return false
+    if (filter === 'disabled' && !u.disabled) return false
+    if (!needle) return true
+    return [u.name, u.display_name, u.username].some((v) => v && v.toLowerCase().includes(needle))
+  })
+
+  const addButton = (
+    <SButton variant="primary" startIcon={<UserPlusIcon />} onClick={openAdd}>
+      Add user
+    </SButton>
+  )
+
   if (loading) {
     return (
-      <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
-        <CircularProgress />
-      </Box>
+      <SettingsPage title="Users" description={PAGE_DESCRIPTION} action={addButton}>
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
+          <CircularProgress size={28} />
+        </Box>
+      </SettingsPage>
     )
   }
 
   return (
-    <Box sx={{ pt: 1 }}>
+    <SettingsPage title="Users" description={PAGE_DESCRIPTION} action={addButton}>
       <SnackbarAlert severity={alert.type} open={alert.open} setOpen={(open) => setAlert({ ...alert, open })}>
         {alert.message}
       </SnackbarAlert>
 
-      <Stack direction="row" alignItems="center" sx={{ mb: 2 }}>
-        <Box>
-          <Typography sx={{ fontSize: 15, fontWeight: 700 }}>Users</Typography>
-          <Typography sx={{ fontSize: 12.5, color: '#B2BAC2' }}>
-            {users.length} account{users.length === 1 ? '' : 's'} · {enabledAdmins} administrator
-            {enabledAdmins === 1 ? '' : 's'}
-          </Typography>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+        <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
+          <SearchInput
+            aria-label="Search users"
+            placeholder="Search by name or username"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            sx={{ flex: '1 1 220px' }}
+          />
+          <Box
+            sx={{
+              maxWidth: '100%',
+              overflowX: 'auto',
+              scrollbarWidth: 'none',
+              '&::-webkit-scrollbar': { display: 'none' },
+            }}
+          >
+            <Segmented
+              label="Show"
+              value={filter}
+              onChange={setFilter}
+              options={[
+                { value: 'all', label: 'All', count: counts.all },
+                { value: 'admins', label: 'Admins', count: counts.admins },
+                { value: 'invited', label: 'Invited', count: counts.invited },
+                { value: 'disabled', label: 'Disabled', count: counts.disabled },
+              ]}
+            />
+          </Box>
         </Box>
-        <Button
-          variant="contained"
-          startIcon={<PersonAddIcon />}
-          onClick={openAdd}
-          sx={{ ml: 'auto' }}
-        >
-          Add User
-        </Button>
-      </Stack>
 
-      <Box sx={{ overflowX: 'auto', border: '1px solid #1E4976', borderRadius: '10px' }}>
-        <Table size="small" sx={{ minWidth: 680 }}>
-          <TableHead>
-            <TableRow>
-              <TableCell>User</TableCell>
-              <TableCell>Access</TableCell>
-              <TableCell align="center">2FA</TableCell>
-              <TableCell>Status</TableCell>
-              <TableCell align="right" />
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {users.map((u) => (
-              <TableRow key={u.id} hover>
-                <TableCell>
-                  <Stack direction="row" spacing={1.25} alignItems="center">
-                    <UserAvatar user={u} size={28} radius="50%" />
-                    <Box sx={{ minWidth: 0 }}>
-                      <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: '#fff' }}>
-                        {u.name}
-                        {u.is_self && (
-                          <Box component="span" sx={{ color: '#66B2FF', fontWeight: 500 }}>
-                            {' '}
-                            (you)
-                          </Box>
-                        )}
-                      </Typography>
-                      <Typography sx={{ fontFamily: 'monospace', fontSize: 11.5, color: '#B2BAC2' }}>
-                        @{u.username}
-                      </Typography>
-                    </Box>
-                  </Stack>
-                </TableCell>
-                <TableCell>
-                  <Stack direction="row" spacing={0.5} alignItems="center">
-                    {u.admin && <ShieldOutlinedIcon sx={{ fontSize: 15, color: '#FFDC48' }} />}
-                    <Typography sx={{ fontSize: 12.5, color: u.admin ? '#FFDC48' : '#B2BAC2' }}>
-                      {u.permissions_label}
-                    </Typography>
-                  </Stack>
-                  {u.env_managed && (
-                    <Typography sx={{ fontSize: 11, color: 'rgba(255,255,255,0.4)' }}>
-                      managed by environment
-                    </Typography>
-                  )}
-                </TableCell>
-                <TableCell align="center">
-                  <Typography sx={{ fontSize: 12, color: u.mfa_enabled ? '#1DB45A' : 'rgba(255,255,255,0.35)' }}>
-                    {u.mfa_enabled ? 'On' : 'Off'}
-                  </Typography>
-                </TableCell>
-                <TableCell>
-                  <StatusPill status={u.status} />
-                </TableCell>
-                <TableCell align="right">
-                  {/* A real anchor rather than window.open, so cmd-click, middle-click
-                      and the browser's own context menu all behave as expected. A
-                      hidden profile stays reachable by an administrator, and this
-                      screen is admin-only, so it never opens onto a 404. */}
-                  <Tooltip title="Open profile in a new tab" placement="left">
-                    <IconButton
-                      size="small"
-                      component="a"
-                      href={`/profile/${encodeURIComponent(u.username)}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      sx={{ mr: 0.25 }}
-                    >
-                      <OpenInNewIcon sx={{ fontSize: 17 }} />
-                    </IconButton>
-                  </Tooltip>
-                  <IconButton
-                    size="small"
-                    onClick={(e) => {
-                      setMenuAnchor(e.currentTarget)
-                      setMenuUser(u)
-                    }}
+        <Box sx={{ overflowX: 'auto' }}>
+          <Box component="table" sx={{ ...tableSx, minWidth: 680 }}>
+            <thead>
+              <tr>
+                <Box component="th" scope="col" sx={{ ...thSx, width: '32%' }}>
+                  User
+                </Box>
+                <Box component="th" scope="col" sx={{ ...thSx, width: '22%' }}>
+                  Access
+                </Box>
+                <Box component="th" scope="col" sx={{ ...thSx, width: '22%' }}>
+                  Last signed in
+                </Box>
+                <Box
+                  component="th"
+                  scope="col"
+                  sx={{ ...thSx, width: '24%', textAlign: 'right', position: 'relative' }}
+                >
+                  <Box component="span" sx={visuallyHidden}>
+                    Actions
+                  </Box>
+                </Box>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((u) => (
+                <UserRow
+                  key={u.id}
+                  user={u}
+                  menuOpen={menuUser?.id === u.id && Boolean(menuAnchor)}
+                  onMenu={(anchor) => {
+                    setMenuAnchor(anchor)
+                    setMenuUser(u)
+                  }}
+                  onNewLink={() => reissueInvite(u)}
+                  onEnable={() => setDisabled(u, false)}
+                />
+              ))}
+              {shown.length === 0 && (
+                <tr>
+                  <Box
+                    component="td"
+                    colSpan={4}
+                    sx={{ ...tdSx, py: '28px', textAlign: 'center', color: C.muted, fontSize: 13.5 }}
                   >
-                    <MoreVertIcon sx={{ fontSize: 19 }} />
-                  </IconButton>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+                    {needle ? `No one matches “${query.trim()}”.` : 'No one here.'}
+                  </Box>
+                </tr>
+              )}
+            </tbody>
+          </Box>
+        </Box>
       </Box>
 
-      <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={closeMenu}>
+      <Box component="details" sx={{ border: `1px solid ${C.cardBorder}`, borderRadius: '12px', p: '12px 16px' }}>
+        <Box component="summary" sx={{ fontSize: 13.5, fontWeight: 600, color: '#CDD2D7', cursor: 'pointer' }}>
+          What can each access level do?
+        </Box>
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' },
+            gap: '12px 24px',
+            mt: 1.5,
+            fontSize: 13,
+            lineHeight: 1.5,
+            color: C.muted,
+            '& strong': { color: '#fff', fontWeight: 600 },
+          }}
+        >
+          <div>
+            <strong>Viewer</strong> · watches private media.
+          </div>
+          <div>
+            <strong>Contributor</strong> · also uploads, and edits their own.
+          </div>
+          <div>
+            <strong>Curator</strong> · also edits anyone's media and looks after games and the library.
+          </div>
+          <div>
+            <Box component="strong" sx={{ color: `${C.warn} !important` }}>
+              Administrator
+            </Box>{' '}
+            · can change anything, including these settings.
+          </div>
+        </Box>
+      </Box>
+
+      <Menu
+        anchorEl={menuAnchor}
+        open={Boolean(menuAnchor)}
+        onClose={closeMenu}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+        slotProps={{ paper: { sx: menuPaperSx } }}
+      >
         <MenuAction
           action="edit"
-          icon={<TuneIcon fontSize="small" />}
+          icon={<SlidersIcon />}
           label="Change access"
           onClick={() => setEditUser({ ...menuUser })}
         />
         <MenuAction
           action="password"
-          icon={<KeyIcon fontSize="small" />}
-          label="Set password"
+          icon={<KeyIcon />}
+          label="Set a password"
           onClick={() => {
             setPasswordUser(menuUser)
             setNewPassword('')
@@ -504,15 +803,15 @@ const UserManagement = () => {
         />
         <MenuAction
           action="invite"
-          icon={<LinkIcon fontSize="small" />}
+          icon={<LinkIcon />}
           label="Create setup link"
           onClick={() => reissueInvite(menuUser)}
         />
         {menuUser?.mfa_enabled && (
           <MenuAction
             action="mfa"
-            icon={<ShieldOutlinedIcon fontSize="small" />}
-            label="Clear two-factor"
+            icon={<ShieldOffIcon />}
+            label="Turn off two-factor"
             onClick={() => clearMfa(menuUser)}
           />
         )}
@@ -520,22 +819,22 @@ const UserManagement = () => {
         {menuUser?.disabled ? (
           <MenuAction
             action="enable"
-            icon={<CheckCircleIcon fontSize="small" />}
+            icon={<CheckCircleIcon />}
             label="Enable account"
             onClick={() => setDisabled(menuUser, false)}
           />
         ) : (
           <MenuAction
             action="disable"
-            icon={<BlockIcon fontSize="small" />}
+            icon={<BanIcon />}
             label="Disable account"
             onClick={() => setDisabled(menuUser, true)}
           />
         )}
         <MenuAction
           action="delete"
-          icon={<DeleteOutlineIcon fontSize="small" />}
-          label="Delete account"
+          icon={<TrashIcon />}
+          label="Delete account…"
           danger
           onClick={() => setDeleteUser(menuUser)}
         />
@@ -573,9 +872,7 @@ const UserManagement = () => {
               />
 
               <Box>
-                <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: '#B2BAC2', mb: 1 }}>
-                  ACCESS
-                </Typography>
+                <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: '#B2BAC2', mb: 1 }}>ACCESS</Typography>
                 <ToggleButtonGroup
                   size="small"
                   exclusive
@@ -603,8 +900,7 @@ const UserManagement = () => {
 
                 {form.admin ? (
                   <Alert severity="warning" sx={{ fontSize: 12.5 }}>
-                    Administrators can do everything, including changing server settings and managing
-                    other users.
+                    Administrators can do everything, including changing server settings and managing other users.
                   </Alert>
                 ) : (
                   <Box
@@ -634,9 +930,7 @@ const UserManagement = () => {
               </Box>
 
               <Box>
-                <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: '#B2BAC2', mb: 1 }}>
-                  PASSWORD
-                </Typography>
+                <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: '#B2BAC2', mb: 1 }}>PASSWORD</Typography>
                 <ToggleButtonGroup
                   size="small"
                   exclusive
@@ -650,8 +944,7 @@ const UserManagement = () => {
 
                 {form.mode === 'invite' ? (
                   <Typography sx={{ fontSize: 12.5, color: '#B2BAC2' }}>
-                    Fireshare generates a one-time link for you to pass on. You never see their
-                    password.
+                    Fireshare generates a one-time link for you to pass on. You never see their password.
                   </Typography>
                 ) : (
                   <Stack spacing={1.5}>
@@ -704,9 +997,7 @@ const UserManagement = () => {
                 onClick={createUser}
                 variant="contained"
                 disabled={
-                  busy ||
-                  !form.username.trim() ||
-                  (form.mode === 'password' && form.password.length < PASSWORD_MIN)
+                  busy || !form.username.trim() || (form.mode === 'password' && form.password.length < PASSWORD_MIN)
                 }
               >
                 {busy ? 'Creating…' : 'Create user'}
@@ -812,9 +1103,7 @@ const UserManagement = () => {
               FormHelperTextProps={{ sx: helperTextSx }}
             />
             <FormControlLabel
-              control={
-                <Switch checked={requireChange} onChange={(e) => setRequireChange(e.target.checked)} />
-              }
+              control={<Switch checked={requireChange} onChange={(e) => setRequireChange(e.target.checked)} />}
               label={
                 <Typography sx={{ fontSize: 12.5, ...switchLabelSx }}>
                   Make them choose a new one at next sign-in
@@ -827,11 +1116,7 @@ const UserManagement = () => {
           <Button onClick={() => setPasswordUser(null)} sx={{ color: '#B2BAC2' }}>
             Cancel
           </Button>
-          <Button
-            onClick={submitPassword}
-            variant="contained"
-            disabled={busy || newPassword.length < PASSWORD_MIN}
-          >
+          <Button onClick={submitPassword} variant="contained" disabled={busy || newPassword.length < PASSWORD_MIN}>
             {busy ? 'Saving…' : 'Set password'}
           </Button>
         </DialogActions>
@@ -851,8 +1136,7 @@ const UserManagement = () => {
             Their account is removed and any active session ends immediately.
           </DialogContentText>
           <Alert severity="info" sx={{ mt: 2, fontSize: 12.5 }}>
-            Their uploads stay in the library. The videos and images they added simply stop showing
-            an uploader.
+            Their uploads stay in the library. The videos and images they added simply stop showing an uploader.
           </Alert>
         </DialogContent>
         <DialogActions>
@@ -864,7 +1148,7 @@ const UserManagement = () => {
           </Button>
         </DialogActions>
       </Dialog>
-    </Box>
+    </SettingsPage>
   )
 }
 

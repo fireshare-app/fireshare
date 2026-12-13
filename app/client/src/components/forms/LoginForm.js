@@ -33,6 +33,13 @@ const submitButtonSx = {
   '&.Mui-disabled': { bgcolor: 'rgba(38, 132, 255, 0.2)', color: 'rgba(255,255,255,0.3)' },
 }
 
+// Where to go after signing in: the page that sent the visitor here, when it is a
+// path on this site. Anything else (another origin, "//host") goes home.
+export const nextPath = () => {
+  const next = new URLSearchParams(window.location.search).get('next')
+  return next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/'
+}
+
 const LoginForm = function () {
   const demoMode = getSetting('demo_mode')
   const [username, setUsername] = React.useState('')
@@ -47,7 +54,7 @@ const LoginForm = function () {
     const config = (await ConfigService.getConfig()).data
     setSetting('demo_mode', config.demo_mode || false)
     setSetting('is_demo_user', config.is_demo_user || false)
-    navigate('/')
+    navigate(nextPath())
   }
 
   function errorMessage(err) {

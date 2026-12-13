@@ -25,11 +25,8 @@ uploader attribution are all literally the same code paths the browser uses.
 import hashlib
 import json
 import os
-import random
 import re
 import secrets
-import shutil
-import string
 import threading
 import time
 from datetime import datetime, timezone
@@ -39,18 +36,25 @@ from pathlib import Path
 from flask import current_app, jsonify, request, Response
 from flask_login import current_user
 
-from .. import db, logger
+from .. import chunked_upload, db, logger, remote_storage, storage_usage, upload_claims
 from .. import permissions as P
 from ..constants import SUPPORTED_FILE_TYPES
 from ..ip_whitelist import get_client_ip
-from ..models import (CustomTag, FolderRule, GameMetadata, Image, ImageFolderRule, ImageInfo,
+from ..models import (Collection, CustomTag, FolderRule, GameMetadata, Image, ImageFolderRule, ImageInfo,
                       ImageTagLink, UploadToken, User, Video, VideoInfo, VideoTagLink)
 from . import api
 from .decorators import json_body, require_perm
-from .helpers import parse_client_mtime, sanitize_upload_folder, secure_filename
+from .helpers import (
+    media_folder_names,
+    parse_client_mtime,
+    resolve_upload_directory,
+    sanitize_upload_folder,
+    secure_filename,
+    unique_media_path,
+)
 from .image import SUPPORTED_IMAGE_TYPES, _launch_scan_image
-from .upload import (_check_upload_size, _launch_scan_video, _parse_chunk_numbers, _parse_upload_metadata,
-                     _positive_int, _reject_duplicate)
+from .upload import (_check_chunk_room, _check_upload_size, _launch_scan_video, _parse_chunk_numbers,
+                     _parse_upload_metadata, _positive_int, _reject_duplicate)
 
 # Identifies a Fireshare upload token on sight, the way `ghp_` does for GitHub.
 # Secret scanners and log filters can key on it, and a user who pastes the wrong
@@ -377,13 +381,15 @@ def _resolve_game_id(game_id):
     return game.id, None
 
 
-def _unique_save_path(directory, filename, filetype):
-    """A path under `directory` for `filename`, suffixed if something is there."""
-    save_path = os.path.join(directory, filename)
-    if os.path.exists(save_path):
-        stem = '.'.join(filename.split('.')[:-1])
-        uid = ''.join(random.choice(string.ascii_lowercase + string.digits) for _ in range(6))
-        save_path = os.path.join(directory, f"{stem}-{uid}.{filetype}")
+def _unique_save_path(media_type, directory, filename):
+    """A path under `directory` for `filename`, suffixed if the name is taken on
+    disk or by a record whose file is in the S3 bucket. A video's path is claimed
+    for the scan-video run the upload launches (see upload_claims)."""
+    paths = current_app.config['PATHS']
+    root = paths['video'] if media_type == 'video' else Path(current_app.config['IMAGE_DIRECTORY'])
+    save_path = unique_media_path(media_type, root, directory, filename)
+    if media_type == 'video':
+        upload_claims.claim(save_path)
     return save_path
 
 
@@ -400,7 +406,28 @@ def _supported_types_message():
     return f'Unsupported file type. Supported: {supported}.'
 
 
-def _prepare_upload(raw_filename, file_size):
+def _requested_collection(token_user, media_type):
+    """(collection, None) for the collection a token upload is to join, (None, None)
+    when it names none, or (None, an error Response).
+
+    The browser's rule, held against the token's owner as the account is now:
+    putting a video in a collection is managing the collection, so it takes
+    manage_collections on top of upload. Collections hold videos only.
+    """
+    uuid = (request.form.get('collection') or '').strip()
+    if not uuid:
+        return None, None
+    if media_type != 'video':
+        return None, Response(status=400, response='Collections hold videos only.')
+    if not token_user.can(P.MANAGE_COLLECTIONS):
+        return None, Response(status=403, response="This token's account cannot add videos to collections.")
+    collection = Collection.query.filter_by(uuid=uuid).first()
+    if not collection:
+        return None, Response(status=404, response='That collection does not exist.')
+    return collection, None
+
+
+def _prepare_upload(raw_filename, file_size, token_user, check_quota=True):
     """Validate a token upload and work out where it belongs.
 
     Returns (plan, error_response). The plan carries everything both routes need
@@ -423,7 +450,13 @@ def _prepare_upload(raw_filename, file_size):
     if not media_type:
         return None, Response(status=400, response=_supported_types_message())
 
-    size_err = _check_upload_size(file_size)
+    # Before the size check, so a refused upload is not counted against the
+    # storage limit that check reserves room in.
+    collection, collection_err = _requested_collection(token_user, media_type)
+    if collection_err:
+        return None, collection_err
+
+    size_err = _check_upload_size(file_size, check_quota=check_quota)
     if size_err:
         return None, size_err
 
@@ -444,9 +477,11 @@ def _prepare_upload(raw_filename, file_size):
         image_directory = current_app.config.get('IMAGE_DIRECTORY')
         if not image_directory:
             return None, Response(status=503, response='IMAGE_DIRECTORY is not configured.')
-        upload_directory = Path(image_directory) / upload_folder
+        upload_directory = resolve_upload_directory(image_directory, upload_folder)
     else:
-        upload_directory = paths['video'] / upload_folder
+        upload_directory = resolve_upload_directory(paths['video'], upload_folder)
+    if upload_directory is None:
+        return None, Response(status=400, response='That upload folder is not inside the media directory.')
     upload_directory.mkdir(parents=True, exist_ok=True)
 
     return {
@@ -459,6 +494,8 @@ def _prepare_upload(raw_filename, file_size):
         'tag_ids': tag_ids,
         'game_id': game_id,
         'title': title,
+        'collection_id': collection.id if collection else None,
+        'collection_uuid': collection.uuid if collection else None,
         # The chunked route sends this with every part, so the final one has it.
         'client_mtime': parse_client_mtime(request.form.get('lastModified')),
     }, None
@@ -471,23 +508,27 @@ def _finish_upload(plan, save_path, token_user):
                            tag_ids=plan['tag_ids'], title=plan['title'],
                            uploaded_by=token_user.id, client_mtime=plan['client_mtime'])
     else:
-        duplicate = _reject_duplicate(save_path)
+        # A video already in the library is still added to the collection asked for.
+        duplicate = _reject_duplicate(save_path, plan['collection_id'], uploader=token_user)
         if duplicate:
             return duplicate
         _launch_scan_video(save_path, plan['config'], plan['tag_ids'], plan['game_id'],
                            plan['title'], uploaded_by=token_user.id,
-                           client_mtime=plan['client_mtime'])
+                           client_mtime=plan['client_mtime'], collection_id=plan['collection_id'])
 
     logger.info(
         f"Token upload: {plan['media_type']} '{os.path.basename(save_path)}' into "
         f"'{plan['upload_folder']}' as '{token_user.username}'"
     )
-    return jsonify({
+    body = {
         'status': 'accepted',
         'media_type': plan['media_type'],
         'filename': os.path.basename(save_path),
         'folder': plan['upload_folder'],
-    }), 201
+    }
+    if plan['collection_uuid']:
+        body['collection'] = plan['collection_uuid']
+    return jsonify(body), 201
 
 
 @api.route('/api/upload/token', methods=['POST'])
@@ -502,6 +543,8 @@ def token_upload(token_user):
       game_id   optional Fireshare game id, or
       game      optional game name, resolved against existing games
       tag_ids   optional comma-separated tag ids
+      collection    optional collection uuid to add the video to; the token's
+                    account needs manage_collections, and images can't join one
       lastModified  optional original modified time, ms since the epoch; the
                     item's date when the file carries none of its own
     """
@@ -515,11 +558,11 @@ def token_upload(token_user):
     file_size = file.tell()
     file.seek(0)
 
-    plan, error = _prepare_upload(file.filename, file_size)
+    plan, error = _prepare_upload(file.filename, file_size, token_user)
     if error:
         return error
 
-    save_path = _unique_save_path(plan['upload_directory'], plan['filename'], plan['filetype'])
+    save_path = _unique_save_path(plan['media_type'], plan['upload_directory'], plan['filename'])
     file.save(save_path)
     return _finish_upload(plan, save_path, token_user)
 
@@ -541,7 +584,7 @@ def token_upload_chunked(token_user):
       checkSum     caller-chosen id grouping the chunks, [A-Za-z0-9_-] (required)
       fileName     the finished file's name; its extension picks video or image (required)
       fileSize     the finished file's size in bytes, verified after reassembly (required)
-      title / folder / game_id / game / tag_ids / lastModified as for /api/upload/token
+      title / folder / game_id / game / tag_ids / collection / lastModified as for /api/upload/token
     """
     if 'blob' not in request.files:
         return Response(status=400, response='A "blob" part is required.')
@@ -558,10 +601,14 @@ def token_upload_chunked(token_user):
     if not check_sum:
         return Response(status=400, response='A checkSum grouping the chunks is required.')
 
-    plan, error = _prepare_upload(request.form.get('fileName'), file_size)
+    plan, error = _prepare_upload(request.form.get('fileName'), file_size, token_user, check_quota=False)
     if error:
         return error
     upload_directory = plan['upload_directory']
+    room_err = _check_chunk_room(blob, file_size, chunk_part,
+                                 chunked_upload.part_path(upload_directory, check_sum, chunk_part))
+    if room_err:
+        return room_err
 
     temp_path = os.path.join(upload_directory, f"{check_sum}.part{chunk_part:04d}")
     # The checkSum is already reduced to [A-Za-z0-9_-], so this cannot currently
@@ -569,13 +616,16 @@ def token_upload_chunked(token_user):
     if not os.path.realpath(temp_path).startswith(os.path.realpath(upload_directory) + os.sep):
         return Response(status=400)
 
-    with open(temp_path, 'wb') as f:
-        f.write(blob.read())
+    chunked_upload.write_part(upload_directory, check_sum, chunk_part, blob.stream)
 
-    chunk_paths = [os.path.join(upload_directory, f"{check_sum}.part{i:04d}")
+    chunk_paths = [chunked_upload.part_path(upload_directory, check_sum, i)
                    for i in range(1, total_chunks + 1)]
     held = sum(1 for p in chunk_paths if os.path.exists(p))
     if held != total_chunks:
+        if os.path.exists(chunked_upload.staging_path(upload_directory, check_sum)):
+            # Another request is joining this set and removes parts as it goes:
+            # the count below would make a finished upload look lost.
+            return jsonify({'status': 'assembling', 'received': total_chunks, 'total': total_chunks}), 202
         # How many parts are really here, rather than a bare "not yet". A caller
         # that believes it has sent more than this has lost its set — the startup
         # sweep ran, or the media directory was cleared underneath it — and must
@@ -588,40 +638,41 @@ def token_upload_chunked(token_user):
             'total': total_chunks,
         }), 202
 
-    # Reassemble under a staging name and rename into place. A crash partway
-    # through the copy would otherwise leave a truncated file under a real media
-    # extension, and the scheduled bulk-import picks such a file up within minutes
-    # and ingests it as a genuine video. os.rename is atomic within a filesystem,
-    # and the staging file sits in the destination directory precisely so that
-    # holds.
-    staging_path = os.path.join(upload_directory, f"{check_sum}.assembling")
+    # Joined under a staging name that exactly one request can create, then
+    # renamed into place (see chunked_upload). A crash partway through the copy
+    # would otherwise leave a truncated file under a real media extension, and the
+    # scheduled bulk-import picks such a file up within minutes and ingests it as
+    # a genuine video. os.rename is atomic within a filesystem, and the staging
+    # file sits in the destination directory precisely so that holds.
+    try:
+        staging_path = chunked_upload.assemble(upload_directory, check_sum, total_chunks)
+    except Exception as e:
+        logger.warning(f"Failed to reassemble token upload {check_sum}: {e}")
+        return Response(status=500, response='Error reassembling file.')
+    if staging_path is None:
+        return jsonify({'status': 'assembling', 'received': total_chunks, 'total': total_chunks}), 202
+
     save_path = None
     try:
-        with open(staging_path, 'wb') as output_file:
-            for chunk_path in chunk_paths:
-                with open(chunk_path, 'rb') as chunk_file:
-                    shutil.copyfileobj(chunk_file, output_file)
-                os.remove(chunk_path)
-
         if os.path.getsize(staging_path) != file_size:
             os.remove(staging_path)
+            # Its parts were counted as they arrived, over many requests.
+            storage_usage.invalidate()
             return Response(status=500, response='File size mismatch after reassembly.')
 
         # Claimed as late as possible, so the window in which a concurrent upload
         # could take the same name is as short as it can be made.
-        save_path = _unique_save_path(upload_directory, plan['filename'], plan['filetype'])
+        save_path = _unique_save_path(plan['media_type'], upload_directory, plan['filename'])
         os.rename(staging_path, save_path)
     except Exception as e:
-        logger.warning(f"Failed to reassemble token upload {check_sum}: {e}")
-        leftovers = chunk_paths + [staging_path]
-        if save_path:
-            leftovers.append(save_path)
-        for leftover in leftovers:
+        logger.warning(f"Failed to finish token upload {check_sum}: {e}")
+        for leftover in [staging_path] + ([save_path] if save_path else []):
             try:
                 if os.path.exists(leftover):
                     os.remove(leftover)
             except OSError:
                 pass
+        storage_usage.invalidate()
         return Response(status=500, response='Error reassembling file.')
 
     return _finish_upload(plan, save_path, token_user)
@@ -630,19 +681,6 @@ def token_upload_chunked(token_user):
 # ---------------------------------------------------------------------------
 # Token-authenticated discovery
 # ---------------------------------------------------------------------------
-
-def _list_subfolders(root):
-    """Visible immediate subdirectories of a media root, sorted."""
-    folders = []
-    try:
-        for entry in os.scandir(root):
-            if entry.is_dir() and not entry.name.startswith('.'):
-                folders.append(entry.name)
-    except Exception:
-        return []
-    folders.sort()
-    return folders
-
 
 @api.route('/api/upload/token', methods=['GET'])
 @upload_token_required
@@ -715,12 +753,18 @@ def _offerable_tags(user):
 @api.route('/api/upload/token/options', methods=['GET'])
 @upload_token_required
 def token_upload_options(token_user):
-    """The folders, games and tags an upload may name, so a tool can offer real choices.
+    """The folders, games, tags and collections an upload may name, so a tool can
+    offer real choices.
 
     Games are listed in full rather than through /api/games, which hides games
     with nothing linked to them yet: those are exactly the ones an upload might
     be the first to use, and `game` name resolution already accepts them. Tags
     are listed here for the same reason; see _offerable_tags for which.
+
+    Collections are listed only when the token's account may add to them (the
+    `collection` field takes manage_collections), and then all of them, as the
+    browser's upload dialog offers them. `access` tells a tool that an upload
+    into anything but a public collection starts private.
     """
     paths = current_app.config['PATHS']
     try:
@@ -730,9 +774,9 @@ def token_upload_options(token_user):
     except Exception:
         default_folder = None
 
-    video_folders = _list_subfolders(paths['video'])
+    video_folders = media_folder_names('video', paths['video'])
     image_directory = current_app.config.get('IMAGE_DIRECTORY')
-    image_folders = _list_subfolders(image_directory) if image_directory else []
+    image_folders = media_folder_names('image', image_directory) if image_directory else []
 
     # The default is offerable whether or not it has been created on disk yet.
     for folders in (video_folders, image_folders):
@@ -770,6 +814,11 @@ def token_upload_options(token_user):
             for g in games
         ],
         'tags': [t.json() for t in _offerable_tags(token_user)],
+        'collections': [
+            {'uuid': c.uuid, 'title': c.title, 'access': c.access}
+            for c in (sorted(Collection.query.all(), key=lambda c: (c.title.lower(), c.id))
+                      if token_user.can(P.MANAGE_COLLECTIONS) else [])
+        ],
     })
 
 
@@ -830,7 +879,7 @@ def token_upload_exists(token_user):
     # A row whose own file is missing from disk does not count, exactly as in
     # _reject_duplicate: that upload is a restore, and the scan flips the row
     # back to available once it lands.
-    if existing and not (root / existing.path).is_file():
+    if existing and not (root / existing.path).is_file() and not remote_storage.has_original(kind, media_id):
         existing = None
 
     if not existing:

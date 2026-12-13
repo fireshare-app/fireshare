@@ -5,9 +5,9 @@ Guardrails enforced here, all server-side:
 * The last enabled administrator cannot be demoted, disabled, or deleted, so an
   instance can never be locked out of its own settings.
 * Nobody can delete, disable, or demote their own account.
-* The env-managed account (the one ADMIN_USERNAME / ADMIN_PASSWORD are re-applied
-  to on every boot) cannot be demoted or deleted, because startup would simply
-  reinstate it and the UI would appear to lie.
+* The env-managed account (the one ADMIN_USERNAME / ADMIN_PASSWORD manage at
+  boot) cannot be demoted or deleted, because startup would simply reinstate it
+  and the UI would appear to lie.
 * Deleting a user never deletes their media. uploaded_by is cleared instead, so
   the content survives as unattributed.
 * Invite tokens are stored as a sha256 hash. The raw token exists only in the
@@ -23,7 +23,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 
 from .. import db, logger
 from .. import permissions as perms
-from ..models import User, Video, Image
+from ..models import User, Video, Image, Collection, CollectionMember, CollectionVideo, VideoWatch
 from . import api
 from .decorators import demo_restrict, strict_admin_required, json_body
 from .profile import _avatar_path, _banner_path
@@ -247,6 +247,11 @@ def delete_user(user_id):
                   .update({'uploaded_by': None}, synchronize_session=False))
     reassigned += (Image.query.filter(Image.uploaded_by == user.id)
                    .update({'uploaded_by': None}, synchronize_session=False))
+    # Collections they made outlive them the same way; access granted to them goes.
+    Collection.query.filter(Collection.created_by == user.id).update({'created_by': None}, synchronize_session=False)
+    CollectionVideo.query.filter(CollectionVideo.added_by == user.id).update({'added_by': None}, synchronize_session=False)
+    CollectionMember.query.filter(CollectionMember.user_id == user.id).delete(synchronize_session=False)
+    VideoWatch.query.filter(VideoWatch.user_id == user.id).delete(synchronize_session=False)
 
     for artefact in (_avatar_path(user.id), _banner_path(user.id)):
         if artefact.is_file():

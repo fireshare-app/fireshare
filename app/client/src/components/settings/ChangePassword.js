@@ -1,9 +1,8 @@
 import React from 'react'
-import { Box, Button, Stack, TextField, Typography } from '@mui/material'
-import KeyIcon from '@mui/icons-material/Key'
+import Box from '@mui/material/Box'
 import { UserService } from '../../services'
 import SnackbarAlert from '../alert/SnackbarAlert'
-import { inputSx, helperTextSx } from '../../common/modalStyles'
+import { SettingsSection, SettingsCard, Field, TextInput, SButton, SETTINGS_COLORS as C } from './SettingsUI'
 
 const PASSWORD_MIN = 8
 
@@ -18,8 +17,7 @@ const ChangePassword = () => {
   const tooShort = next.length > 0 && next.length < PASSWORD_MIN
   const mismatch = confirm.length > 0 && next !== confirm
   const sameAsOld = next.length > 0 && next === current
-  const canSubmit =
-    current.length > 0 && next.length >= PASSWORD_MIN && next === confirm && !sameAsOld && !busy
+  const canSubmit = current.length > 0 && next.length >= PASSWORD_MIN && next === confirm && !sameAsOld && !busy
 
   const submit = async (event) => {
     event.preventDefault()
@@ -39,64 +37,69 @@ const ChangePassword = () => {
   }
 
   return (
-    <Box>
+    <SettingsSection title="Password">
       <SnackbarAlert severity={alert.type} open={alert.open} setOpen={(open) => setAlert({ ...alert, open })}>
         {alert.message}
       </SnackbarAlert>
-
-      <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5 }}>
-        <KeyIcon sx={{ color: '#66B2FF' }} />
-        <Typography sx={{ fontSize: 15, fontWeight: 700 }}>Password</Typography>
-      </Stack>
-
-      <Box component="form" onSubmit={submit} sx={{ maxWidth: 420 }}>
-        <Stack spacing={2}>
-          <TextField
-            type="password"
-            label="Current password"
-            value={current}
-            onChange={(e) => setCurrent(e.target.value)}
-            autoComplete="current-password"
-            fullWidth
-            sx={inputSx}
-          />
-          <TextField
-            type="password"
+      <SettingsCard>
+        <Box
+          component="form"
+          onSubmit={submit}
+          sx={{ display: 'flex', flexDirection: 'column', gap: 2, p: { xs: '16px', sm: '20px' }, maxWidth: 460 }}
+        >
+          <Field label="Current password" htmlFor="pw-cur">
+            <TextInput
+              id="pw-cur"
+              type="password"
+              autoComplete="current-password"
+              value={current}
+              onChange={(e) => setCurrent(e.target.value)}
+            />
+          </Field>
+          <Field
             label="New password"
-            value={next}
-            onChange={(e) => setNext(e.target.value)}
-            autoComplete="new-password"
-            fullWidth
-            sx={inputSx}
-            error={tooShort || sameAsOld}
-            helperText={
+            htmlFor="pw-new"
+            error={
               sameAsOld
                 ? 'Choose something different from your current password.'
-                : `At least ${PASSWORD_MIN} characters.`
+                : tooShort
+                  ? `At least ${PASSWORD_MIN} characters.`
+                  : null
             }
-            FormHelperTextProps={{ sx: helperTextSx }}
-          />
-          <TextField
-            type="password"
-            label="Confirm new password"
-            value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
-            autoComplete="new-password"
-            fullWidth
-            sx={inputSx}
-            error={mismatch}
-            helperText={mismatch ? 'Passwords do not match.' : ' '}
-            FormHelperTextProps={{ sx: helperTextSx }}
-          />
-          {error && <Typography sx={{ fontSize: 13, color: '#FF6B6B' }}>{error}</Typography>}
+            hint={`At least ${PASSWORD_MIN} characters, and different from your current one.`}
+          >
+            <TextInput
+              id="pw-new"
+              type="password"
+              autoComplete="new-password"
+              error={tooShort || sameAsOld}
+              value={next}
+              onChange={(e) => setNext(e.target.value)}
+            />
+          </Field>
+          <Field label="Confirm new password" htmlFor="pw-confirm" error={mismatch && "The passwords don't match."}>
+            <TextInput
+              id="pw-confirm"
+              type="password"
+              autoComplete="new-password"
+              error={mismatch}
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+            />
+          </Field>
+          {error && (
+            <Box role="alert" sx={{ fontSize: 13, color: C.danger }}>
+              {error}
+            </Box>
+          )}
           <Box>
-            <Button type="submit" variant="contained" disabled={!canSubmit}>
+            <SButton type="submit" variant="primary" disabled={!canSubmit}>
               {busy ? 'Changing…' : 'Change password'}
-            </Button>
+            </SButton>
           </Box>
-        </Stack>
-      </Box>
-    </Box>
+        </Box>
+      </SettingsCard>
+    </SettingsSection>
   )
 }
 

@@ -1,9 +1,7 @@
 import json
 import logging
 import os
-import random
 import re
-import string
 from datetime import datetime
 from pathlib import Path
 from subprocess import Popen
@@ -14,21 +12,28 @@ from flask_login import login_required, current_user
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.sql import text
 
-from .. import db, logger, util
+from .. import db, logger, remote_storage, storage_usage, util
 from ..models import Image, ImageInfo, ImageView, ImageGameLink, ImageTagLink, GameMetadata, MediaFolder
 from .. import permissions as P
 from . import api
 from .helpers import (
     MoveRefused,
+    ensure_media_folder,
     home_feed_own_uploads_only,
+    image_games,
+    image_tags,
+    image_view_counts,
+    media_folder_names,
     move_image_file,
+    unique_media_path,
     parse_client_mtime,
     resolve_media_subfolder,
+    resolve_upload_directory,
     sanitize_upload_folder,
     secure_filename,
     viewer_sees_private,
 )
-from .decorators import demo_restrict, require_perm
+from .decorators import demo_restrict, require_perm, browse_login_required
 
 
 SUPPORTED_IMAGE_TYPES = {'jpg', 'jpeg', 'png', 'webp', 'gif'}
@@ -96,6 +101,9 @@ def upload_image():
     files = request.files.getlist('file')
     if not files:
         return Response(status=400)
+    room_err = storage_usage.reserve(request.content_length or 0)
+    if room_err:
+        return room_err
 
     tag_ids_raw = request.form.get('tag_ids', '')
     tag_ids = [int(t) for t in tag_ids_raw.split(',') if t.strip().isdigit()] or None
@@ -103,7 +111,9 @@ def upload_image():
     game_id = int(game_id_raw) if game_id_raw.strip().isdigit() else None
     title = request.form.get('title', '').strip() or None
 
-    upload_dir = Path(image_directory) / upload_folder
+    upload_dir = resolve_upload_directory(image_directory, upload_folder)
+    if upload_dir is None:
+        return Response(status=400, response='That upload folder is not inside the image directory.')
     upload_dir.mkdir(parents=True, exist_ok=True)
 
     saved = 0
@@ -116,11 +126,7 @@ def upload_image():
         filetype = filename.rsplit('.', 1)[-1].lower()
         if filetype not in SUPPORTED_IMAGE_TYPES:
             continue
-        save_path = str(upload_dir / filename)
-        if os.path.exists(save_path):
-            stem = '.'.join(filename.split('.')[:-1])
-            uid = ''.join(random.choice(string.ascii_lowercase + string.digits) for _ in range(6))
-            save_path = str(upload_dir / f"{stem}-{uid}.{filetype}")
+        save_path = unique_media_path('image', image_directory, upload_dir, filename)
         file.save(save_path)
         _launch_scan_image(save_path, config, game_id=game_id, tag_ids=tag_ids,
                            title=title if len(files) == 1 else None,
@@ -160,13 +166,18 @@ def upload_image_public():
     files = request.files.getlist('file')
     if not files:
         return Response(status=400)
+    room_err = storage_usage.reserve(request.content_length or 0)
+    if room_err:
+        return room_err
 
     tag_ids_raw = request.form.get('tag_ids', '')
     tag_ids = [int(t) for t in tag_ids_raw.split(',') if t.strip().isdigit()] or None
     game_id_raw = request.form.get('game_id', '')
     game_id = int(game_id_raw) if game_id_raw.strip().isdigit() else None
 
-    upload_dir = Path(image_directory) / upload_folder
+    upload_dir = resolve_upload_directory(image_directory, upload_folder)
+    if upload_dir is None:
+        return Response(status=400, response='That upload folder is not inside the image directory.')
     upload_dir.mkdir(parents=True, exist_ok=True)
 
     saved = 0
@@ -179,11 +190,7 @@ def upload_image_public():
         filetype = filename.rsplit('.', 1)[-1].lower()
         if filetype not in SUPPORTED_IMAGE_TYPES:
             continue
-        save_path = str(upload_dir / filename)
-        if os.path.exists(save_path):
-            stem = '.'.join(filename.split('.')[:-1])
-            uid = ''.join(random.choice(string.ascii_lowercase + string.digits) for _ in range(6))
-            save_path = str(upload_dir / f"{stem}-{uid}.{filetype}")
+        save_path = unique_media_path('image', image_directory, upload_dir, filename)
         file.save(save_path)
         # Public endpoint: attributed only when the caller happens to be signed in.
         _launch_scan_image(save_path, config, game_id=game_id, tag_ids=tag_ids,
@@ -207,14 +214,7 @@ def get_image_upload_folders():
     image_directory = current_app.config.get('IMAGE_DIRECTORY')
     if not image_directory:
         return jsonify({'folders': [], 'default_folder': None})
-    folders = []
-    try:
-        for entry in os.scandir(image_directory):
-            if entry.is_dir() and not entry.name.startswith('.'):
-                folders.append(entry.name)
-        folders.sort()
-    except Exception:
-        pass
+    folders = media_folder_names('image', image_directory)
     default_folder = None
     try:
         with open(paths['data'] / 'config.json', 'r') as f:
@@ -241,15 +241,7 @@ def get_public_image_upload_folders():
     if not config.get('app_config', {}).get('allow_public_folder_selection', False):
         return Response(status=403)
 
-    folders = []
-    if image_directory:
-        try:
-            for entry in os.scandir(image_directory):
-                if entry.is_dir() and not entry.name.startswith('.'):
-                    folders.append(entry.name)
-            folders.sort()
-        except Exception:
-            pass
+    folders = media_folder_names('image', image_directory) if image_directory else []
 
     default_folder = config['app_config'].get('public_upload_folder_name', 'public uploads')
     if default_folder and default_folder not in folders:
@@ -279,18 +271,25 @@ def get_images():
     elif not viewer_sees_private():
         query = query.filter(ImageInfo.private == False)
     images = query.order_by(text(sort)).all()
+    return jsonify({"images": _image_list_json(images), "own_uploads_only": own_uploads_only})
+
+
+def _image_list_json(images):
+    """Each image's json with its view count, tags and game, fetched for the list at once."""
+    ids = [img.image_id for img in images]
+    views, tags, games = image_view_counts(ids), image_tags(ids), image_games(ids)
     result = []
     for img in images:
         j = img.json()
-        j['view_count'] = ImageView.count(img.image_id)
-        j['tags'] = [l.tag.json() for l in ImageTagLink.query.filter_by(image_id=img.image_id).all() if l.tag]
-        game_link = ImageGameLink.query.filter_by(image_id=img.image_id).first()
-        j['game'] = game_link.game.json() if game_link and game_link.game else None
+        j['view_count'] = views.get(img.image_id, 0)
+        j['tags'] = tags.get(img.image_id, [])
+        j['game'] = games.get(img.image_id)
         result.append(j)
-    return jsonify({"images": result, "own_uploads_only": own_uploads_only})
+    return result
 
 
 @api.route('/api/images/public')
+@browse_login_required()
 def get_public_images():
     sort = request.args.get('sort', 'updated_at desc')
     allowed_sorts = ['updated_at desc', 'updated_at asc', 'image_info.title desc', 'image_info.title asc']
@@ -300,15 +299,7 @@ def get_public_images():
     images = (Image.query.join(ImageInfo)
               .filter(Image.available == True, ImageInfo.private == False)
               .order_by(text(sort)).all())
-    result = []
-    for img in images:
-        j = img.json()
-        j['view_count'] = ImageView.count(img.image_id)
-        j['tags'] = [l.tag.json() for l in ImageTagLink.query.filter_by(image_id=img.image_id).all() if l.tag]
-        game_link = ImageGameLink.query.filter_by(image_id=img.image_id).first()
-        j['game'] = game_link.game.json() if game_link and game_link.game else None
-        result.append(j)
-    return jsonify({"images": result})
+    return jsonify({"images": _image_list_json(images)})
 
 
 # ---------------------------------------------------------------------------
@@ -379,7 +370,7 @@ def delete_image(image_id):
     image_directory = current_app.config.get('IMAGE_DIRECTORY')
     if image_directory:
         original_path = Path(image_directory) / img.path
-        if original_path.exists():
+        if original_path.exists() and remote_storage.is_own_original('image', image_id, original_path):
             original_path.unlink()
 
     # Remove symlink
@@ -426,7 +417,7 @@ def move_image(image_id):
     if not resolved:
         return Response(status=400, response=f"Folder '{target_folder}' is not inside the image directory.")
     target_folder_path, target_folder = resolved
-    if not target_folder_path.is_dir():
+    if not ensure_media_folder('image', target_folder_path, target_folder):
         return Response(status=400, response=f"Folder '{target_folder}' does not exist.")
 
     old_folder_id = img.folder_id
@@ -470,7 +461,7 @@ def serve_image():
     orig_path = paths['processed'] / 'image_links' / f"{image_id}{img.extension}"
     if orig_path.exists():
         return send_file(str(orig_path))
-    return Response(status=404)
+    return remote_storage.image_original_redirect(img) or Response(status=404)
 
 
 @api.route('/api/image/original')
@@ -491,7 +482,9 @@ def serve_image_original():
         title = secure_filename((img.info.title or '').strip()) if img.info else ''
         filename = f"{title or image_id}{img.extension}"
         return send_file(str(orig_path), as_attachment=True, download_name=filename)
-    return Response(status=404)
+    title = secure_filename((img.info.title or '').strip()) if img.info else ''
+    moved = remote_storage.image_original_redirect(img, download_name=f"{title or image_id}{img.extension}")
+    return moved or Response(status=404)
 
 
 @api.route('/api/image/thumbnail')
@@ -515,7 +508,7 @@ def serve_image_thumbnail():
     orig_path = paths['processed'] / 'image_links' / f"{image_id}{img.extension}"
     if orig_path.exists():
         return send_file(str(orig_path))
-    return Response(status=404)
+    return remote_storage.image_original_redirect(img) or Response(status=404)
 
 
 # ---------------------------------------------------------------------------

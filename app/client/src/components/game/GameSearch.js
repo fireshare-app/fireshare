@@ -12,6 +12,7 @@ const GameSearch = ({
   onWarning,
   disabled = false,
   placeholder = 'Search for a game...',
+  autoFocus = false,
   sx = {},
 }) => {
   const [selectedGame, setSelectedGame] = React.useState(null)
@@ -123,6 +124,7 @@ const GameSearch = ({
       renderInput={(params) => (
         <TextField
           {...params}
+          autoFocus={autoFocus}
           placeholder={placeholder}
           size="small"
           sx={{

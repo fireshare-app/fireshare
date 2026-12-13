@@ -16,6 +16,8 @@ import Folders from './views/Folders'
 import FolderView from './views/FolderView'
 import Tags from './views/Tags'
 import TagVideos from './views/TagVideos'
+import Collections from './views/Collections'
+import CollectionView from './views/CollectionView'
 import FileManager from './views/FileManager'
 import Profile from './views/Profile'
 import SetupPassword from './views/SetupPassword'
@@ -50,7 +52,7 @@ export default function App() {
             <Route
               path="/videos"
               element={
-                <AuthWrapper>
+                <AuthWrapper browse>
                   <MainNavbar
                     page="/videos"
                     collapsed={!drawerOpen}
@@ -66,7 +68,7 @@ export default function App() {
             <Route
               path="/home"
               element={
-                <AuthWrapper>
+                <AuthWrapper browse>
                   <MainNavbar
                     page="/home"
                     collapsed={!drawerOpen}
@@ -93,7 +95,7 @@ export default function App() {
               path="/settings"
               element={
                 <AuthWrapper collapsed={!drawerOpen} redirect={'/login'}>
-                  <MainNavbar page="/settings">
+                  <MainNavbar page="/settings" mainPadding={0}>
                     <Settings />
                   </MainNavbar>
                 </AuthWrapper>
@@ -102,7 +104,7 @@ export default function App() {
             <Route
               path="/games"
               element={
-                <AuthWrapper>
+                <AuthWrapper browse>
                   <MainNavbar page="/games" collapsed={!drawerOpen} searchable searchPlaceholder="Search games...">
                     <Games />
                   </MainNavbar>
@@ -112,7 +114,7 @@ export default function App() {
             <Route
               path="/games/:gameId"
               element={
-                <AuthWrapper>
+                <AuthWrapper browse>
                   <MainNavbar page="/games" collapsed={!drawerOpen} styleToggle searchable mainPadding={0}>
                     <GameVideos />
                   </MainNavbar>
@@ -122,7 +124,7 @@ export default function App() {
             <Route
               path="/folders"
               element={
-                <AuthWrapper>
+                <AuthWrapper browse>
                   <MainNavbar page="/folders" collapsed={!drawerOpen} searchable searchPlaceholder="Search folders...">
                     <Folders />
                   </MainNavbar>
@@ -149,7 +151,7 @@ export default function App() {
             <Route
               path="/tags"
               element={
-                <AuthWrapper>
+                <AuthWrapper browse>
                   <MainNavbar page="/tags" collapsed={!drawerOpen} searchable searchPlaceholder="Search tags...">
                     <Tags />
                   </MainNavbar>
@@ -159,9 +161,29 @@ export default function App() {
             <Route
               path="/tags/:tagId"
               element={
-                <AuthWrapper>
+                <AuthWrapper browse>
                   <MainNavbar page="/tags" collapsed={!drawerOpen} styleToggle searchable mainPadding={0}>
                     <TagVideos />
+                  </MainNavbar>
+                </AuthWrapper>
+              }
+            />
+            <Route
+              path="/collections"
+              element={
+                <AuthWrapper browse>
+                  <MainNavbar page="/collections" collapsed={!drawerOpen} searchable searchPlaceholder="Search collections...">
+                    <Collections />
+                  </MainNavbar>
+                </AuthWrapper>
+              }
+            />
+            <Route
+              path="/collections/:uuid"
+              element={
+                <AuthWrapper>
+                  <MainNavbar page="/collections" collapsed={!drawerOpen} mainPadding={0} hideTopBar>
+                    <CollectionView />
                   </MainNavbar>
                 </AuthWrapper>
               }
@@ -179,7 +201,7 @@ export default function App() {
             <Route
               path="/images"
               element={
-                <AuthWrapper>
+                <AuthWrapper browse>
                   <MainNavbar
                     page="/images"
                     collapsed={!drawerOpen}
@@ -215,7 +237,7 @@ export default function App() {
             <Route
               path="/profile/:username"
               element={
-                <AuthWrapper>
+                <AuthWrapper browse>
                   <MainNavbar page="/profile" collapsed={!drawerOpen} mainPadding={0}>
                     <Profile />
                   </MainNavbar>

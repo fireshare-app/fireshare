@@ -43,6 +43,16 @@ export const ASSET_SPECS = {
     required: true,
     hint: 'Square icon shown beside tagged videos and images.',
   },
+  // Not a game slot: a collection's card image. Mirrors THUMBNAIL_SPEC in
+  // app/server/fireshare/api/collection.py.
+  collection: {
+    label: 'Thumbnail',
+    width: 1200,
+    height: 900,
+    aspect: 4 / 3,
+    required: false,
+    hint: 'The 4:3 picture on the collection card. Without one, the first video added stands in.',
+  },
 }
 
 export const ASSET_ORDER = ['hero', 'banner', 'logo', 'icon']
