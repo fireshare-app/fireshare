@@ -215,8 +215,11 @@ RUN mkdir -p /etc/vulkan/icd.d /usr/share/glvnd/egl_vendor.d && printf '%s\n' \
     '{ "file_format_version": "1.0.0", "ICD": { "library_path": "libEGL_nvidia.so.0" } }' \
     > /usr/share/glvnd/egl_vendor.d/10_nvidia.json
 
+# nginx keeps its auth cache under /var/cache/nginx (prod.conf), but creates only the last
+# folder of a cache path, and Debian's nginx doesn't ship this one.
 RUN ln -sf /dev/stdout /var/log/nginx/access.log \
-    && ln -sf /dev/stderr /var/log/nginx/error.log
+    && ln -sf /dev/stderr /var/log/nginx/error.log \
+    && mkdir -p /var/cache/nginx
 RUN mkdir /data && mkdir /processed
 COPY entrypoint.sh /
 COPY app/nginx/prod.conf /etc/nginx/nginx.conf.template
