@@ -1,9 +1,6 @@
 import React from 'react'
 import {
   Box,
-  Grid,
-  Paper,
-  Stack,
   Typography,
   Dialog,
   DialogTitle,
@@ -22,8 +19,8 @@ import {
 import CloudUploadIcon from '@mui/icons-material/CloudUpload'
 import styled from '@emotion/styled'
 import { keyframes } from '@emotion/react'
-import { VideoService, GameService, TagService } from '../../services'
-import { appendLastModified, getSetting, uploadErrorReason } from '../../common/utils'
+import { VideoService, GameService, TagService, CollectionService } from '../../services'
+import { appendLastModified, getSetting, uploadErrorReason, uploadsAllowed } from '../../common/utils'
 
 const FINISHED_STATUSES = new Set(['done', 'error', 'duplicate'])
 const isFinished = (item) => FINISHED_STATUSES.has(item.status)
@@ -46,8 +43,11 @@ function summarizeBatch(succeeded, duplicates, failed, total) {
 }
 
 // Links to the existing copies of duplicate uploads. They open in a new tab so
-// the page the uploader is sitting on is left alone.
-function renderDuplicateLinks(items) {
+// the page the uploader is sitting on is left alone. The server leaves out the
+// link to a private video the uploader couldn't otherwise see, so those get none.
+function renderDuplicateLinks(allItems) {
+  const items = allItems.filter((item) => item.duplicate?.url)
+  if (items.length === 0) return null
   const link = (item, label) => (
     <Link
       href={item.duplicate.url}
@@ -60,7 +60,7 @@ function renderDuplicateLinks(items) {
       {label}
     </Link>
   )
-  if (items.length === 1) return link(items[0], 'Open the existing video')
+  if (allItems.length === 1) return link(items[0], 'Open the existing video')
   return (
     <>
       Open the existing videos:{' '}
@@ -85,10 +85,16 @@ function checkUploadLimit(file, handleAlert) {
 import { dialogTitleSx, inputSx, labelSx, checkboxSx, helperTextSx } from '../../common/modalStyles'
 import { useMobileFullScreenDialog } from '../../common/utils'
 import logo from '../../assets/logo.png'
+import LightTooltip from '../ui/LightTooltip'
+import SidebarUploadButton from './SidebarUploadButton'
+import { VideoIcon } from '../settings/settingsIcons'
 
 const Input = styled('input')({
   display: 'none',
 })
+
+// A finished file's status and bar. White for done, as the navy theme's accents are.
+const QUEUE_STATUS_COLOR = { done: '#FFFFFF', duplicate: '#FFDC48', error: '#FF99A2' }
 
 const numberFormat = new Intl.NumberFormat('en-US')
 
@@ -181,20 +187,26 @@ const UploadCard = React.forwardRef(function UploadCard(
   const [previewPlayable, setPreviewPlayable] = React.useState(false)
   const [availableFolders, setAvailableFolders] = React.useState([])
   const [selectedFolder, setSelectedFolder] = React.useState('')
+  // Collections the uploader may add to; empty for anyone who can't manage them.
+  const [allCollections, setAllCollections] = React.useState([])
+  const [selectedCollection, setSelectedCollection] = React.useState(null)
   const previewUrlRef = React.useRef(null)
+  const inputRef = React.useRef(null)
 
-  const intakeFiles = (files) => {
+  // options.collection: the uuid of a collection to preselect, when the upload
+  // was started from that collection's page.
+  const intakeFiles = (files, options = {}) => {
     const accepted = (files || []).filter((f) => checkUploadLimit(f, handleAlert))
     if (accepted.length === 0) return
-    openMetadataDialog(accepted)
+    openMetadataDialog(accepted, options)
   }
 
   React.useImperativeHandle(ref, () => ({
-    openFile(file) {
-      intakeFiles(file ? [file] : [])
+    openFile(file, options) {
+      intakeFiles(file ? [file] : [], options)
     },
-    openFiles(files) {
-      intakeFiles(files)
+    openFiles(files, options) {
+      intakeFiles(files, options)
     },
   }))
 
@@ -255,7 +267,7 @@ const UploadCard = React.forwardRef(function UploadCard(
     video.load()
   }
 
-  const openMetadataDialog = (files) => {
+  const openMetadataDialog = (files, { collection: presetCollection = null } = {}) => {
     setPendingFiles(files)
     setPendingTitles(files.map((f) => f.name.replace(/\.[^/.]+$/, '')))
     setSelectedGame(null)
@@ -296,6 +308,24 @@ const UploadCard = React.forwardRef(function UploadCard(
         setAvailableFolders([])
         setSelectedFolder('')
       })
+    // Only the signed-in upload routes take a collection.
+    setSelectedCollection(presetCollection ? { uuid: presetCollection } : null)
+    if (authenticated) {
+      CollectionService.getManageableCollections()
+        .then((res) => {
+          const collections = Array.isArray(res.data) ? res.data : []
+          setAllCollections(collections)
+          setSelectedCollection((picked) =>
+            picked ? collections.find((c) => c.uuid === picked.uuid) || null : null,
+          )
+        })
+        .catch(() => {
+          setAllCollections([])
+          setSelectedCollection(null)
+        })
+    } else {
+      setAllCollections([])
+    }
     setDialogOpen(true)
   }
 
@@ -329,6 +359,7 @@ const UploadCard = React.forwardRef(function UploadCard(
       tag_ids: resolvedTags.length ? resolvedTags.map((t) => t.id).join(',') : null,
       game_id: selectedGame ? selectedGame.id : null,
       folder: (uploadToGameFolder && selectedGame ? selectedGame.name : selectedFolder) || null,
+      collection: (authenticated && selectedCollection?.title && selectedCollection.uuid) || null,
     }
     const isBatch = pendingFiles.length > 1
     const items = pendingFiles.map((file, idx) => ({
@@ -351,6 +382,7 @@ const UploadCard = React.forwardRef(function UploadCard(
     setPendingFiles([])
     setSelectedGame(null)
     setSelectedTags([])
+    setSelectedCollection(null)
     setTagInput('')
     setGameOptions([])
     setGameInput('')
@@ -440,7 +472,13 @@ const UploadCard = React.forwardRef(function UploadCard(
   const runUpload = async (item) => {
     const { file, metadata } = item
     const chunkSize = 90 * 1024 * 1024 // 90MB chunk size
-    const { tag_ids, game_id, folder, title } = metadata
+    // Parts of a large file in flight at once, after the first. One connection's
+    // upload speed is often far below the line's, especially from far away: from
+    // Firefox on Windows 50 ms from the server, one part at a time ran at about
+    // 8 MB/s and four at once at 19 MB/s. Over HTTP/2 the parts share a single
+    // connection, which gains nothing but costs nothing either.
+    const chunksAtOnce = 4
+    const { tag_ids, game_id, folder, title, collection } = metadata
 
     // Per-item throttled progress reporting
     let lastUpdate = 0
@@ -456,16 +494,13 @@ const UploadCard = React.forwardRef(function UploadCard(
         })
       }
     }
-    const reportProgressChunked = (progress, progressTotal, rate) => {
-      if (progressTotal >= 0 && progressTotal <= 1) reportProgress(progressTotal, rate)
-      else reportProgress(progress, rate)
-    }
 
     const appendMetadata = (formData) => {
       if (tag_ids) formData.append('tag_ids', tag_ids)
       if (game_id) formData.append('game_id', game_id)
       if (folder) formData.append('folder', folder)
       if (title) formData.append('title', title)
+      if (collection) formData.append('collection', collection)
     }
 
     try {
@@ -490,7 +525,14 @@ const UploadCard = React.forwardRef(function UploadCard(
           checksum = (h >>> 0).toString(16).padStart(8, '0')
         }
 
-        for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++) {
+        // Bytes sent of each part, for one progress figure across the parts in flight.
+        const sent = new Array(totalChunks).fill(0)
+        const reportSent = () => {
+          const loaded = sent.reduce((sum, bytes) => sum + bytes, 0)
+          reportProgress(loaded / file.size, { loaded: loaded / Math.pow(10, 6), total: file.size / Math.pow(10, 6) })
+        }
+
+        const sendChunk = (chunkIndex) => {
           const start = chunkIndex * chunkSize
           const end = Math.min(start + chunkSize, file.size)
           const chunk = file.slice(start, end)
@@ -506,10 +548,37 @@ const UploadCard = React.forwardRef(function UploadCard(
           formData.append('fileType', file.type)
           appendMetadata(formData)
 
-          authenticated
-            ? await VideoService.uploadChunked(formData, reportProgressChunked, file.size, start)
-            : await VideoService.publicUploadChunked(formData, reportProgressChunked, file.size, start)
+          const onProgress = (share) => {
+            sent[chunkIndex] = Math.min(share, 1) * (end - start)
+            reportSent()
+          }
+          return authenticated
+            ? VideoService.uploadChunked(formData, onProgress)
+            : VideoService.publicUploadChunked(formData, onProgress)
         }
+
+        // The first part goes alone: the server checks the file's size and the
+        // storage limit on it, so an upload it refuses fails before more is sent.
+        await sendChunk(0)
+
+        // Then the rest, several at once. The server joins the file when the last
+        // part arrives, in whatever order they finish. After a failure no new
+        // part starts; the error reaches the catch below.
+        let nextChunk = 1
+        let failed = false
+        const sendRemaining = async () => {
+          while (!failed && nextChunk < totalChunks) {
+            const chunkIndex = nextChunk++
+            try {
+              await sendChunk(chunkIndex)
+            } catch (err) {
+              failed = true
+              throw err
+            }
+          }
+        }
+        const senders = Math.min(chunksAtOnce, totalChunks - 1)
+        await Promise.all(Array.from({ length: senders }, sendRemaining))
       } else {
         const formData = new FormData()
         formData.append('file', file)
@@ -527,8 +596,9 @@ const UploadCard = React.forwardRef(function UploadCard(
       // The server hashes every upload and answers 409 when that content is
       // already in the library. It has removed its copy; nothing more to do.
       const duplicate = err?.response?.status === 409 ? err.response.data : null
-      if (duplicate?.video_id) {
+      if (duplicate?.error === 'duplicate') {
         updateQueueItem(item.id, { status: 'duplicate', progress: 1, duplicate })
+        if (duplicate.added_to_collection && onUploadComplete) onUploadComplete()
         return
       }
       updateQueueItem(item.id, { status: 'error' })
@@ -571,6 +641,9 @@ const UploadCard = React.forwardRef(function UploadCard(
           message: (
             <>
               {summarizeBatch(succeeded, duplicates, failed, uploadQueue.length)}
+              {duplicates.some((i) => i.duplicate?.added_to_collection) && (
+                <> The existing copy was added to the collection.</>
+              )}
               {duplicates.length > 0 && <> {renderDuplicateLinks(duplicates)}</>}
             </>
           ),
@@ -587,6 +660,38 @@ const UploadCard = React.forwardRef(function UploadCard(
     }
     // eslint-disable-next-line
   }, [uploadQueue])
+
+  const collectionField = authenticated && allCollections.length > 0 && (
+    <Box>
+      <Typography sx={labelSx}>Collection</Typography>
+      <Autocomplete
+        options={allCollections}
+        value={selectedCollection?.title ? selectedCollection : null}
+        onChange={(_, value) => setSelectedCollection(value)}
+        getOptionLabel={(o) => o.title || ''}
+        isOptionEqualToValue={(o, v) => o.uuid === v.uuid}
+        renderOption={(props, option) => (
+          <li {...props} key={option.uuid}>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography noWrap sx={{ fontSize: 14 }}>
+                {option.title}
+              </Typography>
+              <Typography sx={{ fontSize: 12, color: '#FFFFFF80' }}>
+                {option.video_count ?? 0} video{option.video_count === 1 ? '' : 's'}
+              </Typography>
+            </Box>
+          </li>
+        )}
+        renderInput={(params) => <TextField {...params} size="small" placeholder="None" sx={inputSx} />}
+      />
+      {selectedCollection?.title && selectedCollection.access !== 'public' && (
+        <Typography sx={{ ...helperTextSx, mt: 0.5 }}>
+          This collection isn’t public, so {pendingFiles.length > 1 ? 'these uploads' : 'the upload'} will be
+          private too.
+        </Typography>
+      )}
+    </Box>
+  )
 
   const isBatchPending = pendingFiles.length > 1
   const filenameStem = pendingFiles[0] ? pendingFiles[0].name.replace(/\.[^/.]+$/, '') : ''
@@ -605,6 +710,15 @@ const UploadCard = React.forwardRef(function UploadCard(
   const finishedCount = uploadQueue.filter(isFinished).length
   const allSent = isUploading && uploadQueue.every((i) => i.status !== 'queued' && i.status !== 'uploading')
   const singleUpload = uploadQueue.length === 1 ? uploadQueue[0] : null
+  const overallProgress = singleUpload ? singleUpload.progress : aggregateProgress
+
+  // The progress card opens below the Upload buttons, which can be under the fold
+  // of the sidebar's scrolling middle: bring it into view when an upload starts.
+  const progressRef = React.useRef(null)
+  React.useEffect(() => {
+    if (isUploading) progressRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [isUploading])
+  const percentText = `${(100 * overallProgress).toFixed(0)}%`
 
   const inlineTitleEl = isBatchPending ? (
     <Box sx={{ mb: 2 }}>
@@ -712,15 +826,6 @@ const UploadCard = React.forwardRef(function UploadCard(
           display: 'flex',
           flexDirection: 'column',
           gap: 0.75,
-          '&::-webkit-scrollbar': { width: 4 },
-          '&::-webkit-scrollbar-track': { background: 'transparent' },
-          '&::-webkit-scrollbar-thumb': {
-            background: 'rgba(194, 224, 255, 0.15)',
-            borderRadius: 2,
-          },
-          '&::-webkit-scrollbar-thumb:hover': {
-            background: 'rgba(194, 224, 255, 0.3)',
-          },
         }}
       >
         {pendingFiles.map((f, idx) => (
@@ -796,8 +901,7 @@ const UploadCard = React.forwardRef(function UploadCard(
       />
     ) : null
 
-  const canUpload = authenticated ? !!uiConfig?.show_admin_upload : !!uiConfig?.allow_public_upload
-  if (!canUpload) return null
+  if (!uploadsAllowed(authenticated, uiConfig)) return null
 
   if (dropOnly) {
     return (
@@ -1047,6 +1151,7 @@ const UploadCard = React.forwardRef(function UploadCard(
                   )}
                 />
               </Box>
+              {collectionField}
             </Box>
           </Box>
         </DialogContent>
@@ -1076,19 +1181,42 @@ const UploadCard = React.forwardRef(function UploadCard(
 
   return (
     <>
-      <Grid item sx={{ mx: 1, mt: 2 }}>
-        <label htmlFor="icon-button-file">
-          {/* Add onDrop and onDragOver handlers */}
+      <Input
+        ref={inputRef}
+        id="icon-button-file"
+        accept="video/mp4,video/webm,video/mov"
+        type="file"
+        name="file"
+        multiple
+        onChange={changeHandler}
+      />
+      <SidebarUploadButton
+        icon={<VideoIcon size={18} />}
+        label="Videos"
+        mini={mini}
+        onClick={() => inputRef.current?.click()}
+        onDrop={dropHandler}
+        onDragOver={dragOverHandler}
+      />
+      {isUploading && (
+        <LightTooltip
+          arrow
+          title={mini ? (allSent ? 'Processing...' : `Uploading ${percentText}`) : ''}
+          placement="right"
+        >
+          {/* Below both buttons, across the row: the spinning gradient ring around it
+              is the upload's border, the card itself sits 2px inside. */}
           <Box
+            ref={progressRef}
             sx={{
+              order: 2,
+              gridColumn: '1 / -1',
               position: 'relative',
-              borderRadius: '13px',
-              padding: isUploading ? '2px' : '0px',
+              p: '2px',
+              borderRadius: mini ? '9px' : '10px',
               overflow: 'hidden',
-              transition: 'padding 0.2s',
               '&::before': {
                 content: '""',
-                display: isUploading ? 'block' : 'none',
                 position: 'absolute',
                 inset: '-100%',
                 background: 'conic-gradient(#BC00E6DF, #FF3729D9, #0084ff, #BC00E6DF)',
@@ -1096,214 +1224,151 @@ const UploadCard = React.forwardRef(function UploadCard(
               },
             }}
           >
-            <Paper
+            <Box
               sx={{
                 position: 'relative',
-                width: '100%',
-                // Grow to fit the per-file list when uploading multiple videos
-                height: mini ? '56px' : uploadQueue.length > 1 ? 'auto' : '90px',
-                minHeight: mini ? '56px' : '90px',
-                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: mini ? 'center' : 'flex-start',
+                height: mini ? 36 : 'auto',
+                minHeight: mini ? 0 : 72,
+                borderRadius: mini ? '7px' : '8px',
                 background: '#001224',
                 overflow: 'hidden',
-                border: '2px solid',
-                borderColor: isUploading ? 'transparent' : 'rgba(38, 132, 255, 0.25)',
-                borderRadius: '12px',
-                transition: 'border-color 0.2s, background 0.2s',
-                '&:hover': {
-                  borderColor: isUploading ? 'transparent' : 'rgba(38, 132, 255, 0.5)',
-                  background: isUploading ? 'rgb(0, 32, 73)' : 'rgba(38, 132, 255, 0.1)',
-                },
               }}
-              onDrop={dropHandler}
-              onDragOver={dragOverHandler}
             >
-              {isUploading && !mini && previewUrl && previewPlayable && (
+              {mini ? (
+                <Typography sx={{ fontWeight: 700, fontSize: 11, color: 'white' }}>
+                  {aggregateProgress < 1 ? `${(100 * aggregateProgress).toFixed(0)}%` : '100%'}
+                </Typography>
+              ) : (
                 <>
-                  {renderLocalVideoPreview({
-                    position: 'absolute',
-                    inset: 0,
-                    opacity: 0.72,
-                    pointerEvents: 'none',
-                  })}
-                  <Box
-                    sx={{
-                      position: 'absolute',
-                      inset: 0,
-                      background: 'linear-gradient(90deg, rgba(0, 18, 36, 0.92), rgba(0, 18, 36, 0.58))',
-                      pointerEvents: 'none',
-                    }}
-                  />
-                </>
-              )}
-              <Box sx={{ display: 'flex', height: '100%' }} justifyContent="center" alignItems="center">
-                <Stack
-                  sx={{ zIndex: 1, position: 'relative', width: '100%' }}
-                  alignItems="center"
-                  justifyContent="center"
-                  spacing={0.5}
-                >
-                  <Input
-                    id="icon-button-file"
-                    accept="video/mp4,video/webm,video/mov"
-                    type="file"
-                    name="file"
-                    multiple
-                    onChange={changeHandler}
-                  />
-
-                  {!isUploading && !mini && (
+                  {previewUrl && previewPlayable && (
                     <>
-                      <CloudUploadIcon sx={{ fontSize: 32, color: '#fff' }} />
-                      <Typography sx={{ fontSize: 12, color: '#ffffff77', fontWeight: 500, letterSpacing: 0.2 }}>
-                        Upload Videos
-                      </Typography>
+                      {renderLocalVideoPreview({
+                        position: 'absolute',
+                        inset: 0,
+                        opacity: 0.72,
+                        pointerEvents: 'none',
+                      })}
+                      <Box
+                        sx={{
+                          position: 'absolute',
+                          inset: 0,
+                          background: 'linear-gradient(90deg, rgba(0, 18, 36, 0.92), rgba(0, 18, 36, 0.58))',
+                          pointerEvents: 'none',
+                        }}
+                      />
                     </>
                   )}
-                  {!isUploading && mini && <CloudUploadIcon sx={{ fontSize: 20, color: '#fff' }} />}
-                  {isUploading && (
-                    <>
-                      {!mini ? (
-                        <Box sx={{ width: '100%', px: 2, py: uploadQueue.length > 1 ? 1.5 : 0 }}>
-                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                            <LogoProgress
-                              progress={singleUpload ? singleUpload.progress : aggregateProgress}
-                              size={48}
-                            />
-                            <Box sx={{ minWidth: 0 }}>
+                  <Box sx={{ position: 'relative', width: '100%', minWidth: 0, p: '12px' }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                      <LogoProgress progress={overallProgress} size={40} />
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography
+                          sx={{ fontWeight: 700, fontSize: 14, color: 'white', lineHeight: 1.3, whiteSpace: 'nowrap' }}
+                        >
+                          {allSent ? 'Processing...' : `Uploading ${percentText}`}
+                        </Typography>
+                        {singleUpload && (
+                          <Typography
+                            sx={{
+                              fontSize: 11,
+                              color: '#B2BAC2',
+                              lineHeight: 1.3,
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                            }}
+                          >
+                            {singleUpload.file.name}
+                          </Typography>
+                        )}
+                        <Typography sx={{ fontSize: 11, color: '#B2BAC2', lineHeight: 1.3, whiteSpace: 'nowrap' }}>
+                          {allSent
+                            ? 'Please wait...'
+                            : singleUpload
+                              ? singleUpload.rate
+                                ? `${numberFormat.format(singleUpload.rate.loaded.toFixed(0))} / ${numberFormat.format(singleUpload.rate.total.toFixed(0))} MB`
+                                : 'Starting...'
+                              : `${finishedCount} of ${uploadQueue.length} complete`}
+                        </Typography>
+                      </Box>
+                    </Box>
+                    {uploadQueue.length > 1 && (
+                      <Box sx={{ mt: '10px', maxHeight: 132, overflowY: 'auto', pr: 0.5 }}>
+                        {uploadQueue.map((item) => (
+                          <Box key={item.id} sx={{ mb: 1 }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                               <Typography
                                 sx={{
-                                  fontWeight: 700,
-                                  fontSize: 14,
-                                  color: 'white',
-                                  lineHeight: 1.3,
+                                  flex: 1,
+                                  minWidth: 0,
+                                  fontSize: 11,
+                                  color: '#B2BAC2',
+                                  textAlign: 'left',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
                                   whiteSpace: 'nowrap',
+                                  lineHeight: 1.4,
                                 }}
                               >
-                                {allSent
-                                  ? 'Processing...'
-                                  : `Uploading ${(100 * (singleUpload ? singleUpload.progress : aggregateProgress)).toFixed(0)}%`}
+                                {item.file.name}
                               </Typography>
                               <Typography
-                                sx={{ fontSize: 11, color: '#FFFFFFAA', lineHeight: 1.3, whiteSpace: 'nowrap' }}
+                                sx={{
+                                  fontSize: 11,
+                                  fontWeight: 700,
+                                  lineHeight: 1.4,
+                                  flexShrink: 0,
+                                  color: QUEUE_STATUS_COLOR[item.status] || '#E7EBF0',
+                                }}
                               >
-                                {allSent
-                                  ? 'Please wait...'
-                                  : singleUpload
-                                    ? singleUpload.rate
-                                      ? `${numberFormat.format(singleUpload.rate.loaded.toFixed(0))} / ${numberFormat.format(singleUpload.rate.total.toFixed(0))} MB`
-                                      : 'Starting...'
-                                    : `${finishedCount} of ${uploadQueue.length} complete`}
+                                {item.status === 'queued'
+                                  ? 'Queued'
+                                  : item.status === 'processing'
+                                    ? 'Processing'
+                                    : item.status === 'done'
+                                      ? 'Done'
+                                      : item.status === 'error'
+                                        ? 'Failed'
+                                        : item.status === 'duplicate'
+                                          ? 'Already exists'
+                                          : `${(100 * item.progress).toFixed(0)}%`}
                               </Typography>
                             </Box>
-                          </Box>
-                          {uploadQueue.length > 1 && (
                             <Box
                               sx={{
-                                mt: 1.25,
-                                maxHeight: 132,
-                                overflowY: 'auto',
-                                pr: 0.5,
-                                '&::-webkit-scrollbar': { width: 4 },
-                                '&::-webkit-scrollbar-track': { background: 'transparent' },
-                                '&::-webkit-scrollbar-thumb': {
-                                  background: 'rgba(194, 224, 255, 0.15)',
-                                  borderRadius: 2,
-                                },
-                                '&::-webkit-scrollbar-thumb:hover': {
-                                  background: 'rgba(194, 224, 255, 0.3)',
-                                },
+                                mt: 0.5,
+                                height: '3px',
+                                borderRadius: '2px',
+                                bgcolor: '#FFFFFF1A',
+                                overflow: 'hidden',
                               }}
                             >
-                              {uploadQueue.map((item) => (
-                                <Box key={item.id} sx={{ mb: 0.75 }}>
-                                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                    <Typography
-                                      sx={{
-                                        flex: 1,
-                                        minWidth: 0,
-                                        fontSize: 10.5,
-                                        color: '#FFFFFF99',
-                                        textAlign: 'left',
-                                        overflow: 'hidden',
-                                        textOverflow: 'ellipsis',
-                                        whiteSpace: 'nowrap',
-                                        lineHeight: 1.4,
-                                      }}
-                                    >
-                                      {item.file.name}
-                                    </Typography>
-                                    <Typography
-                                      sx={{
-                                        fontSize: 10.5,
-                                        fontWeight: 700,
-                                        lineHeight: 1.4,
-                                        flexShrink: 0,
-                                        color:
-                                          item.status === 'error'
-                                            ? '#FF6B6B'
-                                            : item.status === 'duplicate'
-                                              ? '#FFD166'
-                                              : item.status === 'done'
-                                                ? '#6BFF95'
-                                                : '#FFFFFFCC',
-                                      }}
-                                    >
-                                      {item.status === 'queued'
-                                        ? 'Queued'
-                                        : item.status === 'processing'
-                                          ? 'Processing'
-                                          : item.status === 'done'
-                                            ? 'Done'
-                                            : item.status === 'error'
-                                              ? 'Failed'
-                                              : item.status === 'duplicate'
-                                                ? 'Already exists'
-                                                : `${(100 * item.progress).toFixed(0)}%`}
-                                    </Typography>
-                                  </Box>
-                                  <Box
-                                    sx={{
-                                      mt: 0.4,
-                                      height: '3px',
-                                      borderRadius: '2px',
-                                      bgcolor: '#FFFFFF1A',
-                                      overflow: 'hidden',
-                                    }}
-                                  >
-                                    <Box
-                                      sx={{
-                                        height: '100%',
-                                        width: `${(100 * (item.status === 'done' || item.status === 'processing' ? 1 : item.progress)).toFixed(1)}%`,
-                                        borderRadius: '2px',
-                                        background:
-                                          item.status === 'error'
-                                            ? '#FF6B6B'
-                                            : item.status === 'duplicate'
-                                              ? '#FFD166'
-                                              : 'linear-gradient(90deg, #BC00E6, #FF2E80, #FF6B00)',
-                                        transition: 'width 0.6s cubic-bezier(0.25, 0.1, 0.25, 1)',
-                                      }}
-                                    />
-                                  </Box>
-                                </Box>
-                              ))}
+                              <Box
+                                sx={{
+                                  height: '100%',
+                                  width: `${(100 * (item.status === 'done' || item.status === 'processing' ? 1 : item.progress)).toFixed(1)}%`,
+                                  borderRadius: '2px',
+                                  background:
+                                    QUEUE_STATUS_COLOR[item.status] ||
+                                    'linear-gradient(90deg, #BC00E6, #FF2E80, #FF6B00)',
+                                  transition: 'width 0.6s cubic-bezier(0.25, 0.1, 0.25, 1)',
+                                }}
+                              />
                             </Box>
-                          )}
-                        </Box>
-                      ) : (
-                        <Typography sx={{ fontWeight: 700, fontSize: 12, color: 'white' }}>
-                          {aggregateProgress < 1 ? `${(100 * aggregateProgress).toFixed(0)}%` : '100%'}
-                        </Typography>
-                      )}
-                    </>
-                  )}
-                </Stack>
-              </Box>
-            </Paper>
+                          </Box>
+                        ))}
+                      </Box>
+                    )}
+                  </Box>
+                </>
+              )}
+            </Box>
           </Box>
-        </label>
-      </Grid>
+        </LightTooltip>
+      )}
 
       {/* Pre-upload metadata dialog */}
       <Dialog open={dialogOpen} onClose={handleDialogCancel} maxWidth="md" fullWidth {...mobileFullScreen}>
@@ -1557,6 +1622,7 @@ const UploadCard = React.forwardRef(function UploadCard(
                   )}
                 />
               </Box>
+              {collectionField}
             </Box>
           </Box>
         </DialogContent>

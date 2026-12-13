@@ -8,19 +8,15 @@ from ..models import (
     MediaFolder,
     Video,
     VideoInfo,
-    VideoTagLink,
-    VideoView,
     Image,
     ImageInfo,
-    ImageTagLink,
-    ImageView,
 )
 from .. import permissions as P
 from . import api
 
 
-from .helpers import viewer_sees_private
-from .decorators import require_perm
+from .helpers import image_tags, image_view_counts, video_tags, video_view_counts, viewer_sees_private
+from .decorators import require_perm, browse_login_required
 def _is_session_unlocked(video_id):
     try:
         from .video import _is_session_unlocked as impl
@@ -29,20 +25,30 @@ def _is_session_unlocked(video_id):
         return False
 
 
-def _video_summary(v):
-    vjson = v.json()
-    vjson["view_count"] = VideoView.count(v.video_id)
-    vjson["tags"] = [l.tag.json() for l in VideoTagLink.query.filter_by(video_id=v.video_id).all() if l.tag is not None]
-    if vjson.get("info", {}).get("has_password"):
-        vjson["info"]["session_unlocked"] = _is_session_unlocked(v.video_id)
-    return vjson
+def _video_summaries(videos):
+    ids = [v.video_id for v in videos]
+    views, tags = video_view_counts(ids), video_tags(ids)
+    result = []
+    for v in videos:
+        vjson = v.json()
+        vjson["view_count"] = views.get(v.video_id, 0)
+        vjson["tags"] = tags.get(v.video_id, [])
+        if vjson.get("info", {}).get("has_password"):
+            vjson["info"]["session_unlocked"] = _is_session_unlocked(v.video_id)
+        result.append(vjson)
+    return result
 
 
-def _image_summary(img):
-    j = img.json()
-    j['view_count'] = ImageView.count(img.image_id)
-    j['tags'] = [l.tag.json() for l in ImageTagLink.query.filter_by(image_id=img.image_id).all() if l.tag]
-    return j
+def _image_summaries(images):
+    ids = [img.image_id for img in images]
+    views, tags = image_view_counts(ids), image_tags(ids)
+    result = []
+    for img in images:
+        j = img.json()
+        j['view_count'] = views.get(img.image_id, 0)
+        j['tags'] = tags.get(img.image_id, [])
+        result.append(j)
+    return result
 
 
 def _videos_query_for_folder(folder, authenticated):
@@ -99,6 +105,7 @@ def _folder_json(folder, authenticated):
 
 
 @api.route('/api/folders', methods=['GET'])
+@browse_login_required()
 def get_folders():
     authenticated = viewer_sees_private()
 
@@ -163,7 +170,7 @@ def get_folder_videos(uuid):
         .order_by(Video.recorded_at.desc().nullslast(), Video.created_at.desc())
         .all()
     )
-    return jsonify([_video_summary(v) for v in videos])
+    return jsonify(_video_summaries(videos))
 
 
 @api.route('/api/folders/<uuid>/images', methods=['GET'])
@@ -185,7 +192,7 @@ def get_folder_images(uuid):
         .order_by(Image.created_at.desc())
         .all()
     )
-    return jsonify([_image_summary(img) for img in images])
+    return jsonify(_image_summaries(images))
 
 
 @api.route('/api/folders/<uuid>', methods=['PUT'])

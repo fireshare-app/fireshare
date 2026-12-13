@@ -4,6 +4,7 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 
+from sqlalchemy.orm import joinedload
 from flask import current_app, jsonify, request, Response, send_file
 from flask_login import login_required, current_user
 
@@ -12,15 +13,17 @@ from ..models import Video, VideoInfo, VideoView, GameMetadata, VideoGameLink, I
 from ..steamgrid import SteamGridDBClient
 from .. import permissions as P
 from . import api
-from .decorators import require_perm
+from .decorators import require_perm, browse_login_required
 from .custom_games import search_custom_games, find_custom_game, is_custom_game_id
 from .helpers import (
     cancel_pending_transcode_jobs,
     delete_video_files,
     get_steamgriddb_api_key,
     login_required_unless_public_game_tag,
+    image_view_counts,
     refuse_unless_can_delete_all,
     video_game_link_access,
+    video_view_counts,
     viewer_sees_private,
 )
 
@@ -193,6 +196,7 @@ def update_game_asset(steamgriddb_id):
 
 
 @api.route('/api/games', methods=["GET"])
+@browse_login_required()
 def get_games():
     from sqlalchemy import or_, exists
 
@@ -490,49 +494,69 @@ def get_game_asset(steamgriddb_id, filename):
 
 
 @api.route('/api/games/<int:steamgriddb_id>/videos', methods=["GET"])
+@browse_login_required()
 def get_game_videos(steamgriddb_id):
 
     game = GameMetadata.query.filter_by(steamgriddb_id=steamgriddb_id).first()
     if not game:
         return Response(status=404, response='Game not found.')
 
-    videos_json = []
-    for link in game.videos:
+    # The videos come with their links rather than one query each, in the links'
+    # own order as game.videos listed them.
+    links = (VideoGameLink.query.options(joinedload(VideoGameLink.video))
+             .filter(VideoGameLink.game_id == game.id)
+             .order_by(VideoGameLink.id).all())
+    sees_private = viewer_sees_private()
+    shown = []
+    for link in links:
         if not link.video:
             continue
 
-        if not viewer_sees_private():
+        if not sees_private:
             # Only show available, non-private videos to public users
             if not link.video.available:
                 continue
             if not link.video.info or link.video.info.private:
                 continue
+        shown.append(link)
 
+    views = video_view_counts([link.video_id for link in shown])
+    videos_json = []
+    for link in shown:
         vjson = link.video.json()
-        vjson["view_count"] = VideoView.count(link.video_id)
+        vjson["view_count"] = views.get(link.video_id, 0)
         videos_json.append(vjson)
 
     return jsonify(videos_json)
 
 
 @api.route('/api/games/<int:steamgriddb_id>/images', methods=["GET"])
+@browse_login_required()
 def get_game_images(steamgriddb_id):
     game = GameMetadata.query.filter_by(steamgriddb_id=steamgriddb_id).first()
     if not game:
         return Response(status=404, response='Game not found.')
 
     game_json = game.json()
-    images_json = []
-    for link in ImageGameLink.query.filter_by(game_id=game.id).all():
+    links = (ImageGameLink.query.options(joinedload(ImageGameLink.image))
+             .filter(ImageGameLink.game_id == game.id)
+             .order_by(ImageGameLink.id).all())
+    sees_private = viewer_sees_private()
+    shown = []
+    for link in links:
         if not link.image:
             continue
-        if not viewer_sees_private():
+        if not sees_private:
             if not link.image.available:
                 continue
             if not link.image.info or link.image.info.private:
                 continue
+        shown.append(link)
+    views = image_view_counts([link.image_id for link in shown])
+    images_json = []
+    for link in shown:
         ijson = link.image.json()
-        ijson["view_count"] = ImageView.count(link.image_id)
+        ijson["view_count"] = views.get(link.image_id, 0)
         ijson["game"] = game_json
         images_json.append(ijson)
     return jsonify(images_json)
@@ -564,7 +588,7 @@ def delete_game(steamgriddb_id):
             return refusal
         # Delete all associated videos
         paths = current_app.config['PATHS']
-        from ..models import VideoInfo, VideoView, VideoTagLink, MediaFolder
+        from ..models import VideoInfo, VideoView, VideoTagLink, MediaFolder, CollectionVideo, VideoWatch
         orphaned_folder_ids = set()
         for link in video_links:
             video = link.video
@@ -585,6 +609,8 @@ def delete_game(steamgriddb_id):
 
             # Delete from database
             VideoGameLink.query.filter_by(video_id=video.video_id).delete()
+            CollectionVideo.query.filter_by(video_id=video.video_id).delete()
+            VideoWatch.query.filter_by(video_id=video.video_id).delete()
             VideoView.query.filter_by(video_id=video.video_id).delete()
             VideoInfo.query.filter_by(video_id=video.video_id).delete()
             Video.query.filter_by(video_id=video.video_id).delete()

@@ -72,6 +72,10 @@ export const useMobileFullScreenDialog = () => {
 
 export const getSetting = (setting) =>
   localStorage.getItem('config') && JSON.parse(localStorage.getItem('config'))[setting]
+
+/** Whether uploads are open: to an account that may upload when show_admin_upload is on, to anyone else when allow_public_upload is. */
+export const uploadsAllowed = (authenticated, uiConfig = getSetting('ui_config')) =>
+  authenticated ? !!uiConfig?.show_admin_upload : !!uiConfig?.allow_public_upload
 export const setSetting = (setting, value) => {
   if (localStorage.getItem('config')) {
     const settings = JSON.parse(localStorage.getItem('config'))
@@ -138,7 +142,10 @@ export const copyLink = (url, alertHandler) =>
 // Saves a same-origin file through the browser's download flow.
 export const downloadFile = (url, filename = '') => {
   const a = document.createElement('a')
-  a.href = url
+  // A file kept in an S3 bucket is fetched through a redirect to the bucket, and the
+  // browser drops the download name across that hop. ?download= asks the server to
+  // have the bucket send it as an attachment under this name instead.
+  a.href = filename ? `${url}${url.includes('?') ? '&' : '?'}download=${encodeURIComponent(filename)}` : url
   a.download = filename
   document.body.appendChild(a)
   a.click()

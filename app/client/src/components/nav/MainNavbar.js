@@ -16,20 +16,14 @@ import MuiAppBar from '@mui/material/AppBar'
 import { styled } from '@mui/material/styles'
 
 import MenuIcon from '@mui/icons-material/Menu'
-import HomeIcon from '@mui/icons-material/Home'
 import SearchIcon from '@mui/icons-material/Search'
 import CloseIcon from '@mui/icons-material/Close'
-import VideoLibraryIcon from '@mui/icons-material/VideoLibrary'
 import SettingsIcon from '@mui/icons-material/Settings'
 import LogoutIcon from '@mui/icons-material/Logout'
 import LoginIcon from '@mui/icons-material/Login'
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
-import SportsEsportsIcon from '@mui/icons-material/SportsEsports'
-import LocalOfferIcon from '@mui/icons-material/LocalOffer'
 import FolderOpenIcon from '@mui/icons-material/FolderOpen'
-import FolderCopyIcon from '@mui/icons-material/FolderCopy'
-import PhotoLibraryIcon from '@mui/icons-material/PhotoLibrary'
 
 import { useMediaQuery, useTheme } from '@mui/material'
 import { useNavigate, useLocation } from 'react-router-dom'
@@ -39,8 +33,8 @@ import logo from '../../assets/logo.png'
 import Search from './Search'
 import LightTooltip from '../ui/LightTooltip'
 import SnackbarAlert from '../alert/SnackbarAlert'
-import { getSetting, setSetting } from '../../common/utils'
-import { resolveSidebarPages } from '../../common/sidebarPages'
+import { getSetting, setSetting, uploadsAllowed } from '../../common/utils'
+import { SIDEBAR_PAGES, resolveSidebarPages } from '../../common/sidebarPages'
 import GameScanStatus from './GameScanStatus'
 import TranscodingStatus from './TranscodingStatus'
 import FolderSuggestionInline from './FolderSuggestionInline'
@@ -53,8 +47,22 @@ import Select from 'react-select'
 import PersonIcon from '@mui/icons-material/Person'
 import VersionBox from './VersionBox'
 import ReleaseNotesDialog from '../modal/ReleaseNotesDialog'
+import SetupWizardDialog from '../setup/SetupWizardDialog'
+import SetupProgressCard from '../setup/SetupProgressCard'
+import { getSetupState, saveSetupState, useSetupState, wizardSteps } from '../../common/setupWizard'
 
 const drawerWidth = 240
+
+// The Upload group's label, as the Settings menu labels its groups.
+const UPLOAD_LABEL_SX = {
+  px: '4px',
+  fontSize: 11,
+  fontWeight: 700,
+  letterSpacing: '0.09em',
+  textTransform: 'uppercase',
+  color: '#8A9BAD',
+  lineHeight: 1.4,
+}
 const minimizedDrawerWidth = 57
 const CARD_SIZE = 300
 const DEMO_BANNER_HEIGHT = 34
@@ -69,12 +77,7 @@ const PAGES_WITHOUT_TOP_BAR = ['/files', '/settings', '/image', '/profile']
 // (see common/sidebarPages.js). Entries without a key form the fixed account
 // group that always follows them.
 const allPages = [
-  { key: 'home', title: 'Home', icon: <HomeIcon />, href: '/home', private: false },
-  { key: 'videos', title: 'Videos', icon: <VideoLibraryIcon />, href: '/videos', private: false },
-  { key: 'images', title: 'Images', icon: <PhotoLibraryIcon />, href: '/images', private: false },
-  { key: 'games', title: 'Games', icon: <SportsEsportsIcon />, href: '/games', private: false },
-  { key: 'tags', title: 'Tags', icon: <LocalOfferIcon />, href: '/tags', private: false },
-  { key: 'folders', title: 'Folders', icon: <FolderCopyIcon />, href: '/folders', private: false },
+  ...SIDEBAR_PAGES.map(({ key, title, Icon, href }) => ({ key, title, icon: <Icon />, href, private: false })),
   // Every /api/admin/files* endpoint checks current_user.admin, so gating this on
   // manage_library would advertise a page whose every request answers 403.
   { title: 'File Manager', icon: <FolderOpenIcon />, href: '/files', private: true, adminOnly: true },
@@ -169,6 +172,9 @@ function MainNavbar({
   searchable = false,
   searchPlaceholder = 'Search videos...',
   toolbar = true,
+  // A page with nothing for the desktop top bar (no search, no buttons) can drop
+  // it to give its content the height. Phones keep it for the menu button.
+  hideTopBar = false,
   mainPadding = 3,
   children,
 }) {
@@ -205,6 +211,23 @@ function MainNavbar({
 
   const [alert, setAlert] = React.useState({ open: false })
   const [uploadTick, setUploadTick] = React.useState(0)
+
+  // The first-time setup wizard. It opens by itself while its status is "pending"
+  // (a new instance, or a restart from Settings), and otherwise from the card that
+  // stands in for it in the sidebar.
+  const setupState = useSetupState(Boolean(authenticated && isAdmin))
+  const [setupOpen, setSetupOpen] = React.useState(false)
+  const [setupInitial, setSetupInitial] = React.useState(null)
+  const openSetup = React.useCallback(() => {
+    setSetupInitial(getSetupState())
+    setSetupOpen(true)
+  }, [])
+  React.useEffect(() => {
+    if (setupState?.status === 'pending' && !setupOpen) openSetup()
+  }, [setupState?.status, setupOpen, openSetup])
+  const setupSteps = wizardSteps(setupState)
+  const setupDone = setupSteps.filter((step) => (setupState?.done || []).includes(step.key)).length
+  const showSetupCard = setupState?.status === 'in_progress' && !setupOpen
   const registerUploadCard = React.useContext(RegisterUploadCardContext)
   const registerImageUploadCard = React.useContext(RegisterImageUploadCardContext)
   const [folderSuggestions, setFolderSuggestions] = React.useState({})
@@ -274,7 +297,7 @@ function MainNavbar({
     return [...allPages.slice(0, insertAt), entry, ...allPages.slice(insertAt)]
   }, [currentUser?.username])
 
-  const showTopBar = isMobile || !PAGES_WITHOUT_TOP_BAR.includes(page)
+  const showTopBar = isMobile || !(hideTopBar || PAGES_WITHOUT_TOP_BAR.includes(page))
 
   // The account/admin group at the bottom of the list. The divider goes above
   // whichever of these renders first: My Profile only exists for a signed-in
@@ -324,6 +347,18 @@ function MainNavbar({
   const memoizedHandleAlert = React.useCallback((alert) => {
     setAlert(alert)
   }, [])
+
+  // Files picked in the wizard's "Upload from this computer" go through the same
+  // upload cards a drop onto the page does.
+  const handleSetupUpload = React.useCallback(
+    (files) => {
+      const images = files.filter((f) => f.type.startsWith('image/'))
+      const videos = files.filter((f) => !f.type.startsWith('image/'))
+      if (images.length > 0 && registerImageUploadCard?.current) registerImageUploadCard.current.openFiles(images)
+      else if (videos.length > 0 && registerUploadCard?.current) registerUploadCard.current.openFiles(videos)
+    },
+    [registerUploadCard, registerImageUploadCard],
+  )
 
   // Load pending folder suggestions on mount
   React.useEffect(() => {
@@ -472,6 +507,17 @@ function MainNavbar({
         <Divider />
       </Box>
 
+      {/* Outside the scrolling part, so it keeps the sidebar's full width and stays in view. */}
+      {showSetupCard && (
+        <SetupProgressCard
+          open={effectiveOpen}
+          doneCount={setupDone}
+          total={setupSteps.length}
+          onContinue={openSetup}
+          onHide={() => saveSetupState({ status: 'dismissed' })}
+        />
+      )}
+
       {/* ── Scrollable middle: nav + folder + slider + uploads ───────────────── */}
       <Box
         sx={{
@@ -479,15 +525,6 @@ function MainNavbar({
           minHeight: 0,
           overflowY: 'auto',
           overflowX: 'hidden',
-          '&::-webkit-scrollbar': { width: 4 },
-          '&::-webkit-scrollbar-track': { background: 'transparent' },
-          '&::-webkit-scrollbar-thumb': {
-            background: 'rgba(194, 224, 255, 0.15)',
-            borderRadius: 2,
-          },
-          '&::-webkit-scrollbar-thumb:hover': {
-            background: 'rgba(194, 224, 255, 0.3)',
-          },
         }}
       >
         <List sx={{ pt: 1 }}>
@@ -531,20 +568,39 @@ function MainNavbar({
         {/* A signed-in account without the upload permission has no more upload
             rights than a visitor, so it is handed the public upload path — which
             still appears only when public uploads are enabled. */}
-        <UploadCard
-          ref={registerUploadCard}
-          authenticated={authenticated && can('upload')}
-          handleAlert={memoizedHandleAlert}
-          mini={!effectiveOpen}
-          onUploadComplete={() => setUploadTick((t) => t + 1)}
-        />
-        <ImageUploadCard
-          ref={registerImageUploadCard}
-          authenticated={authenticated && can('upload')}
-          handleAlert={memoizedHandleAlert}
-          mini={!effectiveOpen}
-          onUploadComplete={() => setUploadTick((t) => t + 1)}
-        />
+        {uploadsAllowed(authenticated && can('upload')) && (
+          <Box sx={{ px: 1, pt: effectiveOpen ? '14px' : 1, pb: 1, display: 'flex', flexDirection: 'column', gap: 1 }}>
+            {effectiveOpen && <Box sx={UPLOAD_LABEL_SX}>Upload</Box>}
+            {/* Videos and Images side by side (stacked when collapsed); a video's
+                progress card spans the row below them. */}
+            <Box
+              sx={{
+                display: 'grid',
+                gridTemplateColumns: effectiveOpen ? 'repeat(2, minmax(0, 1fr))' : '40px',
+                justifyContent: 'center',
+                gap: 1,
+              }}
+            >
+              <UploadCard
+                ref={registerUploadCard}
+                authenticated={authenticated && can('upload')}
+                handleAlert={memoizedHandleAlert}
+                mini={!effectiveOpen}
+                onUploadComplete={() => setUploadTick((t) => t + 1)}
+              />
+              <ImageUploadCard
+                ref={registerImageUploadCard}
+                authenticated={authenticated && can('upload')}
+                handleAlert={memoizedHandleAlert}
+                mini={!effectiveOpen}
+                onUploadComplete={() => setUploadTick((t) => t + 1)}
+              />
+            </Box>
+            {effectiveOpen && (
+              <Box sx={{ px: '4px', fontSize: 11, lineHeight: 1.4, color: '#8A9BAD' }}>or drop files anywhere</Box>
+            )}
+          </Box>
+        )}
       </Box>
 
       {/* ── Fixed footer: status indicators + logout + info boxes ────────────── */}
@@ -867,7 +923,24 @@ function MainNavbar({
           uploadTick,
         })}
       </Box>
-      <ReleaseNotesDialog open={featureAlertOpen} onClose={handleReleaseNotesClose} authenticated={authenticated} />
+      {/* Held back while the setup wizard is up, so a new admin never gets two dialogs at once. */}
+      <ReleaseNotesDialog
+        open={featureAlertOpen && !setupOpen}
+        onClose={handleReleaseNotesClose}
+        authenticated={authenticated}
+      />
+      {setupOpen && (
+        <SetupWizardDialog
+          open
+          initialState={setupInitial}
+          onClose={() => setSetupOpen(false)}
+          onUploadFiles={handleSetupUpload}
+          onFinish={() => {
+            setSetupOpen(false)
+            navigate('/')
+          }}
+        />
+      )}
     </Box>
   )
 }

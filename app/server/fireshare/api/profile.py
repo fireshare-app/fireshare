@@ -32,7 +32,7 @@ from ..models import (User, Video, VideoInfo, VideoView, VideoTagLink, VideoGame
                       Image, ImageInfo, ImageView, ImageTagLink, ImageGameLink,
                       GameMetadata)
 from . import api
-from .decorators import demo_restrict, strict_admin_required, json_body
+from .decorators import demo_restrict, strict_admin_required, json_body, browse_login_required, browse_requires_login
 
 # Re-encoded output is always WebP, so one extension covers every upload.
 AVATAR_EXTENSION = 'webp'
@@ -145,6 +145,7 @@ def _resolve_or_404(username):
 # ---------------------------------------------------------------------------
 
 @api.route('/api/users/<username>/profile', methods=['GET'])
+@browse_login_required()
 def get_user_profile(username):
     user = _resolve_or_404(username)
     include_private = _can_view_private_media(user)
@@ -248,6 +249,7 @@ def get_user_profile(username):
 
 
 @api.route('/api/users/<username>/videos', methods=['GET'])
+@browse_login_required()
 def get_user_videos(username):
     user = _resolve_or_404(username)
 
@@ -265,15 +267,16 @@ def get_user_videos(username):
         query = query.order_by(text(sort))
 
     from .video import _is_session_unlocked
+    from .helpers import video_tags, video_view_counts
 
+    videos = query.all()
+    ids = [v.video_id for v in videos]
+    views, tags = video_view_counts(ids), video_tags(ids)
     videos_json = []
-    for v in query.all():
+    for v in videos:
         vjson = v.json()
-        vjson['view_count'] = VideoView.count(v.video_id)
-        vjson['tags'] = [
-            l.tag.json() for l in VideoTagLink.query.filter_by(video_id=v.video_id).all()
-            if l.tag is not None
-        ]
+        vjson['view_count'] = views.get(v.video_id, 0)
+        vjson['tags'] = tags.get(v.video_id, [])
         if vjson.get('info', {}).get('has_password'):
             vjson['info']['session_unlocked'] = _is_session_unlocked(v.video_id)
         videos_json.append(vjson)
@@ -287,6 +290,7 @@ def get_user_videos(username):
 
 
 @api.route('/api/users/<username>/images', methods=['GET'])
+@browse_login_required()
 def get_user_images(username):
     user = _resolve_or_404(username)
 
@@ -300,22 +304,14 @@ def get_user_images(username):
     if not _can_view_private_media(user):
         query = query.filter(ImageInfo.private == False)
 
-    result = []
-    for img in query.order_by(text(sort)).all():
-        j = img.json()
-        j['view_count'] = ImageView.count(img.image_id)
-        j['tags'] = [
-            l.tag.json() for l in ImageTagLink.query.filter_by(image_id=img.image_id).all()
-            if l.tag
-        ]
-        game_link = ImageGameLink.query.filter_by(image_id=img.image_id).first()
-        j['game'] = game_link.game.json() if game_link and game_link.game else None
-        result.append(j)
+    from .image import _image_list_json
+    result = _image_list_json(query.order_by(text(sort)).all())
 
     return jsonify({'images': result})
 
 
 @api.route('/api/users/<username>/games', methods=['GET'])
+@browse_login_required()
 def get_user_games(username):
     """Games this user has uploaded for, newest-uploaded first.
 
@@ -644,6 +640,12 @@ def delete_user_banner(username):
 def profile_metadata(username):
     domain = f"https://{current_app.config['DOMAIN']}" if current_app.config.get('DOMAIN') else ''
     user = _lookup_user(username)
+
+    # With browsing locked, a profile's preview card would still give away the
+    # name, bio and counts, so a visitor who is not signed in goes to the SPA,
+    # which sends them to the login page.
+    if not current_user.is_authenticated and browse_requires_login():
+        return redirect(f"{domain}/profile/{perms.normalize_username(username) or ''}", code=302)
 
     if not _can_view_profile(user):
         # Send unknown or hidden profiles to the SPA, which renders its own

@@ -5,18 +5,45 @@ import signal
 import sys
 import click
 from datetime import datetime
-from flask import current_app, request
-from fireshare import create_app, db, util, logger, permissions
-from fireshare.models import User, Video, VideoInfo, FolderRule, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageFolderRule, MediaFolder
+from contextlib import nullcontext
+from flask import current_app, has_app_context, request
+from fireshare import create_app, db, util, logger, permissions, remote_storage, upload_claims
+from fireshare.models import User, Video, VideoInfo, FolderRule, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageFolderRule, MediaFolder, Collection
 from werkzeug.security import generate_password_hash
 from pathlib import Path
 from sqlalchemy import func
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import InvalidRequestError
 import time
 import requests
 import re
 
-from .constants import SUPPORTED_FILE_EXTENSIONS
+from .constants import SUPPORTED_FILE_EXTENSIONS, auto_transcode_default
+from .transcode_qualities import enabled_heights
+
+def _write_json_file(path, data):
+    """Replace a JSON file in the data directory in one step. A reader sees the old
+    contents or the new, never a half-written file, which it would take for an empty
+    one and then write back with nothing but its own entry."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.urandom(4).hex()}.tmp")
+    try:
+        with open(tmp, 'w') as f:
+            json.dump(data, f)
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+# The game suggestions and corrupt video files are read, changed and written back
+# by every scan-video, and each finished upload runs one of its own. Two that did so
+# at the same moment both read the file before either wrote, so the second write
+# dropped the first one's entry. These locks make the read-change-write one step.
+def _suggestions_lock():
+    return util.data_file_lock('game_suggestions.json')
+
+def _corrupt_videos_lock():
+    return util.data_file_lock('corrupt_videos.json')
 
 # Helper functions for persistent game suggestions storage
 def _get_suggestions_file():
@@ -38,11 +65,8 @@ def _load_suggestions():
 
 def _save_suggestions(suggestions):
     """Save suggestions to JSON file"""
-    suggestions_file = _get_suggestions_file()
-    suggestions_file.parent.mkdir(parents=True, exist_ok=True)
     try:
-        with open(suggestions_file, 'w') as f:
-            json.dump(suggestions, f)
+        _write_json_file(_get_suggestions_file(), suggestions)
     except IOError as e:
         logger.error(f"Failed to save game suggestions: {e}")
 
@@ -53,25 +77,28 @@ def get_game_suggestion(video_id):
 
 def save_game_suggestion(video_id, suggestion):
     """Save a game suggestion for a video"""
-    suggestions = _load_suggestions()
-    suggestions[video_id] = suggestion
-    _save_suggestions(suggestions)
+    with _suggestions_lock():
+        suggestions = _load_suggestions()
+        suggestions[video_id] = suggestion
+        _save_suggestions(suggestions)
 
 def save_game_suggestions_batch(new_suggestions):
     """Save multiple game suggestions at once"""
     if not new_suggestions:
         return
-    suggestions = _load_suggestions()
-    suggestions.update(new_suggestions)
-    _save_suggestions(suggestions)
+    with _suggestions_lock():
+        suggestions = _load_suggestions()
+        suggestions.update(new_suggestions)
+        _save_suggestions(suggestions)
 
 def delete_game_suggestion(video_id):
     """Delete a game suggestion for a video"""
-    suggestions = _load_suggestions()
-    if video_id in suggestions:
-        del suggestions[video_id]
-        _save_suggestions(suggestions)
-        return True
+    with _suggestions_lock():
+        suggestions = _load_suggestions()
+        if video_id in suggestions:
+            del suggestions[video_id]
+            _save_suggestions(suggestions)
+            return True
     return False
 
 # Helper functions for persistent corrupt video tracking
@@ -94,11 +121,8 @@ def _load_corrupt_videos():
 
 def _save_corrupt_videos(corrupt_list):
     """Save corrupt videos list to JSON file"""
-    corrupt_file = _get_corrupt_videos_file()
-    corrupt_file.parent.mkdir(parents=True, exist_ok=True)
     try:
-        with open(corrupt_file, 'w') as f:
-            json.dump(corrupt_list, f)
+        _write_json_file(_get_corrupt_videos_file(), corrupt_list)
     except IOError as e:
         logger.error(f"Failed to save corrupt videos list: {e}")
 
@@ -109,20 +133,22 @@ def is_video_corrupt(video_id):
 
 def mark_video_corrupt(video_id):
     """Mark a video as corrupt"""
-    corrupt_list = _load_corrupt_videos()
-    if video_id not in corrupt_list:
-        corrupt_list.append(video_id)
-        _save_corrupt_videos(corrupt_list)
-        logger.info(f"Marked video {video_id} as corrupt")
+    with _corrupt_videos_lock():
+        corrupt_list = _load_corrupt_videos()
+        if video_id not in corrupt_list:
+            corrupt_list.append(video_id)
+            _save_corrupt_videos(corrupt_list)
+            logger.info(f"Marked video {video_id} as corrupt")
 
 def clear_video_corrupt(video_id):
     """Clear the corrupt status for a video"""
-    corrupt_list = _load_corrupt_videos()
-    if video_id in corrupt_list:
-        corrupt_list.remove(video_id)
-        _save_corrupt_videos(corrupt_list)
-        logger.info(f"Cleared corrupt status for video {video_id}")
-        return True
+    with _corrupt_videos_lock():
+        corrupt_list = _load_corrupt_videos()
+        if video_id in corrupt_list:
+            corrupt_list.remove(video_id)
+            _save_corrupt_videos(corrupt_list)
+            logger.info(f"Cleared corrupt status for video {video_id}")
+            return True
     return False
 
 def get_all_corrupt_videos():
@@ -131,8 +157,9 @@ def get_all_corrupt_videos():
 
 def clear_all_corrupt_videos():
     """Clear all corrupt video statuses"""
-    count = len(_load_corrupt_videos())
-    _save_corrupt_videos([])
+    with _corrupt_videos_lock():
+        count = len(_load_corrupt_videos())
+        _save_corrupt_videos([])
     logger.info(f"Cleared corrupt status for {count} video(s)")
     return count
 
@@ -192,7 +219,7 @@ def _webhooks_wait_for_transcodes(config):
     return bool(
         config.get("integrations", {}).get("webhook_wait_for_transcodes", False)
         and current_app.config.get('ENABLE_TRANSCODING')
-        and config.get("transcoding", {}).get("auto_transcode", True)
+        and config.get("transcoding", {}).get("auto_transcode", auto_transcode_default())
     )
 
 _WEBHOOK_PLACEHOLDER = re.compile(r"\[\[(\w+)\]\]")
@@ -258,41 +285,113 @@ def _post_new_video_webhooks(video_id, config, domain):
             custom_payload=final_payload
         )
 
-def _notify_new_video(video_id, config, domain):
-    """Post a newly added video to the webhooks, or hold it for its transcodes."""
+def _notify_new_video(video_id, config):
+    """Post a newly added video to the webhooks, or hold them until it is due.
+
+    A private video is held until it is made public: the webhooks would hand its
+    link to everyone they reach. "Announce private videos" turns that off for
+    instances that share link-only videos through their webhooks. With the wait
+    for transcodes on, a video is also held until the transcode run is done with
+    it. Whichever comes last posts it.
+    """
     if not _has_webhook(config):
         return
-    if _webhooks_wait_for_transcodes(config):
-        logger.info(f"Holding webhooks for {video_id} until its transcodes are made")
-        VideoInfo.query.filter_by(video_id=video_id).update({"webhook_pending": True})
-        db.session.commit()
-    else:
-        _post_new_video_webhooks(video_id, config, domain)
+    info = VideoInfo.query.filter_by(video_id=video_id).first()
+    if info is None:
+        return
+    wait = _webhooks_wait_for_transcodes(config)
+    held_private = info.private is not False and not _webhooks_announce_private(config)
+    held_for = [reason for reason, applies in
+                (("it is made public", held_private), ("its transcodes are made", wait))
+                if applies]
+    if held_for:
+        logger.info(f"Holding webhooks for {video_id} until {' and '.join(held_for)}")
+    VideoInfo.query.filter_by(video_id=video_id).update(
+        {"webhook_pending": True, "webhook_awaiting_transcodes": wait}, synchronize_session=False)
+    db.session.commit()
+    # Posted through the claim even when nothing holds it, so a video made public
+    # while it was being added is posted once, here or by the request that did it.
+    _post_pending_webhooks({video_id})
+
+def _webhooks_announce_private(config):
+    """Whether private (link-only) videos are announced like public ones, rather
+    than held until they are made public. Off by default: an announcement hands the
+    video's link to everyone the webhook reaches."""
+    return bool(config.get("integrations", {}).get("webhook_announce_private", False))
+
+def _webhooks_due(config):
+    """The held videos whose webhooks can go out: done waiting for transcodes, and
+    public unless private videos are announced too."""
+    due = [
+        VideoInfo.webhook_pending.is_(True),
+        VideoInfo.webhook_awaiting_transcodes.isnot(True),
+    ]
+    if not _webhooks_announce_private(config):
+        due.append(VideoInfo.private.is_(False))
+    return tuple(due)
 
 def _post_pending_webhooks(video_ids=None):
-    """Post the webhooks held back for video_ids, or for every held video when None.
+    """Post the held webhooks that are now due, for video_ids or for every held
+    video when None. A video that is still private (unless private videos are
+    announced too), or still waiting for its transcodes, stays held.
 
     Each one is claimed with a conditional update before posting, so two processes
-    that finish with the same video (an upload's own transcode run and a scheduled
-    one) post it only once.
+    that make the same video due at once (an upload's own transcode run and a
+    scheduled one, or a transcode run and the request that makes it public) post
+    it only once.
     """
-    pending = [row.video_id for row in
-               db.session.query(VideoInfo.video_id).filter(VideoInfo.webhook_pending.is_(True)).all()]
+    # Read now rather than when the video was added: the webhooks and whether
+    # private videos are announced may have changed while it waited.
+    config = _read_config()
+    due = _webhooks_due(config)
+    pending = [row.video_id for row in db.session.query(VideoInfo.video_id).filter(*due).all()]
     if video_ids is not None:
         pending = [vid for vid in pending if vid in video_ids]
     if not pending:
         return
-    # Read now rather than when the video was added: the webhooks may have changed
-    # while it waited.
-    config = _read_config()
     domain = current_app.config['DOMAIN']
     for video_id in pending:
         claimed = (VideoInfo.query
-                   .filter_by(video_id=video_id, webhook_pending=True)
+                   .filter(VideoInfo.video_id == video_id, *due)
                    .update({"webhook_pending": False}, synchronize_session=False))
         db.session.commit()
         if claimed and _has_webhook(config):
             _post_new_video_webhooks(video_id, config, domain)
+
+def _transcodes_done(video_ids=None):
+    """The transcode run is done with video_ids, or with every video when None.
+
+    Their held webhooks stop waiting for transcodes, and go out unless the video is
+    still private and private videos are not announced.
+    """
+    waiting = [row.video_id for row in db.session.query(VideoInfo.video_id)
+               .filter(VideoInfo.webhook_awaiting_transcodes.is_(True)).all()]
+    if video_ids is not None:
+        waiting = [vid for vid in waiting if vid in video_ids]
+    if waiting:
+        (VideoInfo.query
+         .filter(VideoInfo.video_id.in_(waiting))
+         .update({"webhook_awaiting_transcodes": False}, synchronize_session=False))
+        db.session.commit()
+    _post_pending_webhooks(video_ids)
+
+def _unchanged_media_id(rows_at_path, st, id_attr):
+    """The id hashed from this file by an earlier scan, when the row recorded at its
+    path saw the same size and modified time; None when the file has to be hashed.
+    Rows from before the stats were recorded, or a path with more than one matching
+    row, are hashed as before."""
+    matches = [r for r in rows_at_path or ()
+               if r.scan_size == st.st_size and r.scan_mtime_ns == st.st_mtime_ns]
+    return getattr(matches[0], id_attr) if len(matches) == 1 else None
+
+
+def _record_scan_stats(model, row, st):
+    """Remember the size and modified time of the file this row's id was hashed
+    from, so the next scan can skip hashing it while it stays unchanged."""
+    if row.scan_size != st.st_size or row.scan_mtime_ns != st.st_mtime_ns:
+        db.session.query(model).filter_by(id=row.id).update(
+            {"scan_size": st.st_size, "scan_mtime_ns": st.st_mtime_ns})
+
 
 def _get_or_create_media_folder(folder_cache, dirname, media_type):
     """Get or create a MediaFolder for (dirname, media_type), using folder_cache to avoid duplicate queries/inserts."""
@@ -302,13 +401,23 @@ def _get_or_create_media_folder(folder_cache, dirname, media_type):
         return folder
     folder = MediaFolder.query.filter_by(path=dirname, media_type=media_type).first()
     if not folder:
+        # Every finished upload runs a scan-video of its own, so two uploads into a
+        # folder the library doesn't have yet can both get here. With a plain insert
+        # the second failed on the (path, media_type) constraint, which aborted the
+        # scan of its video. ON CONFLICT DO NOTHING lets it use the row the first made.
         now = datetime.utcnow()
-        folder = MediaFolder(path=dirname, media_type=media_type, private=True, available=True,
-                              created_at=now, updated_at=now)
-        db.session.add(folder)
-        db.session.flush()
-        logger.info(f"Created MediaFolder '{dirname}' (media_type={media_type})")
-    elif not folder.available:
+        created = db.session.execute(
+            sqlite_insert(MediaFolder.__table__)
+            .values(path=dirname, media_type=media_type, private=True, available=True,
+                    created_at=now, updated_at=now)
+            .on_conflict_do_nothing()
+        ).rowcount
+        folder = MediaFolder.query.filter_by(path=dirname, media_type=media_type).one()
+        if created:
+            logger.info(f"Created MediaFolder '{dirname}' (media_type={media_type})")
+        else:
+            logger.info(f"MediaFolder '{dirname}' (media_type={media_type}) was just created by another scan")
+    if not folder.available:
         # A folder emptied by a previous scan is marked unavailable and never
         # revived elsewhere, which would hide it again as soon as new media lands in it.
         folder.available = True
@@ -388,6 +497,24 @@ def _resolve_uploader(user_id):
     return user_id
 
 
+def _move_off_bucket_path(media_type, root, file_path, claimant):
+    """Give a newly found file a free name beside it, when its path belongs to a
+    record whose file is in the S3 bucket. Left where it is, the new file would
+    share that record's path and be taken for its original by every later move,
+    delete and offload. Returns the new path, or None when the rename failed."""
+    from fireshare.api.helpers import unique_media_path
+    new_path = Path(unique_media_path(media_type, root, file_path.parent, file_path.name))
+    try:
+        os.rename(file_path, new_path)
+    except OSError as e:
+        logger.warning(f"{file_path} is at the path of {media_type} {claimant}, whose file is in the S3 bucket, "
+                       f"and could not be renamed ({e}); skipping it")
+        return None
+    logger.warning(f"{file_path} is at the path of {media_type} {claimant}, whose file is in the S3 bucket; "
+                   f"renamed it to {new_path.name}")
+    return new_path
+
+
 def _root_admin():
     """The account that adopts media a library scan finds on disk.
 
@@ -407,13 +534,40 @@ def _root_admin():
     return admin
 
 
+def _app_context():
+    """The app context a command runs in. A command that another one invokes, as
+    bulk-import invokes scan-videos, sync-metadata, detect-hdr, create-posters and
+    transcode-videos, runs in its caller's rather than building the app again: each
+    build cost a password hash and config.json rewrites, several times per scan."""
+    if has_app_context():
+        return nullcontext()
+    return create_app(cli=True).app_context()
+
+
+# The commands that do the media work nobody waits on: the scheduled scans, the
+# transcoder, uploads' processing. They run below the web server's priority, and so
+# does every ffmpeg they start (see util.background_priority).
+_BACKGROUND_COMMANDS = {
+    'bulk-import', 'scan-videos', 'scan-video', 'scan-images', 'scan-image', 'sync-metadata', 'detect-hdr',
+    'create-web-videos', 'create-posters', 'create-boomerang-posters', 'transcode-videos', 'offload',
+    'relink-scan', 'repair-symlinks', 'migrate-game-assets',
+}
+
+
 @click.group()
-def cli():
-    pass
+@click.pass_context
+def cli(ctx):
+    if ctx.invoked_subcommand in _BACKGROUND_COMMANDS:
+        try:
+            current = os.nice(0)
+            if current < util.BACKGROUND_NICENESS:
+                os.nice(util.BACKGROUND_NICENESS - current)
+        except OSError as ex:
+            logger.debug(f"Could not lower this process's priority: {ex}")
 
 @cli.command()
 def init_db():
-    with create_app().app_context():
+    with _app_context():
         db.create_all()
         logger.info(f"Created database file at {current_app.config['SQLALCHEMY_DATABASE_URI']}")
 
@@ -432,7 +586,7 @@ def add_user(username, password, admin, preset, permission_keys):
     Accounts are non-admin by default. Prior to permissions being introduced this
     command created administrators, because User.admin defaulted to True.
     """
-    with create_app().app_context():
+    with _app_context():
         error = permissions.username_error(username)
         if error:
             click.echo(f"Error: {error}", err=True)
@@ -476,7 +630,7 @@ def add_user(username, password, admin, preset, permission_keys):
 @cli.command()
 def list_users():
     """List local and directory accounts with their access level."""
-    with create_app().app_context():
+    with _app_context():
         users = User.query.order_by(User.id).all()
         if not users:
             click.echo("No users found.")
@@ -500,7 +654,7 @@ def list_users():
 @click.option("--username", "-u", help="Username", required=True)
 def disable_mfa(username):
     """Disable two-factor authentication for a user (lockout recovery)."""
-    with create_app().app_context():
+    with _app_context():
         user = User.query.filter_by(username=username).first()
         if not user:
             click.echo(f"No user found with username {username}")
@@ -514,9 +668,8 @@ def disable_mfa(username):
 @cli.command()
 @click.option("--root", "-r", help="root video path to scan", required=False)
 def scan_videos(root):
-    with create_app().app_context():
+    with _app_context():
         paths = current_app.config['PATHS']
-        domain = current_app.config['DOMAIN']
         videos_path = paths["video"]
         video_links = paths["processed"] / "video_links"
 
@@ -529,7 +682,7 @@ def scan_videos(root):
             video_links.mkdir()
 
         logger.info(f"Scanning {str(videos_path)} for {', '.join(SUPPORTED_FILE_EXTENSIONS)} video files")
-        CHUNK_FILE_PATTERN = re.compile(r'\.part\d{4}$')
+        CHUNK_FILE_PATTERN = re.compile(r'\.part\d{4,}$')
         TRANSCODE_PATTERN = re.compile(r'-(?:720p|1080p)\.mp4$', re.IGNORECASE)
         
         # Collect all video files and filter out transcoded versions
@@ -554,23 +707,45 @@ def scan_videos(root):
         
         video_rows = Video.query.all()
         owner = _root_admin()
+        # Paths whose video is in the S3 bucket: nothing is on disk there, but the
+        # path is still that video's.
+        in_bucket = remote_storage.remote_original_ids('video')
+        bucket_paths = {vr.path: vr.video_id for vr in video_rows if vr.video_id in in_bucket}
 
         # Snapshot existing folder assignments before reassigning, for reconciliation
         folder_snapshot = {vr.id: vr.folder_id for vr in video_rows}
         folder_cache = {}
 
+        # Looked up by id and by path once per file, so dicts rather than a pass over
+        # every row each time. The first row for an id wins, as the scan always took.
+        rows_by_id = {}
+        rows_by_path = {}
+        for vr in video_rows:
+            rows_by_id.setdefault(vr.video_id, vr)
+            rows_by_path.setdefault(vr.path, []).append(vr)
+
         new_videos = []
+        new_ids = set()
+        hashed = 0
         for vf in video_files:
             path = str(vf.relative_to(videos_path))
-            video_id = util.video_id(vf)
+            try:
+                st = vf.stat()
+            except OSError:
+                logger.debug(f"{path} went away during the scan, skipping")
+                continue
+            video_id = _unchanged_media_id(rows_by_path.get(path), st, 'video_id')
+            if video_id is None:
+                video_id = util.video_id(vf)
+                hashed += 1
             dirname = os.path.dirname(path)
             top_level = dirname.split(os.sep)[0] if dirname else None
-            existing = next((vr for vr in video_rows if vr.video_id == video_id), None)
-            duplicate = next((dvr for dvr in new_videos if dvr.video_id == video_id), None)
-            if duplicate:
+            existing = rows_by_id.get(video_id)
+            if video_id in new_ids:
                 logger.debug(f"Found duplicate video {video_id} as {str(path)}, skipping...")
             elif existing:
                 if path == existing.path:
+                    _record_scan_stats(Video, existing, st)
                     folder = _get_or_create_media_folder(folder_cache, top_level, "video") if top_level else None
                     folder_id = folder.id if folder else None
                     if existing.folder_id != folder_id:
@@ -586,15 +761,29 @@ def scan_videos(root):
                     updated_at = datetime.fromtimestamp(os.path.getmtime(f"{videos_path}/{path}"))
                     logger.debug(f"Updating Video {video_id}, updated_at={updated_at}")
                     db.session.query(Video).filter_by(video_id=existing.video_id).update({ "updated_at": updated_at })
+            elif upload_claims.is_claimed(vf):
+                # An upload that its own scan-video is about to index, with the
+                # uploader, collection and privacy it asked for.
+                logger.debug(f"Skipping {path}: an upload's own scan is indexing it")
             else:
+                claimant = bucket_paths.get(path)
+                if claimant:
+                    vf = _move_off_bucket_path('video', videos_path, vf, claimant)
+                    if vf is None:
+                        continue
+                    path = str(vf.relative_to(videos_path))
+                    st = vf.stat()
                 folder = _get_or_create_media_folder(folder_cache, top_level, "video") if top_level else None
                 created_at = datetime.fromtimestamp(os.path.getmtime(f"{videos_path}/{path}"))
                 updated_at = datetime.fromtimestamp(os.path.getmtime(f"{videos_path}/{path}"))
                 recorded_at = util.extract_date_from_file(vf)
-                v = Video(video_id=video_id, extension=vf.suffix, path=path, available=True, created_at=created_at, updated_at=updated_at, recorded_at=recorded_at, folder_id=folder.id if folder else None, uploaded_by=owner.id if owner else None)
+                v = Video(video_id=video_id, extension=vf.suffix, path=path, available=True, created_at=created_at, updated_at=updated_at, recorded_at=recorded_at, folder_id=folder.id if folder else None, uploaded_by=owner.id if owner else None,
+                          scan_size=st.st_size, scan_mtime_ns=st.st_mtime_ns)
                 logger.info(f"Adding new Video {video_id} at {str(path)} (created {created_at.isoformat()}, updated {updated_at.isoformat()}, recorded {recorded_at.isoformat() if recorded_at else 'N/A'})")
                 new_videos.append(v)
+                new_ids.add(video_id)
 
+        logger.debug(f"Hashed {hashed:,} of {len(video_files):,} video file(s); the rest were unchanged since the last scan")
         if new_videos:
             db.session.add_all(new_videos)
             if owner:
@@ -678,7 +867,7 @@ def scan_videos(root):
             if not poster_ready:
                 logger.warning(f"Skipping webhook for {nv.video_id}: poster not ready")
                 continue
-            _notify_new_video(nv.video_id, config, domain)
+            _notify_new_video(nv.video_id, config)
 
         # Automatic game detection for new videos (skip already tagged)
         steamgriddb_api_key = config.get("integrations", {}).get("steamgriddb_api_key")
@@ -707,12 +896,20 @@ def scan_videos(root):
 
         existing_videos = Video.query.filter_by(available=True).all()
         logger.debug(f"Verifying {len(existing_videos):,} video files still exist...")
+        # Originals moved to the S3 bucket are meant to be missing from disk.
+        in_bucket = remote_storage.remote_original_ids('video')
         for ev in existing_videos:
             file_path = Path((paths["video"] / ev.path).absolute())
             logger.debug(f"Verifying video {ev.video_id} at {file_path} is available")
-            if not file_path.exists():
+            if not file_path.exists() and ev.video_id not in in_bucket:
                 logger.warning(f"Video {ev.video_id} at {file_path} was not found")
                 db.session.query(Video).filter_by(video_id=ev.video_id).update({ "available": False})
+        # A video marked missing whose original is in the bucket was marked by a
+        # scan that couldn't see the bucket's rows; bring it back.
+        for mv in Video.query.filter_by(available=False).all():
+            if mv.video_id in in_bucket:
+                logger.info(f"Video {mv.video_id} is in the S3 bucket, marking it available again")
+                db.session.query(Video).filter_by(video_id=mv.video_id).update({ "available": True})
         db.session.commit()
 
         # Reconcile MediaFolder records (handle renamed/moved/removed folders)
@@ -727,11 +924,15 @@ def scan_videos(root):
 @click.option("--title", help="initial title for the video (defaults to filename stem)", required=False, default=None)
 @click.option("--uploaded-by", type=int, help="id of the user who uploaded this video", required=False, default=None)
 @click.option("--client-mtime", type=float, help="the file's modified time on the uploader's machine, in seconds since the epoch; the recorded date when the file carries none of its own", required=False, default=None)
-def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime):
-    with create_app().app_context():
+@click.option("--collection-id", type=int, help="id of the collection to add this video to", required=False, default=None)
+def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, collection_id):
+    with _app_context():
         paths = current_app.config['PATHS']
-        domain = current_app.config['DOMAIN']
         videos_path = paths["video"]
+        if path:
+            # The upload that launched this claimed the path; let scheduled scans
+            # have it again once this run ends, however it ends.
+            ctx.call_on_close(lambda claimed=videos_path / path: upload_claims.release(claimed))
         video_links = paths["processed"] / "video_links"
         thumbnail_skip = util.thumbnail_skip_fraction(current_app.config['THUMBNAIL_VIDEO_LOCATION'])
         
@@ -744,7 +945,7 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime):
         if not video_links.is_dir():
             video_links.mkdir()
         
-        CHUNK_FILE_PATTERN = re.compile(r'\.part\d{4}$')
+        CHUNK_FILE_PATTERN = re.compile(r'\.part\d{4,}$')
         TRANSCODE_PATTERN = re.compile(r'-(?:720p|1080p)\.mp4$', re.IGNORECASE)
         
         # Check if the file is a transcoded version and skip it
@@ -758,13 +959,15 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime):
                      and not TRANSCODE_PATTERN.search((videos_path / path).name)
                      and not (videos_path / path).name.startswith('._') else None)
         if video_file:
-            video_rows = Video.query.all()
             logger.info(f"Scanning {str(video_file)}")
 
             path = str(video_file.relative_to(videos_path)) 
+            st = video_file.stat()
             video_id = util.video_id(video_file)
-            existing = next((vr for vr in video_rows if vr.video_id == video_id), None)
+            existing = Video.query.filter_by(video_id=video_id).order_by(Video.id).first()
             if existing:
+                if path == existing.path:
+                    _record_scan_stats(Video, existing, st)
                 if not existing.available:
                     logger.debug(f"Updating Video {video_id}, available=True")
                     db.session.query(Video).filter_by(video_id=existing.video_id).update({ "available": True })
@@ -797,7 +1000,8 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime):
                 dirname = os.path.dirname(path)
                 top_level = dirname.split(os.sep)[0] if dirname else None
                 folder = _get_or_create_media_folder({}, top_level, "video") if top_level else None
-                v = Video(video_id=video_id, extension=video_file.suffix, path=path, available=True, created_at=created_at, updated_at=updated_at, recorded_at=recorded_at, folder_id=folder.id if folder else None, uploaded_by=_resolve_uploader(uploaded_by))
+                v = Video(video_id=video_id, extension=video_file.suffix, path=path, available=True, created_at=created_at, updated_at=updated_at, recorded_at=recorded_at, folder_id=folder.id if folder else None, uploaded_by=_resolve_uploader(uploaded_by),
+                          scan_size=st.st_size, scan_mtime_ns=st.st_mtime_ns)
                 logger.info(f"Adding new Video {video_id} at {str(path)} (created {created_at.isoformat()}, updated {updated_at.isoformat()}, recorded {recorded_at.isoformat() if recorded_at else 'N/A'})")
                 db.session.add(v)
                 fd = os.open(str(video_links.absolute()), os.O_DIRECTORY)
@@ -813,9 +1017,19 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime):
                         os.symlink(src, dst, dir_fd=fd)
                     except FileExistsError:
                         logger.debug(f"{dst} exists already")
-                info = VideoInfo(video_id=v.video_id, title=title or Path(v.path).stem, private=video_config["private"])
+                # An upload into a collection that isn't public starts private, so
+                # it doesn't show up in the public feeds the collection keeps it out of.
+                collection = db.session.get(Collection, collection_id) if collection_id else None
+                private = bool(video_config["private"]) or (collection is not None and collection.access != 'public')
+                info = VideoInfo(video_id=v.video_id, title=title or Path(v.path).stem, private=private)
                 db.session.add(info)
                 db.session.commit()
+
+                if collection is not None:
+                    from fireshare.api.collection import add_video_to_collection
+                    add_video_to_collection(collection, v.video_id, added_by=v.uploaded_by)
+                    db.session.commit()
+                    logger.info(f"Added {v.video_id} to collection {collection.uuid}")
 
                 # Apply pre-upload metadata (tags and game) passed from the upload endpoint
                 if tag_ids:
@@ -884,12 +1098,12 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime):
 
                     poster_ready = poster_path.exists() and poster_path.stat().st_size > 0
                     if poster_ready:
-                        _notify_new_video(video_id, config, domain)
+                        _notify_new_video(video_id, config)
                     elif _has_webhook(config):
                         logger.warning(f"Skipping webhooks for {video_id}: poster not ready")
 
                     if current_app.config.get('ENABLE_TRANSCODING'):
-                        auto_transcode = config.get('transcoding', {}).get('auto_transcode', True)
+                        auto_transcode = config.get('transcoding', {}).get('auto_transcode', auto_transcode_default())
                         if auto_transcode:
                             logger.info(f"Auto-transcoding uploaded video {video_id}")
                             ctx.invoke(transcode_videos, video=video_id)
@@ -900,7 +1114,7 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime):
 
 @cli.command()
 def repair_symlinks():
-    with create_app().app_context():
+    with _app_context():
         paths = current_app.config['PATHS']
         video_links = paths["processed"] / "video_links"
 
@@ -926,7 +1140,7 @@ def repair_symlinks():
 @cli.command()
 @click.option("--video", "-v", help="The video to sync metadata from", default=None)
 def sync_metadata(video):
-    with create_app().app_context():
+    with _app_context():
         paths = current_app.config['PATHS']
         videos = VideoInfo.query.filter(VideoInfo.video_id==video).all() if video else VideoInfo.query.filter(VideoInfo.info==None).all()
         logger.info(f'Found {len(videos):,} videos without metadata')
@@ -980,7 +1194,7 @@ def sync_metadata(video):
 @click.option("--all", "all_videos", is_flag=True, help="Re-check every video, not only those never checked")
 def detect_hdr(all_videos):
     """Flag HDR videos from the colour tags sync-metadata already stored."""
-    with create_app().app_context():
+    with _app_context():
         query = VideoInfo.query.filter(VideoInfo.info != None)
         if not all_videos:
             query = query.filter(VideoInfo.is_hdr == None)
@@ -998,7 +1212,7 @@ def detect_hdr(all_videos):
 
 @cli.command()
 def create_web_videos():
-    with create_app().app_context():
+    with _app_context():
         paths = current_app.config['PATHS']
         video_links = paths["processed"] / "video_links"
         videos = Video.query.filter(func.lower(Video.extension)=='.mkv').all()
@@ -1031,34 +1245,47 @@ def create_web_videos():
                 logger.warning(f"Missing or invalid symlink at {vpath} to video {v.video_id} (original location: {v.video.path})")
         
 
+def _preview_source(vi, processed_root):
+    """What a poster or boomerang preview of a video is taken from, and its length:
+    the local file, or its copy in the S3 bucket once the offload has moved it
+    there (which leaves the video_links symlink dangling). None when the video is
+    in neither place."""
+    source, duration = util.playback_source(vi, processed_root)
+    if isinstance(source, Path) and not source.exists():
+        return None
+    return source, duration
+
+
 @cli.command()
 @click.option("--regenerate", "-r", help="Overwrite existing posters", is_flag=True)
 @click.option("--skip", "-s", help="Amount to skip into the video before extracting a poster image, as a %, e.g. 0.05 for 5%", type=float, default=0)
 def create_posters(regenerate, skip):
-    with create_app().app_context():
+    with _app_context():
         processed_root = Path(current_app.config['PROCESSED_DIRECTORY'])
         vinfos = VideoInfo.query.all()
         logger.debug(f"Checking for videos with missing posters...")
         for vi in vinfos:
+            # The scan logs a video once when its file goes missing and marks it unavailable.
+            if vi.video is None or vi.video.available is False:
+                continue
             derived_path = Path(processed_root, "derived", vi.video_id)
-            video_path = Path(processed_root, "video_links", vi.video_id + vi.video.extension)
-            if not video_path.exists():
+            poster_path = Path(derived_path, "poster.jpg")
+            if poster_path.exists() and not regenerate:
+                logger.debug(f"Skipping creation of poster for video {vi.video_id} because it exists at {str(poster_path)}")
+                continue
+            source = _preview_source(vi, processed_root)
+            if source is None:
+                video_path = Path(processed_root, "video_links", vi.video_id + vi.video.extension)
                 logger.warning(f"Skipping creation of poster for video {vi.video_id} because the video at {str(video_path)} does not exist or is not accessible")
                 continue
-            poster_path = Path(derived_path, "poster.jpg")
-            should_create_poster = (not poster_path.exists() or regenerate)
-            if should_create_poster:
-                if not derived_path.exists():
-                    derived_path.mkdir(parents=True)
-                source_path, source_duration = util.playback_source(vi, processed_root)
-                util.create_poster(source_path, derived_path / "poster.jpg", int(source_duration * skip))
-            else:
-                logger.debug(f"Skipping creation of poster for video {vi.video_id} because it exists at {str(poster_path)}")
+            source_path, source_duration = source
+            derived_path.mkdir(parents=True, exist_ok=True)
+            util.create_poster(source_path, poster_path, int(source_duration * skip))
 
 @cli.command()
 @click.option("--regenerate", "-r", help="Overwrite existing posters", is_flag=True)
 def create_boomerang_posters(regenerate):
-    with create_app().app_context():
+    with _app_context():
         processed_root = Path(current_app.config['PROCESSED_DIRECTORY'])
         vinfos = (
             VideoInfo.query
@@ -1067,26 +1294,27 @@ def create_boomerang_posters(regenerate):
             .all()
         )
         for vi in vinfos:
+            if vi.video is None or vi.video.available is False:
+                continue
             derived_path = Path(processed_root, "derived", vi.video_id)
-            video_path = Path(processed_root, "video_links", vi.video_id + vi.video.extension)
-            if not video_path.exists():
+            poster_path = Path(derived_path, "boomerang-preview.mp4")
+            if poster_path.exists() and not regenerate:
+                logger.debug(f"Skipping creation of boomerang poster for video {vi.video_id} because it already exists")
+                continue
+            source = _preview_source(vi, processed_root)
+            if source is None:
+                video_path = Path(processed_root, "video_links", vi.video_id + vi.video.extension)
                 logger.info(f"Skipping creation of boomerang poster for video {vi.video_id} because the video at {str(video_path)} does not exist or is not accessible")
                 continue
-            poster_path = Path(derived_path, "boomerang-preview.mp4")
-            should_create_poster = (not poster_path.exists() or regenerate)
-            if should_create_poster:
-                if not derived_path.exists():
-                    derived_path.mkdir(parents=True)
-                util.create_boomerang_preview(util.playback_source(vi, processed_root)[0], poster_path)
-            else:
-                logger.debug(f"Skipping creation of boomerang poster for video {vi.video_id} because it already exists")
+            derived_path.mkdir(parents=True, exist_ok=True)
+            util.create_boomerang_preview(source[0], poster_path)
 
 @cli.command()
 @click.option("--regenerate", "-r", help="Overwrite existing transcoded videos", is_flag=True)
 @click.option("--video", "-v", help="Transcode a specific video by id", default=None)
 @click.option("--include-corrupt", help="Include videos previously marked as corrupt", is_flag=True)
 def transcode_videos(regenerate, video, include_corrupt):
-    """Transcode videos to enabled resolution variants (1080p, 720p, 480p)"""
+    """Transcode videos to the enabled resolutions (1080p, 720p, 480p; see TRANSCODE_QUALITIES)"""
 
     _TRANSCODE_LOCK = "fireshare_transcode.lock"
 
@@ -1102,7 +1330,7 @@ def transcode_videos(regenerate, video, include_corrupt):
 
     signal.signal(signal.SIGTERM, handle_cancel)
 
-    with create_app().app_context():
+    with _app_context():
         if not current_app.config.get('ENABLE_TRANSCODING'):
             logger.info("Transcoding is disabled. Set ENABLE_TRANSCODING=true to enable.")
             return
@@ -1129,14 +1357,9 @@ def transcode_videos(regenerate, video, include_corrupt):
 
             encoder_preference = transcoding_config.get('encoder_preference', 'auto')
 
-            # Build list of enabled resolutions (highest to lowest)
-            resolutions = []
-            if transcoding_config.get('enable_1080p', True):
-                resolutions.append(1080)
-            if transcoding_config.get('enable_720p', True):
-                resolutions.append(720)
-            if transcoding_config.get('enable_480p', True):
-                resolutions.append(480)
+            # The resolutions switched on in Settings that TRANSCODE_QUALITIES allows,
+            # highest to lowest
+            resolutions = enabled_heights(transcoding_config)
 
             # Get videos to transcode
             vinfos = VideoInfo.query.filter(VideoInfo.video_id==video).all() if video else VideoInfo.query.all()
@@ -1153,6 +1376,11 @@ def transcode_videos(regenerate, video, include_corrupt):
                 skipped_count = original_count - len(vinfos)
                 if skipped_count > 0:
                     logger.info(f"Skipping {skipped_count} video(s) previously marked as corrupt. Use --include-corrupt to retry them.")
+
+            # Videos whose files are in the S3 bucket have nothing on local disk to
+            # transcode from. Those with work to do get their sources back first.
+            if remote_storage.enabled():
+                _fetch_sources_for_transcode(vinfos, processed_root, resolutions, regenerate, transcoding_config)
 
             # HDR videos get their SDR copy first, and the transcodes are then made from
             # it: one with an operator chosen but no copy yet (an interrupted save, or a
@@ -1234,6 +1462,7 @@ def transcode_videos(regenerate, video, include_corrupt):
 
             # Build work queue: list of (video_info, height) tuples that actually need transcoding
             # Also reconcile has_* flags if outputs already exist on disk.
+            remote_names = remote_storage.remote_names_by_id('video')
             work_items = []
             skipped_missing_source = 0
             skipped_source_too_small = 0
@@ -1260,7 +1489,10 @@ def transcode_videos(regenerate, video, include_corrupt):
                         continue
                     transcode_path = derived_path / f"{vi.video_id}-{height}p.mp4"
                     has_attr = f'has_{height}p'
-                    output_exists = transcode_path.exists()
+                    # A transcode moved to the S3 bucket is still made.
+                    output_exists = transcode_path.exists() or (
+                        getattr(vi, has_attr, False) is True
+                        and transcode_path.name in remote_names.get(vi.video_id, ()))
 
                     if output_exists and getattr(vi, has_attr, False) is not True:
                         setattr(vi, has_attr, True)
@@ -1311,7 +1543,7 @@ def transcode_videos(regenerate, video, include_corrupt):
                     )
                 logger.info("No videos need transcoding")
                 util.clear_transcoding_status(paths['data'])
-                _post_pending_webhooks(covered_ids)
+                _transcodes_done(covered_ids)
                 return
 
             # Remove any leftover *.tmp.mp4 files from a previous run that crashed
@@ -1329,153 +1561,229 @@ def transcode_videos(regenerate, video, include_corrupt):
                         except OSError as ex:
                             logger.warning(f"Could not remove stale temp file {tmp_file}: {ex}")
 
-            # Track corrupt videos to skip remaining heights for that video
-            corrupt_video_ids = set()
+            # A video's qualities are queued together and made together, in one ffmpeg
+            # run that decodes the source once for all of them.
+            groups = []
+            for item in work_items:
+                if groups and groups[-1][0][0].video_id == item[0].video_id:
+                    groups[-1].append(item)
+                else:
+                    groups.append([item])
 
-            previous_video_id = None
-            for idx, (vi, height, video_path, derived_path, transcode_path) in enumerate(work_items, 1):
-                # A video's qualities are queued together, so once the next video
-                # comes up the previous one's webhooks can go out, whether or not
-                # every transcode succeeded.
-                if previous_video_id is not None and previous_video_id != vi.video_id:
-                    _post_pending_webhooks({previous_video_id})
-                previous_video_id = vi.video_id
-
-                # Skip if this video was marked corrupt during this run
-                if vi.video_id in corrupt_video_ids:
-                    continue
-
-                # Update transcoding progress
-                util.write_transcoding_status(paths['data'], idx, total_jobs, vi.title, resolution=f"{height}p")
-
-                if not derived_path.exists():
-                    derived_path.mkdir(parents=True)
-
-                has_attr = f'has_{height}p'
-
-                with util.video_lock(vi.video_id, wait=False) as locked:
-                    if not locked:
-                        # Its crop is being saved, which makes its own transcodes. Anything
-                        # still missing afterwards is picked up by the next run.
-                        logger.info(f"[{idx}/{total_jobs}] Skipping {vi.video_id} {height}p - its crop is being processed")
-                        continue
-
-                    # Re-read now the lock is held: a crop may have been saved, and its
-                    # transcodes made, since the work list was built.
-                    try:
-                        db.session.refresh(vi)
-                    except InvalidRequestError:
-                        continue  # deleted since the work list was built
-                    if transcode_path.exists() and not regenerate:
-                        continue
-                    # A cropped video's transcodes are made from the crop, as the crop
-                    # pipeline makes them. From the original they would play the whole
-                    # uncut video to anyone moved down to a lower quality.
-                    # Likewise a tone-mapped video's transcodes come from its SDR copy,
-                    # or every quality but the source would still play washed out.
-                    sdr_path = derived_path / f"{vi.video_id}-sdr.mp4"
-                    cropped_path = derived_path / f"{vi.video_id}-cropped.mp4"
-                    if vi.has_sdr and sdr_path.exists():
-                        source_path = sdr_path
-                    elif vi.has_crop and cropped_path.exists():
-                        source_path = cropped_path
-                    else:
-                        source_path = video_path
-
-                    logger.info(f"[{idx}/{total_jobs}] Transcoding {vi.video_id} to {height}p ({vi.video.path})")
-                    success, failure_reason = util.transcode_video_quality(
-                        source_path, transcode_path, height, use_gpu, None, encoder_preference,
-                        data_path=paths['data']
-                    )
-                    if success:
-                        setattr(vi, has_attr, True)
-                        if is_video_corrupt(vi.video_id):
-                            clear_video_corrupt(vi.video_id)
-                        db.session.add(vi)
-                        db.session.commit()
-                    elif failure_reason == 'corruption':
-                        logger.warning(f"Skipping video {vi.video_id} {height}p transcode - source file appears corrupt")
-                        mark_video_corrupt(vi.video_id)
-                        corrupt_video_ids.add(vi.video_id)
-                    else:
-                        logger.warning(f"Skipping video {vi.video_id} {height}p transcode - all encoders failed")
+            done = 0
+            for group in groups:
+                first_idx = done + 1
+                done += len(group)
+                vi = group[0][0]
+                _transcode_video_group(group, first_idx, total_jobs, regenerate, use_gpu, encoder_preference, paths['data'])
+                # Its webhooks can go out now, whether or not every transcode succeeded.
+                _transcodes_done({vi.video_id})
 
             util.clear_transcoding_status(paths['data'])
             logger.info("Transcoding complete")
-            _post_pending_webhooks(covered_ids)
+            _transcodes_done(covered_ids)
         finally:
             util.remove_lock(paths['data'], _TRANSCODE_LOCK)
+
+def _transcode_video_group(group, first_idx, total_jobs, regenerate, use_gpu, encoder_preference, data_path):
+    """Make one video's missing transcodes: group is its work items, highest first."""
+    vi, _, video_path, derived_path, _ = group[0]
+    label = ', '.join(f'{height}p' for _, height, _, _, _ in group)
+    util.write_transcoding_status(data_path, first_idx, total_jobs, vi.title, resolution=label)
+    derived_path.mkdir(parents=True, exist_ok=True)
+
+    with util.video_lock(vi.video_id, wait=False) as locked:
+        if not locked:
+            # Its crop is being saved, which makes its own transcodes. Anything
+            # still missing afterwards is picked up by the next run.
+            logger.info(f"[{first_idx}/{total_jobs}] Skipping {vi.video_id} {label} - its crop is being processed")
+            return
+
+        # Re-read now the lock is held: a crop may have been saved, and its
+        # transcodes made, since the work list was built.
+        try:
+            db.session.refresh(vi)
+        except InvalidRequestError:
+            return  # deleted since the work list was built
+        targets = [(height, transcode_path) for _, height, _, _, transcode_path in group
+                   if regenerate or not transcode_path.exists()]
+        if not targets:
+            return
+        # A cropped video's transcodes are made from the crop, as the crop
+        # pipeline makes them. From the original they would play the whole
+        # uncut video to anyone moved down to a lower quality.
+        # Likewise a tone-mapped video's transcodes come from its SDR copy,
+        # or every quality but the source would still play washed out.
+        sdr_path = derived_path / f"{vi.video_id}-sdr.mp4"
+        cropped_path = derived_path / f"{vi.video_id}-cropped.mp4"
+        if vi.has_sdr and sdr_path.exists():
+            source_path = sdr_path
+        elif vi.has_crop and cropped_path.exists():
+            source_path = cropped_path
+        else:
+            source_path = video_path
+
+        label = ', '.join(f'{height}p' for height, _ in targets)
+        logger.info(f"[{first_idx}/{total_jobs}] Transcoding {vi.video_id} to {label} ({vi.video.path})")
+        results = util.transcode_video_qualities(source_path, targets, use_gpu, encoder_preference, data_path=data_path)
+        made = [height for height, _ in targets if results[height][0]]
+        for height in made:
+            setattr(vi, f'has_{height}p', True)
+        if made:
+            if is_video_corrupt(vi.video_id):
+                clear_video_corrupt(vi.video_id)
+            db.session.add(vi)
+            db.session.commit()
+        if any(reason == 'corruption' for _, reason in results.values()):
+            logger.warning(f"Skipping video {vi.video_id} transcodes - source file appears corrupt")
+            mark_video_corrupt(vi.video_id)
+        for height, _ in targets:
+            if results[height][1] == 'encoders':
+                logger.warning(f"Skipping video {vi.video_id} {height}p transcode - all encoders failed")
+
+
+def _fetch_sources_for_transcode(vinfos, processed_root, resolutions, regenerate, transcoding_config):
+    """Bring back from the S3 bucket the sources of every video this run has work
+    for: a transcode it lacks, or an SDR copy it is due. Videos with nothing to do
+    stay in the bucket.
+
+    Sources stay on local disk until the offload after the run, so a run over a
+    large bucket could fill the disk. Each video is fetched only while the disk
+    keeps remote_storage.FETCH_RESERVE_BYTES free; the rest have no source this
+    run, are skipped by it, and are picked up by a later run once the offload has
+    freed the space again."""
+    auto_tonemap = transcoding_config.get('auto_tonemap', False)
+    left_in_bucket = 0
+    for vi in vinfos:
+        if Path(processed_root, "video_links", vi.video_id + vi.video.extension).exists():
+            continue
+        if not remote_storage.has_original('video', vi.video_id):
+            continue
+        source_height = vi.height or 0
+        needs = any(
+            regenerate or not getattr(vi, f'has_{h}p', False)
+            for h in resolutions if not (source_height > 0 and source_height <= h)
+        )
+        if vi.is_hdr and not vi.has_sdr and (
+                (vi.tonemap_operator and (regenerate or not vi.sdr_error))
+                or (auto_tonemap and vi.tonemap is None and not vi.sdr_error)):
+            needs = True
+        if not needs:
+            continue
+        if not remote_storage.room_to_fetch(vi.video):
+            left_in_bucket += 1
+            continue
+        remote_storage.ensure_local_video(vi.video)
+    if left_in_bucket:
+        logger.warning(f"S3: left {left_in_bucket} video(s) in the bucket this run: fetching them back would leave "
+                       f"less than {remote_storage.FETCH_RESERVE_BYTES // 1024 ** 3} GB free. A later run "
+                       f"transcodes them once the offload has freed space.")
+
+
+@cli.command()
+def offload():
+    """Move processed videos' and images' large files to the S3 bucket (S3_BUCKET)."""
+    with _app_context():
+        if not remote_storage.enabled():
+            logger.info("S3 storage is not configured (S3_BUCKET is unset); nothing to offload.")
+            return
+        remote_storage.offload_pass()
+
 
 @cli.command()
 @click.pass_context
 @click.option("--root", "-r", help="root video path to scan", required=False)
 def bulk_import(ctx, root):
-    with create_app().app_context():
+    with _app_context():
         paths = current_app.config['PATHS']
         if util.lock_exists(paths["data"]):
             logger.info(f"A scan process is currently active... Aborting. (Remove {paths['data']/'fireshare.lock'} to continue anyway)")
             return
         util.create_lock(paths["data"])
+        try:
+            thumbnail_skip = util.thumbnail_skip_fraction(current_app.config['THUMBNAIL_VIDEO_LOCATION'])
 
-        thumbnail_skip = util.thumbnail_skip_fraction(current_app.config['THUMBNAIL_VIDEO_LOCATION'])
+            timing = {}
+            s = time.time()
+            ctx.invoke(scan_videos, root=root)
+            timing['scan_videos'] = time.time() - s
+            s = time.time()
+            ctx.invoke(sync_metadata)
+            timing['sync_metadata'] = time.time() - s
+            s = time.time()
+            ctx.invoke(detect_hdr)
+            timing['detect_hdr'] = time.time() - s
+            s = time.time()
+            ctx.invoke(create_posters, skip=thumbnail_skip)
+            timing['create_posters'] = time.time() - s
 
-        timing = {}
-        s = time.time()
-        ctx.invoke(scan_videos, root=root)
-        timing['scan_videos'] = time.time() - s
-        s = time.time()
-        ctx.invoke(sync_metadata)
-        timing['sync_metadata'] = time.time() - s
-        s = time.time()
-        ctx.invoke(detect_hdr)
-        timing['detect_hdr'] = time.time() - s
-        s = time.time()
-        ctx.invoke(create_posters, skip=thumbnail_skip)
-        timing['create_posters'] = time.time() - s
-        
-        # Release the scan lock before transcoding — scanning and transcoding are
-        # independent, and holding the lock across a long transcode would cause
-        # every scheduled scan during that window to abort unnecessarily.
-        util.remove_lock(paths["data"])
+            # Release the scan lock before transcoding — scanning and transcoding are
+            # independent, and holding the lock across a long transcode would cause
+            # every scheduled scan during that window to abort unnecessarily.
+            util.remove_lock(paths["data"])
 
-        # Transcode videos if transcoding is enabled and auto_transcode is on
-        if current_app.config.get('ENABLE_TRANSCODING'):
-            # Check if auto_transcode is enabled in config.json
-            config_path = paths['data'] / 'config.json'
-            auto_transcode = True  # Default to True
-            if config_path.exists():
-                with open(config_path, 'r') as f:
-                    config = json.load(f)
-                    auto_transcode = config.get('transcoding', {}).get('auto_transcode', True)
+            # Transcode videos if transcoding is enabled and auto_transcode is on
+            if current_app.config.get('ENABLE_TRANSCODING'):
+                # Check if auto_transcode is enabled in config.json
+                config_path = paths['data'] / 'config.json'
+                auto_transcode = auto_transcode_default()
+                if config_path.exists():
+                    with open(config_path, 'r') as f:
+                        config = json.load(f)
+                        auto_transcode = config.get('transcoding', {}).get('auto_transcode', auto_transcode_default())
 
-            if auto_transcode:
-                util.write_transcoding_status(paths['data'], 0, 0, None, os.getpid())
-                s = time.time()
-                ctx.invoke(transcode_videos)
-                timing['transcode_videos'] = time.time() - s
-            else:
-                logger.info("Skipping automatic transcoding (auto_transcode is disabled in settings)")
+                if auto_transcode:
+                    util.write_transcoding_status(paths['data'], 0, 0, None, os.getpid())
+                    s = time.time()
+                    ctx.invoke(transcode_videos)
+                    timing['transcode_videos'] = time.time() - s
+                else:
+                    logger.info("Skipping automatic transcoding (auto_transcode is disabled in settings)")
 
-        # Webhooks held for transcodes that are no longer coming go out now: the
-        # wait, transcoding or automatic transcoding was turned off since.
-        if not _webhooks_wait_for_transcodes(_read_config()):
-            _post_pending_webhooks()
+            # Webhooks held for transcodes that are no longer coming go out now, unless
+            # the video is still private: the wait, transcoding or automatic transcoding
+            # was turned off since.
+            if not _webhooks_wait_for_transcodes(_read_config()):
+                _transcodes_done()
 
-        logger.info(f"Finished bulk import. Timing info: {json.dumps(timing)}")
-        util.clear_transcoding_status(paths['data'])
+            logger.info(f"Finished bulk import. Timing info: {json.dumps(timing)}")
+            util.clear_transcoding_status(paths['data'])
+        except Exception:
+            # A failed scan still ends with the offload, so a scan that keeps failing
+            # can't hold up moving files. The error is raised again afterwards.
+            db.session.rollback()
+            _offload_after_scan(paths)
+            raise
+        _offload_after_scan(paths)
+
+def _offload_after_scan(paths):
+    """Move the files that are due to the S3 bucket. Every scan ends with this, so
+    the offload never collides with a scan, however long the scan takes."""
+    # A scan that failed before releasing its lock still holds it, and the offload
+    # would wait on it. Only this process's lock goes: once released, a newer scan
+    # may hold it.
+    util.remove_lock_if_mine(paths["data"])
+    util.clear_transcoding_status_if_mine(paths["data"])
+    if not remote_storage.enabled():
+        return
+    try:
+        remote_storage.offload_pass()
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"S3: the offload after the scan failed: {e}")
 
 @cli.command()
 def relink_scan():
     """Hash unindexed media for the relink dialog. Started by POST /api/manual/relink/scan,
     which has already marked the scan running; progress goes to the shared state file."""
     from .api.relink import run_scan
-    run_scan(create_app())
+    run_scan(create_app(cli=True))
 
 @cli.command()
 @click.option("--root", "-r", help="subdirectory of IMAGE_DIRECTORY to scan", required=False)
 def scan_images(root):
     """Scan IMAGE_DIRECTORY for new image files and index them."""
-    with create_app().app_context():
+    with _app_context():
         image_directory = current_app.config.get('IMAGE_DIRECTORY')
         if not image_directory:
             logger.error("IMAGE_DIRECTORY is not configured. Set the IMAGE_DIRECTORY environment variable.")
@@ -1506,30 +1814,53 @@ def scan_images(root):
 
         image_rows = Image.query.all()
         owner = _root_admin()
+        in_bucket = remote_storage.remote_original_ids('image')
+        bucket_paths = {ir.path: ir.image_id for ir in image_rows if ir.image_id in in_bucket}
 
         # Snapshot existing folder assignments before reassigning, for reconciliation
         folder_snapshot = {ir.id: ir.folder_id for ir in image_rows}
         folder_cache = {}
 
+        rows_by_id = {}
+        rows_by_path = {}
+        for ir in image_rows:
+            rows_by_id.setdefault(ir.image_id, ir)
+            rows_by_path.setdefault(ir.path, []).append(ir)
+        # Only the images still missing a WebP or thumbnail need their info row,
+        # so those are loaded once rather than queried for every image on disk.
+        incomplete_infos = {ii.image_id: ii for ii in ImageInfo.query.filter(
+            db.or_(ImageInfo.has_webp.isnot(True), ImageInfo.has_thumbnail.isnot(True))).all()}
+
         new_images = []
+        new_ids = set()
+        hashed = 0
         for img_file in image_files:
             rel_path = str(img_file.relative_to(images_path))
-            iid = util.image_id(img_file)
+            try:
+                st = img_file.stat()
+            except OSError:
+                logger.debug(f"{rel_path} went away during the scan, skipping")
+                continue
+            iid = _unchanged_media_id(rows_by_path.get(rel_path), st, 'image_id')
+            if iid is None:
+                iid = util.image_id(img_file)
+                hashed += 1
             dirname = os.path.dirname(rel_path)
             top_level = dirname.split(os.sep)[0] if dirname else None
             folder = _get_or_create_media_folder(folder_cache, top_level, "image") if top_level else None
             folder_id = folder.id if folder else None
-            existing = next((ir for ir in image_rows if ir.image_id == iid), None)
-            duplicate = next((ni for ni in new_images if ni.image_id == iid), None)
-            if duplicate:
+            existing = rows_by_id.get(iid)
+            if iid in new_ids:
                 logger.debug(f"Found duplicate image {iid} at {rel_path}, skipping...")
             elif existing:
+                if rel_path == existing.path:
+                    _record_scan_stats(Image, existing, st)
                 if not existing.available:
                     db.session.query(Image).filter_by(image_id=iid).update({"available": True})
                 if existing.folder_id != folder_id:
                     db.session.query(Image).filter_by(image_id=iid).update({"folder_id": folder_id})
                 # Regenerate missing WebP/thumbnail for existing images
-                info = ImageInfo.query.filter_by(image_id=iid).first()
+                info = incomplete_infos.get(iid)
                 if info and (not info.has_webp or not info.has_thumbnail):
                     derived_path = Path(current_app.config['PROCESSED_DIRECTORY']) / "derived" / iid
                     if not derived_path.exists():
@@ -1556,15 +1887,26 @@ def scan_images(root):
                     db.session.commit()
                     logger.debug(f"Regenerated derived data for existing image {iid}")
             else:
+                claimant = bucket_paths.get(rel_path)
+                if claimant:
+                    img_file = _move_off_bucket_path('image', images_path, img_file, claimant)
+                    if img_file is None:
+                        continue
+                    rel_path = str(img_file.relative_to(images_path))
+                    st = img_file.stat()
                 created_at = util.extract_date_from_image_file(img_file)
                 updated_at = datetime.fromtimestamp(os.path.getmtime(str(img_file)))
                 source_folder = rel_path.split('/')[0] if '/' in rel_path else None
                 img = Image(image_id=iid, extension=img_file.suffix, path=rel_path,
                             available=True, created_at=created_at, updated_at=updated_at,
                             source_folder=source_folder, folder_id=folder_id,
-                            uploaded_by=owner.id if owner else None)
+                            uploaded_by=owner.id if owner else None,
+                            scan_size=st.st_size, scan_mtime_ns=st.st_mtime_ns)
                 logger.info(f"Adding new Image {iid} at {rel_path}")
                 new_images.append(img)
+                new_ids.add(iid)
+
+        logger.debug(f"Hashed {hashed:,} of {len(image_files):,} image file(s); the rest were unchanged since the last scan")
 
         if new_images:
             db.session.add_all(new_images)
@@ -1634,12 +1976,18 @@ def scan_images(root):
                 info.file_size = src.stat().st_size
         db.session.commit()
 
-        # Verify existing images still exist
+        # Verify existing images still exist. Originals moved to the S3 bucket are
+        # meant to be missing from disk.
+        in_bucket = remote_storage.remote_original_ids('image')
         for ei in Image.query.filter_by(available=True).all():
             file_path = images_path / ei.path
-            if not file_path.exists():
+            if not file_path.exists() and ei.image_id not in in_bucket:
                 logger.warning(f"Image {ei.image_id} at {file_path} not found, marking unavailable")
                 db.session.query(Image).filter_by(image_id=ei.image_id).update({"available": False})
+        for mi in Image.query.filter_by(available=False).all():
+            if mi.image_id in in_bucket:
+                logger.info(f"Image {mi.image_id} is in the S3 bucket, marking it available again")
+                db.session.query(Image).filter_by(image_id=mi.image_id).update({"available": True})
         db.session.commit()
 
         # Reconcile MediaFolder records (handle renamed/moved/removed folders)
@@ -1659,7 +2007,7 @@ def scan_images(root):
 @click.option("--client-mtime", type=float, help="the file's modified time on the uploader's machine, in seconds since the epoch; the image's date when it carries none of its own", required=False, default=None)
 def scan_image(ctx, path, game_id, tag_ids, title, uploaded_by, client_mtime):
     """Scan a single image file and index it."""
-    with create_app().app_context():
+    with _app_context():
         image_directory = current_app.config.get('IMAGE_DIRECTORY')
         if not image_directory:
             logger.error("IMAGE_DIRECTORY is not configured.")
@@ -1681,10 +2029,14 @@ def scan_image(ctx, path, game_id, tag_ids, title, uploaded_by, client_mtime):
         config_file.close()
 
         rel_path = str(img_file.relative_to(images_path))
+        st = img_file.stat()
         iid = util.image_id(img_file)
 
         existing = Image.query.filter_by(image_id=iid).first()
         if existing:
+            if rel_path == existing.path:
+                _record_scan_stats(Image, existing, st)
+                db.session.commit()
             if not existing.available:
                 db.session.query(Image).filter_by(image_id=iid).update({"available": True})
                 db.session.commit()
@@ -1732,7 +2084,8 @@ def scan_image(ctx, path, game_id, tag_ids, title, uploaded_by, client_mtime):
             source_folder = rel_path.split('/')[0] if '/' in rel_path else None
             img = Image(image_id=iid, extension=img_file.suffix, path=rel_path,
                         available=True, created_at=created_at, updated_at=updated_at,
-                        source_folder=source_folder, uploaded_by=_resolve_uploader(uploaded_by))
+                        source_folder=source_folder, uploaded_by=_resolve_uploader(uploaded_by),
+                        scan_size=st.st_size, scan_mtime_ns=st.st_mtime_ns)
             db.session.add(img)
             db.session.commit()
 
@@ -1799,7 +2152,7 @@ def migrate_game_assets():
     # directory only its owner can enter means every image in it 403s.
     _WORLD_TRAVERSABLE = stat.S_IROTH | stat.S_IXOTH
 
-    with create_app().app_context():
+    with _app_context():
         paths = current_app.config['PATHS']
         game_assets_base = paths['data'] / 'game_assets'
 

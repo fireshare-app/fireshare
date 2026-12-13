@@ -25,10 +25,14 @@ class User(UserMixin, db.Model):
     # Granted capability keys as a JSON array. Ignored entirely when admin is set.
     permissions = db.Column(db.Text, nullable=True)
     disabled = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
-    # Marks the account whose username/password are re-asserted from ADMIN_USERNAME /
-    # ADMIN_PASSWORD on every boot. Pinning it to a specific row keeps that logic from
-    # rewriting an arbitrary administrator once more than one exists.
+    # Marks the account ADMIN_USERNAME / ADMIN_PASSWORD manage at boot. Pinning it to
+    # a specific row keeps that logic from rewriting an arbitrary administrator once
+    # more than one exists.
     env_managed = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
+    # Hash of the ADMIN_PASSWORD value last applied to this account. Boot sets the
+    # password only when ADMIN_PASSWORD no longer matches it, so a password changed
+    # in Fireshare is kept until the operator picks a new ADMIN_PASSWORD.
+    env_password_hash = db.Column(db.String(256), nullable=True)
     must_change_password = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
     invite_token_hash = db.Column(db.String(64), nullable=True, index=True)  # sha256 hex, never the raw token
     invite_expires_at = db.Column(db.DateTime(), nullable=True)
@@ -174,6 +178,11 @@ class Video(db.Model):
     available = db.Column(db.Boolean, default=True)
     created_at = db.Column(db.DateTime())
     updated_at = db.Column(db.DateTime())
+    # The file's size and modified time when its id was last hashed from it. A scan
+    # that finds the file at this path unchanged reuses video_id instead of reading
+    # 16 MB of it again. None until a scan has recorded them.
+    scan_size     = db.Column(db.BigInteger, nullable=True)
+    scan_mtime_ns = db.Column(db.BigInteger, nullable=True)
     recorded_at = db.Column(db.DateTime(), nullable=True)  # Extracted from filename
     source_folder = db.Column(db.String(256), nullable=True)  # Original folder name for game detection
     folder_id = db.Column(db.Integer, db.ForeignKey("media_folder.id"), nullable=True)
@@ -205,7 +214,7 @@ class VideoInfo(db.Model):
     __tablename__ = "video_info"
 
     id          = db.Column(db.Integer, primary_key=True)
-    video_id    = db.Column(db.String(32), db.ForeignKey("video.video_id"), nullable=False)
+    video_id    = db.Column(db.String(32), db.ForeignKey("video.video_id"), index=True, nullable=False)
     title       = db.Column(db.String(256), index=True)
     description = db.Column(db.String(2048))
     info        = db.Column(db.Text)
@@ -227,9 +236,12 @@ class VideoInfo(db.Model):
     has_sdr       = db.Column(db.Boolean, default=False)
     sdr_error     = db.Column(db.String(512), nullable=True)
     password_hash = db.Column(db.String(256), nullable=True)
-    # Set while the new-video webhooks wait for this video's transcodes, when the
-    # admin has chosen to hold them; the transcode run posts them and clears it.
+    # Set while the new-video webhooks are held back for this video: until it is
+    # made public, and, when the admin has chosen to wait for them, until the
+    # transcode run is done with it (webhook_awaiting_transcodes). Whichever of the
+    # two comes last posts them and clears it.
     webhook_pending = db.Column(db.Boolean, default=False)
+    webhook_awaiting_transcodes = db.Column(db.Boolean, default=False)
 
     video       = db.relationship("Video", back_populates="info", uselist=False, lazy="joined")
 
@@ -517,6 +529,9 @@ class Image(db.Model):
     available     = db.Column(db.Boolean, default=True)
     created_at    = db.Column(db.DateTime())
     updated_at    = db.Column(db.DateTime())
+    # As on Video: the file's size and modified time when image_id was last hashed.
+    scan_size     = db.Column(db.BigInteger, nullable=True)
+    scan_mtime_ns = db.Column(db.BigInteger, nullable=True)
     source_folder = db.Column(db.String(256), nullable=True)
     folder_id     = db.Column(db.Integer, db.ForeignKey("media_folder.id"), nullable=True)
     # See Video.uploaded_by.
@@ -545,7 +560,7 @@ class ImageInfo(db.Model):
     __tablename__ = "image_info"
 
     id            = db.Column(db.Integer, primary_key=True)
-    image_id      = db.Column(db.String(32), db.ForeignKey("image.image_id"), nullable=False)
+    image_id      = db.Column(db.String(32), db.ForeignKey("image.image_id"), index=True, nullable=False)
     title         = db.Column(db.String(256), index=True)
     description   = db.Column(db.String(2048))
     width         = db.Column(db.Integer)
@@ -688,6 +703,121 @@ class MediaFolder(db.Model):
         return "<MediaFolder {} {} ({})>".format(self.uuid, self.path, self.media_type)
 
 
+# Who may open a collection. Exactly one applies, so a collection is never both
+# password protected and limited to accounts.
+#   public   - listed for everyone, and anyone can watch it.
+#   private  - link-only, as private media is elsewhere: listed only for accounts
+#              that may see private media, but anyone holding the link can watch.
+#   password - listed with a lock; visitors without an account need the password.
+#   users    - signed-in accounts only: every account (audience 'all') or the
+#              accounts named in CollectionMember (audience 'specific').
+COLLECTION_ACCESS_MODES = ('public', 'private', 'password', 'users')
+COLLECTION_AUDIENCES = ('all', 'specific')
+
+
+class Collection(db.Model):
+    __tablename__ = "collection"
+
+    id          = db.Column(db.Integer, primary_key=True)
+    # The id in every URL. Random, so a link-only collection cannot be found by
+    # counting through ids.
+    uuid        = db.Column(db.String(32), unique=True, index=True, nullable=False, default=lambda: uuid_lib.uuid4().hex)
+    title       = db.Column(db.String(128), nullable=False)
+    description = db.Column(db.String(2048), nullable=True)
+    access      = db.Column(db.String(16), nullable=False, default='private', server_default='private')
+    password_hash = db.Column(db.String(256), nullable=True)
+    audience    = db.Column(db.String(16), nullable=True)
+    # False keeps the videos in date order, oldest first. Arranging them by hand
+    # sets it, and CollectionVideo.position then decides the order.
+    manual_order = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
+    # 0 = no uploaded thumbnail, so the first video added stands in. Bumped on
+    # each upload so clients can cache the file and still pick up a change.
+    thumbnail_version = db.Column(db.Integer, nullable=False, default=0, server_default='0')
+    created_by  = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True, index=True)
+    created_at  = db.Column(db.DateTime())
+    updated_at  = db.Column(db.DateTime())
+
+    creator     = db.relationship("User", lazy="joined", foreign_keys=[created_by])
+    links       = db.relationship("CollectionVideo", back_populates="collection", cascade="all, delete-orphan", lazy="select")
+    members     = db.relationship("CollectionMember", back_populates="collection", cascade="all, delete-orphan", lazy="select")
+
+    def __repr__(self):
+        return "<Collection {} {}>".format(self.uuid, self.title)
+
+
+class CollectionVideo(db.Model):
+    __tablename__ = "collection_video"
+    __table_args__ = (db.UniqueConstraint("collection_id", "video_id"),)
+
+    id            = db.Column(db.Integer, primary_key=True)
+    collection_id = db.Column(db.Integer, db.ForeignKey("collection.id"), nullable=False, index=True)
+    video_id      = db.Column(db.String(32), db.ForeignKey("video.video_id"), nullable=False, index=True)
+    position      = db.Column(db.Integer, nullable=False, default=0, server_default='0')
+    added_at      = db.Column(db.DateTime())
+    added_by      = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
+    # Set when the video is made private after it was added. A public collection
+    # keeps a withheld private video from visitors who can't see private media;
+    # adding the video again clears it.
+    withheld      = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
+
+    collection    = db.relationship("Collection", back_populates="links")
+    video         = db.relationship("Video")
+
+    def __repr__(self):
+        return "<CollectionVideo collection:{} video:{}>".format(self.collection_id, self.video_id)
+
+
+class CollectionMember(db.Model):
+    """An account allowed to open a collection whose audience is 'specific'."""
+    __tablename__ = "collection_member"
+    __table_args__ = (db.UniqueConstraint("collection_id", "user_id"),)
+
+    id            = db.Column(db.Integer, primary_key=True)
+    collection_id = db.Column(db.Integer, db.ForeignKey("collection.id"), nullable=False, index=True)
+    user_id       = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+
+    collection    = db.relationship("Collection", back_populates="members")
+    user          = db.relationship("User")
+
+    def __repr__(self):
+        return "<CollectionMember collection:{} user:{}>".format(self.collection_id, self.user_id)
+
+
+# Watched this far through counts as having watched the video.
+WATCHED_FRACTION = 0.9
+
+
+class VideoWatch(db.Model):
+    """How far one account has watched one video, so collections can show what
+    has been seen on any device. Anonymous visitors keep this in their browser.
+
+    `watched` is sticky: going back to rewatch the opening does not unwatch an
+    episode. Only marking it unwatched does.
+    """
+    __tablename__ = "video_watch"
+    __table_args__ = (db.UniqueConstraint("user_id", "video_id"),)
+
+    id         = db.Column(db.Integer, primary_key=True)
+    user_id    = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    video_id   = db.Column(db.String(32), db.ForeignKey("video.video_id"), nullable=False, index=True)
+    position   = db.Column(db.Float, nullable=False, default=0)
+    duration   = db.Column(db.Float, nullable=True)
+    watched    = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
+    watched_at = db.Column(db.DateTime, nullable=True)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    def json(self):
+        return {
+            "position": self.position or 0,
+            "duration": self.duration,
+            "watched": bool(self.watched),
+            "updated_at": self.updated_at.isoformat() + 'Z' if self.updated_at else None,
+        }
+
+    def __repr__(self):
+        return "<VideoWatch user:{} video:{} watched:{}>".format(self.user_id, self.video_id, self.watched)
+
+
 class TranscodeJob(db.Model):
     __tablename__ = "transcode_job"
 
@@ -739,3 +869,29 @@ class UploadToken(db.Model):
 
     def __repr__(self):
         return "<UploadToken {} {} user:{}>".format(self.id, self.prefix, self.user_id)
+
+
+class RemoteObject(db.Model):
+    """One media file that lives in the S3 bucket instead of on local disk.
+
+    `name` is "original" for a video's or image's original file, or the file's
+    name inside derived/<id>/ (e.g. "720p.mp4", "<id>-cropped.mp4"). A row exists
+    only once the upload has finished, and the local copy is removed only after
+    that, so a file is never in neither place.
+    """
+    __tablename__ = "remote_object"
+    __table_args__ = (db.UniqueConstraint('media_type', 'media_id', 'name', name='uq_remote_object_file'),)
+
+    id          = db.Column(db.Integer, primary_key=True)
+    media_type  = db.Column(db.String(8), nullable=False)    # "video" or "image"
+    media_id    = db.Column(db.String(32), nullable=False, index=True)
+    name        = db.Column(db.String(256), nullable=False)
+    key         = db.Column(db.String(1024), nullable=False)
+    size        = db.Column(db.BigInteger, nullable=False, default=0)
+    # The local file's modified time when it was copied, put back on a copy that is
+    # downloaded again, so the next offload can tell it is unchanged and skip the upload.
+    mtime       = db.Column(db.Float, nullable=True)
+    uploaded_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+
+    def __repr__(self):
+        return "<RemoteObject {} {}/{}>".format(self.media_type, self.media_id, self.name)

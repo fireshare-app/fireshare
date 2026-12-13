@@ -35,7 +35,7 @@ Videos are discovered by a background scan that runs every `MINUTES_BETWEEN_VIDE
 
 3. **Check supported file extensions.** Only `.mp4`, `.mov`, and `.webm` files are scanned. Files with other extensions are ignored.
 
-4. **Chunk files are skipped.** Files with extensions like `.part0000` (in-progress uploads) are intentionally ignored until complete.
+4. **Chunk files are skipped.** Files with extensions like `.part0001` (in-progress uploads) are intentionally ignored until complete. The parts of an upload that stopped partway, a closed tab or a lost connection, are deleted once none of them has been written to for 24 hours: at startup and every hour.
 
 5. **macOS sidecar files are skipped.** Files prefixed with `._` are skipped automatically.
 
@@ -117,7 +117,7 @@ chown -R 1000:1000 /path/to/data /path/to/processed /path/to/videos
 
 1. **Default credentials** are `admin` / `admin` if `ADMIN_USERNAME` and `ADMIN_PASSWORD` are not set.
 
-2. **Credentials set via environment variables are applied on every startup.** If you changed `ADMIN_PASSWORD` in your `docker-compose.yml` and restarted, the admin account password was updated to that value.
+2. **`ADMIN_PASSWORD` is applied only when its value changes.** If the admin password was changed in Fireshare, that password is the one that works, not the one in your `docker-compose.yml`. To reset a forgotten admin password, set `ADMIN_PASSWORD` to a new value and restart: the admin account's password becomes that value.
 
 3. **`DISABLE_ADMINCREATE=true` with no existing admin user** will result in no admin account existing. Remove this variable, restart to let the admin account be created, then re-enable it if needed.
 

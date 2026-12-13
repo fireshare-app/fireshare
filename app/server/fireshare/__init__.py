@@ -1,6 +1,6 @@
 import os, sys, re, copy, tempfile
 import os.path
-from . import ldap_retired
+from . import chunked_upload, ldap_retired
 from flask import Flask
 from flask.logging import default_handler
 from flask_sqlalchemy import SQLAlchemy
@@ -13,7 +13,7 @@ import json
 import secrets
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
-from sqlalchemy.pool import NullPool
+from sqlalchemy.pool import QueuePool
 from sqlite3 import Connection as SQLite3Connection
 
 logger = logging.getLogger('fireshare')
@@ -84,8 +84,10 @@ def set_sqlite_pragma(dbapi_conn, connection_record):
         # (default is 1000 pages ~4MB; 10000 pages ~40MB smooths out periodic flushes)
         cursor.execute("PRAGMA wal_autocheckpoint = 10000")
         
-        # Increase cache size (default is 2MB, increase to 64MB)
-        cursor.execute("PRAGMA cache_size = -64000")
+        # Page cache per connection. Connections are pooled, so this stays warm
+        # between requests; most reads come straight from the memory map below,
+        # so a few MB is plenty and a pool of them stays small.
+        cursor.execute("PRAGMA cache_size = -8000")
         
         # Synchronous = NORMAL for better performance (still safe with WAL)
         cursor.execute("PRAGMA synchronous = NORMAL")
@@ -134,9 +136,11 @@ def update_config(path):
             tmp_path = tmp.name
         os.replace(tmp_path, target)
 
-    from .constants import DEFAULT_CONFIG
-    if not path.exists():
-        atomic_write(path, json.dumps(DEFAULT_CONFIG, indent=2))
+    from .constants import default_config
+    defaults = default_config()
+    fresh_install = not path.exists()
+    if fresh_install:
+        atomic_write(path, json.dumps(defaults, indent=2))
 
     with open(path, 'r') as configfile:
         try:
@@ -145,16 +149,29 @@ def update_config(path):
             backup = path.with_suffix('.json.bak')
             logger.warning(f"Invalid config.json at {str(path)}, backing up to {str(backup)} and resetting to defaults")
             path.rename(backup)
-            atomic_write(path, json.dumps(DEFAULT_CONFIG, indent=2))
-            current = copy.deepcopy(DEFAULT_CONFIG)
+            atomic_write(path, json.dumps(defaults, indent=2))
+            current = copy.deepcopy(defaults)
         # If image_defaults is missing, inherit from video_defaults so privacy stays consistent
         if 'image_defaults' not in current.get('app_config', {}):
             video_private = current.get('app_config', {}).get('video_defaults', {}).get('private', True)
             current.setdefault('app_config', {})['image_defaults'] = {'private': video_private}
-        updated = combine(copy.deepcopy(DEFAULT_CONFIG), current)
+        if 'setup_wizard' not in current:
+            # The setup wizard opens by itself only on a new instance. One that is
+            # upgrading has been set up already, and can start it from Settings.
+            current['setup_wizard'] = {'status': 'pending' if fresh_install else 'dismissed'}
+        updated = combine(defaults, current)
         atomic_write(path, json.dumps(updated, indent=2))
 
-def create_app(init_schedule=False):
+def _upload_roots(paths):
+    """Where chunked uploads leave their parts: token uploads of images go under
+    the image root, everything else under the video root."""
+    return [str(paths['video'])] + ([str(paths['images'])] if 'images' in paths else [])
+
+def create_app(init_schedule=False, cli=False):
+    """Build the app. init_schedule is set for the gunicorn web workers. cli is set
+    for the `fireshare` command's own processes (the scheduled scans, transcodes and
+    offloads among them), which run for one job and leave the once-per-start setup
+    below (config.json upkeep, the admin account) to the server."""
     # Before anything else, including the migration step that also builds the app:
     # refuse to run while an LDAP configuration is still present.
     ldap_retired.abort_if_ldap_configured(logger)
@@ -232,6 +249,42 @@ def create_app(init_schedule=False):
     app.config['DISABLE_ADMINCREATE'] = env_bool("DISABLE_ADMINCREATE")
     app.config['DEMO_MODE'] = os.getenv('DEMO_MODE', '').lower() in ('true', '1', 'yes')
     app.config['DEMO_UPLOAD_LIMIT_MB'] = int(os.getenv('DEMO_UPLOAD_LIMIT_MB', '0') or '0')
+    try:
+        app.config['STORAGE_LIMIT_GB'] = float(os.getenv('STORAGE_LIMIT_GB', '0') or '0')
+    except ValueError:
+        logger.error("FATAL: STORAGE_LIMIT_GB must be a number of GiB, e.g. 250")
+        sys.exit(1)
+    if app.config['STORAGE_LIMIT_GB'] < 0:
+        logger.error("FATAL: STORAGE_LIMIT_GB cannot be negative")
+        sys.exit(1)
+    # A shared secret for /api/usage, so a monitoring job can read it without an
+    # admin login. Unset means only a signed-in admin can.
+    app.config['USAGE_API_TOKEN'] = os.getenv('USAGE_API_TOKEN') or None
+    # Optional S3 tier for the large media files (see remote_storage.py). Off
+    # unless S3_BUCKET is set. Credentials left unset fall back to boto3's own
+    # chain (AWS_* variables, instance roles).
+    app.config['S3_BUCKET'] = os.getenv('S3_BUCKET') or None
+    app.config['S3_ENDPOINT_URL'] = os.getenv('S3_ENDPOINT_URL') or None
+    app.config['S3_PUBLIC_ENDPOINT_URL'] = os.getenv('S3_PUBLIC_ENDPOINT_URL') or None
+    app.config['S3_REGION'] = os.getenv('S3_REGION') or None
+    app.config['S3_ACCESS_KEY_ID'] = os.getenv('S3_ACCESS_KEY_ID') or None
+    app.config['S3_SECRET_ACCESS_KEY'] = os.getenv('S3_SECRET_ACCESS_KEY') or None
+    app.config['S3_PREFIX'] = (os.getenv('S3_PREFIX') or '').strip('/')
+    app.config['S3_ADDRESSING_STYLE'] = (os.getenv('S3_ADDRESSING_STYLE') or 'auto').lower()
+    for name, default, low, high in (('S3_OFFLOAD_DELAY_MINUTES', '10', 0, None),
+                                     ('S3_URL_TTL', '21600', 60, 7 * 24 * 3600)):
+        try:
+            value = int(os.getenv(name, default) or default)
+        except ValueError:
+            logger.error(f"FATAL: {name} must be a whole number")
+            sys.exit(1)
+        if value < low or (high is not None and value > high):
+            logger.error(f"FATAL: {name} must be between {low} and {high or 'any'}")
+            sys.exit(1)
+        app.config[name] = value
+    if app.config['S3_ADDRESSING_STYLE'] not in ('auto', 'path', 'virtual'):
+        logger.error("FATAL: S3_ADDRESSING_STYLE must be auto, path or virtual")
+        sys.exit(1)
     app.config['ENABLE_TRANSCODING'] = (
         False if app.config['DEMO_MODE']
         else os.getenv('ENABLE_TRANSCODING', '').lower() in ('true', '1', 'yes')
@@ -242,6 +295,23 @@ def create_app(init_schedule=False):
     )
     app.config['SERVE_GAME_ASSETS_NGINX'] = os.getenv('ENVIRONMENT', '') == 'production'
     app.config['TRANSCODE_TIMEOUT'] = int(os.getenv('TRANSCODE_TIMEOUT', '7200'))  # Default: 2 hours
+    # The transcode qualities this server may make (see transcode_qualities.py). Unset
+    # allows all of them; one left out is never made and can't be switched on in Settings.
+    from .transcode_qualities import TRANSCODE_HEIGHTS, parse_transcode_qualities
+    try:
+        app.config['TRANSCODE_QUALITIES'] = parse_transcode_qualities(os.getenv('TRANSCODE_QUALITIES'))
+    except ValueError as e:
+        logger.error(f"FATAL: TRANSCODE_QUALITIES has '{e}'. Use a comma-separated list of 1080p, 720p "
+                     "and 480p, or none")
+        sys.exit(1)
+    # Whether "Transcode new videos automatically" starts on in a new config.json (see
+    # constants.default_config). Existing settings keep what they say.
+    from .constants import parse_auto_transcode_default
+    try:
+        app.config['AUTO_TRANSCODE_DEFAULT'] = parse_auto_transcode_default(os.getenv('AUTO_TRANSCODE_DEFAULT'))
+    except ValueError as e:
+        logger.error(f"FATAL: AUTO_TRANSCODE_DEFAULT has '{e}'. Use true or false")
+        sys.exit(1)
 
     from .ip_whitelist import parse_ip_whitelist
     app.config['LOGIN_IP_WHITELIST'] = parse_ip_whitelist(os.getenv('LOGIN_IP_WHITELIST', ''))
@@ -274,11 +344,17 @@ def create_app(init_schedule=False):
 
     app.config['SQLALCHEMY_DATABASE_URI'] = f'sqlite:///{app.config["DATA_DIRECTORY"]}/db.sqlite'
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
-    # Configure SQLite connection for thread safety with Flask's --with-threads
-    # NullPool creates a fresh connection per request, avoiding thread conflicts
-    # WAL mode (set in pragma) handles concurrent reads/writes efficiently
+    # A few connections are kept open per process and handed to one thread at a time.
+    # The NullPool this used opened a new one for every request, about a millisecond
+    # each with the pragmas above against microseconds for a kept one, and threw its
+    # page cache away. max_overflow=-1 never makes a thread wait for a connection:
+    # past pool_size, extra ones are opened as needed and closed when returned. No
+    # connection crosses a fork: gunicorn does not preload the app, and the
+    # processes the app launches exec a new program.
     app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
-        'poolclass': NullPool,
+        'poolclass': QueuePool,
+        'pool_size': 5,
+        'max_overflow': -1,
         'connect_args': {
             'check_same_thread': False,
         },
@@ -294,11 +370,10 @@ def create_app(init_schedule=False):
         logger.warning(f"MINUTES_BETWEEN_VIDEO_SCANS={raw_scan_interval!r} is not a valid integer, "
                        "falling back to 5. Set it to 0 to disable the automatic scan.")
         app.config['MINUTES_BETWEEN_VIDEO_SCANS'] = 5
+    # Warnings that hold for as long as the server runs. The default-credentials one
+    # is not among them: the password can change at any time, so /api/admin/warnings
+    # works it out from the account on each request.
     app.config['WARNINGS'] = []
-
-    if (app.config['ADMIN_PASSWORD'] and app.config['ADMIN_USERNAME'] == "admin") and app.config["DISABLE_ADMINCREATE"] == False:
-        stdPasswordWarning = "You are using the Default Login-Credentials, please consider changing it."
-        app.config['WARNINGS'].append(stdPasswordWarning)
 
     # Check for SteamGridDB API key
     config_path = Path(app.config['DATA_DIRECTORY']) / 'config.json'
@@ -365,39 +440,25 @@ def create_app(init_schedule=False):
     # and the first one logs. If the sentinel cannot be created at all, each logs
     # rather than none. The dev server runs without gunicorn, so it always logs.
     # The UI shows the warnings either way.
-    if (init_schedule and claim_sentinel("fireshare_startup_warnings.lock", on_error=True)) \
-            or app.config['ENVIRONMENT'] == 'dev':
+    log_startup_warnings = (init_schedule and claim_sentinel("fireshare_startup_warnings.lock", on_error=True)) \
+        or app.config['ENVIRONMENT'] == 'dev'
+    if log_startup_warnings:
         for warning in app.config['WARNINGS']:
             logger.warning(warning)
+        if app.config['TRANSCODE_QUALITIES'] != TRANSCODE_HEIGHTS:
+            allowed = ', '.join(f'{h}p' for h in app.config['TRANSCODE_QUALITIES']) or 'none'
+            logger.info(f"TRANSCODE_QUALITIES limits transcoding to: {allowed}")
+        if app.config['AUTO_TRANSCODE_DEFAULT'] is not None:
+            state = 'on' if app.config['AUTO_TRANSCODE_DEFAULT'] else 'off'
+            logger.info(f"AUTO_TRANSCODE_DEFAULT: automatic transcoding starts {state} where settings don't say")
 
     if _should_cleanup:
-        import glob as _glob
-        import time as _time
-        # Only parts that have gone stale. Sweeping unconditionally would destroy
-        # uploads that are merely in flight: a token client holding a partly sent
-        # set has no way to tell that its parts are gone, so every restart of this
-        # container during an upload would strand that upload at 202. An age cut
-        # still collects what the sweep is actually for — sets abandoned by a tool
-        # that never came back — because each part carries the mtime of the moment
-        # it was written, and an upload in progress is nowhere near the threshold.
-        _CHUNK_MAX_AGE_SECONDS = 24 * 60 * 60
-        cutoff = _time.time() - _CHUNK_MAX_AGE_SECONDS
-        # Images are swept too: token uploads can be chunked, and an image one
-        # leaves its parts under the image root rather than the video root.
-        # '.assembling' is a chunked upload caught mid-reassembly; it never carries
-        # a media extension, so nothing will have scanned it.
-        chunk_roots = [paths['video']] + ([paths['images']] if 'images' in paths else [])
-        chunk_patterns = ('*.part[0-9][0-9][0-9][0-9]', '*.assembling')
-        chunk_files = [f for root in chunk_roots for pattern in chunk_patterns
-                       for f in _glob.glob(str(root / '**' / pattern), recursive=True)]
-        for chunk_file in chunk_files:
-            try:
-                if os.path.getmtime(chunk_file) > cutoff:
-                    continue
-                os.remove(chunk_file)
-                logger.info(f"Removed stale upload chunk: {chunk_file}")
-            except OSError as e:
-                logger.warning(f"Failed to remove stale upload chunk {chunk_file}: {e}")
+        # Only uploads that have gone stale (see chunked_upload.sweep_abandoned).
+        # Sweeping unconditionally would destroy uploads that are merely in flight:
+        # a token client holding a partly sent set has no way to tell that its parts
+        # are gone, so every restart of this container during an upload would strand
+        # that upload at 202. The scheduler runs the same sweep every hour.
+        chunked_upload.sweep_abandoned(_upload_roots(paths))
 
     # Ensure game_assets directory exists
     game_assets_dir = paths['data'] / 'game_assets'
@@ -405,9 +466,13 @@ def create_app(init_schedule=False):
         logger.info(f"Creating game_assets directory at {str(game_assets_dir.absolute())}")
         game_assets_dir.mkdir(parents=True, exist_ok=True)
     
-    update_config(paths['data'] / 'config.json')
+    # A `fireshare` process only creates config.json when there is none yet. Merging
+    # in new defaults and applying the environment is the server's to do at start;
+    # every scan ran it several times over, rewriting the file each time.
+    if not cli or not (paths['data'] / 'config.json').exists():
+        update_config(paths['data'] / 'config.json')
 
-    if app.config['DEMO_MODE']:
+    if app.config['DEMO_MODE'] and not cli:
         _demo_config_path = paths['data'] / 'config.json'
         with open(_demo_config_path, 'r+') as _f:
             _cfg = json.load(_f)
@@ -421,33 +486,36 @@ def create_app(init_schedule=False):
     db.init_app(app)
     migrate.init_app(app, db)
 
-    # Reset any transcode jobs that were marked 'running' when the container
-    # last shut down — those processes are gone, so the jobs need to be retried.
-    # Also purge completed/failed rows from the previous session so their counts
-    # don't bleed into the next session's progress display.
-    try:
-        from .models import TranscodeJob
-        from .api.transcoding import _ensure_drain_running
-        with app.app_context():
-            purged = TranscodeJob.query.filter(
-                TranscodeJob.status.in_(['complete', 'failed'])
-            ).delete()
-            if purged:
-                logger.info(f"Purged {purged} completed/failed transcode job(s) from previous session")
+    # Recover the transcode queue once per server start: purge completed/failed
+    # rows from the previous session so their counts don't bleed into the next
+    # session's progress display, put jobs the last container left 'running' back
+    # to 'pending', and restart the queue if anything is waiting.
+    #
+    # Only one web worker does this. Every `fireshare` CLI process also runs
+    # create_app(): the scheduled scan and offload, and the `transcode-videos` run
+    # the queue itself launches. When they did this too, the job the queue had just
+    # started went back to 'pending', a second queue in the CLI process ran it,
+    # marked it complete and purged it while it was still encoding, and the real
+    # queue failed with a StaleDataError when its transcode finished.
+    # _recover_stale_jobs also leaves 'running' jobs alone while a transcode holds
+    # its lock, for when this runs in more than one worker. The dev server is not a
+    # web worker here; there the queue recovers when the next job is queued.
+    if init_schedule and claim_sentinel("fireshare_transcode_recovery.lock", on_error=True):
+        try:
+            from .models import TranscodeJob
+            from .api.transcoding import _ensure_drain_running, _recover_stale_jobs
+            with app.app_context():
+                purged = TranscodeJob.query.filter(
+                    TranscodeJob.status.in_(['complete', 'failed'])
+                ).delete()
+                db.session.commit()
+                if purged:
+                    logger.info(f"Purged {purged} completed/failed transcode job(s) from previous session")
 
-            stale = TranscodeJob.query.filter_by(status='running').all()
-            for job in stale:
-                job.status = 'pending'
-                job.started_at = None
-            if stale:
-                logger.info(f"Reset {len(stale)} stale transcode job(s) to pending on startup")
-
-            db.session.commit()
-
-            if stale:
+                _recover_stale_jobs(paths['data'])
                 _ensure_drain_running(app, paths['data'])
-    except Exception as e:
-        logger.warning(f"Could not reset stale transcode jobs: {e}")
+        except Exception as e:
+            logger.warning(f"Could not recover the transcode queue: {e}")
 
     login_manager = LoginManager()
     login_manager.init_app(app)
@@ -482,7 +550,9 @@ def create_app(init_schedule=False):
     if init_schedule and os.environ.get('FIRESHARE_START_SCHEDULER') == '1':
         from .schedule import init_schedule as _init_schedule
         _init_schedule(app.config['SCHEDULED_JOBS_DATABASE_URI'],
-            app.config['MINUTES_BETWEEN_VIDEO_SCANS'])
+            app.config['MINUTES_BETWEEN_VIDEO_SCANS'],
+            offload=bool(app.config.get('S3_BUCKET')),
+            upload_roots=_upload_roots(paths))
     
     #Integrations Validation
     if app.config.get('DISCORD_WEBHOOK_URL'):
@@ -510,6 +580,9 @@ def create_app(init_schedule=False):
         else:
             app.logger.error("FATAL: Generic Webhook PAYLOAD must be a JSON object (dictionary).")
             sys.exit(1)
+
+    if cli:
+        return app
 
     from .constants import DEFAULT_CONFIG
     if 'integrations' not in DEFAULT_CONFIG:
@@ -550,14 +623,26 @@ def create_app(init_schedule=False):
         from sqlalchemy.exc import OperationalError
         from werkzeug.security import generate_password_hash, check_password_hash
         from .models import User as _User
+        from .default_credentials import DEFAULT_CREDENTIALS_WARNING, default_credentials_in_use
         try:
             from datetime import datetime as _datetime
 
-            # ADMIN_USERNAME / ADMIN_PASSWORD are re-applied on every boot, so the
-            # account they own has to be identified unambiguously. Once a second
-            # administrator exists, "the first local admin" is an arbitrary row and
-            # this logic could rewrite the wrong person's credentials, so the
-            # bootstrap account is pinned with env_managed instead.
+            def _hash_matches(stored, password):
+                # False for no hash, and for one in a format werkzeug no longer
+                # reads (the old plain sha256), so that one is replaced instead.
+                if not stored:
+                    return False
+                try:
+                    return check_password_hash(stored, password)
+                except ValueError:
+                    return False
+
+            # ADMIN_USERNAME is re-applied on every boot and ADMIN_PASSWORD whenever
+            # its value changes, so the account they own has to be identified
+            # unambiguously. Once a second administrator exists, "the first local
+            # admin" is an arbitrary row and this logic could rewrite the wrong
+            # person's credentials, so the bootstrap account is pinned with
+            # env_managed instead.
             admin = _User.query.filter_by(env_managed=True).first()
             if not admin:
                 # Pre-upgrade install, or one where the pin was lost: adopt the
@@ -582,9 +667,12 @@ def create_app(init_schedule=False):
 
             if not admin and not app.config['DISABLE_ADMINCREATE']:
                 username = app.config['ADMIN_USERNAME'] or 'admin'
+                password_hash = generate_password_hash(app.config['ADMIN_PASSWORD'] or 'admin', method='pbkdf2:sha256')
                 admin_user = _User(
                     username=username,
-                    password=generate_password_hash(app.config['ADMIN_PASSWORD'] or 'admin', method='pbkdf2:sha256'),
+                    password=password_hash,
+                    # Recorded as applied, so the next boot leaves this password alone.
+                    env_password_hash=password_hash if app.config['ADMIN_PASSWORD'] else None,
                     admin=True,
                     env_managed=True,
                     created_at=_datetime.utcnow(),
@@ -598,15 +686,22 @@ def create_app(init_schedule=False):
                     admin.admin = True
                     admin.disabled = False
                     db.session.commit()
-                if app.config['ADMIN_PASSWORD']:
-                    try:
-                        password_mismatch = not check_password_hash(admin.password or '', app.config['ADMIN_PASSWORD'])
-                    except ValueError:
-                        password_mismatch = True  # old hash format (sha256), force reset to pbkdf2:sha256
-                    if password_mismatch:
-                        admin.password = generate_password_hash(app.config['ADMIN_PASSWORD'], method='pbkdf2:sha256')
+                env_password = app.config['ADMIN_PASSWORD']
+                # ADMIN_PASSWORD sets the password only when its value changes, so a
+                # password changed in Fireshare survives restarts and worker recycles.
+                # The images ship ADMIN_PASSWORD=admin, so re-applying it on every
+                # boot silently put most instances back on the default password.
+                # env_password_hash remembers the value last applied. With none
+                # recorded (the first boot after upgrading) it is applied as before.
+                if env_password and not _hash_matches(admin.env_password_hash, env_password):
+                    if not _hash_matches(admin.password, env_password):
+                        admin.password = generate_password_hash(env_password, method='pbkdf2:sha256')
                         admin.must_change_password = False
-                        db.session.commit()
+                        if admin.env_password_hash:
+                            logger.info(f"ADMIN_PASSWORD changed, so the password of '{admin.username}' "
+                                        "was set to it.")
+                    admin.env_password_hash = generate_password_hash(env_password, method='pbkdf2:sha256')
+                    db.session.commit()
                 if app.config['ADMIN_USERNAME'] and admin.username != app.config['ADMIN_USERNAME']:
                     # Only rename when the target name is free, otherwise the unique
                     # constraint would abort startup.
@@ -631,6 +726,11 @@ def create_app(init_schedule=False):
                     else:
                         admin.username = app.config['ADMIN_USERNAME']
                         db.session.commit()
+            # Logged here rather than with the other startup warnings: only now has
+            # ADMIN_PASSWORD been applied, or left alone for a password changed in
+            # Fireshare.
+            if log_startup_warnings and default_credentials_in_use():
+                logger.warning(DEFAULT_CREDENTIALS_WARNING)
             # Remove the non-admin demo account when DEMO_MODE is off.
             if not app.config['DEMO_MODE']:
                 stale_demo = _User.query.filter_by(username='demo', admin=False).first()

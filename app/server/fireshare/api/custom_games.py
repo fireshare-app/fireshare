@@ -167,12 +167,14 @@ def _centered_box(width, height, aspect):
     return (left, top, left + w, top + h)
 
 
-def process_asset_upload(file_storage, asset_type, crop_raw, dest_dir):
+def process_asset_upload(file_storage, asset_type, crop_raw, dest_dir, spec=None):
     """Validate, crop, scale and write one upload as <slot>.webp inside dest_dir.
 
+    spec stands in for ASSET_SPECS[asset_type], for artwork that is not a game's,
+    such as a collection's thumbnail; asset_type then only names it in messages.
     Returns the written path. Raises AssetError with a user-facing message.
     """
-    spec = ASSET_SPECS[asset_type]
+    spec = spec or ASSET_SPECS[asset_type]
     from PIL import Image as PILImage, ImageOps, UnidentifiedImageError
 
     raw = file_storage.read(MAX_UPLOAD_BYTES + 1)

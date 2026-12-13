@@ -3,13 +3,14 @@ import os
 import re
 import secrets
 import shutil
+import threading
 import time
 from functools import wraps
 from pathlib import Path
 from datetime import datetime
 from flask import current_app, Response
 from .. import db, logger
-from ..models import TranscodeJob, Video, MediaFolder, ImageFolderRule, ImageGameLink
+from ..models import TranscodeJob, Video, VideoInfo, Image, MediaFolder, ImageFolderRule, ImageGameLink, CollectionVideo
 
 
 def secure_filename(filename):
@@ -39,11 +40,53 @@ def parse_client_mtime(last_modified_ms):
     return mtime
 
 
+def post_held_webhooks(video_ids):
+    """Post the new-video webhooks held back for any of video_ids that are now due,
+    off the request. Called once videos are made public: a private video's webhooks
+    wait for that, and go out now unless they still wait for its transcodes (then
+    the transcode run posts them).
+
+    Only videos that were held at all start a thread, so the usual save does nothing.
+    """
+    held = {row.video_id for row in
+            db.session.query(VideoInfo.video_id).filter(VideoInfo.webhook_pending.is_(True)).all()}
+    held &= set(video_ids)
+    if not held:
+        return
+    app = current_app._get_current_object()
+
+    def post():
+        from ..cli import _post_pending_webhooks
+        with app.app_context():
+            try:
+                _post_pending_webhooks(held)
+            except Exception:
+                logger.exception(f"Posting the held webhooks for {', '.join(sorted(held))} failed")
+
+    threading.Thread(target=post, daemon=True).start()
+
+
+def withhold_collection_links(video_ids):
+    """Mark these videos' collection links withheld, for videos that were just made
+    private. A public collection then stops listing them to visitors who can't see
+    private media: making a video private unlists it everywhere, collections too.
+    Adding it to a collection again clears the mark. Left uncommitted, so it lands
+    with the privacy change."""
+    video_ids = list(video_ids)
+    if video_ids:
+        (CollectionVideo.query
+         .filter(CollectionVideo.video_id.in_(video_ids))
+         .update({'withheld': True}, synchronize_session=False))
+
+
 # Path separators and control characters are never valid in a folder name. Spaces
 # and punctuation are, because auto-sorted uploads are filed under the game's name
 # ("Zenless Zone Zero"), and rejecting those would silently drop the upload back
 # into the default folder.
 _INVALID_FOLDER_CHARS = re.compile(r"[/\\\x00-\x1F\x7F]")
+# Any run of dots and whitespace at the start, Unicode spaces included (\s matches
+# what str.strip() removes).
+_LEADING_DOTS_AND_SPACE = re.compile(r"^[\s.]+")
 
 
 def sanitize_upload_folder(name):
@@ -52,11 +95,26 @@ def sanitize_upload_folder(name):
     Returns the cleaned name, or None when nothing usable is left and the caller
     should fall back to the configured default folder.
     """
-    folder = _INVALID_FOLDER_CHARS.sub('-', name or '').strip()
+    folder = _INVALID_FOLDER_CHARS.sub('-', name or '')
     # Leading dots would both escape the media root ("..") and hide the folder from
-    # the upload folder listing, which skips dotfiles.
-    folder = folder.lstrip('.').strip()
-    return folder or None
+    # the upload folder listing, which skips dotfiles. Dots and whitespace go in one
+    # pass: stripping the dots and then the whitespace turned ". .." into "..".
+    folder = _LEADING_DOTS_AND_SPACE.sub('', folder).strip()
+    if not folder or folder.startswith('.'):
+        return None
+    return folder
+
+
+def resolve_upload_directory(root, folder):
+    """The directory an upload into `folder` is saved in, under the media root, or
+    None when it would be anywhere else.
+
+    Every upload route builds its directory here, whether the folder came from the
+    client (through sanitize_upload_folder) or from the configured default, so a
+    gap in either can never put a file outside the library.
+    """
+    resolved = resolve_media_subfolder(root, folder)
+    return resolved[0] if resolved else None
 
 
 def resolve_media_subfolder(root, folder):
@@ -84,6 +142,89 @@ def resolve_media_subfolder(root, folder):
         return None
     relative = os.path.relpath(candidate, root_str)
     return Path(candidate), ('' if relative == '.' else Path(relative).as_posix())
+
+
+# A media folder can't be judged from the disk alone. With S3 storage on, a video's
+# or image's file moves to the bucket and leaves nothing at its path, yet its record
+# still holds the path and its folder still holds the record. The helpers below ask
+# the database as well as the disk.
+
+def _media_model(media_type):
+    return Video if media_type == 'video' else Image
+
+
+def media_path_taken(media_type, root, rel_path):
+    """Whether rel_path, relative to the media root, is unavailable for a new file:
+    something is on disk there, or a record already has that path.
+
+    A second file at a path whose first file is in the bucket would be taken for
+    the first by every later move, delete and offload of it."""
+    if os.path.lexists(os.path.join(str(root), rel_path)):
+        return True
+    model = _media_model(media_type)
+    return db.session.query(model.id).filter(model.path == rel_path).first() is not None
+
+
+def unique_media_path(media_type, root, directory, filename):
+    """An absolute path in directory for a new file called filename: that name
+    when it is free (see media_path_taken), otherwise the name with a random
+    suffix before its extension."""
+    stem, dot, ext = filename.rpartition('.')
+    if not dot:
+        stem, ext = filename, ''
+    candidate = os.path.join(str(directory), filename)
+    while media_path_taken(media_type, root, os.path.relpath(candidate, str(root))):
+        uid = ''.join(secrets.choice('abcdefghijklmnopqrstuvwxyz0123456789') for _ in range(6))
+        candidate = os.path.join(str(directory), f"{stem}-{uid}.{ext}" if dot else f"{stem}-{uid}")
+    return candidate
+
+
+def folder_has_media(media_type, folder):
+    """Whether any available video (or image) lives in folder or below it,
+    including those whose files are in the bucket."""
+    model = _media_model(media_type)
+    folder = folder.strip('/')
+    return db.session.query(model.id).filter(
+        model.available.is_(True),
+        model.path.startswith(f"{folder}/", autoescape=True),
+    ).first() is not None
+
+
+def media_folder_names(media_type, root):
+    """The top-level folders of a media directory, sorted: the directories on disk,
+    and the folders available records live in. A folder can be missing from disk
+    while it still holds media in the bucket, for instance when something on the
+    host prunes empty directories."""
+    names = set()
+    try:
+        for entry in os.scandir(root):
+            if entry.is_dir() and not entry.name.startswith('.'):
+                names.add(entry.name)
+    except OSError:
+        pass
+    model = _media_model(media_type)
+    for (path,) in db.session.query(model.path).filter(model.available.is_(True), model.path.contains('/')):
+        top = path.split('/', 1)[0]
+        if top and not top.startswith('.'):
+            names.add(top)
+    return sorted(names)
+
+
+def ensure_media_folder(media_type, folder_path, folder):
+    """Whether a folder (from resolve_media_subfolder) can take files. A folder
+    missing from disk that records still live in is made again; any other missing
+    folder is refused, as before."""
+    if folder_path.is_dir():
+        return True
+    if not folder or not folder_has_media(media_type, folder):
+        return False
+    try:
+        folder_path.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        logger.warning(f"Could not recreate folder {folder_path}: {e}")
+        return False
+    logger.info(f"Recreated folder {folder_path}, which still holds media in the database")
+    return True
 
 
 def get_or_create_media_folder(dirname, media_type):
@@ -121,10 +262,11 @@ def move_image_file(img, image_root, target_folder_path, target_folder, processe
 
     if old_file_path.resolve() == new_file_path.resolve():
         raise MoveRefused('Already in that folder.')
-    if new_file_path.exists():
+    if media_path_taken('image', image_root, new_path):
         raise MoveRefused(f"A file named '{filename}' already exists in '{target_folder}'.", status=409)
 
-    shutil.move(str(old_file_path), str(new_file_path))
+    from .. import remote_storage
+    remote_storage.move_original(old_file_path, new_file_path, 'image', img.image_id)
 
     link_path = Path(processed_path) / 'image_links' / f"{img.image_id}{img.extension}"
     if link_path.exists() or link_path.is_symlink():
@@ -196,8 +338,12 @@ def delete_video_files(video_id, file_path, link_path, derived_path):
 
     try:
         if file_path.exists():
-            file_path.unlink()
-            logger.info(f"Deleted video file: {file_path}")
+            from .. import remote_storage
+            if remote_storage.is_own_original('video', video_id, file_path):
+                file_path.unlink()
+                logger.info(f"Deleted video file: {file_path}")
+            else:
+                logger.warning(f"Left {file_path} in place: it is another video's file, not {video_id}'s")
     except OSError as e:
         errors.append(f"video file {file_path}: {e}")
 
@@ -428,3 +574,85 @@ def viewer_sees_private():
     from .. import permissions as P
 
     return current_user.is_authenticated and current_user.can(P.VIEW_PRIVATE)
+
+
+# ---------------------------------------------------------------------------
+# Per-item extras for list responses, fetched for the whole list at once
+# ---------------------------------------------------------------------------
+# The list endpoints used to ask for each item's view count, tags and game one item
+# at a time: four queries or more per video, 8,000 for a 2,000-video library on
+# every page load. These take every id in the list and answer in a query or two.
+
+_IN_CHUNK = 900  # below the 999 host parameters older SQLite builds allow
+
+
+def _id_chunks(ids):
+    ids = list(dict.fromkeys(i for i in ids if i is not None))
+    for start in range(0, len(ids), _IN_CHUNK):
+        yield ids[start:start + _IN_CHUNK]
+
+
+def _view_counts(id_column, ids):
+    from sqlalchemy import func
+    counts = {}
+    for chunk in _id_chunks(ids):
+        counts.update(db.session.query(id_column, func.count())
+                      .filter(id_column.in_(chunk))
+                      .group_by(id_column).all())
+    return counts
+
+
+def _tags_by_id(link_model, id_column, ids):
+    from ..models import CustomTag
+    tags = {}
+    for chunk in _id_chunks(ids):
+        rows = (db.session.query(id_column, CustomTag)
+                .join(CustomTag, CustomTag.id == link_model.tag_id)
+                .filter(id_column.in_(chunk))
+                # Tag id order, as the per-item query returned them off the
+                # (media id, tag id) unique index.
+                .order_by(id_column, link_model.tag_id).all())
+        for media_id, tag in rows:
+            tags.setdefault(media_id, []).append(tag.json())
+    return tags
+
+
+def video_view_counts(video_ids):
+    """{video id: view count}; a video nobody has viewed is left out."""
+    from ..models import VideoView
+    return _view_counts(VideoView.video_id, video_ids)
+
+
+def image_view_counts(image_ids):
+    """{image id: view count}; an image nobody has viewed is left out."""
+    from ..models import ImageView
+    return _view_counts(ImageView.image_id, image_ids)
+
+
+def video_tags(video_ids):
+    """{video id: [tag json]}; a video without tags is left out."""
+    from ..models import VideoTagLink
+    return _tags_by_id(VideoTagLink, VideoTagLink.video_id, video_ids)
+
+
+def image_tags(image_ids):
+    """{image id: [tag json]}; an image without tags is left out."""
+    from ..models import ImageTagLink
+    return _tags_by_id(ImageTagLink, ImageTagLink.image_id, image_ids)
+
+
+def image_games(image_ids):
+    """{image id: game json or None} for each image's first game link, the one
+    ImageGameLink.query.filter_by(image_id=...).first() found; an image with no
+    link is left out."""
+    from ..models import GameMetadata
+    games = {}
+    for chunk in _id_chunks(image_ids):
+        rows = (db.session.query(ImageGameLink.image_id, GameMetadata)
+                .outerjoin(GameMetadata, GameMetadata.id == ImageGameLink.game_id)
+                .filter(ImageGameLink.image_id.in_(chunk))
+                .order_by(ImageGameLink.image_id, ImageGameLink.game_id).all())
+        for image_id, game in rows:
+            if image_id not in games:
+                games[image_id] = game.json() if game else None
+    return games
