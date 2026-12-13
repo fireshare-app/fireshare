@@ -57,7 +57,8 @@ const isMode = (value) => value === '1' || value === '0'
 
 /**
  * Set the player's Auto preference for a player about to start. `keepStart` (the
- * editor) starts on the selected source and stays there, whatever the viewer picked.
+ * editor, or the HDR button turning HDR on) starts on the selected source and stays
+ * there, whatever the viewer picked.
  */
 const applyQualityMode = (pinned, keepStart) => {
   const viewer = readKey(VIEWER_AUTO_KEY)
@@ -215,16 +216,30 @@ const isTyping = () => {
 }
 
 // The HDR button that switches a tone-mapped video between its HDR original and its SDR
-// copy, drawn like the player's own HDR pill, which it stands in for.
+// copy. Lit (filled white) while the HDR original plays, an outline otherwise. The
+// player marks a pressed control with its accent colour, which is white here like the
+// rest of its controls, so the pill draws both states itself.
 const VARIANT_CONTROL_ID = 'fireshare-hdr'
 
-const hdrPill = () => {
+const hdrPill = (on) => {
   const pill = document.createElement('span')
   pill.textContent = 'HDR'
   pill.style.cssText =
-    'font-weight:650;font-size:13px;letter-spacing:.08em;padding:4px 9px;border:1.65px solid currentColor;border-radius:7px;line-height:1;'
+    'font-weight:650;font-size:13px;letter-spacing:.08em;padding:4px 9px;border-radius:7px;line-height:1;border:1.65px solid;' +
+    (on
+      ? 'background:#fff;border-color:#fff;color:#000;'
+      : 'background:transparent;border-color:rgba(255,255,255,.45);color:rgba(255,255,255,.6);')
   return pill
 }
+
+const hdrControlState = (on) => ({
+  active: on,
+  icon: hdrPill(on),
+  title: on ? 'Playing the HDR original. Switch to SDR' : 'Playing in SDR. Switch to the HDR original',
+})
+
+// The rung playing, or the one a quality pick is loading (see useViewerQualityPicks).
+const activeRung = (el) => el._pendingQualityKey || el.player?.getActiveDashRendition?.() || el._src
 
 const PlayerWithSources = ({
   sources,
@@ -286,19 +301,21 @@ const PlayerWithSources = ({
   }, [])
 
   // --- HDR original / SDR copy ---------------------------------------------------
+  // On only while the HDR original plays. The ladder holds the original or the SDR copy
+  // (see buildLadder), and every other rung is a transcode, tone mapped like the copy,
+  // so Auto quality or a quality pick moving off the original turns it off. A press
+  // switches to the other one, rebuilding the player there.
+  const hdrSrc = variant === 'hdr' ? sources.find((s) => s.variant === 'hdr')?.src : undefined
   useEffect(() => {
     const el = elRef.current
     if (!el || !variant || typeof el.addControl !== 'function') return
+    const playingHdr = () => Boolean(hdrSrc) && activeRung(el) === hdrSrc
+    let shown = playingHdr()
     el.addControl({
       id: VARIANT_CONTROL_ID,
       label: 'HDR',
-      title:
-        variant === 'hdr'
-          ? 'Playing the HDR original. Switch to the SDR copy'
-          : 'Playing the SDR copy. Switch to the HDR original',
-      icon: hdrPill(),
+      ...hdrControlState(shown),
       toggle: true,
-      active: variant === 'hdr',
       placement: 'both',
       before: ['quality', 'settings'],
       onSelect: (on) => {
@@ -308,8 +325,19 @@ const PlayerWithSources = ({
         })
       },
     })
-    return () => el.removeControl?.(VARIANT_CONTROL_ID)
-  }, [variant])
+    const follow = () => {
+      const now = playingHdr()
+      if (now === shown) return
+      shown = now
+      el.updateControl?.(VARIANT_CONTROL_ID, hdrControlState(now))
+    }
+    const events = ['qualitychange', 'loadeddata', 'playing', 'timeupdate']
+    events.forEach((name) => el.addEventListener(name, follow))
+    return () => {
+      events.forEach((name) => el.removeEventListener(name, follow))
+      el.removeControl?.(VARIANT_CONTROL_ID)
+    }
+  }, [variant, hdrSrc])
 
   // --- where playback starts -------------------------------------------------------
   // Either the saved position, inside the window where resuming makes sense, or (after
@@ -481,14 +509,19 @@ const MoviVideoPlayer = ({ sources, hardwareFallback = true, keepStart = false, 
     [sourcesKey, keepStart],
   )
   const playable = usePlayableSources(preferred, { preferHardware: hardwareFallback })
-  // The variant the viewer switched to with the HDR button, and where they were.
-  const [switched, setSwitched] = useState({ variant: null, resume: null })
+  // The variant the viewer switched to with the HDR button, and where they were. Every
+  // press rebuilds the player, counted in `presses`: turning HDR on from a transcode
+  // that Auto moved down to keeps the same variant and the same ladder.
+  const [switched, setSwitched] = useState({ variant: null, resume: null, presses: 0 })
 
   const { ladder, variant } = useMemo(
     () => (playable ? buildLadder(playable, switched.variant) : { ladder: null, variant: null }),
     [playable, switched.variant],
   )
-  const key = useMemo(() => (ladder ? ladder.map((s) => `${s.selected ? '*' : ''}${s.src}`).join('\n') : ''), [ladder])
+  const key = useMemo(
+    () => (ladder ? `${switched.presses}\n${ladder.map((s) => `${s.selected ? '*' : ''}${s.src}`).join('\n')}` : ''),
+    [ladder, switched.presses],
+  )
 
   if (!ladder?.length) return null
   return (
@@ -496,12 +529,15 @@ const MoviVideoPlayer = ({ sources, hardwareFallback = true, keepStart = false, 
       key={key}
       sources={ladder}
       variant={variant}
-      keepStart={keepStart}
+      // Turning HDR on stays on the original: Auto quality would move off it (in the
+      // native fallback, straight to the rung that fits the player). The viewer's own
+      // Auto preference is left as it was, for the next video.
+      keepStart={keepStart || switched.variant === 'hdr'}
       resume={switched.resume}
       onSwitchVariant={(next, resume) => {
         // The viewer's word on HDR versus SDR for this device, for the next video too.
         rememberSourceChoice({ variant: next })
-        setSwitched({ variant: next, resume })
+        setSwitched((prev) => ({ variant: next, resume, presses: prev.presses + 1 }))
       }}
       {...props}
     />
