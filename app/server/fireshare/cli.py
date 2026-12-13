@@ -289,8 +289,10 @@ def _notify_new_video(video_id, config):
     """Post a newly added video to the webhooks, or hold them until it is due.
 
     A private video is held until it is made public: the webhooks would hand its
-    link to everyone they reach. With the wait for transcodes on, a video is also
-    held until the transcode run is done with it. Whichever comes last posts it.
+    link to everyone they reach. "Announce private videos" turns that off for
+    instances that share link-only videos through their webhooks. With the wait
+    for transcodes on, a video is also held until the transcode run is done with
+    it. Whichever comes last posts it.
     """
     if not _has_webhook(config):
         return
@@ -298,8 +300,9 @@ def _notify_new_video(video_id, config):
     if info is None:
         return
     wait = _webhooks_wait_for_transcodes(config)
+    held_private = info.private is not False and not _webhooks_announce_private(config)
     held_for = [reason for reason, applies in
-                (("it is made public", info.private is not False), ("its transcodes are made", wait))
+                (("it is made public", held_private), ("its transcodes are made", wait))
                 if applies]
     if held_for:
         logger.info(f"Holding webhooks for {video_id} until {' and '.join(held_for)}")
@@ -310,33 +313,42 @@ def _notify_new_video(video_id, config):
     # while it was being added is posted once, here or by the request that did it.
     _post_pending_webhooks({video_id})
 
-def _webhooks_due():
-    """The held videos whose webhooks can go out: public, and done waiting for transcodes."""
-    return (
+def _webhooks_announce_private(config):
+    """Whether private (link-only) videos are announced like public ones, rather
+    than held until they are made public. Off by default: an announcement hands the
+    video's link to everyone the webhook reaches."""
+    return bool(config.get("integrations", {}).get("webhook_announce_private", False))
+
+def _webhooks_due(config):
+    """The held videos whose webhooks can go out: done waiting for transcodes, and
+    public unless private videos are announced too."""
+    due = [
         VideoInfo.webhook_pending.is_(True),
-        VideoInfo.private.is_(False),
         VideoInfo.webhook_awaiting_transcodes.isnot(True),
-    )
+    ]
+    if not _webhooks_announce_private(config):
+        due.append(VideoInfo.private.is_(False))
+    return tuple(due)
 
 def _post_pending_webhooks(video_ids=None):
     """Post the held webhooks that are now due, for video_ids or for every held
-    video when None. A video that is still private, or still waiting for its
-    transcodes, stays held.
+    video when None. A video that is still private (unless private videos are
+    announced too), or still waiting for its transcodes, stays held.
 
     Each one is claimed with a conditional update before posting, so two processes
     that make the same video due at once (an upload's own transcode run and a
     scheduled one, or a transcode run and the request that makes it public) post
     it only once.
     """
-    due = _webhooks_due()
+    # Read now rather than when the video was added: the webhooks and whether
+    # private videos are announced may have changed while it waited.
+    config = _read_config()
+    due = _webhooks_due(config)
     pending = [row.video_id for row in db.session.query(VideoInfo.video_id).filter(*due).all()]
     if video_ids is not None:
         pending = [vid for vid in pending if vid in video_ids]
     if not pending:
         return
-    # Read now rather than when the video was added: the webhooks may have changed
-    # while it waited.
-    config = _read_config()
     domain = current_app.config['DOMAIN']
     for video_id in pending:
         claimed = (VideoInfo.query
@@ -350,7 +362,7 @@ def _transcodes_done(video_ids=None):
     """The transcode run is done with video_ids, or with every video when None.
 
     Their held webhooks stop waiting for transcodes, and go out unless the video is
-    still private.
+    still private and private videos are not announced.
     """
     waiting = [row.video_id for row in db.session.query(VideoInfo.video_id)
                .filter(VideoInfo.webhook_awaiting_transcodes.is_(True)).all()]

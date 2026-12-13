@@ -755,6 +755,10 @@ class CollectionVideo(db.Model):
     position      = db.Column(db.Integer, nullable=False, default=0, server_default='0')
     added_at      = db.Column(db.DateTime())
     added_by      = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
+    # Set when the video is made private after it was added. A public collection
+    # keeps a withheld private video from visitors who can't see private media;
+    # adding the video again clears it.
+    withheld      = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
 
     collection    = db.relationship("Collection", back_populates="links")
     video         = db.relationship("Video")

@@ -687,7 +687,9 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
   const thumb = collectionThumbnailUrl(collection)
   const { Icon: AccessIcon } = accessMode(collection.access)
   const totalDuration = formatTotal(videos.reduce((sum, v) => sum + (v.info?.duration || 0), 0))
-  const existingIds = new Set(videos.map((v) => v.video_id))
+  // A withheld video (made private after it was added) can be added again, which
+  // shows it to visitors once more.
+  const existingIds = new Set(videos.filter((v) => !v.withheld).map((v) => v.video_id))
   const emptyMessage = needle ? `No videos match “${filter.trim()}”.` : 'You’ve watched everything here.'
 
   const rowMenu = menu && (
