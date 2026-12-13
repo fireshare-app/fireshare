@@ -581,6 +581,20 @@ def create_app(init_schedule=False, cli=False):
             app.logger.error("FATAL: Generic Webhook PAYLOAD must be a JSON object (dictionary).")
             sys.exit(1)
 
+    # video_info.password_hash has no migration; it is added here. Done before the CLI
+    # returns, because CLI commands query VideoInfo too: on a new install the first-boot
+    # boomerang posters run before the server has ever started.
+    with app.app_context():
+        from sqlalchemy import text as _sa_text
+        try:
+            with db.engine.connect() as _conn:
+                _cols = {row[1] for row in _conn.execute(_sa_text("PRAGMA table_info(video_info)"))}
+                if "password_hash" not in _cols:
+                    _conn.execute(_sa_text("ALTER TABLE video_info ADD COLUMN password_hash VARCHAR(256)"))
+                _conn.commit()
+        except Exception:
+            pass  # table doesn't exist yet; will be created by flask db upgrade
+
     if cli:
         return app
 
@@ -610,17 +624,7 @@ def create_app(init_schedule=False, cli=False):
     with app.app_context():
         # db.create_all()
 
-        from sqlalchemy import text as _sa_text
-        try:
-            with db.engine.connect() as _conn:
-                _cols = {row[1] for row in _conn.execute(_sa_text("PRAGMA table_info(video_info)"))}
-                if "password_hash" not in _cols:
-                    _conn.execute(_sa_text("ALTER TABLE video_info ADD COLUMN password_hash VARCHAR(256)"))
-                _conn.commit()
-        except Exception:
-            pass  # table doesn't exist yet; will be created by flask db upgrade
-
-        from sqlalchemy.exc import OperationalError
+        from sqlalchemy.exc import IntegrityError, OperationalError
         from werkzeug.security import generate_password_hash, check_password_hash
         from .models import User as _User
         from .default_credentials import DEFAULT_CREDENTIALS_WARNING, default_credentials_in_use
@@ -678,7 +682,15 @@ def create_app(init_schedule=False, cli=False):
                     created_at=_datetime.utcnow(),
                 )
                 db.session.add(admin_user)
-                db.session.commit()
+                try:
+                    db.session.commit()
+                except IntegrityError:
+                    # The server's workers all start at once, and on a new install none
+                    # of them finds an admin, so another worker may have just made it.
+                    db.session.rollback()
+                    admin = _User.query.filter_by(env_managed=True).first()
+                    if not admin:
+                        raise
             if admin:
                 # The env-managed account must stay usable as an administrator;
                 # a demotion here would lock the operator out of their own instance.
