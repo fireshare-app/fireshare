@@ -29,6 +29,7 @@ from .helpers import (
     media_path_taken,
     move_image_file,
     post_held_webhooks,
+    withhold_collection_links,
     resolve_media_subfolder,
 )
 from ..transcode_qualities import allowed_heights, effective_transcoding_config
@@ -813,6 +814,9 @@ def bulk_set_privacy():
             results['errors'].append({'video_id': vid_id, 'error': 'Not found'})
             continue
         try:
+            # Made private: it stops being listed in public collections too.
+            if private and video_info.private is False:
+                withhold_collection_links([vid_id])
             video_info.private = bool(private)
             db.session.commit()
             results['updated'].append(vid_id)

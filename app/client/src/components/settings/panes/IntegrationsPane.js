@@ -154,7 +154,11 @@ export default function IntegrationsPane({
     >
       <SettingsSection
         title="Notifications"
-        description="A new video is announced when it's added as public, or once it's made public."
+        description={
+          integrations.webhook_announce_private === true
+            ? 'A new video is announced as soon as it is added, public or private.'
+            : "A new video is announced when it's added as public, or once it's made public."
+        }
       >
         <ServiceCard
           icon={<MessageIcon size={20} />}
@@ -253,6 +257,13 @@ export default function IntegrationsPane({
         </ServiceCard>
 
         <SettingsCard>
+          <SwitchRow
+            id="webhook-announce-private"
+            title="Announce private videos"
+            description="Post private (link-only) videos as soon as they are added, as public ones are. Everyone the webhook reaches gets the link. Private videos added while this was off and still waiting are posted at the next scan."
+            checked={integrations.webhook_announce_private === true}
+            onChange={(value) => setIntegration('webhook_announce_private', value)}
+          />
           <SwitchRow
             id="webhook-wait-for-transcodes"
             title="Wait for transcodes to finish"

@@ -10,7 +10,7 @@ from pathlib import Path
 from datetime import datetime
 from flask import current_app, Response
 from .. import db, logger
-from ..models import TranscodeJob, Video, VideoInfo, Image, MediaFolder, ImageFolderRule, ImageGameLink
+from ..models import TranscodeJob, Video, VideoInfo, Image, MediaFolder, ImageFolderRule, ImageGameLink, CollectionVideo
 
 
 def secure_filename(filename):
@@ -64,6 +64,19 @@ def post_held_webhooks(video_ids):
                 logger.exception(f"Posting the held webhooks for {', '.join(sorted(held))} failed")
 
     threading.Thread(target=post, daemon=True).start()
+
+
+def withhold_collection_links(video_ids):
+    """Mark these videos' collection links withheld, for videos that were just made
+    private. A public collection then stops listing them to visitors who can't see
+    private media: making a video private unlists it everywhere, collections too.
+    Adding it to a collection again clears the mark. Left uncommitted, so it lands
+    with the privacy change."""
+    video_ids = list(video_ids)
+    if video_ids:
+        (CollectionVideo.query
+         .filter(CollectionVideo.video_id.in_(video_ids))
+         .update({'withheld': True}, synchronize_session=False))
 
 
 # Path separators and control characters are never valid in a folder name. Spaces

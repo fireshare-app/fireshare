@@ -295,6 +295,8 @@ const CollectionVideoRow = ({
             </>
           )}
           {video.available === false && <span>· File missing</span>}
+          {/* Made private after it was added, so this public collection keeps it from visitors. */}
+          {video.withheld && <span>· Made private, hidden from visitors</span>}
         </Box>
         {info.description && (
           <Typography sx={{ ...clampSx(2), mt: 0.5, fontSize: 13, color: '#FFFFFF99', lineHeight: 1.5 }}>

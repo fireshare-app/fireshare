@@ -36,7 +36,7 @@ from pathlib import Path
 from flask import current_app, jsonify, request, Response
 from flask_login import current_user
 
-from .. import chunked_upload, db, logger, remote_storage, upload_claims
+from .. import chunked_upload, db, logger, remote_storage, storage_usage, upload_claims
 from .. import permissions as P
 from ..constants import SUPPORTED_FILE_TYPES
 from ..ip_whitelist import get_client_ip
@@ -604,10 +604,11 @@ def token_upload_chunked(token_user):
     plan, error = _prepare_upload(request.form.get('fileName'), file_size, token_user, check_quota=False)
     if error:
         return error
-    room_err = _check_chunk_room(blob, file_size, chunk_part)
+    upload_directory = plan['upload_directory']
+    room_err = _check_chunk_room(blob, file_size, chunk_part,
+                                 chunked_upload.part_path(upload_directory, check_sum, chunk_part))
     if room_err:
         return room_err
-    upload_directory = plan['upload_directory']
 
     temp_path = os.path.join(upload_directory, f"{check_sum}.part{chunk_part:04d}")
     # The checkSum is already reduced to [A-Za-z0-9_-], so this cannot currently
@@ -655,6 +656,8 @@ def token_upload_chunked(token_user):
     try:
         if os.path.getsize(staging_path) != file_size:
             os.remove(staging_path)
+            # Its parts were counted as they arrived, over many requests.
+            storage_usage.invalidate()
             return Response(status=500, response='File size mismatch after reassembly.')
 
         # Claimed as late as possible, so the window in which a concurrent upload
@@ -669,6 +672,7 @@ def token_upload_chunked(token_user):
                     os.remove(leftover)
             except OSError:
                 pass
+        storage_usage.invalidate()
         return Response(status=500, response='Error reassembling file.')
 
     return _finish_upload(plan, save_path, token_user)

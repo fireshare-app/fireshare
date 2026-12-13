@@ -35,6 +35,7 @@ from .helpers import (
     home_feed_own_uploads_only,
     media_path_taken,
     post_held_webhooks,
+    withhold_collection_links,
     resolve_media_subfolder,
     video_tags,
     video_view_counts,
@@ -770,6 +771,9 @@ def handle_video_details(id):
             }
             if 'private' in editable:
                 editable['private'] = bool(editable['private'])
+                # Made private: it stops being listed in public collections too.
+                if editable['private'] and video_info.private is False:
+                    withhold_collection_links([id])
             if editable:
                 db.session.query(VideoInfo).filter_by(video_id=id).update(editable)
 

@@ -11,7 +11,10 @@ it always did, and a video with its own password still asks for it.
 
 Managing collections takes manage_collections. Linking a private (link-only)
 video additionally takes edit rights on that video, so a collection can never be
-used to publish someone else's private video.
+used to publish someone else's private video. For the same reason a collection
+is made public only by someone who could have linked every private video in it,
+and a video made private after it was added (its link is then "withheld") is no
+longer listed in a public collection to visitors who can't see private media.
 """
 import hashlib
 import re
@@ -24,7 +27,7 @@ from pathlib import Path
 
 from flask import current_app, jsonify, request, Response, send_file, session
 from flask_login import current_user
-from sqlalchemy import func
+from sqlalchemy import func, or_, true
 from sqlalchemy.orm import joinedload
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -38,6 +41,7 @@ from ..models import (
     CollectionVideo,
     User,
     Video,
+    VideoInfo,
     VideoView,
 )
 from . import api
@@ -237,6 +241,44 @@ def may_link_video(video, user=None):
     return video.info is not None and not video.info.private
 
 
+def _sees_withheld():
+    """Whether the current visitor is shown withheld links: private videos made
+    private after they were added to a public collection. Those who manage
+    collections see them, to tidy up, and so does anyone who sees private media
+    in the library's own listings."""
+    return can_manage_collections() or viewer_sees_private()
+
+
+def _withheld_link(collection, link):
+    """Whether this link is kept from visitors who don't see withheld links."""
+    info = link.video.info if link.video is not None else None
+    return bool(collection.access == 'public' and link.withheld and info is not None and info.private)
+
+
+def _shown_links_filter():
+    """The links the current visitor is shown, as a condition on a query of
+    CollectionVideo joined to Collection and (outer) VideoInfo."""
+    if _sees_withheld():
+        return true()
+    return or_(
+        Collection.access != 'public',
+        CollectionVideo.withheld.isnot(True),
+        VideoInfo.private.isnot(True),
+    )
+
+
+def _private_links_refused(collection):
+    """The ids of the private videos in this collection the current user could not
+    link, leaving out withheld ones, which a public collection doesn't show."""
+    links = (CollectionVideo.query.options(joinedload(CollectionVideo.video))
+             .filter(CollectionVideo.collection_id == collection.id).all())
+    return [
+        link.video_id for link in links
+        if link.video is not None and link.video.info is not None and link.video.info.private
+        and not link.withheld and not may_link_video(link.video)
+    ]
+
+
 # ---------------------------------------------------------------------------
 # Serialization
 # ---------------------------------------------------------------------------
@@ -250,12 +292,15 @@ def _thumbnail_path(collection):
 
 
 def _first_added_video_ids(collection_ids):
-    """{collection id: the id of the first video added to it} for these collections."""
+    """{collection id: the id of the first video added to it} for these collections,
+    of those the current visitor is shown."""
     if not collection_ids:
         return {}
     first_link_ids = (
         db.session.query(func.min(CollectionVideo.id))
-        .filter(CollectionVideo.collection_id.in_(collection_ids))
+        .join(Collection, Collection.id == CollectionVideo.collection_id)
+        .outerjoin(VideoInfo, VideoInfo.video_id == CollectionVideo.video_id)
+        .filter(CollectionVideo.collection_id.in_(collection_ids), _shown_links_filter())
         .group_by(CollectionVideo.collection_id)
     )
     return {
@@ -270,7 +315,10 @@ def _video_counts(collection_ids):
     rows = (
         db.session.query(CollectionVideo.collection_id, func.count(CollectionVideo.id))
         .join(Video, Video.video_id == CollectionVideo.video_id)
-        .filter(CollectionVideo.collection_id.in_(collection_ids), Video.available.is_(True))
+        .join(Collection, Collection.id == CollectionVideo.collection_id)
+        .outerjoin(VideoInfo, VideoInfo.video_id == CollectionVideo.video_id)
+        .filter(CollectionVideo.collection_id.in_(collection_ids), Video.available.is_(True),
+                _shown_links_filter())
         .group_by(CollectionVideo.collection_id)
         .all()
     )
@@ -344,7 +392,7 @@ def _date_key(link):
     return (video.recorded_at or video.created_at or datetime.min, link.id)
 
 
-def ordered_links(collection, include_unavailable=False):
+def ordered_links(collection, include_unavailable=False, include_withheld=False):
     """The collection's links in its own order: by hand, or by date, oldest first."""
     links = [
         link for link in (
@@ -354,6 +402,7 @@ def ordered_links(collection, include_unavailable=False):
         )
         if link.video is not None and link.video.info is not None
         and (include_unavailable or link.video.available)
+        and (include_withheld or not _withheld_link(collection, link))
     ]
     if collection.manual_order:
         links.sort(key=lambda link: (link.position, link.id))
@@ -362,7 +411,7 @@ def ordered_links(collection, include_unavailable=False):
     return links
 
 
-def _videos_json(links):
+def _videos_json(collection, links):
     ids = [link.video_id for link in links]
     views = dict(
         db.session.query(VideoView.video_id, func.count(VideoView.id))
@@ -380,6 +429,9 @@ def _videos_json(links):
         vjson['view_count'] = views.get(video.video_id, 0)
         vjson['added_at'] = link.added_at.isoformat() if link.added_at else None
         vjson['watch'] = watches.get(video.video_id)
+        # Only those who see withheld links get them, flagged so the page can say
+        # the public no longer sees it.
+        vjson['withheld'] = _withheld_link(collection, link)
         if vjson['info'].get('has_password'):
             vjson['info']['session_unlocked'] = (
                 current_user.is_authenticated or _is_session_unlocked(video.video_id)
@@ -390,12 +442,13 @@ def _videos_json(links):
 
 def _detail_json(collection):
     """The collection as its page shows it, for someone who may open it."""
-    links = ordered_links(collection, include_unavailable=can_manage_collections())
+    links = ordered_links(collection, include_unavailable=can_manage_collections(),
+                          include_withheld=_sees_withheld())
     first = _first_added_video_ids([collection.id]).get(collection.id)
     available = sum(1 for link in links if link.video.available)
     return {
         'collection': collection_json(collection, None, available, first, include_members=True),
-        'videos': _videos_json(links),
+        'videos': _videos_json(collection, links),
     }
 
 
@@ -591,11 +644,23 @@ def update_collection(uuid):
     collection = find_collection(uuid)
     if not collection:
         return _not_found()
+    was_public = collection.access == 'public'
     try:
         apply_settings(collection, request.json_body)
     except SettingsError as e:
         db.session.rollback()
         return _settings_error(e)
+    # Making it public lists every video in it to everyone. A private one needs
+    # the same edit rights it takes to link it, or this would publish it.
+    if collection.access == 'public' and not was_public:
+        refused = _private_links_refused(collection)
+        if refused:
+            db.session.rollback()
+            noun = 'video in it is' if len(refused) == 1 else 'videos in it are'
+            return jsonify({
+                'error': f"{len(refused)} {noun} private and not yours to edit, so it can't be made public.",
+                'refused': refused,
+            }), 403
     db.session.commit()
     return jsonify(_detail_json(collection))
 
@@ -671,7 +736,7 @@ def add_collection_videos(uuid):
 
     requested = list(dict.fromkeys(raw_ids))
     videos = {v.video_id: v for v in Video.query.filter(Video.video_id.in_(requested)).all()}
-    linked = {link.video_id for link in collection.links}
+    linked = {link.video_id: link for link in collection.links}
     position = _next_position(collection)
     now = datetime.utcnow()
     added, refused, missing = [], [], []
@@ -680,10 +745,16 @@ def add_collection_videos(uuid):
         if video is None:
             missing.append(video_id)
             continue
-        if video_id in linked:
+        if video_id in linked and not linked[video_id].withheld:
             continue
         if not may_link_video(video):
             refused.append(video_id)
+            continue
+        if video_id in linked:
+            # Withheld since it was made private: adding it again, with the rights
+            # it takes to link a private video, puts it back in front of everyone.
+            linked[video_id].withheld = False
+            added.append(video_id)
             continue
         db.session.add(CollectionVideo(
             collection_id=collection.id, video_id=video_id, position=position,
@@ -749,7 +820,7 @@ def order_collection(uuid):
         if not isinstance(ids, list) or not all(isinstance(v, str) for v in ids):
             return jsonify({'error': 'video_ids must be a list of video ids.'}), 400
         # Start from what the viewer saw, so a partial list moves only those videos.
-        current = ordered_links(collection, include_unavailable=True)
+        current = ordered_links(collection, include_unavailable=True, include_withheld=True)
         by_id = {link.video_id: link for link in current}
         listed = [by_id[v] for v in dict.fromkeys(ids) if v in by_id]
         listed_ids = {link.video_id for link in listed}
