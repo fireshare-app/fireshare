@@ -26,8 +26,11 @@ RUN apt-get update && apt-get install --no-install-recommends -y \
     libvulkan1 mesa-vulkan-drivers \
     && rm -rf /var/lib/apt/lists/* /root/.cache/pip /tmp/*
 
+# nginx keeps its auth cache under /var/cache/nginx (prod.conf), but creates only the last
+# folder of a cache path, and Debian's nginx doesn't ship this one.
 RUN ln -sf /dev/stdout /var/log/nginx/access.log \
-    && ln -sf /dev/stderr /var/log/nginx/error.log
+    && ln -sf /dev/stderr /var/log/nginx/error.log \
+    && mkdir -p /var/cache/nginx
 RUN mkdir /data && mkdir /processed
 COPY entrypoint.sh /
 COPY entrypoint-lite.sh /
