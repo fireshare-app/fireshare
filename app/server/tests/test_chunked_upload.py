@@ -225,10 +225,13 @@ class StoreChunkTest(TempDirTest):
 
     def test_a_size_mismatch_is_a_500_and_leaves_nothing(self):
         self.store(1, b'abc', 2, 10)
-        save_path, response = self.store(2, b'def', 2, 10)
+        with mock.patch.object(self.upload.storage_usage, 'invalidate') as invalidate:
+            save_path, response = self.store(2, b'def', 2, 10)
         self.assertIsNone(save_path)
         self.assertEqual(response.status_code, 500)
         self.assertEqual(self.listing(), [])
+        # Its parts were counted against the storage limit; the library is measured again.
+        invalidate.assert_called_once_with()
 
 
 

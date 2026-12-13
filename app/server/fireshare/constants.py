@@ -46,6 +46,9 @@ DEFAULT_CONFIG = {
     "generic_webhook_payload": {},
     # Hold new-video webhooks until the video's transcodes are made.
     "webhook_wait_for_transcodes": False,
+    # Announce private (link-only) videos when they are added, as public ones are.
+    # Off: they are announced once they are made public.
+    "webhook_announce_private": False,
     "steamgriddb_api_key": "",
   },
   "rss_config": {

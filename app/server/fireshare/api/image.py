@@ -101,10 +101,9 @@ def upload_image():
     files = request.files.getlist('file')
     if not files:
         return Response(status=400)
-    room_err = storage_usage.check_room(request.content_length or 0)
+    room_err = storage_usage.reserve(request.content_length or 0)
     if room_err:
         return room_err
-    storage_usage.note_added(request.content_length or 0)
 
     tag_ids_raw = request.form.get('tag_ids', '')
     tag_ids = [int(t) for t in tag_ids_raw.split(',') if t.strip().isdigit()] or None
@@ -167,10 +166,9 @@ def upload_image_public():
     files = request.files.getlist('file')
     if not files:
         return Response(status=400)
-    room_err = storage_usage.check_room(request.content_length or 0)
+    room_err = storage_usage.reserve(request.content_length or 0)
     if room_err:
         return room_err
-    storage_usage.note_added(request.content_length or 0)
 
     tag_ids_raw = request.form.get('tag_ids', '')
     tag_ids = [int(t) for t in tag_ids_raw.split(',') if t.strip().isdigit()] or None
