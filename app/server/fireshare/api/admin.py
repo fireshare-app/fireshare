@@ -115,6 +115,101 @@ def get_warnings():
     return jsonify(warnings)
 
 
+class _StatusBroadcaster:
+    """One poller per worker process for every open /api/admin/stream.
+
+    Each stream used to start a thread of its own that read the status file and
+    queried the transcode queue every 1.5 seconds for as long as its tab stayed
+    open, and the navbar opens one for every signed-in tab. Now one thread polls
+    while any stream is open and hands each change to all of them; it stops when
+    the last one closes.
+    """
+
+    POLL_SECONDS = 1.5
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._subscribers = set()
+        self._latest = {}  # event name -> the last message sent for it
+        self._thread = None
+
+    def subscribe(self, app, paths, enabled, gpu_enabled):
+        """A queue that receives the current state at once, then every change."""
+        queue = Queue()
+        with self._lock:
+            self._subscribers.add(queue)
+            for message in self._latest.values():
+                queue.put(message)
+            if self._thread is None:
+                self._thread = threading.Thread(
+                    target=self._run, args=(app, paths, enabled, gpu_enabled), daemon=True)
+                self._thread.start()
+        return queue
+
+    def unsubscribe(self, queue):
+        with self._lock:
+            self._subscribers.discard(queue)
+
+    def _publish(self, event, state):
+        message = f"event: {event}\ndata: {json.dumps(state)}\n\n"
+        with self._lock:
+            if self._latest.get(event) == message:
+                return
+            self._latest[event] = message
+            for queue in self._subscribers:
+                queue.put(message)
+
+    def _run(self, app, paths, enabled, gpu_enabled):
+        failing = False
+        with app.app_context():
+            while True:
+                with self._lock:
+                    if not self._subscribers:
+                        # The next stream to open starts a fresh poller, which
+                        # sends it the state as it is then.
+                        self._thread = None
+                        self._latest.clear()
+                        return
+                try:
+                    progress = util.read_transcoding_status(paths['data'])
+                    pid = progress.get('pid')
+                    is_running = progress.get('is_running', False) and (pid is None or _is_pid_running(pid))
+
+                    if progress.get('is_running') and not is_running:
+                        util.clear_transcoding_status(paths['data'])
+                        progress = {"current": 0, "total": 0, "current_video": None}
+
+                    pending_jobs = TranscodeJob.query.filter_by(status='pending').all()
+                    completed_count = TranscodeJob.query.filter_by(status='complete').count()
+                    self._publish('transcoding', {
+                        "enabled": enabled,
+                        "gpu_enabled": gpu_enabled,
+                        "is_running": is_running,
+                        "current": progress.get('current', 0),
+                        "total": progress.get('total', 0),
+                        "current_video": progress.get('current_video'),
+                        "percent": progress.get('percent'),
+                        "eta_seconds": progress.get('eta_seconds'),
+                        "resolution": progress.get('resolution'),
+                        "queue_tasks": sum(j.task_count for j in pending_jobs),
+                        "completed_tasks": completed_count,
+                    })
+                    self._publish('gameScan', game_scan_progress())
+                    failing = False
+                except Exception as e:
+                    if not failing:
+                        logger.error(f"SSE poll error: {e}")
+                    failing = True
+                finally:
+                    # Hand the connection back between polls rather than holding
+                    # one of the pool's for as long as any tab is open.
+                    db.session.remove()
+                time.sleep(self.POLL_SECONDS)
+
+
+_status_broadcaster = _StatusBroadcaster()
+
+
 @api.route('/api/admin/stream')
 @login_required
 def admin_event_stream():
@@ -129,66 +224,14 @@ def admin_event_stream():
     enabled = current_app.config.get('ENABLE_TRANSCODING', False)
     gpu_enabled = current_app.config.get('TRANSCODE_GPU', False)
 
-    # Use a queue to communicate between polling thread and generator
-    event_queue = Queue()
-    stop_event = threading.Event()
-
-    def poll_status():
-        last_transcoding_state = None
-        last_game_scan_state = None
-        with app.app_context():
-            while not stop_event.is_set():
-                try:
-                    progress = util.read_transcoding_status(paths['data'])
-                    pid = progress.get('pid')
-                    is_running = progress.get('is_running', False) and (pid is None or _is_pid_running(pid))
-
-                    if progress.get('is_running') and not is_running:
-                        util.clear_transcoding_status(paths['data'])
-                        progress = {"current": 0, "total": 0, "current_video": None}
-
-                    pending_jobs = TranscodeJob.query.filter_by(status='pending').all()
-                    completed_count = TranscodeJob.query.filter_by(status='complete').count()
-                    transcoding_state = {
-                        "enabled": enabled,
-                        "gpu_enabled": gpu_enabled,
-                        "is_running": is_running,
-                        "current": progress.get('current', 0),
-                        "total": progress.get('total', 0),
-                        "current_video": progress.get('current_video'),
-                        "percent": progress.get('percent'),
-                        "eta_seconds": progress.get('eta_seconds'),
-                        "resolution": progress.get('resolution'),
-                        "queue_tasks": sum(j.task_count for j in pending_jobs),
-                        "completed_tasks": completed_count,
-                    }
-
-                    if transcoding_state != last_transcoding_state:
-                        event_queue.put(f"event: transcoding\ndata: {json.dumps(transcoding_state)}\n\n")
-                        last_transcoding_state = transcoding_state.copy()
-
-                    game_scan_state = game_scan_progress()
-
-                    if game_scan_state != last_game_scan_state:
-                        event_queue.put(f"event: gameScan\ndata: {json.dumps(game_scan_state)}\n\n")
-                        last_game_scan_state = game_scan_state.copy()
-
-                    time.sleep(1.5)
-                except Exception as e:
-                    logger.error(f"SSE poll error: {e}")
-                    break
-
     def generate():
-        # Start polling in background thread
-        poll_thread = threading.Thread(target=poll_status, daemon=True)
-        poll_thread.start()
-
+        queue = _status_broadcaster.subscribe(app, paths, enabled, gpu_enabled)
         last_heartbeat = time.time()
         try:
             while True:
                 try:
                     # Wait for events with timeout for heartbeat
-                    event = event_queue.get(timeout=10)
+                    event = queue.get(timeout=10)
                     yield event
                     last_heartbeat = time.time()
                 except Empty:
@@ -196,10 +239,8 @@ def admin_event_stream():
                     if time.time() - last_heartbeat >= 30:
                         yield ": heartbeat\n\n"
                         last_heartbeat = time.time()
-        except GeneratorExit:
-            pass
         finally:
-            stop_event.set()
+            _status_broadcaster.unsubscribe(queue)
 
     return Response(generate(), mimetype='text/event-stream',
                     headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
