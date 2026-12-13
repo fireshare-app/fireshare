@@ -120,6 +120,26 @@ const useViewerQualityPicks = (elRef, sources) => {
   }, [elRef])
 }
 
+/**
+ * Take MoviPlayer's poster down once the browser's own <video> plays (engine="native",
+ * see moviPlayerWorks). Its native handoff hides the poster overlay without cancelling
+ * a poster still being decoded, which then paints over the video, and on that path
+ * nothing takes it down when playback starts: the viewer hears the video and sees the
+ * thumbnail. MoviPlayer 0.4.1; its own WebGL path is left alone, since there the
+ * overlay also holds the last frame during a quality switch.
+ */
+const useNativePosterRelease = (elRef) => {
+  useEffect(() => {
+    const el = elRef.current
+    if (!el) return
+    const release = () => {
+      if (el._nativeFallbackActive) el.hidePoster?.()
+    }
+    el.addEventListener('playing', release)
+    return () => el.removeEventListener('playing', release)
+  }, [elRef])
+}
+
 /*
  * Frame capture, for "use this frame as the thumbnail".
  *
@@ -238,6 +258,7 @@ const PlayerWithSources = ({
   const pinned = sources.some((s) => s.pinned)
   useState(() => applyQualityMode(pinned, keepStart))
   useViewerQualityPicks(elRef, sources)
+  useNativePosterRelease(elRef)
 
   // --- wiring that lives as long as the element ---------------------------------
   useEffect(() => {
