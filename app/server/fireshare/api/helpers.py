@@ -561,3 +561,85 @@ def viewer_sees_private():
     from .. import permissions as P
 
     return current_user.is_authenticated and current_user.can(P.VIEW_PRIVATE)
+
+
+# ---------------------------------------------------------------------------
+# Per-item extras for list responses, fetched for the whole list at once
+# ---------------------------------------------------------------------------
+# The list endpoints used to ask for each item's view count, tags and game one item
+# at a time: four queries or more per video, 8,000 for a 2,000-video library on
+# every page load. These take every id in the list and answer in a query or two.
+
+_IN_CHUNK = 900  # below the 999 host parameters older SQLite builds allow
+
+
+def _id_chunks(ids):
+    ids = list(dict.fromkeys(i for i in ids if i is not None))
+    for start in range(0, len(ids), _IN_CHUNK):
+        yield ids[start:start + _IN_CHUNK]
+
+
+def _view_counts(id_column, ids):
+    from sqlalchemy import func
+    counts = {}
+    for chunk in _id_chunks(ids):
+        counts.update(db.session.query(id_column, func.count())
+                      .filter(id_column.in_(chunk))
+                      .group_by(id_column).all())
+    return counts
+
+
+def _tags_by_id(link_model, id_column, ids):
+    from ..models import CustomTag
+    tags = {}
+    for chunk in _id_chunks(ids):
+        rows = (db.session.query(id_column, CustomTag)
+                .join(CustomTag, CustomTag.id == link_model.tag_id)
+                .filter(id_column.in_(chunk))
+                # Tag id order, as the per-item query returned them off the
+                # (media id, tag id) unique index.
+                .order_by(id_column, link_model.tag_id).all())
+        for media_id, tag in rows:
+            tags.setdefault(media_id, []).append(tag.json())
+    return tags
+
+
+def video_view_counts(video_ids):
+    """{video id: view count}; a video nobody has viewed is left out."""
+    from ..models import VideoView
+    return _view_counts(VideoView.video_id, video_ids)
+
+
+def image_view_counts(image_ids):
+    """{image id: view count}; an image nobody has viewed is left out."""
+    from ..models import ImageView
+    return _view_counts(ImageView.image_id, image_ids)
+
+
+def video_tags(video_ids):
+    """{video id: [tag json]}; a video without tags is left out."""
+    from ..models import VideoTagLink
+    return _tags_by_id(VideoTagLink, VideoTagLink.video_id, video_ids)
+
+
+def image_tags(image_ids):
+    """{image id: [tag json]}; an image without tags is left out."""
+    from ..models import ImageTagLink
+    return _tags_by_id(ImageTagLink, ImageTagLink.image_id, image_ids)
+
+
+def image_games(image_ids):
+    """{image id: game json or None} for each image's first game link, the one
+    ImageGameLink.query.filter_by(image_id=...).first() found; an image with no
+    link is left out."""
+    from ..models import GameMetadata
+    games = {}
+    for chunk in _id_chunks(image_ids):
+        rows = (db.session.query(ImageGameLink.image_id, GameMetadata)
+                .outerjoin(GameMetadata, GameMetadata.id == ImageGameLink.game_id)
+                .filter(ImageGameLink.image_id.in_(chunk))
+                .order_by(ImageGameLink.image_id, ImageGameLink.game_id).all())
+        for image_id, game in rows:
+            if image_id not in games:
+                games[image_id] = game.json() if game else None
+    return games
