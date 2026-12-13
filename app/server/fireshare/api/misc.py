@@ -96,7 +96,14 @@ def video_metadata(video_id):
         derived_dir = Path(current_app.config["PROCESSED_DIRECTORY"], "derived", video_id)
         poster_file = "custom_poster.webp" if (derived_dir / "custom_poster.webp").exists() else "poster.jpg"
         password_protected = bool(video.info and video.info.password_hash)
-        return render_template('metadata.html', video=video.json(), domain=domain, poster_file=poster_file, password_protected=password_protected)
+        # A link preview plays the file itself, so it gets one a browser plays: an MKV
+        # or AVI original is embedded as its best transcode, or not at all.
+        embed = video.info.embed_file(video.extension) if video.info else None
+        if embed:
+            embed['url'] = (f"{domain}/_content/video/{video_id}{video.extension}" if embed['quality'] is None
+                            else f"{domain}/_content/derived/{video_id}/{video_id}-{embed['quality']}.mp4")
+        return render_template('metadata.html', video=video.json(), domain=domain, poster_file=poster_file,
+                               password_protected=password_protected, embed=embed)
     else:
         return redirect('{}/watch/{}'.format(domain, video_id), code=302)
 

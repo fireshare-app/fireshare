@@ -82,6 +82,12 @@ Fireshare's player reads the file itself (FFmpeg compiled to WebAssembly) and de
 
 **Subtitles:** text subtitle tracks embedded in the file, as most MKVs carry them, can be turned on in the player. SRT plays as written; ASS/SSA subtitles show as plain text, without their styling. They play from the original only: transcodes and trims are MP4 files, which leave them out, so a trimmed video plays without them.
 
+**HTTPS and graphics:** the player needs a page served over HTTPS (or opened on `localhost`), where browsers allow the video decoder it uses, and WebGL2, which a browser turns off when its graphics driver is blocklisted or fails. Where either is missing, Fireshare plays videos in the browser's own video player instead: MP4, MOV and WebM play as before, while an MKV, AVI or MPEG-TS video, or one in a codec the browser can't play itself, plays from its transcodes. A video like that with no transcodes can't play there.
+
+**OBS recordings:** a recording kept as `.mkv` and also remuxed to `.mp4` next to it, with the same name, is added once, as the `.mp4`. A new `.mkv`, `.ts` or `.avi` is added once it has been left unchanged for two minutes, so a recording still in progress, or about to be remuxed, isn't picked up half-way.
+
+**Link previews** embed the original when a browser can play it, and otherwise the best transcode (an MKV, for example, is embedded as its 1080p transcode), or just the thumbnail if there is none.
+
 The original file is always served directly to the viewer and is never modified. Transcoding (when enabled) only generates additional lower-quality versions for adaptive streaming.
 
 ## Navigation

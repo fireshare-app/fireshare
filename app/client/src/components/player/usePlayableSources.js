@@ -1,20 +1,47 @@
 import { useEffect, useState } from 'react'
 import { MoviElement } from 'movi-player/element/slim'
+import { moviPlayerWorks } from '../../common/utils'
 
 // How long to wait for the answer before starting on the source anyway. The check
 // normally answers in a few milliseconds; the player is held back until it does, so a
 // browser that never answers must not leave it blank.
 const ASSESS_TIMEOUT_MS = 1500
 
+const withTimeout = (promise) =>
+  Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error('timed out')), ASSESS_TIMEOUT_MS)),
+  ])
+
 // MoviPlayer's own judgement, the same one it acts on when it picks a rendition, so the
 // answer and the player cannot disagree. It asks WebCodecs, which is what MoviPlayer
 // decodes with, not the <video> element: Firefox plays HEVC through WebCodecs where its
 // <video> refuses it.
-const assess = (media) =>
-  Promise.race([
-    MoviElement.canPlaySmoothly(media),
-    new Promise((_, reject) => setTimeout(() => reject(new Error('canPlaySmoothly timed out')), ASSESS_TIMEOUT_MS)),
-  ])
+const assessForMovi = (media) => withTimeout(MoviElement.canPlaySmoothly(media))
+
+// Where MoviPlayer can't run (see moviPlayerWorks) the browser's own <video> plays, so
+// the browser is asked about that instead, in the same terms.
+const assessForVideoElement = async (media, type) => {
+  const container = type === 'video/webm' ? 'video/webm' : 'video/mp4'
+  const info = await withTimeout(
+    navigator.mediaCapabilities.decodingInfo({
+      type: 'file',
+      video: {
+        contentType: `${container}; codecs="${media.codec}"`,
+        width: media.width,
+        height: media.height,
+        framerate: media.fps,
+        bitrate: media.bitrate,
+      },
+    }),
+  )
+  return { playable: info.supported, smooth: info.smooth, powerEfficient: info.powerEfficient }
+}
+
+const canAssess = () => (moviPlayerWorks() ? true : Boolean(navigator.mediaCapabilities?.decodingInfo))
+
+const assess = (source) =>
+  moviPlayerWorks() ? assessForMovi(source.media) : assessForVideoElement(source.media, source.type)
 
 /**
  * The index of the source to start on: the best quality, no higher than the one
@@ -39,7 +66,7 @@ const assess = (media) =>
 const pickStartingIndex = async (sources, preferHardware) => {
   const selected = Math.max(0, sources.findIndex((s) => s.selected))
   const results = await Promise.allSettled(
-    sources.map((s, i) => (i >= selected && s.media ? assess(s.media) : Promise.reject())),
+    sources.map((s, i) => (i >= selected && s.media ? assess(s) : Promise.reject())),
   )
   const info = results.map((r) => (r.status === 'fulfilled' ? r.value : null))
 
@@ -62,7 +89,9 @@ const pickStartingIndex = async (sources, preferHardware) => {
  * play well, or null while that is being worked out.
  *
  * Returns the sources unchanged, without waiting, whenever there is nothing to
- * decide: one source, or no codec known for the selected one.
+ * decide: one source, no codec known for the selected one, or nothing to ask (where
+ * MoviPlayer can't run and the browser has no Media Capabilities API, which it only
+ * gives a secure context).
  *
  * `preferHardware` is ui_config's hardware_decode_fallback; see pickStartingIndex.
  */
@@ -70,7 +99,7 @@ const usePlayableSources = (sources, { preferHardware = true } = {}) => {
   const key = sources?.map((s) => s.src).join('\n') || ''
   const decisionKey = `${preferHardware}\n${key}`
   const selectedMedia = sources?.find((s) => s.selected)?.media
-  const needsCheck = Boolean(sources?.length > 1 && selectedMedia)
+  const needsCheck = Boolean(sources?.length > 1 && selectedMedia && canAssess())
   const [decision, setDecision] = useState({ key: null, index: null })
 
   useEffect(() => {

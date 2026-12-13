@@ -8,7 +8,11 @@ Run from app/server, with the server's requirements installed:
 
     python -m unittest discover -s tests
 """
+import shutil
+import subprocess as sp
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -249,12 +253,80 @@ class CropCodecTest(unittest.TestCase):
         streams = [stream(0, 'video', 1920, 1080, codec='hevc'), stream(1, 'audio', channels=2),
                    stream(2, 'audio', channels=6, codec='dts'), stream(3, 'subtitle'),
                    stream(4, 'audio', channels=2, codec='opus')]
-        self.assertEqual(self.args(streams), [
+        self.assertEqual(self.args(streams), ([
             '-map', '0:0', '-c:v', 'copy', '-tag:v', 'hvc1',
             '-map', '0:1', '-c:a:0', 'copy',
             '-map', '0:2', '-c:a:1', 'aac', '-b:a:1', '192k',
             '-map', '0:4', '-c:a:2', 'copy',
-        ])
+        ], False))
+
+    def test_video_an_mp4_cannot_hold_is_reencoded(self):
+        # Decided before ffmpeg runs, not by retrying a failed copy: VP8, DivX 3 and
+        # ProRes go straight to H.264.
+        for codec in ('vp8', 'msmpeg4v3', 'prores'):
+            args, reencode = self.args([stream(0, 'video', 1920, 1080, codec=codec), stream(1, 'audio', channels=2)])
+            self.assertTrue(reencode, codec)
+            self.assertEqual(args[:4], ['-map', '0:0', '-c:v', 'libx264'], codec)
+            self.assertNotIn('hvc1', args)
 
     def test_unreadable_file_leaves_ffmpegs_choice(self):
-        self.assertEqual(self.args(None), [])
+        self.assertEqual(self.args(None), ([], False))
+
+
+class CropRunTest(unittest.TestCase):
+    """create_video_crop runs through run_ffmpeg_with_progress, so a newer save stops
+    it and a stuck one times out, and neither leaves a file behind."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp(prefix='fireshare-crop-'))
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+        self.out = self.dir / 'v-cropped.mp4'
+        self.tmp = self.dir / 'v-cropped.tmp.mp4'
+        patches = [mock.patch.object(util, 'get_media_info', return_value=[stream(0, 'video', 1920, 1080)]),
+                   mock.patch.object(util, 'get_video_duration', return_value=60)]
+        for patcher in patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def crop(self, outcome):
+        def run(cmd, total_duration, timeout_seconds=None, data_path=None, should_stop=None):
+            self.run_args = (cmd, total_duration, timeout_seconds, should_stop)
+            self.tmp.write_bytes(b'partial')
+            if isinstance(outcome, BaseException):
+                raise outcome
+            return mock.Mock(returncode=outcome)
+        stop = lambda: False  # noqa: E731
+        with mock.patch.object(util, 'run_ffmpeg_with_progress', side_effect=run):
+            return util.create_video_crop('clip.mkv', self.out, 5.0, 25.0, should_stop=stop)
+
+    def test_success_renames_into_place(self):
+        self.assertTrue(self.crop(0))
+        self.assertEqual(self.out.read_bytes(), b'partial')
+        self.assertFalse(self.tmp.exists())
+        cmd, duration, timeout, should_stop = self.run_args
+        self.assertEqual(cmd[-1], str(self.tmp))
+        self.assertEqual(duration, 20.0)
+        self.assertEqual(timeout, 1200)  # 60x the 20 s segment
+        self.assertIsNotNone(should_stop)
+
+    def test_a_newer_save_stops_it(self):
+        self.assertFalse(self.crop(util.TranscodeCancelled()))
+        self.assertFalse(self.out.exists() or self.tmp.exists())
+
+    def test_a_stuck_crop_times_out(self):
+        self.assertFalse(self.crop(sp.TimeoutExpired('ffmpeg', 1200)))
+        self.assertFalse(self.out.exists() or self.tmp.exists())
+
+    def test_a_failure_leaves_nothing(self):
+        self.assertFalse(self.crop(1))
+        self.assertFalse(self.out.exists() or self.tmp.exists())
+
+
+class FfmpegDeadlineTest(unittest.TestCase):
+    def test_a_hung_process_is_killed_at_its_deadline(self):
+        # Writes no progress and never exits: the read loop alone would wait forever.
+        cmd = [sys.executable, '-c', 'import time; time.sleep(60)', 'out.mp4']
+        started = time.monotonic()
+        with self.assertRaises(sp.TimeoutExpired):
+            util.run_ffmpeg_with_progress(cmd, 10, timeout_seconds=1)
+        self.assertLess(time.monotonic() - started, 10)

@@ -18,7 +18,7 @@ import time
 import requests
 import re
 
-from .constants import SUPPORTED_FILE_EXTENSIONS, auto_transcode_default
+from .constants import BROWSER_VIDEO_EXTENSIONS, SUPPORTED_FILE_EXTENSIONS, auto_transcode_default
 from .transcode_qualities import enabled_heights
 
 def _write_json_file(path, data):
@@ -374,6 +374,23 @@ def _transcodes_done(video_ids=None):
          .update({"webhook_awaiting_transcodes": False}, synchronize_session=False))
         db.session.commit()
     _post_pending_webhooks(video_ids)
+
+# A recording kept in a crash-safe container and also remuxed to MP4 (OBS's remux, by
+# hand or when a recording stops) is the same video twice, and the two files hash
+# differently. The remuxed copy is the one kept. A new file in such a container is also
+# left for a later scan while it may still be recording, or about to be remuxed.
+REMUX_SETTLE_SECONDS = 120
+
+
+def _remuxed_beside(path):
+    """Whether path, a video in a container browsers don't play (.mkv, .ts, .avi), has a
+    copy remuxed beside it: the same name as .mp4, .m4v, .mov or .webm."""
+    path = Path(path)
+    if path.suffix.lower() in BROWSER_VIDEO_EXTENSIONS:
+        return False
+    return any(path.with_suffix(ext).is_file() or path.with_suffix(ext.upper()).is_file()
+               for ext in BROWSER_VIDEO_EXTENSIONS)
+
 
 def _unchanged_media_id(rows_at_path, st, id_attr):
     """The id hashed from this file by an earlier scan, when the row recorded at its
@@ -734,6 +751,13 @@ def scan_videos(root):
             except OSError:
                 logger.debug(f"{path} went away during the scan, skipping")
                 continue
+            if not rows_by_path.get(path) and vf.suffix.lower() not in BROWSER_VIDEO_EXTENSIONS:
+                if _remuxed_beside(vf):
+                    logger.debug(f"Skipping {path}: a remuxed copy of it is beside it")
+                    continue
+                if time.time() - st.st_mtime < REMUX_SETTLE_SECONDS:
+                    logger.debug(f"Leaving {path} for a later scan: it may still be recording or about to be remuxed")
+                    continue
             video_id = _unchanged_media_id(rows_by_path.get(path), st, 'video_id')
             if video_id is None:
                 video_id = util.video_id(vf)
@@ -962,6 +986,9 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, co
             logger.info(f"Scanning {str(video_file)}")
 
             path = str(video_file.relative_to(videos_path)) 
+            if _remuxed_beside(video_file) and not Video.query.filter_by(path=path).first():
+                logger.info(f"Skipping {path}: a remuxed copy of it is beside it")
+                return
             st = video_file.stat()
             video_id = util.video_id(video_file)
             existing = Video.query.filter_by(video_id=video_id).order_by(Video.id).first()
@@ -1404,8 +1431,9 @@ def transcode_videos(regenerate, video, include_corrupt):
                 sdr_path = derived_path / f"{vi.video_id}-sdr.mp4"
                 if vi.tonemap_operator:
                     if sdr_path.exists():
-                        if not vi.has_sdr:
+                        if not vi.has_sdr or not vi.has_derived_codec('sdr'):
                             vi.has_sdr = True
+                            vi.set_derived_codec('sdr', util.video_codec_string(sdr_path))
                             db.session.commit()
                         continue
                     if vi.sdr_error and not regenerate:
@@ -1440,6 +1468,7 @@ def transcode_videos(regenerate, video, include_corrupt):
                     if success:
                         vi.has_sdr = True
                         vi.sdr_error = None
+                        vi.set_derived_codec('sdr', util.video_codec_string(sdr_path))
                         # Whatever transcodes exist were made from the HDR source; they
                         # are remade from the SDR copy below.
                         for height in resolutions:
@@ -1500,6 +1529,14 @@ def transcode_videos(regenerate, video, include_corrupt):
                         reconciled_videos.add(vi.video_id)
                         if video:
                             logger.debug(f"Detected existing {height}p output on disk; updating {has_attr}=True for {vi.video_id}")
+
+                    # Transcodes made before their codec was recorded (the player
+                    # would take an AV1 one for H.264): probed once, while on local disk.
+                    if (output_exists and getattr(vi, has_attr, False) is True
+                            and not vi.has_derived_codec(f'{height}p') and transcode_path.exists()):
+                        vi.set_derived_codec(f'{height}p', util.video_codec_string(transcode_path))
+                        reconciled_flag_updates += 1
+                        reconciled_videos.add(vi.video_id)
 
                     if output_exists and not regenerate:
                         skipped_existing_output += 1
@@ -1627,8 +1664,10 @@ def _transcode_video_group(group, first_idx, total_jobs, regenerate, use_gpu, en
         logger.info(f"[{first_idx}/{total_jobs}] Transcoding {vi.video_id} to {label} ({vi.video.path})")
         results = util.transcode_video_qualities(source_path, targets, use_gpu, encoder_preference, data_path=data_path)
         made = [height for height, _ in targets if results[height][0]]
-        for height in made:
-            setattr(vi, f'has_{height}p', True)
+        for height, transcode_path in targets:
+            if height in made:
+                setattr(vi, f'has_{height}p', True)
+                vi.set_derived_codec(f'{height}p', util.video_codec_string(transcode_path))
         if made:
             if is_video_corrupt(vi.video_id):
                 clear_video_corrupt(vi.video_id)

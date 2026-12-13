@@ -237,14 +237,17 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
             # A tone map change keeps the crop it already has; only a crop change
             # (or a missing file) cuts a new one.
             if not (keep_crop and cropped_path.exists()):
-                if not util.create_video_crop(original_path, cropped_path, start_time, end_time):
+                if not util.create_video_crop(original_path, cropped_path, start_time, end_time,
+                                              should_stop=lambda: not still_current()):
                     logger.error(f"Crop failed for video {video_id}")
                     return
+                crop_codec = util.video_codec_string(cropped_path)
                 with app.app_context():
                     vi = current_info()
                     if not vi:
                         return
                     vi.has_crop = True
+                    vi.set_derived_codec('cropped', crop_codec)
                     db.session.commit()
             source_path, source_duration = cropped_path, (end_time or duration) - (start_time or 0)
 
@@ -256,6 +259,7 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
             success, failure_reason = util.create_sdr_video(
                 source_path, sdr_path, tonemap, use_gpu, encoder_preference, data_path=data_path, assume_pq=assume_pq
             )
+            sdr_codec = util.video_codec_string(sdr_path) if success else None
             with app.app_context():
                 vi = current_info()
                 if not vi:
@@ -263,6 +267,7 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
                 if success:
                     vi.has_sdr = True
                     vi.sdr_error = None
+                    vi.set_derived_codec('sdr', sdr_codec)
                     source_path = sdr_path
                 else:
                     # The transcodes are still made, from the HDR source, so the video
@@ -289,13 +294,15 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
             source_path, [(height, derived_dir / f"{video_id}-{height}p.mp4") for height in heights],
             use_gpu, encoder_preference, data_path=data_path, should_stop=lambda: not still_current(),
         )
+        made = [height for height in heights if results[height][0]]
+        made_codecs = {height: util.video_codec_string(derived_dir / f"{video_id}-{height}p.mp4") for height in made}
         with app.app_context():
             vi = current_info()
             if not vi:
                 return
-            made = [height for height in heights if results[height][0]]
             for height in made:
                 setattr(vi, f'has_{height}p', True)
+                vi.set_derived_codec(f'{height}p', made_codecs[height])
             if made:
                 db.session.commit()
 

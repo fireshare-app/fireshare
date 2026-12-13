@@ -175,6 +175,19 @@ const VideoModal = ({
     [vid, editMode, uiConfig],
   )
 
+  // The editor plays the uncut original, unless this browser can't play it.
+  const editorPlaybackNote = React.useMemo(() => {
+    if (!editMode || !sources?.length) return null
+    const original = sources.find((s) => s.isSource)
+    if (!original) {
+      return `This browser can't play the original file, so the editor is showing its ${sources[0].label} copy. The timeline is the same.`
+    }
+    if (original.unplayable) {
+      return "This browser can't play the original file, so the editor can't show it. Trimming still works: the times you set apply to the original."
+    }
+    return null
+  }, [editMode, sources])
+
   React.useEffect(() => {
     let cancelled = false
     async function fetch() {
@@ -574,6 +587,7 @@ const VideoModal = ({
               <VideoPlayer
                 key={`${vid.video_id}-${playerVersion}`}
                 sources={sources}
+                keepStart={editMode}
                 hardwareFallback={uiConfig?.hardware_decode_fallback !== false}
                 poster={getPosterUrl()}
                 autoplay={uiConfig?.autoplay || false}
@@ -852,6 +866,11 @@ const VideoModal = ({
                   onChange={handleThumbnailUpload}
                 />
               </Box>
+            )}
+
+            {/* What the editor plays, when it can't be the original (see getVideoSources) */}
+            {editMode && editorPlaybackNote && (
+              <Typography sx={{ fontSize: 12, color: '#FFFFFF99', lineHeight: 1.4 }}>{editorPlaybackNote}</Typography>
             )}
 
             {/* Date picker (edit mode only) */}

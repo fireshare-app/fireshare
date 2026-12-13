@@ -88,12 +88,19 @@ VIDEO_MIME_TYPES = {
 SUPPORTED_FILE_EXTENSIONS = list(VIDEO_MIME_TYPES)
 SUPPORTED_FILE_TYPES = [ext[1:] for ext in SUPPORTED_FILE_EXTENSIONS]
 
+# The containers a browser's own <video> plays. The rest play only through the player's
+# FFmpeg, or from a transcode where the player can't run (see the README).
+BROWSER_VIDEO_EXTENSIONS = ('.mp4', '.m4v', '.mov', '.webm')
+
 
 def video_mimetype(path):
-    """The Content-Type to serve a video file with. Transcodes, crops and SDR copies
-    are all MP4, and so is anything unrecognised: the player reads the bytes, not the
-    header."""
-    return VIDEO_MIME_TYPES.get(os.path.splitext(str(path))[1].lower(), 'video/mp4')
+    """The Content-Type to serve a video file with, from its path or a bare extension
+    ('.mkv', as Video.extension stores it). Transcodes, crops and SDR copies are all MP4,
+    and so is anything unrecognised: the player reads the bytes, not the header."""
+    name = str(path)
+    # splitext takes a bare '.mkv' for a hidden file with no extension.
+    ext = name if name.startswith('.') and '/' not in name and name.count('.') == 1 else os.path.splitext(name)[1]
+    return VIDEO_MIME_TYPES.get(ext.lower(), 'video/mp4')
 
 # HDR -> SDR tone map operators, in the order the UI lists them. All run through
 # libplacebo when it has a GPU; hable, mobius and reinhard can also run through the

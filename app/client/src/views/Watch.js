@@ -10,7 +10,7 @@ import LockIcon from '@mui/icons-material/Lock'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
 import NotFound from './NotFound'
 import { VideoService, GameService } from '../services'
-import { getServedBy, getUrl, getPublicWatchUrl, copyToClipboard, getVideoSources } from '../common/utils'
+import { getServedBy, getUrl, getPublicWatchUrl, copyToClipboard, getVideoSources, getEmbedFile } from '../common/utils'
 import { loadUiConfig } from '../common/uiConfig'
 import VideoPlayer from '../components/player/VideoPlayer'
 import UploaderMention from '../components/user/UploaderMention'
@@ -133,6 +133,10 @@ const Watch = ({ authenticated }) => {
         : null,
     [id, details, uiConfig],
   )
+
+  // The file a link preview embeds; none for a locked video.
+  const embed =
+    details?.info && !details.info.has_password ? getEmbedFile(id, details.info, details.extension || '.mp4') : null
 
   React.useEffect(() => {
     if (!selectedGame?.icon_url) {
@@ -265,18 +269,11 @@ const Watch = ({ authenticated }) => {
         <meta property="og:title" content={details?.info?.title} />
         {details?.info?.description && <meta property="og:description" content={details?.info?.description} />}
         <meta property="og:image" content={`${URL}/api/video/poster?id=${id}`} />
-        {!details?.info?.has_password && (
-          <meta
-            property="og:video"
-            content={
-              SERVED_BY === 'nginx'
-                ? `${URL}/_content/video/${id}${details?.extension || '.mp4'}`
-                : `${URL}/api/video?id=${id}`
-            }
-          />
-        )}
-        {!details?.info?.has_password && <meta property="og:video:width" content={details?.info?.width} />}
-        {!details?.info?.has_password && <meta property="og:video:height" content={details?.info?.height} />}
+        {/* A file a link preview can play: an MKV or AVI is embedded as a transcode. */}
+        {embed && <meta property="og:video" content={embed.url} />}
+        {embed && <meta property="og:video:type" content={embed.type} />}
+        {embed?.width && <meta property="og:video:width" content={embed.width} />}
+        {embed?.height && <meta property="og:video:height" content={embed.height} />}
         <meta property="og:site_name" content="Fireshare" />
       </Helmet>
       <div style={{ display: 'flex', height: '100vh', flexDirection: 'column' }}>

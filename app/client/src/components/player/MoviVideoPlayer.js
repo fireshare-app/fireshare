@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { MoviPlayer, MoviSource } from 'movi-player/react/slim'
+// Also registers the <movi-player> element.
+import { MoviSource } from 'movi-player/react/slim'
 import wasmUrl from 'movi-player/movi.wasm?url'
 import usePlayableSources from './usePlayableSources'
-import { rememberSourceChoice } from '../../common/utils'
+import { moviPlayerWorks, rememberSourceChoice } from '../../common/utils'
 
 // A saved position is only resumed from inside this window of the video: near the
 // start there is nothing to skip, and near the end the viewer has finished it.
@@ -27,12 +28,16 @@ const THEME_COLOR = '#ffffff'
  *
  * Fireshare decides the default: Auto, unless an admin set a starting quality that this
  * video has (getVideoSources marks that source `pinned`), in which case it starts there.
- * Once the viewer picks Auto or a quality in the menu, that choice is theirs and is
- * kept in Fireshare's own key, so a default is never mistaken for a choice and a
- * choice is never overwritten by a default.
+ * Once the viewer picks Auto or a quality in the menu, that choice is theirs. It is
+ * recorded in Fireshare's own keys at the moment they click (see useViewerQualityPicks),
+ * with the quality they picked, so a default is never mistaken for a choice, a choice is
+ * never overwritten by a default, and the next video starts at the quality they chose
+ * rather than at its own source.
  */
 const MOVI_AUTO_KEY = 'movi:quality-auto'
 const VIEWER_AUTO_KEY = 'fireshare_quality_auto'
+// The quality a viewer on a fixed quality picked: a height, or 'source'.
+const VIEWER_HEIGHT_KEY = 'fireshare_quality_height'
 
 const readKey = (key) => {
   try {
@@ -50,18 +55,69 @@ const writeKey = (key, value) => {
 
 const isMode = (value) => value === '1' || value === '0'
 
-/** Set the player's Auto preference for a player about to start; returns what was set. */
-const applyQualityMode = (pinned) => {
+/**
+ * Set the player's Auto preference for a player about to start. `keepStart` (the
+ * editor) starts on the selected source and stays there, whatever the viewer picked.
+ */
+const applyQualityMode = (pinned, keepStart) => {
   const viewer = readKey(VIEWER_AUTO_KEY)
-  const value = isMode(viewer) ? viewer : pinned ? '0' : '1'
-  writeKey(MOVI_AUTO_KEY, value)
-  return value
+  writeKey(MOVI_AUTO_KEY, keepStart ? '0' : isMode(viewer) ? viewer : pinned ? '0' : '1')
 }
 
-/** Keep the viewer's own pick when the player's preference moved off what was set. */
-const noteViewerQualityMode = (written) => {
-  const now = readKey(MOVI_AUTO_KEY)
-  if (isMode(now) && now !== written) writeKey(VIEWER_AUTO_KEY, now)
+/**
+ * Move `selected` to the quality a viewer on a fixed quality last picked: the best one
+ * no taller than it, else the smallest. Unchanged on Auto, or with no pick recorded.
+ */
+const applyViewerQuality = (sources) => {
+  if (!sources?.length || readKey(VIEWER_AUTO_KEY) !== '0') return sources
+  const picked = readKey(VIEWER_HEIGHT_KEY)
+  if (!picked) return sources
+  const target = picked === 'source' ? Infinity : parseInt(picked, 10)
+  if (!(target > 0)) return sources
+  const index =
+    picked === 'source'
+      ? sources.findIndex((s) => s.isSource)
+      : sources.findIndex((s) => s.height > 0 && s.height <= target)
+  const start = index >= 0 ? index : sources.length - 1
+  return sources.map((s, i) => ({ ...s, selected: i === start }))
+}
+
+/**
+ * Record the viewer's quality picks as they make them. MoviPlayer saves its Auto
+ * preference from its quality menus' clicks and nowhere else, and marks a picked
+ * quality pending until it plays, so both are wrapped on this element: Auto or fixed,
+ * and which quality.
+ */
+const useViewerQualityPicks = (elRef, sources) => {
+  const sourcesRef = useRef(sources)
+  sourcesRef.current = sources
+  useEffect(() => {
+    const el = elRef.current
+    if (!el || typeof el._writeQualityAutoPref !== 'function' || typeof el.markQualityPending !== 'function') return
+    const writeAutoPref = el._writeQualityAutoPref
+    const markPending = el.markQualityPending
+    const rememberRung = (url) => {
+      const rung = sourcesRef.current.find((s) => s.src === url)
+      if (rung) writeKey(VIEWER_HEIGHT_KEY, rung.isSource ? 'source' : String(rung.height))
+    }
+    el._writeQualityAutoPref = function (auto) {
+      writeAutoPref.call(this, auto)
+      writeKey(VIEWER_AUTO_KEY, auto ? '1' : '0')
+      // A fixed quality: the one playing, unless another was picked (markQualityPending
+      // runs next and records that one).
+      if (!auto) {
+        rememberRung(this._pendingQualityKey || this.player?.getActiveDashRendition?.() || this._src)
+      }
+    }
+    el.markQualityPending = function (url) {
+      markPending.call(this, url)
+      rememberRung(url)
+    }
+    return () => {
+      delete el._writeQualityAutoPref
+      delete el.markQualityPending
+    }
+  }, [elRef])
 }
 
 /*
@@ -130,6 +186,8 @@ const captureFrame = async (el) => {
   return null
 }
 
+const on = (value) => (value ? '' : undefined)
+
 const isTyping = () => {
   const active = document.activeElement
   const tag = active?.tagName?.toLowerCase()
@@ -159,6 +217,7 @@ const PlayerWithSources = ({
   onTimeUpdate,
   onReady,
   startTime,
+  keepStart = false,
   className,
   style,
 }) => {
@@ -177,7 +236,8 @@ const PlayerWithSources = ({
 
   // Before the element connects, since that is when it reads the preference.
   const pinned = sources.some((s) => s.pinned)
-  const [qualityMode] = useState(() => applyQualityMode(pinned))
+  useState(() => applyQualityMode(pinned, keepStart))
+  useViewerQualityPicks(elRef, sources)
 
   // --- wiring that lives as long as the element ---------------------------------
   useEffect(() => {
@@ -185,10 +245,8 @@ const PlayerWithSources = ({
     if (!el) return
 
     const handleTimeUpdate = () => onTimeUpdateRef.current?.({ playedSeconds: el.currentTime || 0 })
-    const handleQualityChange = () => noteViewerQualityMode(qualityMode)
 
     el.addEventListener('timeupdate', handleTimeUpdate)
-    el.addEventListener('qualitychange', handleQualityChange)
 
     onReadyRef.current?.({
       currentTime: () => el.currentTime || 0,
@@ -203,13 +261,8 @@ const PlayerWithSources = ({
       captureFrame: () => captureFrame(el),
     })
 
-    return () => {
-      el.removeEventListener('timeupdate', handleTimeUpdate)
-      el.removeEventListener('qualitychange', handleQualityChange)
-      // Picking Auto in the menu changes the preference without an event.
-      noteViewerQualityMode(qualityMode)
-    }
-  }, [qualityMode])
+    return () => el.removeEventListener('timeupdate', handleTimeUpdate)
+  }, [])
 
   // --- HDR original / SDR copy ---------------------------------------------------
   useEffect(() => {
@@ -297,10 +350,15 @@ const PlayerWithSources = ({
     return () => document.removeEventListener('keydown', handleKeyDown)
   }, [])
 
+  // The element itself rather than MoviPlayer's React wrapper, which sets every
+  // attribute but wasmurl in an effect, once the element is already in the page. The
+  // element picks its engine and reads its options as it connects, so they are all in
+  // place from the start. A boolean attribute is on when present, whatever its value:
+  // `on` gives '' or leaves it out.
   return (
-    <MoviPlayer
+    <movi-player
       ref={elRef}
-      className={className}
+      class={className}
       style={{
         display: 'block',
         width: '100%',
@@ -310,9 +368,9 @@ const PlayerWithSources = ({
         ...style,
       }}
       wasmurl={wasmUrl}
-      controls
-      autoplay={autoplay || Boolean(resume?.playing)}
-      playsinline={playsinline}
+      controls=""
+      autoplay={on(autoplay || Boolean(resume?.playing))}
+      playsinline={on(playsinline)}
       preload="auto"
       poster={resume ? undefined : poster || undefined}
       themecolor={THEME_COLOR}
@@ -322,7 +380,13 @@ const PlayerWithSources = ({
       // A source MoviPlayer cannot open itself is handed to the browser's own <video>,
       // in the same controls, rather than ending on an error.
       fallback="native"
+      // Where MoviPlayer can't show video at all (no WebGL2, or no WebCodecs on a
+      // plain-HTTP page) the browser's own <video> plays from the start, in the same
+      // controls; MoviPlayer alone would play the sound over a black frame.
+      engine={moviPlayerWorks() ? undefined : 'native'}
     >
+      {/* The codec and frame rate are what the player screens renditions by: one this
+          device can't decode, or not at that frame rate, is never picked. */}
       {sources.map((s) => (
         <MoviSource
           key={s.src}
@@ -330,13 +394,14 @@ const PlayerWithSources = ({
           type={s.type}
           label={s.label}
           height={s.height || undefined}
+          fps={s.fps ? Math.round(s.fps) : undefined}
           bandwidth={s.bitrate || undefined}
-          codec={s.media?.codec}
+          codec={s.codec || s.media?.codec || undefined}
           badge={s.hdr ? 'HDR' : undefined}
           default={Boolean(s.selected)}
         />
       ))}
-    </MoviPlayer>
+    </movi-player>
   )
 }
 
@@ -383,8 +448,18 @@ const buildLadder = (sources, chosen) => {
  */
 // `fill` and `fluid` were Video.js layout modes; this player always fills its box.
 // eslint-disable-next-line no-unused-vars
-const MoviVideoPlayer = ({ sources, hardwareFallback = true, fill, fluid, controls, ...props }) => {
-  const playable = usePlayableSources(sources, { preferHardware: hardwareFallback })
+const MoviVideoPlayer = ({ sources, hardwareFallback = true, keepStart = false, fill, fluid, controls, ...props }) => {
+  // The quality the viewer last picked, then moved down to what this device plays well.
+  // The editor (`keepStart`) starts on the original. Read once per list of sources: a
+  // pick made while this one plays is for the next video, and the parent builds a new
+  // array on every render.
+  const sourcesKey = sources?.map((s) => `${s.selected ? '*' : ''}${s.src}`).join('\n') || ''
+  const preferred = useMemo(
+    () => (keepStart ? sources : applyViewerQuality(sources)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sourcesKey, keepStart],
+  )
+  const playable = usePlayableSources(preferred, { preferHardware: hardwareFallback })
   // The variant the viewer switched to with the HDR button, and where they were.
   const [switched, setSwitched] = useState({ variant: null, resume: null })
 
@@ -400,6 +475,7 @@ const MoviVideoPlayer = ({ sources, hardwareFallback = true, fill, fluid, contro
       key={key}
       sources={ladder}
       variant={variant}
+      keepStart={keepStart}
       resume={switched.resume}
       onSwitchVariant={(next, resume) => {
         // The viewer's word on HDR versus SDR for this device, for the next video too.

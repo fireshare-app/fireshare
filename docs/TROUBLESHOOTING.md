@@ -57,6 +57,7 @@ If video playback is slow, buffering, or failing:
 - **DivX 3, WMV and VC-1 video doesn't play from the original.** The player can't decode it. Turn on transcoding (`ENABLE_TRANSCODING=true`) and the video plays from its transcodes; a transcode is only made below the video's own height, so a 480p or smaller video in one of these codecs has to be re-encoded before it is added.
 - **Enable transcoding with H.264.** Setting `ENABLE_TRANSCODING=true` makes lower-quality versions the player switches to on a slow connection or a device that can't decode the original smoothly. H.264 transcodes play on the most devices; set the encoder preference in Settings → Transcoding.
 - **Test in another browser.** Hardware decoders differ between browsers and devices: HEVC, for example, has a hardware decoder in Safari and in Chrome or Edge on most recent hardware, but not everywhere.
+- **MKV, AVI or MPEG-TS videos don't play, or play from a lower quality.** Fireshare's player needs HTTPS (or `localhost`) and WebGL2. Over plain HTTP, or in a browser whose graphics driver has WebGL turned off (some Firefox installs on Windows: the console says *Failed to create WebGL context*), videos play in the browser's own player, which can't open these containers, so they play from their transcodes. Serve Fireshare over HTTPS, update the graphics driver, or turn on transcoding. In Firefox, `about:support` shows under *Graphics* whether WebGL2 is available.
 
 ---
 
@@ -226,6 +227,7 @@ DOMAIN=v.example.com
 
 - Do **not** include `http://` or `https://` — just the bare domain.
 - Without this, Open Graph meta tags will have incorrect or empty URLs and social media platforms will not generate previews.
+- A preview plays the video itself only when the file is one a browser plays. An MKV, AVI or MPEG-TS video is embedded as its best transcode, so without transcoding it shows only its thumbnail.
 
 ---
 

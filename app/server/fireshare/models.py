@@ -3,7 +3,7 @@ import uuid as uuid_lib
 from datetime import datetime
 from flask_login import UserMixin
 from . import db
-from .constants import TONEMAP_OPERATORS
+from .constants import BROWSER_VIDEO_EXTENSIONS, TONEMAP_OPERATORS, video_mimetype
 from . import permissions as perms
 from . import media_codecs
 
@@ -236,6 +236,12 @@ class VideoInfo(db.Model):
     has_sdr       = db.Column(db.Boolean, default=False)
     sdr_error     = db.Column(db.String(512), nullable=True)
     password_hash = db.Column(db.String(256), nullable=True)
+    # The codec string of each derived file the player plays, by name ('cropped', 'sdr',
+    # '1080p', '720p', '480p'), as JSON, recorded as each is made: a transcode is H.264
+    # or AV1 depending on the encoder, and a crop of a video an MP4 can't hold is
+    # re-encoded to H.264. An entry outlives its file; json() only reports the ones
+    # whose file is in place.
+    derived_codecs = db.Column(db.Text, nullable=True)
     # Set while the new-video webhooks are held back for this video: until it is
     # made public, and, when the admin has chosen to wait for them, until the
     # transcode run is done with it (webhook_awaiting_transcodes). Whichever of the
@@ -276,6 +282,53 @@ class VideoInfo(db.Model):
         else:
             return None
 
+    def _derived_codecs(self):
+        try:
+            codecs = json.loads(self.derived_codecs) if self.derived_codecs else {}
+        except (TypeError, ValueError):
+            return {}
+        return codecs if isinstance(codecs, dict) else {}
+
+    def set_derived_codec(self, name, codec):
+        """Record the codec string of the derived file `name` just made (None forgets it)."""
+        codecs = self._derived_codecs()
+        if codec:
+            codecs[name] = codec
+        else:
+            codecs.pop(name, None)
+        self.derived_codecs = json.dumps(codecs) if codecs else None
+
+    def has_derived_codec(self, name):
+        return name in self._derived_codecs()
+
+    def _served_source(self, stream):
+        """For the file that plays as the source: its codec string, whether the player
+        decodes it, and whether a browser's own <video> does. That file is the original,
+        or its crop, which is the original's video stream-copied, unless an MP4 can't
+        hold that and it was re-encoded to H.264."""
+        if self.has_crop and not media_codecs.mp4_holds(stream):
+            return (self._derived_codecs().get('cropped') or media_codecs.REENCODED_CROP_CODEC), True, True
+        return (media_codecs.codec_string(stream), media_codecs.player_decodes(stream),
+                media_codecs.browser_plays(stream))
+
+    def embed_file(self, extension):
+        """The file a link preview (Discord, Slack, X) embeds as the video, as a dict of
+        `quality` (None for the source: the original, or its crop, which nginx serves
+        at the original's URL; else '1080p', '720p' or '480p'), `type`, `width` and
+        `height`. The source when a browser's own <video> plays it, else the best
+        transcode; None when neither, which leaves the preview to the poster.
+        """
+        _, _, native = self._served_source(self.vcodec)
+        container_plays = self.has_crop or (extension or '').lower() in BROWSER_VIDEO_EXTENSIONS
+        if container_plays and native is not False:
+            return {'quality': None, 'type': 'video/mp4' if self.has_crop else video_mimetype(extension),
+                    'width': self.width, 'height': self.height}
+        for height in (1080, 720, 480):
+            if getattr(self, f'has_{height}p'):
+                width = round(self.width * height / self.height / 2) * 2 if self.width and self.height else None
+                return {'quality': f'{height}p', 'type': 'video/mp4', 'width': width, 'height': height}
+        return None
+
     def _cropped_duration(self):
         """Return the effective duration, accounting for crop start/end times."""
         if not self.has_crop:
@@ -286,6 +339,8 @@ class VideoInfo(db.Model):
 
     def json(self):
         stream = self.vcodec
+        source_codec, source_decodable, source_native = self._served_source(stream)
+        present = {'sdr': self.has_sdr, '1080p': self.has_1080p, '720p': self.has_720p, '480p': self.has_480p}
         return {
             "title": self.title,
             "description": self.description,
@@ -294,12 +349,24 @@ class VideoInfo(db.Model):
             "height": self.height,
             "duration": round(self._cropped_duration()) if self.duration else 0,
             "framerate": self.framerate,
-            # What the player needs to ask the browser whether the source will
-            # play smoothly, before choosing it over a transcode.
-            "codec": media_codecs.codec_string(stream),
+            # What the player needs to ask whether the source will play smoothly,
+            # before choosing it over a transcode.
+            "codec": source_codec,
             # False for a codec it cannot decode at all (DivX 3, WMV): the player then
             # leaves the source out when there is a transcode to play instead.
-            "source_decodable": media_codecs.player_decodes(stream),
+            "source_decodable": source_decodable,
+            # Whether a browser's own <video> plays the source's codec, for where the
+            # player can't run (no WebGL2, or a plain-HTTP page without WebCodecs).
+            "source_native": source_native,
+            # The uncut original, which the editor plays. Only differs from the above when
+            # a crop of it had to be re-encoded.
+            "original": {
+                "codec": media_codecs.codec_string(stream),
+                "decodable": media_codecs.player_decodes(stream),
+                "native": media_codecs.browser_plays(stream),
+            },
+            # The codec of each transcode and of the SDR copy, where it was recorded.
+            "derived_codecs": {name: codec for name, codec in self._derived_codecs().items() if present.get(name)},
             "bitrate": media_codecs.stream_bitrate(stream),
             "has_480p": self.has_480p,
             "has_720p": self.has_720p,

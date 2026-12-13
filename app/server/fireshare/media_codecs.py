@@ -209,6 +209,16 @@ _BUILDERS = {
 # rest, such as DivX 3 (msmpeg4v3), WMV and VC-1, which play only from a transcode.
 PLAYER_VIDEO_CODECS = {'h264', 'hevc', 'av1', 'vp8', 'vp9', 'mpeg4', 'mpeg2video', 'mjpeg'}
 
+# The video codecs a browser's own <video> plays (where its device has a decoder): what a
+# link preview can embed, and what plays where the player can't run.
+BROWSER_VIDEO_CODECS = {'h264', 'hevc', 'av1', 'vp8', 'vp9'}
+
+# The video codecs an MP4 holds as they are. A crop stream-copies these; any other (VP8,
+# DivX 3, WMV, ProRes, DNxHD) is re-encoded to H.264, and is then described as
+# REENCODED_CROP_CODEC.
+MP4_VIDEO_CODECS = {'h264', 'hevc', 'av1', 'vp9', 'mpeg4', 'mpeg2video', 'mjpeg'}
+REENCODED_CROP_CODEC = 'avc1.640033'
+
 
 def codec_string(stream):
     """The RFC 6381 codec string for an ffprobe video stream, or None."""
@@ -216,6 +226,22 @@ def codec_string(stream):
         return None
     build = _BUILDERS.get((stream.get('codec_name') or '').lower())
     return build(stream) if build else None
+
+
+def mp4_holds(stream):
+    """Whether an MP4 holds this ffprobe video stream as it is, so a crop can copy it.
+    True when there is no stream to tell by, which leaves the copy to try."""
+    if not stream or not stream.get('codec_name'):
+        return True
+    return stream['codec_name'].lower() in MP4_VIDEO_CODECS
+
+
+def browser_plays(stream):
+    """Whether a browser's own <video> plays this ffprobe video stream; None when there
+    is no stream to tell by."""
+    if not stream or not stream.get('codec_name'):
+        return None
+    return stream['codec_name'].lower() in BROWSER_VIDEO_CODECS
 
 
 def player_decodes(stream):

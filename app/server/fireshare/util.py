@@ -8,6 +8,7 @@ import subprocess as sp
 import xxhash
 from fireshare import logger
 from fireshare.constants import TONEMAP_OPERATORS, TONEMAP_PLACEBO_ONLY, TONEMAP_OFF  # noqa: F401 (re-exported)
+from fireshare import media_codecs
 import time
 import glob
 import shutil
@@ -272,6 +273,18 @@ def get_media_info(path):
         logger.warning('Could not extract video info')
         return None
 
+def video_codec_string(path):
+    """The RFC 6381 codec string of the video stream in path (see media_codecs), or None.
+    Recorded for each transcode, SDR copy and crop as it is made: a transcode is H.264
+    or AV1 depending on the encoder that made it, and the player picks qualities by it."""
+    streams = get_media_info(path)
+    selected = _select_streams(streams)
+    if selected is None:
+        return None
+    stream = next((s for s in streams if s.get('index') == selected[0]), None)
+    return media_codecs.codec_string(stream)
+
+
 def get_video_duration(path):
     """
     Get the duration of a video file in seconds.
@@ -497,36 +510,49 @@ _MP4_AUDIO_CODECS = {'aac', 'mp3', 'ac3', 'eac3', 'opus', 'alac'}
 
 
 def _crop_codec_args(source_path):
-    """The -map and codec options for a crop of source_path: the video stream and every
-    audio track (see _default_stream_indexes), each copied when an MP4 can hold it.
-    Empty when ffprobe can't read the file, which leaves ffmpeg's own choice."""
+    """The -map and codec options for a crop of source_path, and whether its video is
+    re-encoded. The video stream and every audio track (see _select_streams) are
+    stream-copied when an MP4 holds them. Video it doesn't hold (VP8, DivX 3, WMV,
+    ProRes) is re-encoded to H.264, audio (PCM, FLAC, DTS) to AAC.
+    ([], False) when ffprobe can't read the file, which leaves ffmpeg's own choice."""
     streams = get_media_info(source_path)
     selected = _select_streams(streams)
     if selected is None:
-        return []
+        return [], False
     video_index, audio_indexes = selected
     codecs = {s.get('index'): s for s in streams}
-    args = ['-map', f'0:{video_index}', '-c:v', 'copy']
-    # Safari and the native player know HEVC in MP4 only by this tag; Matroska's
-    # HEVC is muxed as hev1 otherwise.
-    if (codecs.get(video_index) or {}).get('codec_name') == 'hevc':
-        args += ['-tag:v', 'hvc1']
+    video = codecs.get(video_index) or {}
+    reencode = not media_codecs.mp4_holds(video)
+    args = ['-map', f'0:{video_index}']
+    if reencode:
+        args += ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p']
+    else:
+        args += ['-c:v', 'copy']
+        # Safari and the native player know HEVC in MP4 only by this tag; Matroska's
+        # HEVC is muxed as hev1 otherwise.
+        if video.get('codec_name') == 'hevc':
+            args += ['-tag:v', 'hvc1']
     for out_index, index in enumerate(audio_indexes):
         args += ['-map', f'0:{index}']
         if (codecs.get(index) or {}).get('codec_name') in _MP4_AUDIO_CODECS:
             args += [f'-c:a:{out_index}', 'copy']
         else:
             args += [f'-c:a:{out_index}', 'aac', f'-b:a:{out_index}', '192k']
-    return args + _audio_name_args(streams, audio_indexes)
+    return args + _audio_name_args(streams, audio_indexes), reencode
 
 
-def create_video_crop(source_path, out_path, start_time=None, end_time=None):
+def create_video_crop(source_path, out_path, start_time=None, end_time=None, should_stop=None):
     """
     Cut a segment of source_path into out_path, an MP4, using FFmpeg.
     start_time / end_time are in seconds (float). None means file start/end.
     The video and every audio track are stream-copied where an MP4 can hold them, so
-    this is fast even for large files. A video an MP4 can't hold (an old AVI's) is
-    re-encoded to H.264 instead. Subtitles are left out; the original keeps them.
+    this is fast even for large files. A video an MP4 can't hold (VP8, an old AVI's
+    DivX 3, a camera's ProRes) is re-encoded to H.264, which takes as long as a
+    transcode of the segment. Subtitles are left out; the original keeps them.
+
+    should_stop, when given, is asked every few seconds while ffmpeg runs (a newer save
+    replaced this one); once it returns true ffmpeg is stopped and nothing is written.
+    A run that outlasts its timeout is stopped too.
     Returns True on success, False on failure.
     """
     out_path = Path(out_path)
@@ -539,24 +565,31 @@ def create_video_crop(source_path, out_path, start_time=None, end_time=None):
         seek += ['-ss', str(start_time)]
     if end_time:
         seek += ['-to', str(end_time)]
-    copy_args = _crop_codec_args(source_path)
-    attempts = [('copy', copy_args or ['-c', 'copy'])]
-    if copy_args:
-        reencode = [a for a in copy_args if a not in ('-tag:v', 'hvc1')]
-        reencode[reencode.index('-c:v') + 1] = 'libx264'
-        attempts.append(('re-encode', reencode + ['-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p']))
-    for how, codec_args in attempts:
-        cmd = ['ffmpeg', '-y', *seek, '-i', str(source_path), *codec_args,
-               '-avoid_negative_ts', 'make_zero', '-movflags', '+faststart', str(tmp_path)]
-        logger.debug(f"$ {' '.join(cmd)}")
-        result = sp.call(background_priority(cmd))
-        if result == 0:
-            os.replace(tmp_path, out_path)
-            logger.info(f'Created crop {str(out_path)} (start={start_time}, end={end_time}, {how})')
-            return True
+    codec_args, reencode = _crop_codec_args(source_path)
+    how = 're-encode' if reencode else 'copy'
+    cmd = ['ffmpeg', '-v', 'warning', '-y', *seek, '-i', str(source_path), *(codec_args or ['-c', 'copy']),
+           '-avoid_negative_ts', 'make_zero', '-movflags', '+faststart', str(tmp_path)]
+    end = end_time if end_time is not None else get_video_duration(source_path)
+    duration = max((end or 0) - (start_time or 0), 0)
+    # As calculate_transcode_timeout allows a transcode: 60x the length, 10 minutes at least.
+    timeout = max(int(duration * 60), 600) if duration else 7200
+    logger.debug(f"$ {' '.join(cmd)}")
+    try:
+        result = run_ffmpeg_with_progress(cmd, duration, timeout_seconds=timeout, should_stop=should_stop).returncode
+    except TranscodeCancelled:
         tmp_path.unlink(missing_ok=True)
-        logger.warning(f'Could not {how} the crop {str(out_path)} (exit code {result})')
-    logger.error(f'Failed to create crop {str(out_path)}')
+        logger.info(f'Stopped the crop {str(out_path)}: a newer save replaced it')
+        return False
+    except sp.TimeoutExpired:
+        tmp_path.unlink(missing_ok=True)
+        logger.error(f'Gave up on the crop {str(out_path)} after {timeout}s ({how})')
+        return False
+    if result == 0:
+        os.replace(tmp_path, out_path)
+        logger.info(f'Created crop {str(out_path)} (start={start_time}, end={end_time}, {how})')
+        return True
+    tmp_path.unlink(missing_ok=True)
+    logger.error(f'Failed to create crop {str(out_path)} (exit code {result}, {how})')
     return False
 
 
@@ -1410,7 +1443,9 @@ def run_ffmpeg_with_progress(cmd, total_duration, timeout_seconds=None, data_pat
     is logged at warning level if the process exits with a non-zero code.
 
     should_stop, when given, is asked every few seconds while ffmpeg runs; once it
-    returns true ffmpeg is killed and TranscodeCancelled raised.
+    returns true ffmpeg is killed and TranscodeCancelled raised. An ffmpeg still running
+    timeout_seconds after it started is killed and sp.TimeoutExpired raised, whether or
+    not it is still writing progress.
     """
     # Insert -progress pipe:1 before output file (last arg)
     cmd_with_progress = cmd[:-1] + ['-progress', 'pipe:1'] + [cmd[-1]]
@@ -1431,6 +1466,17 @@ def run_ffmpeg_with_progress(cmd, total_duration, timeout_seconds=None, data_pat
         }
 
     process = sp.Popen(background_priority(cmd_with_progress), stdout=sp.PIPE, stderr=sp.PIPE, text=True)
+    # The read loop below only ends when ffmpeg closes its output, so a hung ffmpeg
+    # would never reach the wait's own timeout: this kills it at the deadline instead.
+    timed_out = threading.Event()
+    watchdog = None
+    if timeout_seconds:
+        def _expire():
+            timed_out.set()
+            process.kill()
+        watchdog = threading.Timer(timeout_seconds, _expire)
+        watchdog.daemon = True
+        watchdog.start()
     last_update = 0
     last_stop_check = time.time()
     speed = None
@@ -1504,11 +1550,15 @@ def run_ffmpeg_with_progress(cmd, total_duration, timeout_seconds=None, data_pat
                     last_update = now
 
         process.wait(timeout=timeout_seconds)
+        if timed_out.is_set():
+            raise sp.TimeoutExpired(cmd_with_progress, timeout_seconds)
     except sp.TimeoutExpired:
         process.kill()
         process.wait()
         raise
     finally:
+        if watchdog:
+            watchdog.cancel()
         stderr_thread.join(timeout=5)
 
     if process.returncode != 0 and stderr_lines:
