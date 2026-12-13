@@ -43,12 +43,15 @@ const TonemapControls = ({ videoId, videoInfo, onInfoChange, onConverted, alertH
   const pollRef = useRef(null)
 
   const info = videoInfo || {}
+  // Inferred from what the video has, so it also reads true for a copy nothing is
+  // making any more (a server restarted part-way). The operator, Apply and removal stay
+  // open through it: applying again starts the copy over, and a newer choice replaces
+  // one still being made.
   const converting = Boolean(info.tonemap) && !info.has_sdr && !info.sdr_error
   const ops = caps?.operators || []
   const value = staged || info.tonemap || caps?.auto_default || ''
   const selectedOp = ops.find((o) => o.id === value)
-  const canApply =
-    Boolean(value) && Boolean(selectedOp?.available) && !converting && (value !== info.tonemap || !info.has_sdr)
+  const canApply = Boolean(value) && Boolean(selectedOp?.available) && (value !== info.tonemap || !info.has_sdr)
 
   useEffect(() => {
     VideoService.getTonemapCapabilities()
@@ -161,7 +164,7 @@ const TonemapControls = ({ videoId, videoInfo, onInfoChange, onConverted, alertH
 
       <select
         value={value}
-        disabled={converting || ops.length === 0}
+        disabled={ops.length === 0}
         onChange={(e) => setStaged(e.target.value)}
         aria-label="Tone map operator"
         style={{
@@ -211,7 +214,7 @@ const TonemapControls = ({ videoId, videoInfo, onInfoChange, onConverted, alertH
         >
           Compare…
         </Button>
-        {info.tonemap && !converting && !confirmRemove && (
+        {info.tonemap && !confirmRemove && (
           <Button
             size="small"
             variant="text"

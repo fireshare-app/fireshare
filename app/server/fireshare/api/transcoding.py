@@ -285,6 +285,14 @@ def cancel_transcoding():
             TranscodeJob.query.filter(TranscodeJob.status.in_(['pending', 'running'])).delete()
             db.session.commit()
             return Response(status=400, response='No transcoding in progress')
+        # An editor's rebuild (a saved crop or tone map) runs in a thread of a web
+        # worker and reports under that worker's pid. Killing it took the worker down,
+        # every request it was serving with it, and left the video waiting on an SDR
+        # copy nothing was making any more. It is asked to stop below instead.
+        if status.get('editor'):
+            pid_to_kill = None
+
+    util.request_transcode_cancel(paths['data'])
 
     if pid_to_kill is not None:
         try:
