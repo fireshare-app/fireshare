@@ -510,7 +510,7 @@ def create_video_crop(source_path, out_path, start_time=None, end_time=None):
         cmd += ['-to', str(end_time)]
     cmd += ['-i', str(source_path), '-c', 'copy', '-movflags', '+faststart', str(tmp_path)]
     logger.debug(f"$ {' '.join(cmd)}")
-    result = sp.call(cmd)
+    result = sp.call(background_priority(cmd))
     if result == 0:
         os.replace(tmp_path, out_path)
         logger.info(f'Created crop {str(out_path)} (start={start_time}, end={end_time})')
@@ -531,6 +531,29 @@ def has_audio_stream(path):
     except Exception as ex:
         logger.debug(f'Could not probe {path} for audio: {ex}')
         return None
+
+
+# How far below the web server ffmpeg runs for work nobody is waiting on: transcodes,
+# SDR copies, posters, hover previews, crops. Under load the kernel then serves the
+# site's requests first, so a transcode never makes pages slow to answer; on an idle
+# machine it runs at full speed all the same.
+BACKGROUND_NICENESS = 10
+
+
+def background_priority(cmd):
+    """cmd prefixed to run at BACKGROUND_NICENESS.
+
+    The fireshare commands behind the scheduled scans lower their own priority (see
+    cli.cli), and the ffmpeg runs they start inherit it, so this only adds `nice` for a
+    process still at a higher priority: a web worker's background thread.
+    """
+    try:
+        current = os.nice(0)
+    except OSError:
+        return cmd
+    if current >= BACKGROUND_NICENESS or not shutil.which('nice'):
+        return cmd
+    return ['nice', '-n', str(BACKGROUND_NICENESS - current), *cmd]
 
 
 def _unique_tmp_path(out_path):
@@ -650,16 +673,18 @@ def create_poster(video_path, out_path, second=0):
     # -ss before -i uses fast keyframe seek, reliable even for large high-bitrate files
     # -threads 1 for the same reason as render_tonemap_preview: FFmpeg 6.1.0 can abort
     # when a one-frame limit stops a threaded decode of a stream-copied file.
-    cmd = ['ffmpeg', '-v', 'quiet', '-y', '-threads', '1', '-ss', str(second), '-i', str(video_path), '-vframes', '1', '-vf', 'scale=iw:ih:force_original_aspect_ratio=decrease', str(tmp_path)]
+    def poster_command(at):
+        return ['ffmpeg', '-v', 'quiet', '-y', '-threads', '1', '-ss', str(at), '-i', str(video_path), '-vframes', '1',
+                '-vf', 'scale=iw:ih:force_original_aspect_ratio=decrease', str(tmp_path)]
+    cmd = poster_command(second)
     logger.debug(f"$ {' '.join(cmd)}")
-    ret = sp.call(cmd)
+    ret = sp.call(background_priority(cmd))
     e = time.time()
     success = ret == 0 and tmp_path.exists() and tmp_path.stat().st_size > 0
     if not success and second != 0:
         # Fall back to first frame if the seek position failed
         logger.warning(f"Poster generation failed at {second}s (exit {ret}), retrying with first frame")
-        cmd[3] = '0'
-        ret = sp.call(cmd)
+        ret = sp.call(background_priority(poster_command(0)))
         success = ret == 0 and tmp_path.exists() and tmp_path.stat().st_size > 0
     if success:
         os.replace(tmp_path, out_path)
@@ -1281,12 +1306,16 @@ def _get_encoder_candidates(use_gpu=False, encoder_preference='auto'):
     decoder plays: Firefox on Windows failed on it with a WMF decode error. AV1 keeps
     10-bit, which browsers decode.
     """
+    # veryfast at CRF 21 rather than fast at 23: on a 1440p60 game clip to 1080p it took
+    # about half the CPU time (147 against 276 CPU-seconds) for files 4% larger and the
+    # same picture quality by SSIM. The quality target is held a little higher to make
+    # up for the quicker preset's coarser choices, and the bitrate ceilings still apply.
     h264_cpu = {
         'name': 'H.264 CPU',
         'video_codec': 'libx264',
         'audio_codec': 'aac',
         'audio_bitrate': '128k',
-        'extra_args': ['-preset', 'fast', '-crf', '23'],
+        'extra_args': ['-preset', 'veryfast', '-crf', '21'],
         'cap_bitrate': True,
         'pix_fmt': 'yuv420p',
     }
@@ -1327,7 +1356,11 @@ def _get_encoder_candidates(use_gpu=False, encoder_preference='auto'):
             return [h264_nvenc, av1_nvenc, h264_cpu, av1_cpu]
         return [h264_cpu, av1_cpu]
 
-def run_ffmpeg_with_progress(cmd, total_duration, timeout_seconds=None, data_path=None):
+class TranscodeCancelled(Exception):
+    """A transcode was stopped because its should_stop said to."""
+
+
+def run_ffmpeg_with_progress(cmd, total_duration, timeout_seconds=None, data_path=None, should_stop=None):
     """
     Run an FFmpeg command with real-time progress tracking via -progress flag.
 
@@ -1335,6 +1368,9 @@ def run_ffmpeg_with_progress(cmd, total_duration, timeout_seconds=None, data_pat
     percent/speed. Progress is throttled to every 0.5 seconds to avoid I/O overhead.
     stderr is drained in a background thread to prevent pipe buffer deadlock and
     is logged at warning level if the process exits with a non-zero code.
+
+    should_stop, when given, is asked every few seconds while ffmpeg runs; once it
+    returns true ffmpeg is killed and TranscodeCancelled raised.
     """
     # Insert -progress pipe:1 before output file (last arg)
     cmd_with_progress = cmd[:-1] + ['-progress', 'pipe:1'] + [cmd[-1]]
@@ -1354,8 +1390,9 @@ def run_ffmpeg_with_progress(cmd, total_duration, timeout_seconds=None, data_pat
             'resolution': existing.get('resolution'),
         }
 
-    process = sp.Popen(cmd_with_progress, stdout=sp.PIPE, stderr=sp.PIPE, text=True)
+    process = sp.Popen(background_priority(cmd_with_progress), stdout=sp.PIPE, stderr=sp.PIPE, text=True)
     last_update = 0
+    last_stop_check = time.time()
     speed = None
     percent = None
     current_seconds = 0
@@ -1398,6 +1435,12 @@ def run_ffmpeg_with_progress(cmd, total_duration, timeout_seconds=None, data_pat
             elif key == 'progress':
                 # 'continue' or 'end' - good time to update status
                 now = time.time()
+                if should_stop and value == 'continue' and now - last_stop_check >= 3:
+                    last_stop_check = now
+                    if should_stop():
+                        process.kill()
+                        process.wait()
+                        raise TranscodeCancelled()
                 if now - last_update >= 0.5 and data_path and percent is not None:
                     # Calculate ETA: remaining time / encoding speed
                     eta_seconds = None
@@ -1465,8 +1508,15 @@ def _build_transcode_command(video_path, out_path, height, encoder, input_decode
         cmd.extend(['-c:v', input_decoder])
     cmd.append('-i')
     cmd.append(str(video_path))
-    cmd.extend(['-c:v', encoder['video_codec']])
-    
+    cmd.extend(_transcode_output_args(height, encoder, framerate, video_filter, output_args))
+    cmd.append(str(out_path))
+    return cmd
+
+
+def _transcode_output_args(height, encoder, framerate=None, video_filter=None, output_args=None):
+    """The options for one transcode output, from its encoder up to its file name."""
+    cmd = ['-c:v', encoder['video_codec']]
+
     if 'extra_args' in encoder:
         cmd.extend(encoder['extra_args'])
 
@@ -1485,8 +1535,6 @@ def _build_transcode_command(video_path, out_path, height, encoder, input_decode
     # The index goes at the front, so the player can start without first fetching the
     # end of the file, and again every time it switches quality.
     cmd.extend(['-movflags', '+faststart'])
-    cmd.append(str(out_path))
-    
     return cmd
 
 def transcode_video_quality(video_path, out_path, height, use_gpu=False, timeout_seconds=None, encoder_preference='auto', data_path=None,
@@ -1770,6 +1818,171 @@ def transcode_video_quality(video_path, out_path, height, use_gpu=False, timeout
     # This allows the calling code to continue processing other videos
     return (False, 'encoders')
 
+
+def _default_stream_indexes(path):
+    """The video and audio streams ffmpeg would pick for an output on its own, as
+    (video index, audio index or None), or None when ffprobe can't read the file.
+
+    An output given any -map picks nothing by itself, so the one-pass transcode names
+    these. The choice is ffmpeg's: the video stream with the most pixels, a default one
+    ahead of the rest and cover art last; the audio stream with the most channels, a
+    default one ahead; the first of any tie.
+    """
+    streams = get_media_info(path)
+    if not streams:
+        return None
+    best = {'video': (0, None), 'audio': (0, None)}
+    for stream in streams:
+        kind = stream.get('codec_type')
+        if kind not in best:
+            continue
+        disposition = stream.get('disposition') or {}
+        default = 5_000_000 if disposition.get('default') else 0
+        if kind == 'video':
+            score = (stream.get('width') or 0) * (stream.get('height') or 0) + default
+            if disposition.get('attached_pic'):
+                score = 1
+        else:
+            score = (stream.get('channels') or 0) + default
+        if score > best[kind][0]:
+            best[kind] = (score, stream.get('index'))
+    if best['video'][1] is None:
+        return None
+    return best['video'][1], best['audio'][1]
+
+
+# Encoders a one-pass run has failed with in this process. Each failure is followed by
+# one run per quality, which works within a consumer GPU's limit on NVENC sessions
+# where three at once may not, so the shared run is not tried with them again.
+_one_pass_refused = set()
+
+
+def transcode_video_qualities(video_path, targets, use_gpu=False, encoder_preference='auto', data_path=None,
+                              should_stop=None):
+    """Transcode one source to several heights, reading and decoding it once for all.
+
+    targets is a list of (height, out_path). Returns {height: (success, failure_reason)}
+    with each result as transcode_video_quality gives it, and (False, 'cancelled') for
+    each one left unmade once should_stop() returned true.
+
+    One ffmpeg run hands every decoded frame to one encoder per height. Decoding a
+    high-resolution source is a large part of a transcode's work: a 1440p60 clip made
+    into 1080p, 720p and 480p took a fifth less CPU time this way than in three runs,
+    and the source is validated and probed once instead of three times. Should the
+    shared run not work out (no encoder known to work, the streams unreadable, ffmpeg
+    failing) each height is made on its own by transcode_video_quality, which finds a
+    working encoder and reports corruption as it always has.
+    """
+    targets = [(height, Path(out_path)) for height, out_path in targets]
+    if len(targets) > 1 and not (should_stop and should_stop()):
+        results = _transcode_in_one_pass(video_path, targets, use_gpu, encoder_preference, data_path, should_stop)
+        if results is not None:
+            return results
+
+    results = {}
+    for height, out_path in targets:
+        if height in results:
+            continue
+        if should_stop and should_stop():
+            results[height] = (False, 'cancelled')
+            continue
+        if len(targets) > 1:
+            _set_status_resolution(data_path, f'{height}p')
+        results[height] = transcode_video_quality(video_path, out_path, height, use_gpu, None, encoder_preference,
+                                                  data_path=data_path)
+        if results[height][1] == 'corruption':
+            # Every height reads the same source, which just failed validation.
+            for other, _ in targets:
+                results.setdefault(other, (False, 'corruption'))
+    return results
+
+
+def _set_status_resolution(data_path, resolution):
+    """Point the transcoding status at another output of the same video."""
+    if not data_path:
+        return
+    status = read_transcoding_status(data_path)
+    write_transcoding_status(data_path, status.get('current', 0), status.get('total', 0), status.get('current_video'),
+                             status.get('pid'), resolution=resolution)
+
+
+def _transcode_in_one_pass(video_path, targets, use_gpu, encoder_preference, data_path, should_stop):
+    """transcode_video_qualities' shared run: its results, or None to make each height on its own."""
+    mode = 'gpu' if use_gpu else 'cpu'
+    encoder = _working_encoder_cache[mode]
+    if encoder is None:
+        if use_gpu and not check_nvenc_available():
+            return None  # the per-height path says why, and finds what does work
+        encoder = _get_encoder_candidates(use_gpu, encoder_preference)[0]
+    if encoder['name'] in _one_pass_refused:
+        return None
+
+    s = time.time()
+    is_valid, error_msg, preferred_decoder = validate_video_file(video_path)
+    if not is_valid:
+        logger.error(f"Source video validation failed: {error_msg}")
+        logger.warning("Skipping transcoding for this video due to file corruption or read errors")
+        return {height: (False, 'corruption') for height, _ in targets}
+    streams = _default_stream_indexes(video_path)
+    if streams is None:
+        return None
+    video_index, audio_index = streams
+    total_duration = get_video_duration(video_path) or 0
+    framerate = get_video_framerate(video_path)
+    # The run does every height's encoding, so it gets every height's time.
+    timeout_seconds = calculate_transcode_timeout(video_path) * len(targets)
+
+    tmp_paths = [out_path.parent / (out_path.stem + '.tmp.mp4') for _, out_path in targets]
+
+    def remove_tmp_files():
+        for tmp_path in tmp_paths:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError as ex:
+                logger.debug(f"Could not remove temp file {tmp_path}: {ex}")
+
+    remove_tmp_files()
+    cmd = ['ffmpeg', '-v', 'warning', '-stats', '-y']
+    if preferred_decoder:
+        cmd.extend(['-c:v', preferred_decoder])
+    cmd.extend(['-i', str(video_path)])
+    for (height, _), tmp_path in zip(targets, tmp_paths):
+        cmd.extend(['-map', f'0:{video_index}'])
+        if audio_index is not None:
+            cmd.extend(['-map', f'0:{audio_index}'])
+        cmd.extend(_transcode_output_args(height, encoder, framerate))
+        cmd.append(str(tmp_path))
+
+    label = ', '.join(f'{height}p' for height, _ in targets)
+    logger.info(f"Transcoding video to {label} in one pass using {encoder['name']}")
+    logger.debug(f"$: {' '.join(cmd)}")
+    failure = None
+    try:
+        result = run_ffmpeg_with_progress(cmd, total_duration, timeout_seconds, data_path, should_stop=should_stop)
+        if result.returncode != 0:
+            failure = f"exited with code {result.returncode}"
+    except TranscodeCancelled:
+        remove_tmp_files()
+        logger.info(f"Stopped transcoding {video_path} to {label}")
+        return {height: (False, 'cancelled') for height, _ in targets}
+    except sp.TimeoutExpired:
+        failure = f"timed out after {timeout_seconds} seconds"
+    except Exception as ex:
+        failure = str(ex)
+    if failure:
+        remove_tmp_files()
+        _one_pass_refused.add(encoder['name'])
+        logger.warning(f"One-pass transcode with {encoder['name']} {failure}; making each quality on its own")
+        return None
+
+    for (_, out_path), tmp_path in zip(targets, tmp_paths):
+        tmp_path.rename(out_path)
+    if _working_encoder_cache[mode] is None:
+        logger.info(f"✓ {encoder['name']} works! Using it for all transcodes this session.")
+        _working_encoder_cache[mode] = encoder
+    logger.info(f"Transcoded {video_path} to {label} in {time.time() - s:.2f}s")
+    return {height: (True, None) for height, _ in targets}
+
 def create_boomerang_preview(video_path, out_path, clip_duration=5):
     s = time.time()
     out_path = Path(out_path)
@@ -1785,7 +1998,7 @@ def create_boomerang_preview(video_path, out_path, clip_duration=5):
         '-an', '-movflags', '+faststart', str(tmp_path)]
     logger.debug(f"Creating boomerang preview")
     logger.debug(f"$: {' '.join(cmd)}")
-    result = sp.call(cmd)
+    result = sp.call(background_priority(cmd))
     created = _move_into_place(tmp_path, out_path, result == 0)
     e = time.time()
     logger.debug(f'Generated boomerang preview {str(out_path)} in {e-s}s (success={created})')

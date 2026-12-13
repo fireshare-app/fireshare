@@ -178,6 +178,11 @@ class Video(db.Model):
     available = db.Column(db.Boolean, default=True)
     created_at = db.Column(db.DateTime())
     updated_at = db.Column(db.DateTime())
+    # The file's size and modified time when its id was last hashed from it. A scan
+    # that finds the file at this path unchanged reuses video_id instead of reading
+    # 16 MB of it again. None until a scan has recorded them.
+    scan_size     = db.Column(db.BigInteger, nullable=True)
+    scan_mtime_ns = db.Column(db.BigInteger, nullable=True)
     recorded_at = db.Column(db.DateTime(), nullable=True)  # Extracted from filename
     source_folder = db.Column(db.String(256), nullable=True)  # Original folder name for game detection
     folder_id = db.Column(db.Integer, db.ForeignKey("media_folder.id"), nullable=True)
@@ -209,7 +214,7 @@ class VideoInfo(db.Model):
     __tablename__ = "video_info"
 
     id          = db.Column(db.Integer, primary_key=True)
-    video_id    = db.Column(db.String(32), db.ForeignKey("video.video_id"), nullable=False)
+    video_id    = db.Column(db.String(32), db.ForeignKey("video.video_id"), index=True, nullable=False)
     title       = db.Column(db.String(256), index=True)
     description = db.Column(db.String(2048))
     info        = db.Column(db.Text)
@@ -524,6 +529,9 @@ class Image(db.Model):
     available     = db.Column(db.Boolean, default=True)
     created_at    = db.Column(db.DateTime())
     updated_at    = db.Column(db.DateTime())
+    # As on Video: the file's size and modified time when image_id was last hashed.
+    scan_size     = db.Column(db.BigInteger, nullable=True)
+    scan_mtime_ns = db.Column(db.BigInteger, nullable=True)
     source_folder = db.Column(db.String(256), nullable=True)
     folder_id     = db.Column(db.Integer, db.ForeignKey("media_folder.id"), nullable=True)
     # See Video.uploaded_by.
@@ -552,7 +560,7 @@ class ImageInfo(db.Model):
     __tablename__ = "image_info"
 
     id            = db.Column(db.Integer, primary_key=True)
-    image_id      = db.Column(db.String(32), db.ForeignKey("image.image_id"), nullable=False)
+    image_id      = db.Column(db.String(32), db.ForeignKey("image.image_id"), index=True, nullable=False)
     title         = db.Column(db.String(256), index=True)
     description   = db.Column(db.String(2048))
     width         = db.Column(db.Integer)
