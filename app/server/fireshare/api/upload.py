@@ -40,11 +40,19 @@ def _check_upload_size(file_size_bytes, check_quota=True):
                 response=f'File exceeds the {limit_mb} MB upload limit for this demo.',
             )
     if check_quota:
-        quota_err = storage_usage.check_room(file_size_bytes)
-        if quota_err:
-            return quota_err
-        storage_usage.note_added(file_size_bytes)
+        return storage_usage.reserve(file_size_bytes)
     return None
+
+
+@api.after_request
+def _release_unkept_storage(response):
+    """Uploads reserve their room against STORAGE_LIMIT_GB before they are saved
+    (storage_usage.reserve). One turned away after that, with a 4xx such as a bad
+    folder or a duplicate, hands the room back instead of holding it until the
+    next walk of the library."""
+    if 400 <= response.status_code < 500:
+        storage_usage.release_reserved()
+    return response
 
 
 def _stream_size(stream):
@@ -57,7 +65,7 @@ def _stream_size(stream):
     return size
 
 
-def _check_chunk_room(blob, file_size, chunk_part):
+def _check_chunk_room(blob, file_size, chunk_part, part_path):
     """A Response when one chunk of a chunked upload can't be taken, else None.
 
     Every chunk counts against STORAGE_LIMIT_GB for the bytes it adds, as it
@@ -66,6 +74,10 @@ def _check_chunk_room(blob, file_size, chunk_part):
     limit; parts of an upload that never completes stay on disk until the sweep.
     Part 1 still checks the whole declared size as well, so an upload that cannot
     fit is turned away before the rest of it is sent.
+
+    part_path is where this part is stored. A part sent again (a retry after a
+    dropped connection) replaces the copy already there, so only what it adds
+    beyond that copy is counted.
     """
     part_bytes = _stream_size(blob.stream)
     if part_bytes > file_size:
@@ -74,11 +86,11 @@ def _check_chunk_room(blob, file_size, chunk_part):
         quota_err = storage_usage.check_room(file_size)
         if quota_err:
             return quota_err
-    quota_err = storage_usage.check_room(part_bytes)
-    if quota_err:
-        return quota_err
-    storage_usage.note_added(part_bytes)
-    return None
+    try:
+        already_here = os.path.getsize(part_path)
+    except OSError:
+        already_here = 0
+    return storage_usage.reserve(max(0, part_bytes - already_here))
 
 
 # A cap on totalChunks. Every chunk is one request and one file on disk, and the
@@ -151,6 +163,8 @@ def _store_chunk(paths, upload_directory, check_sum, chunk_part, total_chunks, b
 
     if os.path.getsize(staging) != file_size:
         os.remove(staging)
+        # Its parts were counted as they arrived, over many requests.
+        storage_usage.invalidate()
         return None, Response(status=500, response="File size mismatch after reassembly")
     # The media name is taken only now, so the window in which another upload
     # could take the same name is as short as it can be.
@@ -229,6 +243,9 @@ def _reject_duplicate(save_path, collection_id=None, uploader=None):
     except OSError as e:
         logger.warning(f"Could not remove duplicate upload {save_path}: {e}")
     upload_claims.release(save_path)
+    # It was counted against the storage limit as it arrived, perhaps in parts
+    # over many requests; measure again rather than keep counting it.
+    storage_usage.invalidate()
     logger.info(f"Rejected duplicate upload {save_path}: identical to video {video_id} at {existing.path}")
     user = uploader if uploader is not None else current_user
     added_to_collection = False
@@ -416,9 +433,6 @@ def public_upload_videoChunked():
     size_err = _check_upload_size(fileSize, check_quota=False)
     if size_err:
         return size_err
-    room_err = _check_chunk_room(blob, fileSize, chunkPart)
-    if room_err:
-        return room_err
 
     if config['app_config'].get('allow_public_folder_selection', False):
         requested_folder = sanitize_upload_folder(request.form.get('folder'))
@@ -428,6 +442,10 @@ def public_upload_videoChunked():
     upload_directory = resolve_upload_directory(paths['video'], upload_folder)
     if upload_directory is None:
         return Response(status=400, response='That upload folder is not inside the video directory.')
+    room_err = _check_chunk_room(blob, fileSize, chunkPart,
+                                 chunked_upload.part_path(upload_directory, checkSum, chunkPart))
+    if room_err:
+        return room_err
     os.makedirs(upload_directory, exist_ok=True)
 
     save_path, response = _store_chunk(paths, upload_directory, checkSum, chunkPart, totalChunks,
@@ -584,13 +602,14 @@ def upload_videoChunked():
     size_err = _check_upload_size(fileSize, check_quota=False)
     if size_err:
         return size_err
-    room_err = _check_chunk_room(blob, fileSize, chunkPart)
-    if room_err:
-        return room_err
 
     upload_directory = resolve_upload_directory(paths['video'], upload_folder)
     if upload_directory is None:
         return Response(status=400, response='That upload folder is not inside the video directory.')
+    room_err = _check_chunk_room(blob, fileSize, chunkPart,
+                                 chunked_upload.part_path(upload_directory, checkSum, chunkPart))
+    if room_err:
+        return room_err
     os.makedirs(upload_directory, exist_ok=True)
 
     save_path, response = _store_chunk(paths, upload_directory, checkSum, chunkPart, totalChunks,

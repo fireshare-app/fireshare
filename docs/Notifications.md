@@ -23,6 +23,8 @@ DISCORD_WEBHOOK_URL='https://discord.com/api/webhooks/123456789/abcdefghijklmnop
 
 A notification shares the video's link with everyone the webhook reaches, so a video that is added as private is not announced until it is made public (**Make public** on the video, or **Set Public** in the file manager). It is announced once: making it private and public again does not send a second notification. New videos are private unless **Default Media Privacy** in the General settings is set to public.
 
+Before 1.10.0 every new video was announced as soon as it was added, private or not. If you use the webhooks to share link-only videos with a group, turn on **Announce private videos** on the Integrations page to keep doing that. Private videos added while it was off, and not yet made public, are announced at the next scan after you turn it on.
+
 ---
 
 ### Waiting for Transcodes
