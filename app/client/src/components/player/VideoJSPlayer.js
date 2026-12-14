@@ -3,7 +3,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useRef, useState, useMem
 import { createPlayer, Hotkey } from '@videojs/react'
 import { Video, videoFeatures } from '@videojs/react/video'
 
-import { rememberSourceChoice } from '../../common/utils'
+import { getSavedVolume, rememberSourceChoice, saveVolume } from '../../common/utils'
 import { VideoSkin } from '../videojs/video/skin'
 import { SourceMenuContext } from './SourceMenu'
 import usePlayableSources from './usePlayableSources'
@@ -110,6 +110,18 @@ function PlayerEffects({
       media.removeAttribute('src')
       media.load()
     }
+  }, [media])
+
+  // --- volume: the viewer's last volume on this device, half the first time --------
+  // Follows `media`, so a switch between a file and a live stream, which swaps the media
+  // itself, keeps it too.
+  useEffect(() => {
+    if (!media) return
+    const saved = getSavedVolume()
+    if (Math.abs((media.volume ?? 1) - saved) > 0.001) media.volume = saved
+    const remember = () => saveVolume(media.volume)
+    media.addEventListener('volumechange', remember)
+    return () => media.removeEventListener('volumechange', remember)
   }, [media])
 
   // --- startTime: seek to the requested position once the player is ready ----
