@@ -75,14 +75,42 @@ def _delete_if_exists(path):
         path.unlink()
 
 
-def _reset_derived_videos(video_id, video_info, derived_dir, keep_crop=False):
+def _full_sdr_path(derived_dir, video_id):
+    """The SDR copy of the whole, uncut video, kept beside a crop's own SDR copy so a
+    changed or cleared crop is cut from it instead of being tone mapped again."""
+    return derived_dir / f"{video_id}-sdr-full.mp4"
+
+
+def _set_aside_full_sdr(video_id, video_info, derived_dir):
+    """Keep the video's SDR copy for the crop being saved to be cut from, when it is a
+    copy of the whole video. One made from an earlier crop is missing the rest of the
+    video, so it goes, and the new crop is tone mapped as before.
+
+    An SDR copy that is current while no crop is in place was made from the original:
+    the rebuild marks the crop made before it starts on the copy, and the scan tone maps
+    the crop whenever the video has one.
+    """
+    sdr_path = derived_dir / f"{video_id}-sdr.mp4"
+    # A crop file with no flag for it is one a stopped rebuild cut: the copy may be of it.
+    crop_on_disk = (derived_dir / f"{video_id}-cropped.mp4").exists()
+    if video_info.has_sdr and not video_info.has_crop and not crop_on_disk and sdr_path.exists():
+        os.replace(sdr_path, _full_sdr_path(derived_dir, video_id))
+
+
+def _reset_derived_videos(video_id, video_info, derived_dir, keep_crop=False, keep_full_sdr=False):
     """Delete the crop, the SDR copy and the transcodes, and mark them all missing.
 
     keep_crop leaves the crop and its previews alone: a tone map change does not move
     the cut, so the crop stays the source and keeps playing while the rest is remade.
+
+    keep_full_sdr leaves the SDR copy of the whole video (_full_sdr_path) alone, for a
+    crop change, which does not change the tone map. A tone map change, or a video with
+    no tone map, deletes it.
     """
     for suffix in ('sdr', '480p', '720p', '1080p') if keep_crop else ('cropped', 'sdr', '480p', '720p', '1080p'):
         _delete_if_exists(derived_dir / f"{video_id}-{suffix}.mp4")
+    if not (keep_full_sdr and video_info.tonemap_operator):
+        _delete_if_exists(_full_sdr_path(derived_dir, video_id))
     if not keep_crop:
         # The compare previews are cut from the crop, so a new crop moves their timestamps.
         shutil.rmtree(derived_dir / "tonemap-preview", ignore_errors=True)
@@ -133,28 +161,43 @@ def _thumbnail_skip():
     return 0
 
 
-def _clear_crop(video, video_info, paths, had_480p, had_720p, had_1080p):
-    """Delete all crop-related files and reset DB flags, then re-transcode from original."""
+def _clear_crop(video, video_info, paths, had_480p, had_720p, had_1080p, keep_full_sdr=True):
+    """Delete all crop-related files and reset DB flags, then re-transcode from original.
+
+    keep_full_sdr: the tone map is unchanged, so an SDR copy of the whole video plays
+    again as it is. A save that also changes the tone map passes False.
+    """
     derived_dir = paths["processed"] / "derived" / video.video_id
-    _reset_derived_videos(video.video_id, video_info, derived_dir)
+    if keep_full_sdr:
+        _set_aside_full_sdr(video.video_id, video_info, derived_dir)
+    _reset_derived_videos(video.video_id, video_info, derived_dir, keep_full_sdr=keep_full_sdr)
 
     # The thread also regenerates the thumbnail from the original, and runs even with no
     # transcodes to make, so it removes a crop that was still being made.
     heights = _wanted_heights(video_info, paths, had_480p, had_720p, had_1080p)
-    _rebuild_derived_async(video, paths, heights, thumbnail_skip=_thumbnail_skip(), tonemap=video_info.tonemap_operator)
+    _rebuild_derived_async(video, paths, heights, thumbnail_skip=_thumbnail_skip(), tonemap=video_info.tonemap_operator,
+                           keep_full_sdr=keep_full_sdr)
 
 
-def _apply_crop_async(video, video_info, start_time, end_time, paths):
-    """Clear old crop files, then create new crop and re-transcode in a background thread."""
+def _apply_crop_async(video, video_info, start_time, end_time, paths, keep_full_sdr=True):
+    """Clear old crop files, then create new crop and re-transcode in a background thread.
+
+    keep_full_sdr: the tone map is unchanged, so the crop's SDR copy is cut from an SDR
+    copy of the whole video when there is one. A save that also changes the tone map
+    passes False.
+    """
     heights = _wanted_heights(video_info, paths, video_info.has_480p, video_info.has_720p, video_info.has_1080p)
 
     derived_dir = paths["processed"] / "derived" / video.video_id
     derived_dir.mkdir(parents=True, exist_ok=True)
 
     # Remove old files and mark flags as pending
-    _reset_derived_videos(video.video_id, video_info, derived_dir)
+    if keep_full_sdr:
+        _set_aside_full_sdr(video.video_id, video_info, derived_dir)
+    _reset_derived_videos(video.video_id, video_info, derived_dir, keep_full_sdr=keep_full_sdr)
 
-    _rebuild_derived_async(video, paths, heights, start_time, end_time, _thumbnail_skip(), tonemap=video_info.tonemap_operator)
+    _rebuild_derived_async(video, paths, heights, start_time, end_time, _thumbnail_skip(), tonemap=video_info.tonemap_operator,
+                           keep_full_sdr=keep_full_sdr)
 
 
 def _rebuild_for_tonemap(video, video_info, paths):
@@ -170,7 +213,8 @@ def _rebuild_for_tonemap(video, video_info, paths):
                            tonemap=video_info.tonemap_operator, keep_crop=True)
 
 
-def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None, thumbnail_skip=0, tonemap=None, keep_crop=False):
+def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None, thumbnail_skip=0, tonemap=None, keep_crop=False,
+                           keep_full_sdr=False):
     """
     Make the crop (when start_time or end_time is set), the SDR copy (when tonemap is
     set), the thumbnail, and then the transcodes in heights, each from the previous step's
@@ -185,12 +229,19 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
     Cancelling transcoding after the save came in (util.request_transcode_cancel) stops
     the SDR copy and the transcodes. The crop is still cut; an SDR copy that was stopped
     or never started is recorded as cancelled, so the editor offers to make it again.
+
+    keep_full_sdr (a crop change, with the tone map unchanged): when an SDR copy of the
+    whole video was set aside (_set_aside_full_sdr), the crop's SDR copy is cut from it
+    the way the crop is cut from the original, in seconds, instead of tone mapping the
+    crop again; with the crop cleared, it plays as it is. That copy is kept for the next
+    crop change.
     """
     video_id = video.video_id
     derived_dir = paths["processed"] / "derived" / video_id
     original_path = paths["processed"] / "video_links" / f"{video_id}{video.extension}"
     cropped_path = derived_dir / f"{video_id}-cropped.mp4"
     sdr_path = derived_dir / f"{video_id}-sdr.mp4"
+    full_sdr_path = _full_sdr_path(derived_dir, video_id)
     app = current_app._get_current_object()
     # The encoder the scheduled scan uses. These were left at their defaults, so a crop's
     # transcodes always ran on the CPU, even on a server set up for NVENC.
@@ -236,14 +287,19 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
                 return
             # Cleared again now that the lock is held: a transcode that was part-way
             # through this video when the save came in has since written its output.
-            _reset_derived_videos(video_id, vi, derived_dir, keep_crop=keep_crop)
+            _reset_derived_videos(video_id, vi, derived_dir, keep_crop=keep_crop, keep_full_sdr=keep_full_sdr)
             duration = vi.duration or 0
             title = vi.title
             assume_pq = util.stream_needs_pq_assumed(vi.vcodec) if vi.is_hdr else False
 
+        # A tone map change deletes the whole video's SDR copy and stops this thread
+        # (current_info), so a copy still here was made with this tone map.
+        from_full_sdr = keep_full_sdr and bool(tonemap) and full_sdr_path.exists()
+
         # The sidebar's live progress: the SDR copy counts as a step, then each
-        # transcode, exactly as the scan reports them.
-        steps_total = (1 if tonemap else 0) + len(heights)
+        # transcode, exactly as the scan reports them. Cutting it from the whole
+        # video's copy takes seconds, and is not reported.
+        steps_total = (1 if tonemap and not from_full_sdr else 0) + len(heights)
         step = 0
 
         source_path, source_duration = original_path, duration
@@ -254,10 +310,14 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
                 if not util.create_video_crop(original_path, cropped_path, start_time, end_time):
                     logger.error(f"Crop failed for video {video_id}")
                     return
-                with app.app_context():
-                    vi = current_info()
-                    if not vi:
-                        return
+            # Marked even when the crop was already on disk: one cut by a save that was
+            # replaced before it could mark it is the source of everything made below,
+            # and an SDR copy made while it is unmarked would pass for the whole video's.
+            with app.app_context():
+                vi = current_info()
+                if not vi:
+                    return
+                if not vi.has_crop:
                     vi.has_crop = True
                     db.session.commit()
             source_path, source_duration = cropped_path, (end_time or duration) - (start_time or 0)
@@ -265,7 +325,22 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
         if tonemap:
             if not still_current():
                 return
-            if cancelled():
+            success = False
+            if from_full_sdr:
+                if start_time is None and end_time is None:
+                    os.replace(full_sdr_path, sdr_path)
+                    success = True
+                else:
+                    success = util.create_video_crop(full_sdr_path, sdr_path, start_time, end_time)
+                if success:
+                    logger.info(f"SDR copy of {video_id} cut from its copy of the whole video; no tone mapping needed")
+                else:
+                    logger.warning(f"Could not cut the SDR copy of {video_id} from its copy of the whole video; "
+                                   f"tone mapping the crop instead")
+                    steps_total += 1
+            if success:
+                failure_reason = None
+            elif cancelled():
                 success, failure_reason = False, 'cancelled'
             else:
                 step += 1
@@ -864,10 +939,12 @@ def handle_video_details(id):
                     had_480p  = video_info.has_480p
                     had_720p  = video_info.has_720p
                     had_1080p = video_info.has_1080p
-                    _clear_crop(video, video_info, paths, had_480p, had_720p, had_1080p)
+                    _clear_crop(video, video_info, paths, had_480p, had_720p, had_1080p,
+                                keep_full_sdr=not tonemap_changed)
                 else:
                     # Creating / replacing the crop
-                    _apply_crop_async(video, video_info, resolved_start, resolved_end, paths)
+                    _apply_crop_async(video, video_info, resolved_start, resolved_end, paths,
+                                      keep_full_sdr=not tonemap_changed)
             elif tonemap_changed:
                 paths = current_app.config['PATHS']
                 video = Video.query.filter_by(video_id=id).first()
