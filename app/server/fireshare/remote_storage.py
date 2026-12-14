@@ -659,6 +659,7 @@ def _offload_video(video, delay, now):
                     freed += size
                 except FileNotFoundError:
                     pass
+        (derived / f"{vid}-part.json").unlink(missing_ok=True)
         marker = derived / '.local-copy'
         if marker.exists():
             marker.unlink()

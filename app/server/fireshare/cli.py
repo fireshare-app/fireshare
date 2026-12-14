@@ -1316,7 +1316,7 @@ def create_boomerang_posters(regenerate):
 def transcode_videos(regenerate, video, include_corrupt):
     """Transcode videos to the enabled resolutions (1080p, 720p, 480p; see TRANSCODE_QUALITIES)"""
 
-    _TRANSCODE_LOCK = "fireshare_transcode.lock"
+    _TRANSCODE_LOCK = util.TRANSCODE_LOCK
 
     # Store data_path for signal handler access, and the video whose SDR copy is being
     # made while it is

@@ -759,6 +759,7 @@ def _uncrop_tone_mapped_copies(vid_id, video_info, derived_dir):
     The transcodes are gone already: the scan remakes those that have no copy kept."""
     full_sdr = derived_dir / f'{vid_id}-sdr-full.mp4'
     restore = bool(video_info.tonemap_operator) and full_sdr.exists()
+    (derived_dir / f'{vid_id}-part.json').unlink(missing_ok=True)
     for quality in ('sdr', '480p', '720p', '1080p'):
         path, full = derived_dir / f'{vid_id}-{quality}.mp4', derived_dir / f'{vid_id}-{quality}-full.mp4'
         (derived_dir / f'{vid_id}-{quality}-part.mp4').unlink(missing_ok=True)

@@ -11,6 +11,8 @@ Run from app/server, with the server's requirements installed:
 """
 import os
 import shutil
+import signal
+import subprocess
 import sys
 import tempfile
 import time
@@ -123,6 +125,34 @@ class CancelEndpointTest(AppTestCase):
         kill, killpg = self.cancel({'current': 1, 'total': 4, 'current_video': 'clip', 'pid': os.getpid()})
         kill.assert_called_once()
         self.assertEqual(kill.call_args[0][0], os.getpid())
+
+
+class CancelFindsTheScanTest(AppTestCase):
+    """The status file names whoever wrote it last. A scan started by another worker
+    is found by the lock it holds, even when an editor's rebuild wrote last."""
+
+    def setUp(self):
+        super().setUp()
+        self.scan = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])
+        self.addCleanup(self.scan.wait)
+        self.addCleanup(self.scan.kill)
+        self.data.mkdir(parents=True, exist_ok=True)
+        (self.data / util.TRANSCODE_LOCK).write_text(str(self.scan.pid))
+        self.login()
+
+    def cancel(self):
+        with mock.patch('fireshare.api.transcoding.os.kill', wraps=os.kill) as kill, \
+                mock.patch('fireshare.api.transcoding.os.killpg') as killpg:
+            response = self.client.post('/api/admin/transcoding/cancel')
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        return [c[0] for c in kill.call_args_list + killpg.call_args_list if c[0][1] == signal.SIGTERM]
+
+    def test_after_an_editor_rebuild_wrote_the_status(self):
+        util.write_transcoding_status(self.data, 1, 1, 'clip', pid=os.getpid(), resolution='SDR', editor=True)
+        self.assertEqual(self.cancel(), [(self.scan.pid, signal.SIGTERM)])
+
+    def test_with_no_status_written(self):
+        self.assertEqual(self.cancel(), [(self.scan.pid, signal.SIGTERM)])
 
 
 class RebuildCancelTest(AppTestCase):

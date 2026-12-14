@@ -73,6 +73,20 @@ def lock_exists(path: Path, filename: str = "fireshare.lock"):
             pass
         return False
 
+# Held by `fireshare transcode` (the scan) while it runs, with its pid in it.
+TRANSCODE_LOCK = "fireshare_transcode.lock"
+
+
+def lock_pid(path: Path, filename: str = "fireshare.lock"):
+    """The pid of the live process holding this lock file, or None (see lock_exists)."""
+    if not lock_exists(path, filename):
+        return None
+    try:
+        return int((path / filename).read_text().strip())
+    except (OSError, ValueError):
+        return None
+
+
 def create_lock(path: Path, filename: str = "fireshare.lock"):
     """
     Creates the lock file, writing the current PID so stale locks can be detected.
@@ -156,6 +170,65 @@ def video_lock(video_id, wait=True):
         yield held
     finally:
         os.close(fd)  # releases the lock
+
+
+# How long a rebuild marker counts while nothing holds the video's lock: the time a
+# save's thread takes to start and take the lock. Past it, the worker that wrote the
+# marker has died with its thread.
+_REBUILD_START_GRACE_SECONDS = 10
+
+
+def _rebuild_markers(video_id):
+    """The markers of this video's unfinished rebuilds, one per save."""
+    return list(_VIDEO_LOCK_DIR.glob(f"{video_id}.rebuilding.*"))
+
+
+def mark_video_rebuilding(video_id):
+    """Record that a save's rebuild of this video (api.video._rebuild_derived_async)
+    has been started, for the editor to follow (video_rebuilding). Returns the token
+    to pass to unmark_video_rebuilding when it is done. Each save has a marker of its
+    own, so one replaced part-way never ends a newer one's."""
+    token = f"{os.getpid()}-{threading.get_ident()}-{time.time_ns()}"
+    try:
+        os.close(_open_video_lock_file(video_id))  # makes the shared directory
+        (_VIDEO_LOCK_DIR / f"{video_id}.rebuilding.{token}").touch()
+    except OSError as e:
+        logger.warning(f"Could not mark video {video_id} as rebuilding: {e}")
+    return token
+
+
+def unmark_video_rebuilding(video_id, token):
+    try:
+        (_VIDEO_LOCK_DIR / f"{video_id}.rebuilding.{token}").unlink()
+    except OSError:
+        pass
+
+
+def video_rebuilding(video_id):
+    """Whether a save's rebuild of this video is still running or waiting to run.
+
+    A rebuild holds the video's lock while it runs, and waits on whoever holds it
+    before that. A marker with the lock free has only just been written, or its
+    worker died with the thread (the kernel frees a dead process's flock), and is
+    removed once it is older than that.
+    """
+    markers = _rebuild_markers(video_id)
+    if not markers:
+        return False
+    with video_lock(video_id, wait=False) as free:
+        if not free:
+            return True
+    now = time.time()
+    live = False
+    for marker in markers:
+        try:
+            if now - marker.stat().st_mtime < _REBUILD_START_GRACE_SECONDS:
+                live = True
+            else:
+                marker.unlink()
+        except OSError:
+            pass
+    return live
 
 
 @contextmanager

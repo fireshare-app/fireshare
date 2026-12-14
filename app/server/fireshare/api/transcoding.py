@@ -279,8 +279,10 @@ def cancel_transcoding():
 
     if pid_to_kill is None:
         status = util.read_transcoding_status(paths['data'])
-        pid_to_kill = status.get('pid')
-        if not status.get('is_running', False):
+        # A scan started by another worker is found by its lock: the status file only
+        # names whoever wrote it last, and an editor's rebuild writes it too.
+        scan_pid = util.lock_pid(paths['data'], util.TRANSCODE_LOCK)
+        if not status.get('is_running', False) and scan_pid is None:
             # No active process — still clear any pending jobs
             TranscodeJob.query.filter(TranscodeJob.status.in_(['pending', 'running'])).delete()
             db.session.commit()
@@ -289,8 +291,10 @@ def cancel_transcoding():
         # worker and reports under that worker's pid. Killing it took the worker down,
         # every request it was serving with it, and left the video waiting on an SDR
         # copy nothing was making any more. It is asked to stop below instead.
-        if status.get('editor'):
-            pid_to_kill = None
+        if status.get('is_running', False) and not status.get('editor'):
+            pid_to_kill = status.get('pid')
+        else:
+            pid_to_kill = scan_pid
 
     util.request_transcode_cancel(paths['data'])
 

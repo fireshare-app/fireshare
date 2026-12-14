@@ -127,6 +127,12 @@ const VideoModal = ({
   // The server's answer when saving a crop would tone map the video: { operator,
   // reason, cleared }, shown as a question before anything is saved.
   const [cropTonemapOffer, setCropTonemapOffer] = useState(null)
+  // Set while a save is under way, so a second click or Enter doesn't save it twice.
+  // Editing again starts a new save, whatever became of the last one.
+  const savingRef = useRef(false)
+  useEffect(() => {
+    if (editMode) savingRef.current = false
+  }, [editMode])
 
   useEffect(() => {
     if (!open || editMode) return
@@ -360,12 +366,69 @@ const VideoModal = ({
   }
 
   /**
+   * Follows the server's rebuild of the video after a crop is saved or cleared, while
+   * it says one is running: shows the new cut as soon as it exists, switches to the SDR
+   * copy as soon as that is made, and picks up the transcodes, which only change the
+   * quality menu, once the rebuild is done. `shown` is the info the player was last
+   * loaded with, or null when the new cut is still to come.
+   */
+  const followRebuild = (videoId, shown) => {
+    let busy = false
+    let alerted = false
+    const flags = ['has_crop', 'has_sdr', 'has_480p', 'has_720p', 'has_1080p']
+    clearInterval(cropPollRef.current)
+    cropPollRef.current = setInterval(async () => {
+      if (busy) return
+      busy = true
+      try {
+        const next = (await VideoService.getDetails(videoId)).data?.info
+        if (!next) return
+        const done = !next.rebuilding
+        if (done) clearInterval(cropPollRef.current)
+        if (next.sdr_error && !alerted) {
+          alerted = true
+          setAlert({ type: 'error', message: `SDR copy failed: ${next.sdr_error}`, open: true })
+        }
+        if (shown === null && !next.has_crop) {
+          if (!done) return
+          setCropProcessing(false)
+          setAlert({ type: 'error', message: 'The crop could not be made; see the server log', open: true })
+          return
+        }
+        const load =
+          shown === null ||
+          (next.has_sdr && !shown.has_sdr) ||
+          (done && flags.some((flag) => Boolean(next[flag]) !== Boolean(shown[flag])))
+        if (!load) return
+        shown = next
+        setVideo((prev) => ({ ...prev, info: { ...prev.info, ...next } }))
+        setPlayerVersion((v) => v + 1)
+        setCropProcessing(false)
+        setPosterCacheKey(Date.now())
+      } catch {
+        // ignore transient poll errors
+      } finally {
+        busy = false
+      }
+    }, 2000)
+  }
+
+  /**
    * Saves the edits. A crop change that would tone map the video (the server decides:
    * one with no SDR copy yet, or whose SDR copy does not cover the new crop) asks
    * first; tonemapChoice is the answer: an operator tone maps it, null keeps it HDR.
    */
   const update = async (tonemapChoice) => {
-    if (!authenticated) return
+    if (!authenticated || savingRef.current) return
+    savingRef.current = true
+    try {
+      await save(tonemapChoice)
+    } finally {
+      savingRef.current = false
+    }
+  }
+
+  const save = async (tonemapChoice) => {
     const cropChanged = cropStart !== (vid?.info?.start_time ?? null) || cropEnd !== (vid?.info?.end_time ?? null)
     if (!updateable && !cropChanged && !pendingThumbnailFile) {
       setEditMode(false)
@@ -394,17 +457,21 @@ const VideoModal = ({
     const cropApplied = cropChanged && (cropStart !== null || cropEnd !== null)
     const cropCleared = cropChanged && cropStart === null && cropEnd === null
 
+    // What the server resets on a crop change, until the rebuild makes them again: the
+    // player asks for none of them before they exist.
+    const resetInfo = {
+      start_time: cropStart,
+      end_time: cropEnd,
+      has_crop: false,
+      has_sdr: false,
+      has_480p: false,
+      has_720p: false,
+      has_1080p: false,
+      sdr_error: null,
+      ...(tonemapChosen && { tonemap: tonemapChoice }),
+    }
     if (cropChanged) {
-      setVideo((prev) => ({
-        ...prev,
-        info: {
-          ...prev.info,
-          start_time: cropStart,
-          end_time: cropEnd,
-          has_crop: false,
-          ...(tonemapChosen && { tonemap: tonemapChoice, has_sdr: false, sdr_error: null }),
-        },
-      }))
+      setVideo((prev) => ({ ...prev, info: { ...prev.info, ...resetInfo } }))
     }
     if (cropApplied) {
       setCropProcessing(true)
@@ -440,32 +507,8 @@ const VideoModal = ({
         if (tonemapChosen) payload.tonemap = tonemapChoice
       }
       await VideoService.updateDetails(vid.video_id, payload)
-      if (cropApplied) {
-        const videoId = vid.video_id
-        let shown = false
-        clearInterval(cropPollRef.current)
-        cropPollRef.current = setInterval(async () => {
-          try {
-            const res = await VideoService.getDetails(videoId)
-            const next = res.data?.info
-            if (!next?.has_crop) return
-            // A crop that is being tone mapped plays its HDR cut while the SDR copy is
-            // made, then switches over to it.
-            const sdrPending = Boolean(next.tonemap) && !next.has_sdr && !next.sdr_error
-            if (shown && sdrPending) return
-            if (!sdrPending) clearInterval(cropPollRef.current)
-            shown = true
-            setVideo((prev) => ({ ...prev, info: { ...prev.info, ...next } }))
-            setPlayerVersion((v) => v + 1)
-            setCropProcessing(false)
-            setPosterCacheKey(Date.now())
-            if (next.sdr_error && tonemapChoice)
-              setAlert({ type: 'error', message: `SDR copy failed: ${next.sdr_error}`, open: true })
-          } catch {
-            // ignore transient poll errors
-          }
-        }, 2000)
-      }
+      // A cleared crop plays the original straight away; an applied one waits for its cut.
+      if (cropChanged) followRebuild(vid.video_id, cropApplied ? null : resetInfo)
     } catch {
       setAlert({ type: 'error', message: 'An error occurred trying to save changes', open: true })
       if (cropApplied) setCropProcessing(false)
@@ -621,6 +664,9 @@ const VideoModal = ({
               not_reusable: `Its SDR copy can't be reused for ${
                 cropTonemapOffer?.cleared ? 'the whole video' : 'this crop'
               }, so it has to be tone mapped again`,
+              in_progress: `Its SDR copy isn't finished, so ${
+                cropTonemapOffer?.cleared ? 'the whole video' : 'this crop'
+              } has to be tone mapped`,
             }[cropTonemapOffer?.reason] ||
               `This HDR video hasn't been converted to SDR yet. Converting ${
                 cropTonemapOffer?.cleared ? 'it' : 'the crop'

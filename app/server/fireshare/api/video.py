@@ -86,6 +86,31 @@ def _quality_path(derived_dir, video_id, quality, kind=None):
     return derived_dir / (f"{video_id}-{quality}.mp4" if kind is None else f"{video_id}-{quality}-{kind}.mp4")
 
 
+def _part_crop_path(derived_dir, video_id):
+    """The record of which crop the set-aside 'part' copies cover: they all cover the
+    same one, and are cut from at its start."""
+    return derived_dir / f"{video_id}-part.json"
+
+
+def _part_crop(derived_dir, video_id):
+    """The (start, end) crop the set-aside 'part' copies cover, or None when there are
+    none, or no record of what they cover."""
+    if not _quality_path(derived_dir, video_id, 'sdr', 'part').exists():
+        return None
+    try:
+        record = json.loads(_part_crop_path(derived_dir, video_id).read_text())
+        return record['start'], record['end']
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _drop_part_copies(derived_dir, video_id):
+    """Delete the set-aside 'part' copies and the record of what they cover."""
+    for quality in _TONEMAPPED_QUALITIES:
+        _delete_if_exists(_quality_path(derived_dir, video_id, quality, 'part'))
+    _delete_if_exists(_part_crop_path(derived_dir, video_id))
+
+
 def _within(new_crop, old_crop):
     """Whether crop new_crop lies inside old_crop: (start, end) pairs in seconds, None
     for the video's own start or end. No crop at all lies inside none but itself."""
@@ -102,7 +127,9 @@ def _reusable_copies(video_id, video_info, derived_dir, old_crop, new_crop):
     cut the tone-mapped qualities from rather than tone map and transcode again:
     'kept' (copies of the whole video, kept since an earlier crop), 'whole' (the ones
     that play are of the whole video), 'part' (they are of old_crop, which new_crop lies
-    inside), or None, when the SDR copy has to be made again.
+    inside), 'parked' (an earlier save set copies of a crop new_crop lies inside aside,
+    and its rebuild has not finished with them), or None, when the SDR copy has to be
+    made again.
 
     The SDR copy and the transcodes made from it cover exactly the current crop, or the
     whole video when it has none: every crop change resets them, and the rebuild and the
@@ -113,6 +140,12 @@ def _reusable_copies(video_id, video_info, derived_dir, old_crop, new_crop):
         return None
     if _quality_path(derived_dir, video_id, 'sdr', 'full').exists():
         return 'kept'
+    # Copies an earlier save set aside are only still here while its rebuild has not
+    # finished: it was replaced part-way, or its worker stopped. Unlike the ones that
+    # play, which it was still making, they are there for every quality.
+    parked = _part_crop(derived_dir, video_id)
+    if parked is not None and _within(new_crop, parked):
+        return 'parked'
     if not (video_info.has_sdr and _quality_path(derived_dir, video_id, 'sdr').exists()):
         return None
     if not video_info.has_crop:
@@ -122,25 +155,37 @@ def _reusable_copies(video_id, video_info, derived_dir, old_crop, new_crop):
 
 def _set_aside_copies(video_id, video_info, derived_dir, old_crop, new_crop):
     """Set the tone-mapped qualities that play aside for the crop being saved to be cut
-    from (see _reusable_copies), before the reset deletes them. Returns, for the
-    previous crop's ('part'), the second of the video they start at; else None."""
+    from (see _reusable_copies), before the reset deletes them. Returns, for copies of
+    an earlier crop ('part' and 'parked'), the second of the video they start at; else
+    None."""
     reuse = _reusable_copies(video_id, video_info, derived_dir, old_crop, new_crop)
+    if reuse == 'parked':
+        return _part_crop(derived_dir, video_id)[0] or 0
     if reuse not in ('whole', 'part'):
         return None
     kind = 'full' if reuse == 'whole' else 'part'
+    if reuse == 'part':
+        # Copies another crop's save set aside, which its rebuild was stopped before it
+        # used, would be cut with this crop's start: they go, and those qualities are
+        # transcoded from the SDR copy instead.
+        _drop_part_copies(derived_dir, video_id)
     for quality in _TONEMAPPED_QUALITIES:
         path = _quality_path(derived_dir, video_id, quality)
         if getattr(video_info, 'has_sdr' if quality == 'sdr' else f'has_{quality}', False) and path.exists():
             os.replace(path, _quality_path(derived_dir, video_id, quality, kind))
-    return (old_crop[0] or 0) if reuse == 'part' else None
+    if reuse == 'part':
+        _part_crop_path(derived_dir, video_id).write_text(json.dumps({'start': old_crop[0], 'end': old_crop[1]}))
+        return old_crop[0] or 0
+    return None
 
 
 def _crop_tonemap(video, video_info, new_crop, paths):
     """Whether saving crop new_crop would tone map the video, for the editor to ask
     first: {'operator': the tone map it would use, or None; 'reason': 'not_converted'
-    (there is no SDR copy yet), 'not_covered' (the SDR copy covers an earlier crop that
-    new_crop does not lie inside) or 'not_reusable' (the SDR copy can't be cut, such as
-    one moved to the S3 bucket)}.
+    (there is no SDR copy, and none is being made), 'in_progress' (one is still being
+    made), 'not_covered' (the SDR copy covers an earlier crop that new_crop does not lie
+    inside) or 'not_reusable' (the SDR copy can't be cut, such as one moved to the S3
+    bucket)}.
     """
     nothing = {'operator': None, 'reason': None}
     if not video_info.is_hdr:
@@ -160,7 +205,7 @@ def _crop_tonemap(video, video_info, new_crop, paths):
     if _reusable_copies(video.video_id, video_info, derived_dir, (video_info.start_time, video_info.end_time), new_crop):
         return nothing
     if not video_info.has_sdr:
-        return {'operator': operator, 'reason': 'not_converted'}
+        return {'operator': operator, 'reason': 'not_converted' if video_info.sdr_error else 'in_progress'}
     covers_crop = video_info.has_crop and _quality_path(derived_dir, video.video_id, 'sdr').exists()
     return {'operator': operator, 'reason': 'not_covered' if covers_crop else 'not_reusable'}
 
@@ -182,6 +227,8 @@ def _reset_derived_videos(video_id, video_info, derived_dir, keep_crop=False, ke
             _delete_if_exists(_quality_path(derived_dir, video_id, quality, 'full'))
         if not (keep_part and video_info.tonemap_operator):
             _delete_if_exists(_quality_path(derived_dir, video_id, quality, 'part'))
+    if not (keep_part and video_info.tonemap_operator):
+        _delete_if_exists(_part_crop_path(derived_dir, video_id))
     if not keep_crop:
         # The compare previews are cut from the crop, so a new crop moves their timestamps.
         shutil.rmtree(derived_dir / "tonemap-preview", ignore_errors=True)
@@ -225,6 +272,19 @@ def _wanted_heights(video_info, paths, had_480p, had_720p, had_1080p):
     return sorted(heights)
 
 
+def _with_copied_heights(heights, video_id, video_info, derived_dir, keep_full, part_offset):
+    """heights, plus the transcodes the video has a kept or set-aside copy of to cut to
+    the crop. A save that lands while an earlier one is still being made finds their
+    flags reset already, and cutting them takes seconds."""
+    if not video_info.tonemap_operator:
+        return heights
+    allowed = allowed_heights()
+    copied = {height for height in (480, 720, 1080) if height in allowed and (
+        (keep_full and _quality_path(derived_dir, video_id, f'{height}p', 'full').exists())
+        or (part_offset is not None and _quality_path(derived_dir, video_id, f'{height}p', 'part').exists()))}
+    return sorted(set(heights) | copied)
+
+
 def _thumbnail_skip():
     thumbnail_skip = current_app.config.get('THUMBNAIL_VIDEO_LOCATION') or 0
     if thumbnail_skip > 0 and thumbnail_skip <= 100:
@@ -245,7 +305,8 @@ def _clear_crop(video, video_info, paths, had_480p, had_720p, had_1080p, keep_fu
 
     # The thread also regenerates the thumbnail from the original, and runs even with no
     # transcodes to make, so it removes a crop that was still being made.
-    heights = _wanted_heights(video_info, paths, had_480p, had_720p, had_1080p)
+    heights = _with_copied_heights(_wanted_heights(video_info, paths, had_480p, had_720p, had_1080p),
+                                   video.video_id, video_info, derived_dir, keep_full, part_offset)
     _rebuild_derived_async(video, paths, heights, thumbnail_skip=_thumbnail_skip(), tonemap=video_info.tonemap_operator,
                            keep_full=keep_full, part_offset=part_offset)
 
@@ -265,6 +326,7 @@ def _apply_crop_async(video, video_info, start_time, end_time, paths, keep_full=
     # Remove old files and mark flags as pending
     part_offset = (_set_aside_copies(video.video_id, video_info, derived_dir, old_crop, (start_time, end_time))
                    if keep_full else None)
+    heights = _with_copied_heights(heights, video.video_id, video_info, derived_dir, keep_full, part_offset)
     _reset_derived_videos(video.video_id, video_info, derived_dir, keep_full=keep_full, keep_part=part_offset is not None)
 
     _rebuild_derived_async(video, paths, heights, start_time, end_time, _thumbnail_skip(), tonemap=video_info.tonemap_operator,
@@ -358,18 +420,25 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
         if source is None:
             return False
         out = _quality_path(derived_dir, video_id, quality)
-        try:
-            if start_time is None and end_time is None:
-                os.replace(source, out)  # only a copy of the whole video is used for no crop
-                return True
-            start = (start_time or 0) - offset
-            end = None if end_time is None else end_time - offset
-            return util.create_video_crop(source, out, start if start > 0 else None, end)
-        finally:
-            if source.name.endswith('-part.mp4'):
-                _delete_if_exists(source)  # the previous crop's copy is used once
+        if start_time is None and end_time is None:
+            os.replace(source, out)  # only a copy of the whole video is used for no crop
+            return True
+        # An earlier crop's copy is left for run() to delete once this rebuild is done:
+        # a save that replaces this one before then cuts its own crop from it.
+        start = (start_time or 0) - offset
+        end = None if end_time is None else end_time - offset
+        return util.create_video_crop(source, out, start if start > 0 else None, end)
+
+    # The editor follows the rebuild through this until run() is done with it.
+    rebuild_token = util.mark_video_rebuilding(video_id)
 
     def run():
+        try:
+            _run_with_lock()
+        finally:
+            util.unmark_video_rebuilding(video_id, rebuild_token)
+
+    def _run_with_lock():
         with util.video_lock(video_id):
             try:
                 _run_locked()
@@ -377,11 +446,11 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
                 # Progress went through the same status file the scan uses; leave the
                 # scan's own entry alone if it wrote last.
                 util.clear_transcoding_status_if_mine(data_path)
-                # The previous crop's copies are not kept past this crop: any left were
-                # not needed. A newer save has set aside its own, or deletes these.
+                # An earlier crop's copies are not kept past this crop. Those of a save
+                # replaced before it was done stay for the newer save, which cuts its
+                # crop from them, or deletes them.
                 if part_offset is not None and still_current():
-                    for quality in _TONEMAPPED_QUALITIES:
-                        _delete_if_exists(_quality_path(derived_dir, video_id, quality, 'part'))
+                    _drop_part_copies(derived_dir, video_id)
 
     def _run_locked():
         with app.app_context():
@@ -936,6 +1005,10 @@ def handle_video_details(id):
             vjson["view_count"] = VideoView.count(video.video_id)
             derived_dir = Path(current_app.config["PROCESSED_DIRECTORY"], "derived", video.video_id)
             vjson["has_custom_poster"] = (derived_dir / "custom_poster.webp").exists()
+            if vjson.get("info") is not None:
+                # A saved crop or tone map is still being made: the editor keeps
+                # following it until this goes false.
+                vjson["info"]["rebuilding"] = util.video_rebuilding(video.video_id)
             if video.info and video.info.password_hash:
                 vjson["info"]["session_unlocked"] = (
                     current_user.is_authenticated or _is_session_unlocked(video.video_id)
