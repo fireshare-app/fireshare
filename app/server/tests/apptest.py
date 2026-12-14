@@ -24,6 +24,10 @@ class AppTestCase(unittest.TestCase):
         self._patch(mock.patch.object(tempfile, 'tempdir', self.tmp))
         from fireshare import upload_claims
         self._patch(mock.patch.object(upload_claims, '_claim_dir', lambda: self.tmp))
+        # The video locks and rebuild markers: their directory is set when util is
+        # first imported, in the system temp directory, which other tests share.
+        from fireshare import util
+        self._patch(mock.patch.object(util, '_VIDEO_LOCK_DIR', Path(self.tmp, 'video-locks')))
         self.videos = Path(self.tmp, 'videos')
         self.images = Path(self.tmp, 'images')
         self.data = Path(self.tmp, 'data')

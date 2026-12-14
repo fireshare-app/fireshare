@@ -12,6 +12,7 @@ Run from app/server, with the server's requirements installed:
     python -m unittest discover -s tests
 """
 import json
+import os
 import time
 import unittest
 from pathlib import Path
@@ -168,6 +169,17 @@ class CropToneMappedVideoTest(RebuildTestCase):
         self.assertEqual(self.path('720p').read_text(), self.cut_from('720p', 'full', 2.0, 30.0))
         self.assertTrue(info['has_480p'])
 
+    def test_a_crop_saved_mid_rebuild_still_cuts_every_quality(self):
+        # The second save finds the flags the first one reset, and only kept copies.
+        with mock.patch('fireshare.api.video.threading.Thread', lambda target, daemon=None: mock.Mock()):
+            self.save(start_time=5.0, end_time=10.0)
+        self.assertEqual(self.check(2.0, 30.0)['operator'], None)
+        info = self.save(start_time=2.0, end_time=30.0)
+        self.tonemap.assert_not_called()
+        self.transcodes.assert_not_called()
+        self.assertEqual(self.path('720p').read_text(), self.cut_from('720p', 'full', 2.0, 30.0))
+        self.assertTrue(info['has_720p'])
+
     def test_a_tone_map_change_tone_maps_the_crop_and_drops_the_copies(self):
         self.save(start_time=5.0, end_time=10.0)
         info = self.save(tonemap='mobius')
@@ -295,7 +307,8 @@ class CroppedBeforeCopiesWereKeptTest(RebuildTestCase):
         self.assertFalse(self.path('sdr').exists())
         self.assertFalse(info['has_sdr'])
         self.assertEqual(info['tonemap'], 'hable')
-        self.assertEqual(self.check(1.0, 4.0), {'operator': 'hable', 'reason': 'not_converted'})
+        # The scan makes it at its next run.
+        self.assertEqual(self.check(1.0, 4.0), {'operator': 'hable', 'reason': 'in_progress'})
 
     def test_an_sdr_copy_not_on_disk_is_asked_about(self):
         # Such as one moved to the S3 bucket.
@@ -303,6 +316,41 @@ class CroppedBeforeCopiesWereKeptTest(RebuildTestCase):
         self.cropped.unlink()
         self.path('sdr').unlink()
         self.assertEqual(self.check(8.0, 12.0), {'operator': 'hable', 'reason': 'not_reusable'})
+
+    def test_a_copy_of_another_crop_is_not_cut_with_this_crops_times(self):
+        # A 720p copy of some other crop, left by a rebuild that was replaced or whose
+        # worker stopped before it used it, with no record of what it covers; the 720p
+        # that played was not made yet.
+        self.path('720p', 'part').write_text('720p of 0-30')
+        self.path('720p').unlink()
+        self.set_info(has_720p=False)
+        info = self.save(start_time=8.0, end_time=12.0)
+        self.assertEqual(self.path('sdr').read_text(), self.cut_from('sdr', 'part', 3.0, 7.0))
+        self.assertNotIn(self.path('720p', 'part'), [Path(c[0][0]) for c in self.cut.call_args_list])
+        self.assertFalse(self.path('720p', 'part').exists())
+        self.assertTrue(info['has_sdr'])
+
+    def test_a_crop_saved_before_the_last_ones_rebuild_is_cut_from_its_copies(self):
+        # The first save set the 5-20 copies aside; its rebuild has not got to them.
+        with mock.patch('fireshare.api.video.threading.Thread', lambda target, daemon=None: mock.Mock()):
+            self.save(start_time=8.0, end_time=16.0)
+        self.assertTrue(self.info()['rebuilding'])
+        self.assertEqual(self.check(10.0, 12.0)['operator'], None)
+        info = self.save(start_time=10.0, end_time=12.0)
+        self.tonemap.assert_not_called()
+        self.transcodes.assert_not_called()
+        self.assertEqual(self.path('sdr').read_text(), self.cut_from('sdr', 'part', 5.0, 7.0))
+        self.assertEqual(self.path('720p').read_text(), self.cut_from('720p', 'part', 5.0, 7.0))
+        self.assertTrue(info['has_sdr'])
+        self.assertTrue(info['has_720p'])
+        # Done with once the rebuild that is current has finished.
+        self.assertFalse(self.path('sdr', 'part').exists())
+        self.assertFalse((self.derived / f'{self.video_id}-part.json').exists())
+
+    def test_a_crop_outside_the_set_aside_copies_is_asked_about(self):
+        with mock.patch('fireshare.api.video.threading.Thread', lambda target, daemon=None: mock.Mock()):
+            self.save(start_time=8.0, end_time=16.0)
+        self.assertEqual(self.check(2.0, 12.0), {'operator': 'hable', 'reason': 'in_progress'})
 
     def test_a_reused_crop_is_marked(self):
         # A tone map change keeps the crop on disk; one no save marked is marked now,
@@ -326,6 +374,9 @@ class NoSdrCopyYetTest(RebuildTestCase):
     def test_a_chosen_tone_map_with_no_copy_is_asked_about(self):
         self.set_info(tonemap='hable', sdr_error=util.sdr_failure_message('cancelled'))
         self.assertEqual(self.check(5.0, 10.0), {'operator': 'hable', 'reason': 'not_converted'})
+        # One still being made.
+        self.set_info(sdr_error=None)
+        self.assertEqual(self.check(5.0, 10.0), {'operator': 'hable', 'reason': 'in_progress'})
 
     def test_automatic_tone_mapping_is_asked_about(self):
         self.caps(True, True, tonemap_default='mobius')
@@ -370,6 +421,30 @@ class NoSdrCopyYetTest(RebuildTestCase):
         self.assertEqual(self.path('sdr').read_text(), f'hable({self.cropped.name})')
         self.assertTrue(info['has_sdr'])
         self.assertEqual(info['tonemap'], 'hable')
+
+
+class RebuildingTest(RebuildTestCase):
+    """The editor follows a saved crop's rebuild until the video's details say it is
+    done."""
+
+    def test_done_once_the_rebuild_has_run(self):
+        self.save(start_time=5.0, end_time=10.0)
+        self.assertFalse(self.info()['rebuilding'])
+
+    def test_running_or_waiting_while_the_video_is_locked(self):
+        with mock.patch('fireshare.api.video.threading.Thread', lambda target, daemon=None: mock.Mock()):
+            self.save(start_time=5.0, end_time=10.0)
+        self.assertTrue(self.info()['rebuilding'])
+        old = time.time() - 60
+        for marker in util._rebuild_markers(self.video_id):
+            os.utime(marker, (old, old))
+        # Holding the lock (or waiting on whoever does), however long it takes.
+        with util.video_lock(self.video_id):
+            self.assertTrue(self.info()['rebuilding'])
+        # A marker with the lock free and past the time a thread takes to start is one
+        # whose worker died with it.
+        self.assertFalse(self.info()['rebuilding'])
+        self.assertEqual(util._rebuild_markers(self.video_id), [])
 
 
 class OffloadDropsWholeCopiesTest(AppTestCase):
