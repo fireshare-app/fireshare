@@ -644,6 +644,22 @@ def _offload_video(video, delay, now):
             row = _store('video', vid, name, key_for('video', vid, key_name), path, stat, rows)
             stored.append((path, row))
         freed = sum(_drop_local(path, row) for path, row in stored)
+        # The copies of the whole video a cropped, tone-mapped video keeps beside its
+        # crop's (api.video._quality_path) only save a later crop change from tone
+        # mapping and transcoding again. Left on local disk they would undo the move, and
+        # they are not worth a place in the bucket: they go, and a crop changed after
+        # the move is made again, as it always was. So does any previous crop's copy a
+        # stopped crop change left behind.
+        for suffix in ('sdr', '480p', '720p', '1080p'):
+            for kind in ('full', 'part'):
+                copy = derived / f"{vid}-{suffix}-{kind}.mp4"
+                try:
+                    size = copy.stat().st_size
+                    copy.unlink()
+                    freed += size
+                except FileNotFoundError:
+                    pass
+        (derived / f"{vid}-part.json").unlink(missing_ok=True)
         marker = derived / '.local-copy'
         if marker.exists():
             marker.unlink()
