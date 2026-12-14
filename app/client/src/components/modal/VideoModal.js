@@ -73,20 +73,6 @@ const APP_ORIGIN = window.location.origin
 // ─── Component ────────────────────────────────────────────────────────────────
 
 
-/**
- * The operator a new crop of this video would be tone mapped with, when it is HDR with
- * no SDR copy yet but is due one, else null. Due when an operator was chosen and its
- * copy is being made, failed or was cancelled (saving the crop tone maps the crop with
- * it), or when none was ever chosen and the server tone maps HDR videos automatically
- * (its next scan would). The editor asks before either happens.
- */
-const dueToneMap = (info, caps) => {
-  if (!info?.is_hdr || info.has_sdr) return null
-  if (info.tonemap) return info.tonemap
-  if (info.tonemap_unset && caps?.auto_tonemap) return caps.default_operator || null
-  return null
-}
-
 const VideoModal = ({
   open,
   onClose,
@@ -138,9 +124,8 @@ const VideoModal = ({
   const thumbnailInputRef = React.useRef(null)
   const lastSavedRef = useRef(0)
   const cropPollRef = useRef(null)
-  // What the server does with HDR videos nobody chose a tone map for, fetched once an
-  // HDR video is being edited; and the operator a crop being saved is offered.
-  const [tonemapCaps, setTonemapCaps] = useState(null)
+  // The server's answer when saving a crop would tone map the video: { operator,
+  // reason, cleared }, shown as a question before anything is saved.
   const [cropTonemapOffer, setCropTonemapOffer] = useState(null)
 
   useEffect(() => {
@@ -305,14 +290,6 @@ const VideoModal = ({
     }
   }, [open])
 
-  const editingHdr = editMode && authenticated && Boolean(vid?.info?.is_hdr)
-  useEffect(() => {
-    if (!editingHdr || tonemapCaps) return
-    VideoService.getTonemapCapabilities()
-      .then((res) => setTonemapCaps(res.data))
-      .catch(() => {})
-  }, [editingHdr, tonemapCaps])
-
   const handleGameLinked = async (game, warning) => {
     try {
       await GameService.linkVideoToGame(vid.video_id, game.id)
@@ -383,9 +360,9 @@ const VideoModal = ({
   }
 
   /**
-   * Saves the edits. tonemapChoice answers the question a new crop of an HDR video
-   * with no SDR copy yet is asked (see dueToneMap): an operator tone maps the crop,
-   * null keeps it HDR. Left out, the question is asked when it applies.
+   * Saves the edits. A crop change that would tone map the video (the server decides:
+   * one with no SDR copy yet, or whose SDR copy does not cover the new crop) asks
+   * first; tonemapChoice is the answer: an operator tone maps it, null keeps it HDR.
    */
   const update = async (tonemapChoice) => {
     if (!authenticated) return
@@ -394,10 +371,15 @@ const VideoModal = ({
       setEditMode(false)
       return
     }
-    if (tonemapChoice === undefined && cropChanged && (cropStart !== null || cropEnd !== null)) {
-      const offered = dueToneMap(vid?.info, tonemapCaps)
-      if (offered) {
-        setCropTonemapOffer(offered)
+    if (tonemapChoice === undefined && cropChanged && vid?.info?.is_hdr) {
+      let offer = null
+      try {
+        offer = (await VideoService.getCropTonemap(vid.video_id, cropStart, cropEnd)).data
+      } catch {
+        // Only asked to offer the choice: the save goes ahead without it.
+      }
+      if (offer?.operator) {
+        setCropTonemapOffer({ ...offer, cleared: cropStart === null && cropEnd === null })
         return
       }
     }
@@ -420,7 +402,7 @@ const VideoModal = ({
           start_time: cropStart,
           end_time: cropEnd,
           has_crop: false,
-          ...(tonemapChosen && { tonemap: tonemapChoice, tonemap_unset: false, has_sdr: false, sdr_error: null }),
+          ...(tonemapChosen && { tonemap: tonemapChoice, has_sdr: false, sdr_error: null }),
         },
       }))
     }
@@ -627,15 +609,27 @@ const VideoModal = ({
         onClose={() => setCropTonemapOffer(null)}
         slotProps={{ paper: { sx: { ...dialogPaperSx, maxWidth: 440 } } }}
       >
-        <DialogTitle sx={dialogTitleSx}>Tone map the cropped video?</DialogTitle>
+        <DialogTitle sx={dialogTitleSx}>
+          {cropTonemapOffer?.cleared ? 'Tone map the whole video?' : 'Tone map the cropped video?'}
+        </DialogTitle>
         <DialogContent>
           <DialogContentText sx={{ color: '#FFFFFFAA', mb: 1.5 }}>
-            This HDR video hasn't been converted to SDR yet. Converting the crop with{' '}
-            {TONEMAP_LABELS[cropTonemapOffer] || cropTonemapOffer} makes it look right on most displays.
+            {{
+              not_covered: `Its SDR copy only covers the earlier crop, so ${
+                cropTonemapOffer?.cleared ? 'the whole video' : 'this crop'
+              } has to be tone mapped again`,
+              not_reusable: `Its SDR copy can't be reused for ${
+                cropTonemapOffer?.cleared ? 'the whole video' : 'this crop'
+              }, so it has to be tone mapped again`,
+            }[cropTonemapOffer?.reason] ||
+              `This HDR video hasn't been converted to SDR yet. Converting ${
+                cropTonemapOffer?.cleared ? 'it' : 'the crop'
+              } makes it look right on most displays`}{' '}
+            with {TONEMAP_LABELS[cropTonemapOffer?.operator] || cropTonemapOffer?.operator}.
           </DialogContentText>
           <DialogContentText sx={{ color: '#FFFFFFAA' }}>
-            Keep it HDR and the crop plays the original, which looks washed out on most displays. It won't be converted
-            automatically, but you can still convert it under Dynamic Range.
+            Keep it HDR and {cropTonemapOffer?.cleared ? 'it' : 'the crop'} plays the original, which looks washed out
+            on most displays. It won't be converted automatically, but you can still convert it under Dynamic Range.
           </DialogContentText>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2, gap: 1 }}>
@@ -655,7 +649,7 @@ const VideoModal = ({
           <Button
             variant="contained"
             onClick={() => {
-              const operator = cropTonemapOffer
+              const operator = cropTonemapOffer.operator
               setCropTonemapOffer(null)
               update(operator)
             }}
