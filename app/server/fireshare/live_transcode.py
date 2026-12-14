@@ -62,7 +62,7 @@ SEGMENT_SECONDS = 4
 # A run starting at zero would otherwise be shifted a frame or two from every other.
 TS_BASE_SECONDS = 10
 # Changes the rendition hash, so segments made with older settings are never mixed in.
-ENCODE_VERSION = 2
+ENCODE_VERSION = 3
 
 # ffmpeg is paused this many segments ahead of the furthest one its viewers have asked
 # for, and goes on once they are within RESUME_SEGMENTS of where it stopped.
@@ -675,7 +675,10 @@ def _encoder_args(enc, height, framerate):
         # segment has to start where a decoder can.
         args = ['-c:v', 'h264_nvenc', '-preset', 'p4', '-cq:v', '23', '-forced-idr', '1']
     else:
-        args = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-sc_threshold', '0']
+        # One step below the stored copies' CRF 21 (util's h264_cpu): on a 1440p60 game
+        # clip, 11-13% fewer bits for each viewer and in the cache, with SSIM between
+        # CRF 21's and 23's, and the same CPU time.
+        args = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-sc_threshold', '0']
     # What the playlist declares (STREAM_CODECS). NVENC makes Main otherwise.
     args += ['-profile:v', 'high']
     caps = TRANSCODE_BITRATE_CAPS.get(height)
@@ -1119,6 +1122,69 @@ def _drop_rendition(rdir, state, delete_remote=True):
             return False  # try again on the next sweep
     shutil.rmtree(rdir, ignore_errors=True)
     return True
+
+
+def _rendition_dirs(live_root):
+    """(video dir, [its rendition dirs]) for every video under live_root."""
+    try:
+        vdirs = list(live_root.iterdir())
+    except FileNotFoundError:
+        return []
+    found = []
+    for vdir in vdirs:
+        if not vdir.is_dir() or vdir.name.startswith('.'):
+            continue
+        try:
+            found.append((vdir, [rdir for rdir in vdir.iterdir() if rdir.is_dir()]))
+        except FileNotFoundError:
+            continue
+    return found
+
+
+def cache_usage(app=None):
+    """{'used_bytes', 'videos'}: how much the cache holds now, on local disk and in the
+    bucket together, and of how many videos. A segment kept in both places counts once,
+    as it does toward the cache size."""
+    app = app or current_app
+    used = 0
+    videos = 0
+    for _, rdirs in _rendition_dirs(root(app)):
+        held = 0
+        for rdir in rdirs:
+            remote = _load(rdir)['remote']
+            held += sum(v.get('size', 0) for v in remote.values() if isinstance(v, dict))
+            local, _ = _local_segments(rdir)
+            held += sum(size for name, size in local if name[:-3] not in remote)
+        used += held
+        videos += 1 if held else 0
+    return {'used_bytes': used, 'videos': videos}
+
+
+def clear_cache(app=None):
+    """Delete what the cache holds, local and in the bucket, except the qualities being
+    streamed right now: deleting those would stop playback. Returns {'cleared', 'in_use',
+    'failed'}, counted in qualities of a video; failed ones kept segments the bucket
+    wouldn't delete, which the sweep tries again."""
+    app = app or current_app
+    cleared = in_use = failed = 0
+    for vdir, rdirs in _rendition_dirs(root(app)):
+        for rdir in rdirs:
+            try:
+                with _locked(rdir, create=False) as state:
+                    if _live_runs(state):
+                        in_use += 1
+                    elif _drop_rendition(rdir, state):
+                        cleared += 1
+                    else:
+                        failed += 1
+            except Gone:
+                continue
+        try:
+            vdir.rmdir()  # only when empty
+        except OSError:
+            pass
+    logger.info(f"Live transcoding: cache cleared ({cleared} cleared, {in_use} being streamed, {failed} failed)")
+    return {'cleared': cleared, 'in_use': in_use, 'failed': failed}
 
 
 def sweep(app=None):

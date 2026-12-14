@@ -25,6 +25,12 @@ const service = {
   cancelTranscoding() {
     return Api().post('/api/admin/transcoding/cancel')
   },
+  getLiveCacheUsage() {
+    return Api().get('/api/admin/live/cache')
+  },
+  clearLiveCache() {
+    return Api().post('/api/admin/live/cache/clear')
+  },
 }
 
 export default service

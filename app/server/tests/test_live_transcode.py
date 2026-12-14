@@ -431,5 +431,65 @@ class LockedCacheSettingsTest(_LiveAppTestCase):
         self.assertIs(stored['live_cpu'], False)
 
 
+class CacheUsageAndClearTest(_LiveAppTestCase):
+    HASH = '0123456789ab'
+
+    def rendition(self, video_id, height, segments, remote=None, runs=None):
+        """A rendition on disk: segments maps n to its size, remote the segments kept in the
+        bucket as state.json records them."""
+        rdir = self.processed / 'live' / video_id / f'{height}p-cpu-{self.HASH}'
+        rdir.mkdir(parents=True)
+        (rdir / 'lock').touch()  # made with every rendition
+        for n, size in segments.items():
+            (rdir / f'{n}.ts').write_bytes(b'x' * size)
+        state = live_transcode._empty_state()
+        state['remote'] = remote or {}
+        state['runs'] = runs or {}
+        (rdir / 'state.json').write_text(json.dumps(state))
+        return rdir
+
+    def test_usage_counts_a_segment_in_both_places_once(self):
+        self.login()
+        self.assertEqual(self.client.get('/api/admin/live/cache').json, {'used_bytes': 0, 'videos': 0})
+        # Segment 0 is local and in the bucket, 1 only local, 2 only in the bucket.
+        self.rendition('vid1', 720, {0: 100, 1: 50},
+                       remote={'0': {'key': 'live/vid1/a/0.ts', 'size': 100}, '2': {'key': 'live/vid1/a/2.ts', 'size': 30}})
+        self.rendition('vid1', 480, {0: 7})
+        self.rendition('vid2', 720, {0: 20})
+        self.rendition('vid3', 720, {})  # nothing made yet
+        self.assertEqual(self.client.get('/api/admin/live/cache').json, {'used_bytes': 207, 'videos': 2})
+
+    def test_clearing_keeps_what_is_being_streamed(self):
+        self.login()
+        me = os.getpid()  # alive, so the run counts as going and its worker as there
+        idle = self.rendition('vid1', 720, {0: 10}, remote={'1': {'key': 'live/vid1/a/1.ts', 'size': 10}})
+        busy = self.rendition('vid2', 720, {0: 15}, runs={'r1': {'pid': me, 'owner': me, 'start': 0}})
+        with mock.patch.object(remote_storage, 'enabled', return_value=True), \
+                mock.patch.object(remote_storage, 'delete_keys', return_value=set()) as delete:
+            response = self.client.post('/api/admin/live/cache/clear')
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        self.assertEqual(response.json, {'cleared': 1, 'in_use': 1, 'failed': 0,
+                                         'usage': {'used_bytes': 15, 'videos': 1}})
+        delete.assert_called_once_with(['live/vid1/a/1.ts'])
+        self.assertFalse(idle.parent.exists())
+        self.assertTrue((busy / '0.ts').exists())
+
+    def test_what_the_bucket_wont_delete_is_kept_for_the_sweep(self):
+        self.login()
+        rdir = self.rendition('vid1', 720, {0: 10}, remote={'0': {'key': 'k0', 'size': 10},
+                                                             '1': {'key': 'k1', 'size': 10}})
+        with mock.patch.object(remote_storage, 'enabled', return_value=True), \
+                mock.patch.object(remote_storage, 'delete_keys', return_value={'k1'}):
+            response = self.client.post('/api/admin/live/cache/clear')
+        self.assertEqual(response.json['failed'], 1)
+        self.assertEqual(json.loads((rdir / 'state.json').read_text())['remote'], {'1': {'key': 'k1', 'size': 10}})
+
+    def test_only_an_administrator(self):
+        self.rendition('vid1', 720, {0: 10})
+        self.assertIn(self.client.get('/api/admin/live/cache').status_code, (401, 403))
+        self.assertIn(self.client.post('/api/admin/live/cache/clear').status_code, (401, 403))
+        self.assertTrue((self.processed / 'live' / 'vid1').exists())
+
+
 if __name__ == '__main__':
     unittest.main()
