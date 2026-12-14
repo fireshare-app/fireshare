@@ -114,6 +114,22 @@ def get_or_update_config():
         return Response(status=200)
 
 
+@api.route('/api/admin/live/cache', methods=["GET"])
+@admin_required
+def live_cache_usage():
+    """How much live transcoding's cache holds now."""
+    return jsonify(live_transcode.cache_usage())
+
+
+@api.route('/api/admin/live/cache/clear', methods=["POST"])
+@admin_required
+@demo_restrict
+def clear_live_cache():
+    """Empty live transcoding's cache, but for the qualities being streamed now."""
+    result = live_transcode.clear_cache()
+    return jsonify({**result, 'usage': live_transcode.cache_usage()})
+
+
 @api.route('/api/admin/warnings', methods=["GET"])
 @admin_required
 def get_warnings():

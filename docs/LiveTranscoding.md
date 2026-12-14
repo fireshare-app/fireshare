@@ -61,6 +61,8 @@ The cache keeps the segments a stream makes, so the next person to watch that pa
 
 Change it in Settings → Transcoding, or with the `LIVE_TRANSCODE_CACHE*` [variables](#setting-it-with-environment-variables).
 
+**In the cache now**, under the cache settings, shows how much the cache holds, on disk and in the bucket together, and how many videos it's from. **Clear cache** deletes it all, except the qualities being streamed at that moment, which would stop playing otherwise.
+
 A cached segment belongs to the file it was made from. A crop, a new SDR copy or a different encoder (GPU or CPU) starts afresh, and the old segments are cleared.
 
 ## How it works

@@ -18,6 +18,7 @@ import {
 import { LayersIcon, PlayIcon, StopIcon } from '../settingsIcons'
 import { TONEMAP_LABELS, deviceLabel, OperatorInfo } from '../../modal/TonemapCompareModal'
 import { ConfigService } from '../../../services'
+import { formatSize } from '../../../common/utils'
 
 const QUALITIES = [
   { key: 'enable_1080p', label: '1080p' },
@@ -113,7 +114,83 @@ function QualityChips({ qualities, t, set, label }) {
   )
 }
 
-function LiveSection({ live, t, set, qualities, showQualities }) {
+/**
+ * How much the cache holds, with a button that empties it. Clearing asks once, and keeps
+ * the qualities being streamed right now.
+ */
+function CacheUsageRow({ live, cacheOn, sizeGb, onAlert }) {
+  const [usage, setUsage] = React.useState(null)
+  const [confirming, setConfirming] = React.useState(false)
+  const [clearing, setClearing] = React.useState(false)
+
+  // Read again whenever Settings has the live status again, as after a save.
+  React.useEffect(() => {
+    let current = true
+    ConfigService.getLiveCacheUsage()
+      .then((res) => current && setUsage(res.data))
+      .catch(() => current && setUsage(null))
+    return () => {
+      current = false
+    }
+  }, [live])
+
+  const clear = async () => {
+    setClearing(true)
+    try {
+      const { data } = await ConfigService.clearLiveCache()
+      setUsage(data.usage)
+      const kept = []
+      if (data.in_use) kept.push(`${data.in_use} being streamed now`)
+      if (data.failed) kept.push(`${data.failed} the S3 bucket wouldn't delete yet`)
+      onAlert({
+        open: true,
+        type: data.failed ? 'warning' : 'success',
+        message: kept.length ? `Cache cleared, except ${kept.join(' and ')}.` : 'Cache cleared.',
+      })
+    } catch (err) {
+      onAlert({ open: true, type: 'error', message: err.response?.data || 'Could not clear the cache.' })
+    }
+    setClearing(false)
+    setConfirming(false)
+  }
+
+  const used = usage?.used_bytes || 0
+  const description = !usage
+    ? 'How much the cache holds now.'
+    : used
+      ? `${formatSize(used)}${cacheOn ? ` of ${sizeGb} GB` : ''}, from ${usage.videos} ${usage.videos === 1 ? 'video' : 'videos'}.` +
+        (cacheOn ? '' : " With the cache off, it's deleted once nobody is watching.")
+      : 'Empty.'
+
+  return (
+    <SettingRow
+      title="In the cache now"
+      description={
+        confirming
+          ? `Delete ${formatSize(used)} of transcoded segments? Videos being watched right now keep theirs.`
+          : description
+      }
+      nested
+    >
+      {confirming ? (
+        <Box sx={{ display: 'flex', gap: '8px' }}>
+          <SButton size="sm" variant="ghost" onClick={() => setConfirming(false)} disabled={clearing}>
+            Cancel
+          </SButton>
+          <SButton size="sm" variant="danger" onClick={clear} disabled={clearing}>
+            {clearing ? 'Clearing…' : 'Clear it'}
+          </SButton>
+        </Box>
+      ) : (
+        <SButton size="sm" onClick={() => setConfirming(true)} disabled={!used}>
+          Clear cache
+        </SButton>
+      )}
+    </SettingRow>
+  )
+}
+
+function LiveSection({ live, t, set, qualities, showQualities, onAlert }) {
   const running = Boolean(live?.mode)
   const locked = new Set(live?.locked || [])
   const env = live?.env || {}
@@ -289,6 +366,7 @@ function LiveSection({ live, t, set, qualities, showQualities }) {
                 </option>
               </SelectInput>
             </SettingRow>
+            <CacheUsageRow live={live} cacheOn={cacheOn} sizeGb={cache.size_gb ?? sizeGb} onAlert={onAlert} />
           </>
         )}
       </SettingsCard>
@@ -317,6 +395,7 @@ export default function TranscodingPane({ draft, patch, status, tonemapCaps, onA
         set={set}
         qualities={qualities}
         showQualities={!status.enabled}
+        onAlert={onAlert}
       />
 
       {status.enabled && (
