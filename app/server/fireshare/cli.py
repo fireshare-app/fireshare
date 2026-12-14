@@ -1313,7 +1313,9 @@ def create_boomerang_posters(regenerate):
 @click.option("--regenerate", "-r", help="Overwrite existing transcoded videos", is_flag=True)
 @click.option("--video", "-v", help="Transcode a specific video by id", default=None)
 @click.option("--include-corrupt", help="Include videos previously marked as corrupt", is_flag=True)
-def transcode_videos(regenerate, video, include_corrupt):
+@click.option("--asked", help="Someone asked for this video's copies: they are made even with live "
+              "transcoding on", is_flag=True)
+def transcode_videos(regenerate, video, include_corrupt, asked):
     """Transcode videos to the enabled resolutions (1080p, 720p, 480p; see TRANSCODE_QUALITIES)"""
 
     _TRANSCODE_LOCK = util.TRANSCODE_LOCK
@@ -1479,6 +1481,16 @@ def transcode_videos(regenerate, video, include_corrupt):
 
             # Build work queue: list of (video_info, height) tuples that actually need transcoding
             # Also reconcile has_* flags if outputs already exist on disk.
+            # With live transcoding on, the qualities are made as they're watched: no copy
+            # is made here, and the ones already made stay and keep playing. A video's
+            # Transcode action still makes its copies: someone asked for them.
+            from . import live_transcode
+            live_mode = live_transcode.mode()
+            if live_mode and asked and video:
+                logger.info(f"Live transcoding is on, but {video}'s copies were asked for: making them")
+                live_mode = None
+            elif live_mode:
+                logger.info(f"Live transcoding is on ({live_mode.upper()}): no quality copies are made")
             remote_names = remote_storage.remote_names_by_id('video')
             work_items = []
             skipped_missing_source = 0
@@ -1522,6 +1534,9 @@ def transcode_videos(regenerate, video, include_corrupt):
                         skipped_existing_output += 1
                         if video:
                             logger.debug(f"Skipping {vi.video_id} {height}p: output already exists at {transcode_path}")
+                        continue
+
+                    if live_mode:
                         continue
 
                     work_items.append((vi, height, video_path, derived_path, transcode_path))
@@ -1695,6 +1710,14 @@ def _fetch_sources_for_transcode(vinfos, processed_root, resolutions, regenerate
         logger.warning(f"S3: left {left_in_bucket} video(s) in the bucket this run: fetching them back would leave "
                        f"less than {remote_storage.FETCH_RESERVE_BYTES // 1024 ** 3} GB free. A later run "
                        f"transcodes them once the offload has freed space.")
+
+
+@cli.command()
+def live_sweep():
+    """Clean up after live transcoding and keep its cache under its size."""
+    from . import live_transcode
+    with _app_context():
+        live_transcode.sweep()
 
 
 @cli.command()

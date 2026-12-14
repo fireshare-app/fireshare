@@ -406,6 +406,27 @@ export const setHdrPreference = (value) => {
   } catch {}
 }
 
+// The player's volume on this device: half to begin with, then whatever the viewer last
+// set it to, on every video.
+const VOLUME_KEY = 'fireshare_volume'
+export const DEFAULT_VOLUME = 0.5
+
+export const getSavedVolume = () => {
+  try {
+    const raw = localStorage.getItem(VOLUME_KEY)
+    const value = raw === null ? NaN : Number(raw)
+    return Number.isFinite(value) && value >= 0 && value <= 1 ? value : DEFAULT_VOLUME
+  } catch {
+    return DEFAULT_VOLUME
+  }
+}
+
+export const saveVolume = (value) => {
+  try {
+    if (Number.isFinite(value) && value >= 0 && value <= 1) localStorage.setItem(VOLUME_KEY, String(value))
+  } catch {}
+}
+
 /**
  * Remember a quality the viewer chose by hand, when it is one of the Source variants of
  * a tone-mapped video. Transcodes say nothing about HDR and are not remembered.
@@ -423,6 +444,32 @@ const getTranscodeMedia = (videoInfo, height) => {
 }
 
 const TRANSCODE_HEIGHTS = { '1080p': 1080, '720p': 720, '480p': 480 }
+
+// Names this page to the server's live transcoding, which keeps one viewer's position
+// apart from another's when they watch the same quality. Once per page load.
+let liveSession = null
+const getLiveSession = () => {
+  if (!liveSession) {
+    liveSession =
+      (window.crypto?.randomUUID?.() || `${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`).replace(
+        /[^A-Za-z0-9_-]/g,
+        '',
+      )
+  }
+  return liveSession
+}
+
+/**
+ * The heights a video is streamed at by live transcoding: those the server offers
+ * (ui_config's live_transcode, from loadUiConfig) below the video's own height, except
+ * ones it has a copy of, which play instead and spare the server the work. An HDR video
+ * gets none until it has an SDR copy, which is what they are made from.
+ */
+export const liveHeights = (videoInfo, live) => {
+  if (!live?.heights?.length || !videoInfo?.height) return []
+  if (videoInfo.is_hdr && !videoInfo.has_sdr) return []
+  return live.heights.filter((h) => videoInfo.height > h && !videoInfo[`has_${h}p`])
+}
 
 /**
  * Move `selected` to the quality an admin set videos to start at (ui_config's
@@ -450,9 +497,10 @@ const applyDefaultQuality = (sources, sourceHeight, quality) => {
  * @param {Object} [options]
  * @param {boolean} [options.forceOriginal] - Only the uncut original selected (the editor)
  * @param {string} [options.defaultQuality] - ui_config's default_quality
+ * @param {Object} [options.live] - ui_config's live_transcode: the heights streamed as they're watched
  * @returns {Array} Array of video sources for Video.js
  */
-export const getVideoSources = (videoId, videoInfo, extension, { forceOriginal = false, defaultQuality } = {}) => {
+export const getVideoSources = (videoId, videoInfo, extension, { forceOriginal = false, defaultQuality, live } = {}) => {
   const sources = []
   const URL = getUrl()
   const SERVED_BY = getServedBy()
@@ -523,31 +571,29 @@ export const getVideoSources = (videoId, videoInfo, extension, { forceOriginal =
     })
   }
 
-  if (has1080p) {
-    sources.push({
-      src: getVideoUrl(videoId, '1080p', extension, version),
-      type: 'video/mp4',
-      label: '1080p',
-      media: getTranscodeMedia(videoInfo, 1080),
-    })
-  }
-
-  if (has720p) {
-    sources.push({
-      src: getVideoUrl(videoId, '720p', extension, version),
-      type: 'video/mp4',
-      label: '720p',
-      media: getTranscodeMedia(videoInfo, 720),
-    })
-  }
-
-  if (has480p) {
-    sources.push({
-      src: getVideoUrl(videoId, '480p', extension, version),
-      type: 'video/mp4',
-      label: '480p',
-      media: getTranscodeMedia(videoInfo, 480),
-    })
+  // A copy plays where there is one; live transcoding streams the rest it offers.
+  const streamed = forceOriginal ? [] : liveHeights(videoInfo, live)
+  for (const [height, has] of [
+    [1080, has1080p],
+    [720, has720p],
+    [480, has480p],
+  ]) {
+    if (has) {
+      sources.push({
+        src: getVideoUrl(videoId, `${height}p`, extension, version),
+        type: 'video/mp4',
+        label: `${height}p`,
+        media: getTranscodeMedia(videoInfo, height),
+      })
+    } else if (streamed.includes(height)) {
+      sources.push({
+        src: `${URL}/api/video/${videoId}/live/${height}p.m3u8?s=${getLiveSession()}`,
+        type: 'application/x-mpegurl',
+        label: `${height}p`,
+        hls: true,
+        media: getTranscodeMedia(videoInfo, height),
+      })
+    }
   }
 
   // The editor always shows the original.
