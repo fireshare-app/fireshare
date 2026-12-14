@@ -186,6 +186,7 @@ const VideoModal = ({
         ? getVideoSources(vid.video_id, vid.info, vid.extension, {
             forceOriginal: editMode,
             defaultQuality: uiConfig.default_quality,
+            live: uiConfig.live_transcode,
           })
         : null,
     [vid, editMode, uiConfig],

@@ -129,6 +129,7 @@ const Watch = ({ authenticated }) => {
       details && uiConfig
         ? getVideoSources(id, details.info, details.extension || '.mp4', {
             defaultQuality: uiConfig.default_quality,
+            live: uiConfig.live_transcode,
           })
         : null,
     [id, details, uiConfig],
