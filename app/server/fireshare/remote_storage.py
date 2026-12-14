@@ -644,17 +644,21 @@ def _offload_video(video, delay, now):
             row = _store('video', vid, name, key_for('video', vid, key_name), path, stat, rows)
             stored.append((path, row))
         freed = sum(_drop_local(path, row) for path, row in stored)
-        # The SDR copy of the whole video kept beside a crop's (api.video._full_sdr_path)
-        # only saves a later crop change from tone mapping again. Left on local disk it
-        # would undo the move, and it is not worth a place in the bucket: it goes, and a
-        # crop changed after the move tone maps the crop, as it always did.
-        full_sdr = derived / f"{vid}-sdr-full.mp4"
-        try:
-            size = full_sdr.stat().st_size
-            full_sdr.unlink()
-            freed += size
-        except FileNotFoundError:
-            pass
+        # The copies of the whole video a cropped, tone-mapped video keeps beside its
+        # crop's (api.video._quality_path) only save a later crop change from tone
+        # mapping and transcoding again. Left on local disk they would undo the move, and
+        # they are not worth a place in the bucket: they go, and a crop changed after
+        # the move is made again, as it always was. So does any previous crop's copy a
+        # stopped crop change left behind.
+        for suffix in ('sdr', '480p', '720p', '1080p'):
+            for kind in ('full', 'part'):
+                copy = derived / f"{vid}-{suffix}-{kind}.mp4"
+                try:
+                    size = copy.stat().st_size
+                    copy.unlink()
+                    freed += size
+                except FileNotFoundError:
+                    pass
         marker = derived / '.local-copy'
         if marker.exists():
             marker.unlink()

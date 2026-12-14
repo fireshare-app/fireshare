@@ -158,6 +158,14 @@ const service = {
   getTonemapCapabilities() {
     return Api().get('/api/video/tonemap/capabilities')
   },
+  // Whether saving this crop (seconds, null for the video's own start or end) would tone
+  // map the video: { operator, reason }, operator null when it would not.
+  getCropTonemap(id, startTime, endTime) {
+    const params = {}
+    if (startTime !== null) params.start_time = startTime
+    if (endTime !== null) params.end_time = endTime
+    return Api().get(`/api/video/${id}/crop/tonemap`, { params })
+  },
   getTonemapFrames(id, count = 3) {
     return Api().get(`/api/video/${id}/tonemap/frames`, { params: { count } })
   },
