@@ -262,7 +262,10 @@ const CollectionPlayer = ({ video, uiConfig, unlocked, authenticated, serverWatc
   const sources = React.useMemo(
     () =>
       uiConfig
-        ? getVideoSources(id, video.info, video.extension || '.mp4', { defaultQuality: uiConfig.default_quality })
+        ? getVideoSources(id, video.info, video.extension || '.mp4', {
+            defaultQuality: uiConfig.default_quality,
+            live: uiConfig.live_transcode,
+          })
         : null,
     [id, video.info, video.extension, uiConfig],
   )

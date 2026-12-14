@@ -103,7 +103,9 @@ def _drain_queue(app, data_path):
             try:
                 cmd = ['fireshare', 'transcode-videos']
                 if video_id is not None:
-                    cmd += ['--video', video_id]
+                    # Only a video's own Transcode action queues one video: its copies
+                    # are made even with live transcoding on.
+                    cmd += ['--video', video_id, '--asked']
                 _transcoding_process = subprocess.Popen(cmd, env=os.environ.copy(), start_new_session=True)
                 util.write_transcoding_status(data_path, 0, 0, None, _transcoding_process.pid)
                 returncode = _transcoding_process.wait()

@@ -51,6 +51,15 @@ services:
       # Optional: whether "Transcode new videos automatically" starts on for a new install (default: true).
       # Admins can still change it in Settings.
       # - AUTO_TRANSCODE_DEFAULT=false
+      # Optional: live transcoding, which streams the lower qualities as they're watched instead of
+      # storing copies. It's set up in Settings > Transcoding; each of these that is set overrides
+      # its setting there and locks it. The GPU (NVENC) is used when both are on.
+      # - LIVE_TRANSCODE_GPU=true
+      # - LIVE_TRANSCODE_CPU=true
+      # - LIVE_TRANSCODE_MAX_STREAMS=4
+      # - LIVE_TRANSCODE_CACHE=true
+      # - LIVE_TRANSCODE_CACHE_SIZE_GB=10
+      # - LIVE_TRANSCODE_CACHE_STORAGE=local
       # Optional: the image already sets NVIDIA_DRIVER_CAPABILITIES=compute,utility,video.
       # If you override it, it must include "video" (or be "all") or NVENC will not be available.
       # - NVIDIA_DRIVER_CAPABILITIES=compute,utility,video

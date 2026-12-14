@@ -33,6 +33,7 @@ from .helpers import (
     resolve_media_subfolder,
 )
 from ..transcode_qualities import allowed_heights, effective_transcoding_config
+from .. import live_transcode
 from .transcoding import _is_pid_running
 from .scan import game_scan_progress
 from .decorators import admin_required, demo_restrict
@@ -56,6 +57,7 @@ def get_or_update_config():
                 'gpu_enabled': current_app.config.get('TRANSCODE_GPU', False),
                 # The qualities TRANSCODE_QUALITIES allows; Settings offers only these.
                 'qualities': [f'{h}p' for h in allowed_heights()],
+                'live': live_transcode.status(),
             }
             # A quality TRANSCODE_QUALITIES leaves out shows as off, whatever is stored.
             if isinstance(config.get('transcoding'), dict):
@@ -91,9 +93,16 @@ def get_or_update_config():
             stored = on_disk.get('transcoding') if isinstance(on_disk, dict) else None
             config['transcoding'] = effective_transcoding_config(
                 config['transcoding'], on_disk=stored if isinstance(stored, dict) else {})
+            # The live transcoding settings an environment variable holds, likewise.
+            config['transcoding'] = live_transcode.keep_locked_keys(
+                config['transcoding'], stored if isinstance(stored, dict) else {})
         # Written beside it and renamed into place, so nothing that reads config.json
         # (the browse-login gate on every listing, scans) ever sees half a file.
         _write_config(config)
+        # Live transcoding takes up what was saved on the next request, and tests the
+        # GPU now if it was just turned on.
+        live_transcode.forget_config()
+        live_transcode.probe_gpu_in_background(current_app._get_current_object())
 
         # Check if SteamGridDB API key was added and remove warning if present
         steamgrid_api_key = config.get('integrations', {}).get('steamgriddb_api_key', '')
