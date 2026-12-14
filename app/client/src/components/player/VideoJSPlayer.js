@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react'
-import '@videojs/react/video/skin.css'
-import './videoSkinOverrides.css'
-import { createPlayer, useMedia, Poster } from '@videojs/react'
+
+import { createPlayer, Hotkey } from '@videojs/react'
 import { Video, videoFeatures } from '@videojs/react/video'
-import CustomVideoSkin from './CustomVideoSkin'
-import usePlayableSources from './usePlayableSources'
+
 import { rememberSourceChoice } from '../../common/utils'
+import { VideoSkin } from '../videojs/video/skin'
+import { SourceMenuContext } from './SourceMenu'
+import usePlayableSources from './usePlayableSources'
 
 // Tolerance threshold for checking if player is already at the desired start time (in seconds)
 const SEEK_TOLERANCE_SECONDS = 0.5
@@ -16,13 +17,13 @@ const BUFFER_STALL_TIMEOUT_MS = 7000
 // ...within this window, in one stall or several short ones (in ms)
 const BUFFER_STALL_WINDOW_MS = 30000
 
-// Create the Video.js 10 player instance (module-level singleton)
-const Player = createPlayer({ features: videoFeatures })
+// The Video.js player component and its hooks, for the standard video features
+const { Player, usePlayer, useMedia } = createPlayer({ features: videoFeatures })
 
 function PlayerEffects({ sources, onSourceChange, onTimeUpdate, onReady, startTime }) {
-  const store = Player.usePlayer()
-  const media = Player.useMedia()
-  const currentTime = Player.usePlayer((s) => s.currentTime)
+  const store = usePlayer()
+  const media = useMedia()
+  const currentTime = usePlayer((s) => s.currentTime)
   const onTimeUpdateRef = useRef(onTimeUpdate)
   const onReadyRef = useRef(onReady)
   const startTimeApplied = useRef(false)
@@ -283,46 +284,15 @@ function PlayerEffects({ sources, onSourceChange, onTimeUpdate, onReady, startTi
 }
 
 /**
- * SpacebarToggle — listens for the spacebar key and toggles play/pause.
- * Must be rendered inside <Player.Provider>.
- */
-function SpacebarToggle() {
-  const media = Player.useMedia()
-
-  useEffect(() => {
-    if (!media) return
-
-    const handleKeyDown = (e) => {
-      // Only handle spacebar; ignore if user is typing in an input/textarea
-      if (e.code !== 'Space' && e.key !== ' ') return
-      const tag = document.activeElement?.tagName?.toLowerCase()
-      if (tag === 'input' || tag === 'textarea' || tag === 'select') return
-
-      e.preventDefault()
-      if (media.paused) {
-        media.play()?.catch(() => {})
-      } else {
-        media.pause()
-      }
-    }
-
-    document.addEventListener('keydown', handleKeyDown)
-    return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [media])
-
-  return null
-}
-
-/**
  * FrameStepKeys — listens for , and . keys to step one frame backward/forward.
  * Detects the actual frame duration via requestVideoFrameCallback during playback;
  * falls back to 30 fps until the real rate is known.
- * Must be rendered inside <Player.Provider>.
+ * Must be rendered inside <Player>.
  */
 const FRAME_STEP_INTERVAL_MS = 150
 
 function FrameStepKeys() {
-  const media = Player.useMedia()
+  const media = useMedia()
   const lastStepAt = useRef(0)
   const frameDuration = useRef(1 / 30)
   // Prevents the play/pause frame-render trick from poisoning rVFC measurements
@@ -369,6 +339,8 @@ function FrameStepKeys() {
 
     const handleKeyDown = (e) => {
       if (e.key !== ',' && e.key !== '.') return
+      // A key the player's own shortcuts already took
+      if (e.defaultPrevented) return
       const tag = document.activeElement?.tagName?.toLowerCase()
       if (tag === 'input' || tag === 'textarea' || tag === 'select') return
 
@@ -457,22 +429,29 @@ const PlayerWithSources = ({
     ...style,
   }
 
+  const sourceMenu = useMemo(
+    () => ({
+      sources,
+      currentSourceIndex,
+      onSelect: (index) => {
+        // A pick from the menu is the viewer's word on HDR versus SDR for this device.
+        rememberSourceChoice(sources?.[index])
+        setCurrentSourceIndex(index)
+      },
+    }),
+    [sources, currentSourceIndex],
+  )
+
   return (
-    <Player.Provider>
-      <CustomVideoSkin
-        className={className}
-        style={containerStyle}
-        sources={sources}
-        currentSourceIndex={currentSourceIndex}
-        onQualitySelect={(index) => {
-          // A pick from the menu is the viewer's word on HDR versus SDR for this device.
-          rememberSourceChoice(sources?.[index])
-          setCurrentSourceIndex(index)
-        }}
-      >
-        <Video src={activeSrc} autoPlay={autoplay} playsInline={playsinline} preload="auto" />
-        {poster && <Poster src={poster} alt="" />}
-      </CustomVideoSkin>
+    <Player poster={poster || undefined}>
+      <SourceMenuContext.Provider value={sourceMenu}>
+        <VideoSkin className={className} style={containerStyle}>
+          <Video src={activeSrc} autoPlay={autoplay} playsInline={playsinline} preload="auto" />
+          {/* The skin's Space works while the player has focus. This one covers the rest of
+              the page; it stands down for a key the skin's own shortcut already took. */}
+          <Hotkey keys="Space" action="togglePaused" target="document" />
+        </VideoSkin>
+      </SourceMenuContext.Provider>
       <PlayerEffects
         sources={sources}
         onSourceChange={setCurrentSourceIndex}
@@ -480,9 +459,8 @@ const PlayerWithSources = ({
         onReady={onReady}
         startTime={initialStartTime}
       />
-      <SpacebarToggle />
       <FrameStepKeys />
-    </Player.Provider>
+    </Player>
   )
 }
 

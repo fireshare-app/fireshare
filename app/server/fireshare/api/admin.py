@@ -734,9 +734,11 @@ def bulk_remove_transcodes():
         try:
             derived_dir = paths['processed'] / 'derived' / vid_id
             for res in ['480p', '720p', '1080p']:
-                f = derived_dir / f'{vid_id}-{res}.mp4'
-                if f.exists():
-                    f.unlink()
+                # With the copies a cropped, tone-mapped video keeps of them, which a
+                # later crop change would otherwise cut instead of transcoding again.
+                for f in (derived_dir / f'{vid_id}-{res}{kind}.mp4' for kind in ('', '-full', '-part')):
+                    if f.exists():
+                        f.unlink()
             video_info.has_480p = False
             video_info.has_720p = False
             video_info.has_1080p = False
@@ -747,6 +749,28 @@ def bulk_remove_transcodes():
             results['errors'].append({'video_id': vid_id, 'error': str(e)})
 
     return jsonify(results)
+
+
+def _uncrop_tone_mapped_copies(vid_id, video_info, derived_dir):
+    """The SDR copy of a cropped video, and the transcodes made from it, cover only its
+    crop. With the crop removed, the copies of the whole video kept beside them (see
+    api.video._quality_path) play again; with none kept, the SDR copy goes, and the scan
+    tone maps the whole video, as it does any video with a tone map and no SDR copy.
+    The transcodes are gone already: the scan remakes those that have no copy kept."""
+    full_sdr = derived_dir / f'{vid_id}-sdr-full.mp4'
+    restore = bool(video_info.tonemap_operator) and full_sdr.exists()
+    (derived_dir / f'{vid_id}-part.json').unlink(missing_ok=True)
+    for quality in ('sdr', '480p', '720p', '1080p'):
+        path, full = derived_dir / f'{vid_id}-{quality}.mp4', derived_dir / f'{vid_id}-{quality}-full.mp4'
+        (derived_dir / f'{vid_id}-{quality}-part.mp4').unlink(missing_ok=True)
+        if restore and full.exists():
+            os.replace(full, path)
+            setattr(video_info, 'has_sdr' if quality == 'sdr' else f'has_{quality}', True)
+        else:
+            full.unlink(missing_ok=True)
+            if quality == 'sdr':
+                path.unlink(missing_ok=True)
+                video_info.has_sdr = False
 
 
 @api.route('/api/admin/files/bulk-remove-crop', methods=['POST'])
@@ -772,6 +796,7 @@ def bulk_remove_crop():
             continue
         try:
             derived_dir = paths['processed'] / 'derived' / vid_id
+            was_cropped = video_info.has_crop or video_info.start_time is not None or video_info.end_time is not None
             for fname in [f'{vid_id}-cropped.mp4', f'{vid_id}-480p.mp4', f'{vid_id}-720p.mp4', f'{vid_id}-1080p.mp4']:
                 f = derived_dir / fname
                 if f.exists():
@@ -782,6 +807,8 @@ def bulk_remove_crop():
             video_info.has_480p = False
             video_info.has_720p = False
             video_info.has_1080p = False
+            if was_cropped:
+                _uncrop_tone_mapped_copies(vid_id, video_info, derived_dir)
             db.session.commit()
             results['updated'].append(vid_id)
         except Exception as e:
