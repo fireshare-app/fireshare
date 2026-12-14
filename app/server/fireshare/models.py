@@ -307,6 +307,9 @@ class VideoInfo(db.Model):
             "is_hdr": bool(self.is_hdr),
             "hdr_format": self.hdr_format,
             "tonemap": self.tonemap_operator,
+            # No tone map was ever chosen, rather than one removed on purpose: both
+            # read as no tonemap, and only the first is left to automatic tone mapping.
+            "tonemap_unset": self.tonemap is None,
             "has_sdr": self.has_sdr or False,
             "sdr_error": self.sdr_error,
             "has_password": bool(self.password_hash),
