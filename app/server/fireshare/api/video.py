@@ -258,10 +258,14 @@ def _wanted_heights(video_info, paths, had_480p, had_720p, had_1080p):
     plus any the scheduled scan would make. A save that lands while an earlier one is
     still being processed finds the flags already reset, so what the video had is not
     enough on its own, and the earlier save's thread stops without making them.
-    None the server's TRANSCODE_QUALITIES leaves out is made again.
+    None the server's TRANSCODE_QUALITIES leaves out is made again. With live transcoding
+    on, only the ones the video had are: it makes the rest as they're watched.
     """
+    from .. import live_transcode
     allowed = allowed_heights()
     heights = {h for h, had in ((480, had_480p), (720, had_720p), (1080, had_1080p)) if had and h in allowed}
+    if live_transcode.mode():
+        return sorted(heights)
     if current_app.config.get('ENABLE_TRANSCODING'):
         transcoding = _transcoding_settings(paths)
         if transcoding.get('auto_transcode', auto_transcode_default()):
