@@ -406,6 +406,27 @@ export const setHdrPreference = (value) => {
   } catch {}
 }
 
+// The player's volume on this device: half to begin with, then whatever the viewer last
+// set it to, on every video.
+const VOLUME_KEY = 'fireshare_volume'
+export const DEFAULT_VOLUME = 0.5
+
+export const getSavedVolume = () => {
+  try {
+    const raw = localStorage.getItem(VOLUME_KEY)
+    const value = raw === null ? NaN : Number(raw)
+    return Number.isFinite(value) && value >= 0 && value <= 1 ? value : DEFAULT_VOLUME
+  } catch {
+    return DEFAULT_VOLUME
+  }
+}
+
+export const saveVolume = (value) => {
+  try {
+    if (Number.isFinite(value) && value >= 0 && value <= 1) localStorage.setItem(VOLUME_KEY, String(value))
+  } catch {}
+}
+
 /**
  * Remember a quality the viewer chose by hand, when it is one of the Source variants of
  * a tone-mapped video. Transcodes say nothing about HDR and are not remembered.
