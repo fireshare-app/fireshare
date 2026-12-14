@@ -180,6 +180,99 @@ class CropToneMappedVideoTest(AppTestCase):
         self.assertEqual(self.sdr.read_text(), f'mobius({self.cropped.name})')
 
 
+class CropAnswersToneMapQuestionTest(AppTestCase):
+    """The editor asks whether a crop of an HDR video with no SDR copy yet should be tone
+    mapped, and saves the answer with the crop: an operator, or None to keep it HDR."""
+
+    def setUp(self):
+        super().setUp()
+        from fireshare import db
+        from fireshare.models import VideoInfo
+        self.video_id = vid = self.add_video(b'hdr clip', duration=60)
+        with self.app.app_context():
+            VideoInfo.query.filter_by(video_id=vid).first().is_hdr = True
+            db.session.commit()
+        derived = self.app.config['PATHS']['processed'] / 'derived' / vid
+        self.sdr = derived / f'{vid}-sdr.mp4'
+        self.cropped = derived / f'{vid}-cropped.mp4'
+        self.tonemap = mock.Mock(side_effect=fake_tonemap)
+        for patcher in [
+            mock.patch('fireshare.api.video.remote_storage.ensure_local_video', return_value=True),
+            mock.patch.object(util, 'create_poster'),
+            mock.patch.object(util, 'create_video_crop', side_effect=fake_cut),
+            mock.patch.object(util, 'create_sdr_video', self.tonemap),
+            mock.patch.object(util, 'transcode_video_qualities', return_value={}),
+            mock.patch('fireshare.api.video.threading.Thread',
+                       lambda target, daemon=None: mock.Mock(start=target)),
+            mock.patch.object(util, 'tonemap_capabilities', return_value={
+                'operators': [{'id': op, 'available': op in ('hable', 'mobius'), 'device': 'cpu', 'note': None}
+                              for op in util.TONEMAP_OPERATORS],
+                'vulkan': None, 'auto_default': 'hable'}),
+        ]:
+            self._patch(patcher)
+        self.login()
+
+    def set_tonemap(self, tonemap, sdr_error=None):
+        from fireshare import db
+        from fireshare.models import VideoInfo
+        with self.app.app_context():
+            vi = VideoInfo.query.filter_by(video_id=self.video_id).first()
+            vi.tonemap, vi.sdr_error = tonemap, sdr_error
+            db.session.commit()
+
+    def save(self, **payload):
+        response = self.client.put(f'/api/video/details/{self.video_id}', json=payload)
+        self.assertEqual(response.status_code, 201, response.get_data(as_text=True))
+        return self.client.get(f'/api/video/details/{self.video_id}').get_json()['info']
+
+    def test_never_chosen_reads_as_unset(self):
+        self.assertTrue(self.client.get(f'/api/video/details/{self.video_id}').get_json()['info']['tonemap_unset'])
+        self.set_tonemap(util.TONEMAP_OFF)
+        info = self.client.get(f'/api/video/details/{self.video_id}').get_json()['info']
+        self.assertFalse(info['tonemap_unset'])
+        self.assertIsNone(info['tonemap'])
+
+    def test_keep_hdr_crops_it_and_stops_the_automatic_tone_map(self):
+        info = self.save(start_time=5.0, end_time=10.0, tonemap=None)
+        self.tonemap.assert_not_called()
+        self.assertTrue(info['has_crop'])
+        self.assertFalse(info['has_sdr'])
+        self.assertIsNone(info['tonemap'])
+        # Recorded as removed, which the scan's automatic tone mapping leaves alone.
+        self.assertFalse(info['tonemap_unset'])
+
+    def test_keep_hdr_stops_a_chosen_tone_map_that_was_cancelled(self):
+        self.set_tonemap('hable', sdr_error=util.sdr_failure_message('cancelled'))
+        info = self.save(start_time=5.0, end_time=10.0, tonemap=None)
+        self.tonemap.assert_not_called()
+        self.assertIsNone(info['tonemap'])
+        self.assertIsNone(info['sdr_error'])
+
+    def test_tone_map_it_tone_maps_the_crop(self):
+        info = self.save(start_time=5.0, end_time=10.0, tonemap='hable')
+        self.assertEqual(Path(self.tonemap.call_args[0][0]), self.cropped)
+        self.assertEqual(self.sdr.read_text(), f'hable({self.cropped.name})')
+        self.assertTrue(info['has_sdr'])
+        self.assertEqual(info['tonemap'], 'hable')
+
+    def caps(self, enable_transcoding, auto_tonemap, tonemap_default='auto'):
+        import json
+        self.app.config['ENABLE_TRANSCODING'] = enable_transcoding
+        self.data.mkdir(parents=True, exist_ok=True)
+        (self.data / 'config.json').write_text(json.dumps(
+            {'transcoding': {'auto_tonemap': auto_tonemap, 'tonemap_default': tonemap_default}}))
+        return self.client.get('/api/video/tonemap/capabilities').get_json()
+
+    def test_the_editor_is_told_about_automatic_tone_mapping(self):
+        caps = self.caps(True, True, tonemap_default='mobius')
+        self.assertTrue(caps['auto_tonemap'])
+        self.assertEqual(caps['default_operator'], 'mobius')
+        self.assertFalse(self.caps(True, False)['auto_tonemap'])
+        # The scan that tone maps only runs with transcoding on.
+        self.assertFalse(self.caps(False, True)['auto_tonemap'])
+        self.assertEqual(self.caps(True, True)['default_operator'], 'hable')
+
+
 class OffloadDropsWholeCopyTest(AppTestCase):
     """Moving a video to the S3 bucket deletes the whole video's SDR copy, which is
     not moved, instead of leaving it on local disk."""

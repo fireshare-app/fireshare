@@ -1445,8 +1445,19 @@ def _editable_video(video_id):
 @api.route('/api/video/tonemap/capabilities', methods=['GET'])
 @login_required
 def tonemap_capabilities():
-    """Which tone map operators this server's ffmpeg can run, and what `auto` picks."""
-    return jsonify(util.tonemap_capabilities())
+    """Which tone map operators this server's ffmpeg can run, and what `auto` picks.
+
+    Also whether the scan tone maps HDR videos nobody chose a tone map for
+    (auto_tonemap), and the operator it uses for them (default_operator), which the
+    editor uses when it offers to tone map a crop.
+    """
+    caps = util.tonemap_capabilities()
+    transcoding = _transcoding_settings(current_app.config['PATHS'])
+    default_operator = util.resolve_tonemap_default(transcoding.get('tonemap_default', 'auto'), caps)
+    caps['default_operator'] = default_operator
+    caps['auto_tonemap'] = bool(current_app.config.get('ENABLE_TRANSCODING') and transcoding.get('auto_tonemap', False)
+                                and default_operator)
+    return jsonify(caps)
 
 
 @api.route('/api/video/<video_id>/tonemap/frames', methods=['GET'])
