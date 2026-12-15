@@ -441,6 +441,9 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
             _run_with_lock()
         finally:
             util.unmark_video_rebuilding(video_id, rebuild_token)
+            # The new crop and copies are local files: on the list for the S3 bucket.
+            remote_storage.queue('video', video_id, app)
+            remote_storage.wake(app)
 
     def _run_with_lock():
         with util.video_lock(video_id):

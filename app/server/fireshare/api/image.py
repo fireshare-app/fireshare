@@ -5,7 +5,6 @@ import re
 from datetime import datetime
 from pathlib import Path
 from subprocess import Popen
-import threading
 
 from flask import current_app, jsonify, request, Response, send_file, render_template, redirect
 from flask_login import login_required, current_user
@@ -59,7 +58,8 @@ def _launch_scan_image(save_path, config, game_id=None, tag_ids=None, title=None
     if client_mtime is not None:
         cmd.append(f"--client-mtime={float(client_mtime)}")
     proc = Popen(cmd, shell=False, start_new_session=True)
-    threading.Thread(target=proc.wait, daemon=True).start()
+    # scan-image puts the new image on the list for the S3 bucket.
+    remote_storage.wake_after(proc)
     return proc
 
 

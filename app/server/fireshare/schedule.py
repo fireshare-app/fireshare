@@ -15,6 +15,8 @@ def fireshare_scan():
     Popen(["fireshare", "scan-images"], shell=False)
 
 def fireshare_offload():
+    # No longer scheduled (see init_schedule). Kept so the job an earlier version
+    # left in the jobstore can still be loaded at start, which removes it.
     Popen(["fireshare", "offload"], shell=False)
 
 def fireshare_live_sweep(live_root):
@@ -28,11 +30,6 @@ def fireshare_sweep_uploads(roots):
     from .chunked_upload import sweep_abandoned
     sweep_abandoned(roots)
 
-# How often processed media is checked for moving to the S3 bucket when the
-# automatic scan is off. Each run is cheap when there is nothing to move, and
-# S3_OFFLOAD_DELAY_MINUTES decides how long a file waits.
-OFFLOAD_INTERVAL_MINUTES = 5
-
 # How often abandoned chunked uploads are looked for. Startup sweeps too, but an
 # instance can run for weeks without restarting, and an abandoned upload holds
 # up to the whole size of its file on disk until it is swept.
@@ -45,10 +42,10 @@ LIVE_SWEEP_INTERVAL_MINUTES = 2
 def init_schedule(dburl, mins_between_scan=5, offload=False, upload_roots=(), live_root=None):
     """Start the scheduler with the jobs this configuration needs; return it, or
     None when it needs none."""
-    # Every scan ends with an offload (see bulk_import), so the offload needs a clock
-    # of its own only when there are no automatic scans. On a clock it would also
-    # collide with scans, since it skips videos while one is going.
-    offload_clock = offload and mins_between_scan <= 0
+    # Nothing moves files to the S3 bucket on a clock: each video or image goes on
+    # a list when it's ready and the web app moves just those (remote_storage.wake).
+    # Every scan still ends with a full offload. An offload job an earlier version
+    # put in the jobstore is removed below.
     upload_roots = [str(root) for root in upload_roots]
     if mins_between_scan <= 0:
         # MINUTES_BETWEEN_VIDEO_SCANS=0 turns the automatic scan off. A scan job left
@@ -56,7 +53,7 @@ def init_schedule(dburl, mins_between_scan=5, offload=False, upload_roots=(), li
         # there is no scheduler to start at all.
         logger.info('Automatic video scan is disabled (MINUTES_BETWEEN_VIDEO_SCANS=0). '
                     'Use the manual scan in the admin panel to pick up new files.')
-        if not offload_clock and not upload_roots and not live_root:
+        if not upload_roots and not live_root:
             return None
     else:
         logger.info(f'Initializing scheduled video scan. minutes={mins_between_scan}')
@@ -75,9 +72,6 @@ def init_schedule(dburl, mins_between_scan=5, offload=False, upload_roots=(), li
     )
     if mins_between_scan > 0:
         scheduler.add_job(fireshare_scan, 'interval', minutes=mins_between_scan, id='fireshare_scan', replace_existing=True)
-    if offload_clock:
-        logger.info(f'Initializing S3 offload. minutes={OFFLOAD_INTERVAL_MINUTES}')
-        scheduler.add_job(fireshare_offload, 'interval', minutes=OFFLOAD_INTERVAL_MINUTES, id='fireshare_offload', replace_existing=True)
     if upload_roots:
         # Whatever the scans are set to: uploads are swept either way.
         scheduler.add_job(fireshare_sweep_uploads, 'interval', minutes=SWEEP_INTERVAL_MINUTES,
@@ -90,7 +84,7 @@ def init_schedule(dburl, mins_between_scan=5, offload=False, upload_roots=(), li
     scheduler.start(paused=True)
     if mins_between_scan <= 0 and scheduler.get_job('fireshare_scan'):
         scheduler.remove_job('fireshare_scan')
-    if not offload_clock and scheduler.get_job('fireshare_offload'):
+    if scheduler.get_job('fireshare_offload'):
         scheduler.remove_job('fireshare_offload')
     if not upload_roots and scheduler.get_job('fireshare_sweep_uploads'):
         scheduler.remove_job('fireshare_sweep_uploads')
