@@ -1107,6 +1107,8 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, co
                         if auto_transcode:
                             logger.info(f"Auto-transcoding uploaded video {video_id}")
                             ctx.invoke(transcode_videos, video=video_id)
+                    # Processed: on the list to move to the S3 bucket, if there is one.
+                    remote_storage.queue('video', video_id)
                 else:
                     logger.warning(f"Skipping creation of poster for video {info.video_id} because the video at {str(video_path)} does not exist or is not accessible")
         else:
@@ -1666,6 +1668,7 @@ def _transcode_video_group(group, first_idx, total_jobs, regenerate, use_gpu, en
                 clear_video_corrupt(vi.video_id)
             db.session.add(vi)
             db.session.commit()
+            remote_storage.queue('video', vi.video_id)
         if any(reason == 'corruption' for _, reason in results.values()):
             logger.warning(f"Skipping video {vi.video_id} transcodes - source file appears corrupt")
             mark_video_corrupt(vi.video_id)
@@ -1721,13 +1724,19 @@ def live_sweep():
 
 
 @cli.command()
-def offload():
-    """Move processed videos' and images' large files to the S3 bucket (S3_BUCKET)."""
+@click.option("--due", is_flag=True, help="only what the list says is due (what the web app runs)")
+def offload(due):
+    """Move processed videos' and images' large files to the S3 bucket (S3_BUCKET):
+    every one that is ready, or with --due only those on the list (see
+    remote_storage.queue)."""
     with _app_context():
         if not remote_storage.enabled():
             logger.info("S3 storage is not configured (S3_BUCKET is unset); nothing to offload.")
             return
-        remote_storage.offload_pass()
+        if due:
+            remote_storage.offload_due()
+        else:
+            remote_storage.offload_pass()
 
 
 @cli.command()
@@ -2177,6 +2186,8 @@ def scan_image(ctx, path, game_id, tag_ids, title, uploaded_by, client_mtime):
                 info.file_size = src.stat().st_size
             db.session.commit()
             logger.info(f"Image {iid} indexed successfully")
+            # On the list to move to the S3 bucket, if there is one.
+            remote_storage.queue('image', iid)
 
 
 @cli.command()
