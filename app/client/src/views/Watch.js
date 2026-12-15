@@ -7,6 +7,7 @@ import { Helmet } from 'react-helmet'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import AccessTimeIcon from '@mui/icons-material/AccessTime'
 import LockIcon from '@mui/icons-material/Lock'
+import VideocamOffIcon from '@mui/icons-material/VideocamOff'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
 import NotFound from './NotFound'
 import { VideoService, GameService } from '../services'
@@ -92,14 +93,12 @@ const Watch = ({ authenticated }) => {
       } catch (err) {
         if (err.response && err.response.status === 404) {
           setNotFound({
-            title: "We're Sorry...",
-            body: "But the video you're looking for was not found.",
+            icon: VideocamOffIcon,
+            title: 'Video not found',
+            body: 'It may have been deleted or made private, or the link is incorrect.',
           })
         } else {
-          setNotFound({
-            title: 'Oops!',
-            body: 'Something somewhere went wrong.',
-          })
+          setNotFound({ error: true })
         }
       }
     }
@@ -237,7 +236,7 @@ const Watch = ({ authenticated }) => {
     }
   }
 
-  if (notFound) return <NotFound title={notFound.title} body={notFound.body} />
+  if (notFound) return <NotFound {...notFound} />
   if (!details) return null
 
   return (

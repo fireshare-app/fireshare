@@ -6,6 +6,7 @@ import { CopyToClipboard } from 'react-copy-to-clipboard'
 import VideocamIcon from '@mui/icons-material/Videocam'
 import ImageIcon from '@mui/icons-material/Image'
 import FolderIcon from '@mui/icons-material/Folder'
+import FolderCopyIcon from '@mui/icons-material/FolderCopy'
 import LinkIcon from '@mui/icons-material/Link'
 import LockIcon from '@mui/icons-material/Lock'
 import LockOpenIcon from '@mui/icons-material/LockOpen'
@@ -15,6 +16,7 @@ import { FolderService } from '../services'
 import { getPosterUrl, getImageThumbnailUrl } from '../common/utils'
 import { sortSelectTheme as selectSortTheme } from '../common/reactSelectThemes'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
+import EmptyState, { NoResults } from '../components/ui/EmptyState'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
 import { SORT_SELECT_WIDTH } from '../common/constants'
 
@@ -261,20 +263,19 @@ const Folders = ({ authenticated, searchText }) => {
         )}
 
       {filteredFolders.length === 0 ? (
-        <Box
-          sx={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            py: 8,
-            gap: 2,
-            border: '1px solid #FFFFFF14',
-            borderRadius: '16px',
-            background: '#00000040',
-          }}
-        >
-          <Typography sx={{ fontWeight: 700, fontSize: 20, color: 'white' }}>No shared folders found</Typography>
-        </Box>
+        folders.length === 0 ? (
+          <EmptyState
+            icon={FolderCopyIcon}
+            title="No folders yet"
+            description={
+              authenticated
+                ? 'Folders inside the library’s videos and images directories show up here after a library scan.'
+                : 'Folders show up here once they’re shared.'
+            }
+          />
+        ) : (
+          <NoResults query={effectiveSearch} />
+        )
       ) : (
         <Box
           sx={{
