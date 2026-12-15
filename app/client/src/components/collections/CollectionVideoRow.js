@@ -4,7 +4,7 @@ import { keyframes } from '@mui/system'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
 import LockIcon from '@mui/icons-material/Lock'
 import CheckCircleIcon from '@mui/icons-material/CheckCircle'
-import { getPosterUrl, toHHMMSS } from '../../common/utils'
+import { getCollectionPosterUrl, toHHMMSS } from '../../common/utils'
 import { PAGE_SM } from './pageWidth'
 
 const bounce = keyframes`
@@ -59,12 +59,14 @@ const clampSx = (lines) => ({
 
 /**
  * One video in a collection, as a full-width row of the collection page and of
- * the list under the player.
+ * the list under the player. `uuid` is the collection's: the video is named by its
+ * `id` in the collection, never by its own id.
  *
  * `progress` is the viewer's { watched, fraction } (see getWatchState): a watched
  * video is checked off and dimmed, one in progress shows how much is left.
  */
 const CollectionVideoRow = ({
+  uuid,
   video,
   index,
   nowPlaying = false,
@@ -88,7 +90,7 @@ const CollectionVideoRow = ({
   return (
     <Box
       onClick={onClick}
-      data-video-id={video.video_id}
+      data-collection-video={video.id}
       sx={{
         position: 'relative',
         display: 'flex',
@@ -143,7 +145,7 @@ const CollectionVideoRow = ({
         {!posterBroken && (
           <Box
             component="img"
-            src={getPosterUrl(video.video_id)}
+            src={getCollectionPosterUrl(uuid, video.id)}
             alt=""
             loading="lazy"
             onError={() => setPosterBroken(true)}
