@@ -35,6 +35,10 @@ class AppTestCase(unittest.TestCase):
         self.due_runs = []
         self._patch(mock.patch.object(remote_storage, '_start_due_run', self._fake_due_run))
         self.addCleanup(remote_storage._reset_waker)
+        # Live transcoding's sweep timer, likewise.
+        from fireshare import live_transcode
+        live_transcode._reset_sweeper()
+        self.addCleanup(live_transcode._reset_sweeper)
         self.videos = Path(self.tmp, 'videos')
         self.images = Path(self.tmp, 'images')
         self.data = Path(self.tmp, 'data')

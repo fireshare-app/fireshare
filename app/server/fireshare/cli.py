@@ -1720,7 +1720,7 @@ def live_sweep():
     """Clean up after live transcoding and keep its cache under its size."""
     from . import live_transcode
     with _app_context():
-        live_transcode.sweep()
+        live_transcode.run_sweep()
 
 
 @cli.command()
