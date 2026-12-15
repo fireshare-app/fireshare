@@ -508,7 +508,7 @@ def create_app(init_schedule=False, cli=False):
     # to 'pending', and restart the queue if anything is waiting.
     #
     # Only one web worker does this. Every `fireshare` CLI process also runs
-    # create_app(): the scheduled scan and offload, and the `transcode-videos` run
+    # create_app(): a scan, an offload, and the `transcode-videos` run
     # the queue itself launches. When they did this too, the job the queue had just
     # started went back to 'pending', a second queue in the CLI process ran it,
     # marked it complete and purged it while it was still encoding, and the real
@@ -568,11 +568,16 @@ def create_app(init_schedule=False, cli=False):
         _init_schedule(app.config['SCHEDULED_JOBS_DATABASE_URI'],
             app.config['MINUTES_BETWEEN_VIDEO_SCANS'],
             offload=bool(app.config.get('S3_BUCKET')),
-            upload_roots=_upload_roots(paths),
-            live_root=str(live_transcode.root(app)))
+            upload_roots=_upload_roots(paths))
     if not cli:
         # The NVENC check takes a moment; start it before the first page asks.
         live_transcode.probe_gpu_in_background(app)
+        # Moving files to the S3 bucket: a timer for what's already on the list.
+        from . import remote_storage
+        with app.app_context():
+            remote_storage.start_waking(app)
+        # Live transcoding's sweep: once soon, then only when there's something to do.
+        live_transcode.start_sweeping(app)
     
     #Integrations Validation
     if app.config.get('DISCORD_WEBHOOK_URL'):

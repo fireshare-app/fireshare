@@ -78,6 +78,13 @@ RUN_IDLE_SECONDS = 60
 RENDITION_IDLE_SECONDS = 10 * 60
 # How long a segment request waits for ffmpeg before giving up.
 WAIT_SECONDS = 30
+# The sweep runs only when it has something to do (see sweep_at): just after the
+# first rendition still in use goes idle, a minute after a web worker starts, and
+# again this long after the bucket wouldn't delete something.
+SWEEP_MARGIN_SECONDS = 5
+SWEEP_RETRY_SECONDS = 10 * 60
+START_SWEEP_SECONDS = 60
+MIN_SWEEP_GAP_SECONDS = 30
 # A run that fails stops new ones for this rendition for this long, so a source
 # ffmpeg can't read isn't retried on every request.
 FAILURE_BACKOFF_SECONDS = 30
@@ -971,6 +978,8 @@ def segment(video, height, source_hash, n, session):
     path = rdir / f'{n}.ts'
     deadline = time.time() + WAIT_SECONDS
     fetched = False
+    # Whatever this leaves behind is the sweep's once no one has asked for it in a while.
+    sweep_at(time.time() + RENDITION_IDLE_SECONDS + SWEEP_MARGIN_SECONDS, app)
     while True:
         fetch_key = None
         with _locked(rdir) as state:
@@ -1184,19 +1193,32 @@ def clear_cache(app=None):
         except OSError:
             pass
     logger.info(f"Live transcoding: cache cleared ({cleared} cleared, {in_use} being streamed, {failed} failed)")
+    if failed:
+        sweep_at(time.time() + SWEEP_RETRY_SECONDS)
     return {'cleared': cleared, 'in_use': in_use, 'failed': failed}
 
 
 def sweep(app=None):
     """Clean up: stop runs whose worker has gone, delete what is idle without the
     cache, delete renditions of deleted or changed videos, and bring the cache back
-    under its size. The scheduler runs this every few minutes."""
+    under its size. Returns when it next has something to do (epoch seconds): just
+    after the first rendition still in use goes idle, or a retry for what the bucket
+    wouldn't delete; None when nothing is left until someone streams again."""
     from .models import Video
     app = app or current_app
     live_root = root(app)
     if not live_root.exists():
-        return
+        return None
     now = time.time()
+    next_at = None
+
+    def again(at):
+        nonlocal next_at
+        next_at = at if next_at is None else min(next_at, at)
+
+    def when_idle(state):
+        # Just past the moment `idle` below turns true for it.
+        return max(state.get('last_access') or 0, now) + RENDITION_IDLE_SECONDS + SWEEP_MARGIN_SECONDS
     enc_now = mode(app)
     cache = cache_settings(app=app)
 
@@ -1232,17 +1254,21 @@ def sweep(app=None):
                         if run_dir.name[4:] not in running:
                             shutil.rmtree(run_dir, ignore_errors=True)
                     if running:
+                        again(when_idle(state))
                         continue
                     idle = now - (state.get('last_access') or 0) > RENDITION_IDLE_SECONDS
                     stale = (video is None or not match or match.group(2) != enc_now
                              or match.group(3) != current)
                     if stale and (idle or video is None):
-                        _drop_rendition(rdir, state)
+                        if not _drop_rendition(rdir, state):
+                            again(now + SWEEP_RETRY_SECONDS)
                         continue
                     if not idle:
+                        again((state.get('last_access') or 0) + RENDITION_IDLE_SECONDS + SWEEP_MARGIN_SECONDS)
                         continue
                     if not cache['enabled']:
-                        _drop_rendition(rdir, state)
+                        if not _drop_rendition(rdir, state):
+                            again(now + SWEEP_RETRY_SECONDS)
                         continue
                     if cache['storage'] == 's3':
                         # The bucket holds it: the local copies go, except any that never
@@ -1259,6 +1285,8 @@ def sweep(app=None):
                                 [v['key'] for v in state['remote'].values() if isinstance(v, dict)], app=app)
                             state['remote'] = {n: v for n, v in state['remote'].items()
                                                if isinstance(v, dict) and v.get('key') in failed}
+                            if state['remote']:
+                                again(now + SWEEP_RETRY_SECONDS)
                         size = _local_segments(rdir)[1]
                     candidates.append((state.get('last_access') or 0, size, rdir))
             except Gone:
@@ -1285,5 +1313,95 @@ def sweep(app=None):
                         continue
                     if _drop_rendition(rdir, state):
                         total -= size
+                    else:
+                        again(now + SWEEP_RETRY_SECONDS)
             except Gone:
                 continue
+    return next_at
+
+
+def run_sweep(app=None):
+    """sweep(), unless another process is sweeping right now: then a minute from now,
+    to look again."""
+    app = app or current_app._get_current_object()
+    live_root = root(app)
+    if not live_root.exists():
+        return None
+    fd = os.open(live_root / '.sweep.lock', os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return time.time() + MIN_SWEEP_GAP_SECONDS * 2
+        return sweep(app)
+    finally:
+        os.close(fd)
+
+
+# Each web worker keeps at most one timer for the sweep, armed for when it next has
+# something to do, and only then: nothing runs while no one streams. It is armed by
+# a segment request (for when that rendition goes idle), by the sweep itself (for
+# what it left), by a settings change, and a minute after the worker starts, which
+# also covers anything a recycled worker's timer would have done. The sweep runs in
+# the worker's own thread rather than a new process; a lock keeps two workers from
+# sweeping at once.
+
+_sweeper_lock = threading.Lock()
+_sweeper = {'app': None, 'timer': None, 'at': None, 'last': 0.0}
+
+
+def start_sweeping(app):
+    """In a web worker that serves requests: sweep once soon after it starts, if
+    anything has ever been streamed, and from then on only when there's work."""
+    _sweeper['app'] = app
+    if root(app).exists():
+        sweep_at(time.time() + START_SWEEP_SECONDS, app)
+
+
+def sweep_soon():
+    """After a settings change: the cache may have been turned off or made smaller."""
+    sweep_at(time.time() + SWEEP_MARGIN_SECONDS)
+
+
+def sweep_at(at, app=None):
+    """Arm this worker's sweep for `at` (epoch seconds), unless it's already armed
+    sooner. Only in a web worker (start_sweeping); a CLI command leaves it alone."""
+    if _sweeper['app'] is None:
+        return
+    app = app or _sweeper['app']
+    with _sweeper_lock:
+        at = max(at, _sweeper['last'] + MIN_SWEEP_GAP_SECONDS)
+        if _sweeper['timer'] is not None:
+            if _sweeper['at'] <= at:
+                return
+            _sweeper['timer'].cancel()
+        timer = threading.Timer(max(0.0, at - time.time()), _sweep_now, args=[app])
+        timer.daemon = True
+        _sweeper['timer'], _sweeper['at'] = timer, at
+        timer.start()
+
+
+def _sweep_now(app):
+    from . import db
+    with _sweeper_lock:
+        _sweeper['timer'] = _sweeper['at'] = None
+        _sweeper['last'] = time.time()
+    next_at = None
+    with app.app_context():
+        try:
+            next_at = run_sweep(app)
+        except Exception as e:
+            logger.error(f"Live transcoding: the sweep failed: {e}")
+            next_at = time.time() + SWEEP_RETRY_SECONDS
+        finally:
+            db.session.remove()
+    if next_at is not None:
+        sweep_at(next_at, app)
+
+
+def _reset_sweeper():
+    """Cancel the timer and forget the app: for tests."""
+    with _sweeper_lock:
+        if _sweeper['timer'] is not None:
+            _sweeper['timer'].cancel()
+        _sweeper.update(app=None, timer=None, at=None, last=0.0)
