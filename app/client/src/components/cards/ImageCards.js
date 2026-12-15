@@ -1,11 +1,9 @@
 import React, { useCallback } from 'react'
 import { motion } from 'framer-motion'
-import { Box, Button, Typography } from '@mui/material'
+import { Box } from '@mui/material'
 import SnackbarAlert from '../alert/SnackbarAlert'
-import ImageIcon from '@mui/icons-material/Image'
-import SensorsIcon from '@mui/icons-material/Sensors'
 import MasonryImageCard, { imageAspectRatio } from './MasonryImageCard'
-import { ImageService } from '../../services'
+import LibraryEmptyState from '../ui/LibraryEmptyState'
 
 // Stable per-image delay derived from image ID so it doesn't change across re-renders
 function stableDelay(id) {
@@ -126,6 +124,8 @@ const ImageCards = React.memo(
   ({
     images,
     loadingIcon = null,
+    // What to show when there are no images (see VideoCards).
+    emptyState = null,
     feedView = false,
     authenticated,
     size,
@@ -179,68 +179,6 @@ const ImageCards = React.memo(
       if (onImageOpen) onImageOpen(img, options)
     }
 
-    const handleScan = () => {
-      ImageService.scan().catch((err) =>
-        setAlert({
-          open: true,
-          type: 'error',
-          message: err.response?.data || 'Unknown Error',
-        }),
-      )
-      setAlert({
-        open: true,
-        type: 'info',
-        message: 'Image scan initiated. This could take a few minutes.',
-      })
-    }
-
-    const EMPTY_STATE = () => (
-      <Box
-        sx={{
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 2,
-          py: 8,
-          px: 3,
-          border: '1px solid #FFFFFF14',
-          borderRadius: '16px',
-          background: '#00000040',
-        }}
-      >
-        {!loadingIcon && (
-          <>
-            <ImageIcon sx={{ fontSize: 56, color: '#FFFFFF33' }} />
-            <Box sx={{ textAlign: 'center' }}>
-              <Typography sx={{ fontWeight: 700, fontSize: 20, color: 'white', mb: 0.5 }}>No images found</Typography>
-              {!feedView && (
-                <Typography sx={{ fontSize: 14, color: '#FFFFFF66' }}>Scan your library to discover images</Typography>
-              )}
-            </Box>
-            {!feedView && (
-              <Button
-                variant="contained"
-                size="large"
-                startIcon={<SensorsIcon />}
-                onClick={handleScan}
-                sx={{
-                  background: 'linear-gradient(90deg, #BC00E6, #FF3729)',
-                  '&:hover': { background: 'linear-gradient(90deg, #CC10F6, #FF4739)' },
-                  fontWeight: 600,
-                  px: 3,
-                  mt: 1,
-                }}
-              >
-                Scan Library
-              </Button>
-            )}
-          </>
-        )}
-        {loadingIcon}
-      </Box>
-    )
-
     return (
       <Box>
         <SnackbarAlert
@@ -252,7 +190,7 @@ const ImageCards = React.memo(
           {alert.message}
         </SnackbarAlert>
 
-        {imgs.length === 0 && EMPTY_STATE()}
+        {imgs.length === 0 && (loadingIcon || emptyState || <LibraryEmptyState kind="image" />)}
         {imgs.length > 0 && (
           <Box
             ref={containerRef}

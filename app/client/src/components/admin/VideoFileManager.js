@@ -64,6 +64,8 @@ import {
 } from '../../common/utils'
 import UploaderMention from '../user/UploaderMention'
 import UploaderPicker from '../user/UploaderPicker'
+import VideoLibraryIcon from '@mui/icons-material/VideoLibrary'
+import EmptyState, { NoResults } from '../ui/EmptyState'
 
 function sortFiles(files, column, dir) {
   const sorted = [...files]
@@ -1883,13 +1885,7 @@ export default function VideoFileManager({ setAlert }) {
           </TableHead>
 
           <TableBody>
-            {groupedFiles.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={COL_SPAN} sx={{ ...bodyCellSx, textAlign: 'center', py: 4, color: '#FFFFFF55' }}>
-                  No files found
-                </TableCell>
-              </TableRow>
-            ) : (
+            {groupedFiles.length === 0 ? null : (
               groupedFiles.map(([folder, groupItems]) => {
                 const isCollapsed = collapsedFolders.has(folder)
                 const folderFileIds = groupItems.map((f) => f.video_id)
@@ -2012,6 +2008,22 @@ export default function VideoFileManager({ setAlert }) {
             )}
           </TableBody>
         </Table>
+        {/* Outside the table so it centres in the visible width rather than across
+            every column, and sticky so it stays put if the header is scrolled. */}
+        {groupedFiles.length === 0 && (
+          <Box sx={{ position: 'sticky', left: 0 }}>
+            {search.trim() || gameFilter !== '__all__' || uploaderFilter !== '__all__' ? (
+              <NoResults variant="inline" query={search} />
+            ) : (
+              <EmptyState
+                variant="inline"
+                icon={VideoLibraryIcon}
+                title="No videos yet"
+                description="Files and folders in your videos directory show up here after a library scan."
+              />
+            )}
+          </Box>
+        )}
       </TableContainer>
 
       {/* ── Move modal ── */}

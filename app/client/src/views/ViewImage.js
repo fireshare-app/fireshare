@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom'
 import { Box, Divider, IconButton, Tooltip, Typography } from '@mui/material'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import DownloadIcon from '@mui/icons-material/Download'
+import HideImageIcon from '@mui/icons-material/HideImage'
 import { TransformWrapper, TransformComponent } from 'react-zoom-pan-pinch'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
 import NotFound from './NotFound'
@@ -52,7 +53,11 @@ const ViewImage = ({ authenticated }) => {
         ImageService.addView(id).catch(() => {})
       } catch (err) {
         if (err.response?.status === 404) {
-          setNotFound({ title: "We're Sorry...", body: "The image you're looking for was not found." })
+          setNotFound({
+            icon: HideImageIcon,
+            title: 'Image not found',
+            body: 'It may have been deleted or made private, or the link is incorrect.',
+          })
         } else {
           setAlert({ open: true, type: 'error', message: 'Failed to load image.' })
         }
