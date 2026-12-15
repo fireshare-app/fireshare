@@ -207,7 +207,7 @@ const ListControls = ({ filter, onFilter, order, onOrder, hideWatched, onHideWat
 )
 
 // A row picked up by its handle, so a finger on the rest of it still scrolls.
-const ArrangeRow = ({ uuid, video, index }) => {
+const ArrangeRow = ({ uuid, video, index, access }) => {
   const controls = useDragControls()
   return (
     <Reorder.Item
@@ -222,6 +222,7 @@ const ArrangeRow = ({ uuid, video, index }) => {
         uuid={uuid}
         video={video}
         index={index}
+        access={access}
         dragHandle={
           <Box
             role="button"
@@ -1029,6 +1030,7 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
                       index={order === 'default' && !needle ? ordered.indexOf(video) : i}
                       nowPlaying={video.id === current.id}
                       progress={progressById[video.id]}
+                      access={collection.access}
                       onClick={video.available === false ? undefined : () => play(video.id)}
                       onMenu={(anchor) => setMenu({ anchor, video })}
                     />
@@ -1373,7 +1375,9 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
             >
               {arrangeIds.map((id, i) => {
                 const video = videos.find((v) => v.id === id)
-                return video ? <ArrangeRow key={id} uuid={uuid} video={video} index={i} /> : null
+                return video ? (
+                  <ArrangeRow key={id} uuid={uuid} video={video} index={i} access={collection.access} />
+                ) : null
               })}
             </Reorder.Group>
           ) : visible.length === 0 ? (
@@ -1387,6 +1391,7 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
                   video={video}
                   index={order === 'default' && !needle ? ordered.indexOf(video) : i}
                   progress={progressById[video.id]}
+                  access={collection.access}
                   onClick={video.available === false ? undefined : () => play(video.id)}
                   onMenu={(anchor) => setMenu({ anchor, video })}
                 />

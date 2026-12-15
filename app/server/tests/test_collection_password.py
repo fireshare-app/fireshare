@@ -171,3 +171,31 @@ class CollectionPasswordTest(AppTestCase):
         for client in (self.visitor, self.curator):
             details = client.get(f'/api/video/details/{video_id}').get_json()
             self.assertNotIn('password_collections', details)
+
+    def test_managers_are_told_which_videos_still_ask(self):
+        opened, asks = self.video(), self.video()
+        plain = self.add_video(os.urandom(300), path='plain.mp4')
+        uuid = self.collection(self.client, 'password', [opened, plain], password='hunter2')
+        response = self.curator.post(f'/api/collections/{uuid}/videos', json={'video_ids': [asks]})
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+
+        def told(client, uuid):
+            body = client.get(f'/api/collections/{uuid}').get_json()
+            by_link = {v['id']: v.get('asks_password') for v in body['videos']}
+            return {video_id: by_link[self.link(uuid, video_id)] for video_id in self.link_ids_of(uuid)}
+
+        expected = {opened: False, asks: True, plain: None}
+        self.assertEqual(told(self.client, uuid), expected)
+        self.assertEqual(told(self.curator, uuid), expected)
+        # Visitors aren't told: they see the lock itself.
+        self.unlock(uuid)
+        self.assertEqual(set(told(self.visitor, uuid).values()), {None})
+
+        # A public collection asks for every one; one for accounts only, none.
+        self.assertEqual(told(self.client, self.collection(self.client, 'public', [opened])), {opened: True})
+        self.assertEqual(told(self.client, self.collection(self.client, 'users', [opened], audience='all')),
+                         {opened: False})
+
+    def link_ids_of(self, uuid):
+        body = self.client.get(f'/api/collections/{uuid}').get_json()
+        return [v['video_id'] for v in body['videos']]

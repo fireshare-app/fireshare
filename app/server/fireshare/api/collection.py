@@ -562,6 +562,7 @@ def _videos_json(collection, links):
     # How far this account has got through each one; anonymous visitors keep
     # that in their browser.
     watches = watch_states(current_user.id, ids) if current_user.is_authenticated else {}
+    manage = can_manage_collections()
     result = []
     for link in links:
         video = link.video
@@ -584,6 +585,12 @@ def _videos_json(collection, links):
             # the public no longer sees it.
             'withheld': _withheld_link(collection, link),
         }
+        if manage and info['has_password']:
+            # Those who manage the collection never need a video's password, so
+            # they are told whether visitors are asked for it here. Never in a
+            # collection for accounts only, which no visitor can open.
+            vjson['asks_password'] = (collection.access != 'users'
+                                      and not password_opens_link(link))
         if _reveals_video_id(video):
             vjson['video_id'] = video.video_id
         result.append(vjson)
