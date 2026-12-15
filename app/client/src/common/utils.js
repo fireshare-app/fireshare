@@ -206,6 +206,36 @@ export const getPosterUrl = (videoId, cacheBuster) => {
 }
 
 /**
+ * Where a collection's video is served from: by the id of its link in the
+ * collection, never by the video's own id, which would open it at /w/ outside the
+ * collection. The server looks the video up, and every file, stream, view, watch
+ * record and password goes under here.
+ * @param {string} collectionUuid - The collection's uuid
+ * @param {string} linkId - The video's `id` in the collection's response
+ * @returns {string} The base URL, without a trailing slash
+ */
+export const getCollectionVideoBase = (collectionUuid, linkId) =>
+  `${getUrl()}/api/collections/${encodeURIComponent(collectionUuid)}/videos/${encodeURIComponent(linkId)}`
+
+export const getCollectionPosterUrl = (collectionUuid, linkId) =>
+  `${getCollectionVideoBase(collectionUuid, linkId)}/poster`
+
+/**
+ * The `urls` option of getVideoSources for a collection's video: its files and
+ * live streams by its link's id (see getCollectionVideoBase). Behind nginx the
+ * files come from /_content/collection/, which nginx serves itself after asking
+ * the server, as it does a video's own files; Flask serves them otherwise.
+ */
+export const collectionVideoUrls = (collectionUuid, linkId) => {
+  const base = getCollectionVideoBase(collectionUuid, linkId)
+  const content = `${getUrl()}/_content/collection/${encodeURIComponent(collectionUuid)}/${encodeURIComponent(linkId)}`
+  return {
+    media: (quality) => (getServedBy() === 'nginx' ? `${content}/${quality}` : `${base}/media?quality=${quality}`),
+    live: (height) => `${base}/live/${height}p.m3u8`,
+  }
+}
+
+/**
  * A version for the URLs of a video's crop, its SDR copy and the transcodes made from
  * them. They are rebuilt under the same names whenever the video is re-cropped or tone
  * mapped again, so without one the browser plays the previous files from its cache.
@@ -498,9 +528,16 @@ const applyDefaultQuality = (sources, sourceHeight, quality) => {
  * @param {boolean} [options.forceOriginal] - Only the uncut original selected (the editor)
  * @param {string} [options.defaultQuality] - ui_config's default_quality
  * @param {Object} [options.live] - ui_config's live_transcode: the heights streamed as they're watched
+ * @param {Object} [options.urls] - Where the files are instead of under the video's own id:
+ *   { media(quality), live(height) } (collectionVideoUrls). Not with forceOriginal.
  * @returns {Array} Array of video sources for Video.js
  */
-export const getVideoSources = (videoId, videoInfo, extension, { forceOriginal = false, defaultQuality, live } = {}) => {
+export const getVideoSources = (
+  videoId,
+  videoInfo,
+  extension,
+  { forceOriginal = false, defaultQuality, live, urls } = {},
+) => {
   const sources = []
   const URL = getUrl()
   const SERVED_BY = getServedBy()
@@ -514,21 +551,24 @@ export const getVideoSources = (videoId, videoInfo, extension, { forceOriginal =
 
   const derivedUrl = (name, quality) =>
     withVersion(
-      SERVED_BY === 'nginx'
-        ? `${URL}/_content/derived/${videoId}/${videoId}-${name}.mp4`
-        : `${URL}/api/video?id=${videoId}&quality=${quality}`,
+      urls
+        ? urls.media(quality)
+        : SERVED_BY === 'nginx'
+          ? `${URL}/_content/derived/${videoId}/${videoId}-${name}.mp4`
+          : `${URL}/api/video?id=${videoId}&quality=${quality}`,
       version,
     )
 
   // forceOriginal bypasses the crop and the SDR copy — used by the editor so admins see
   // the full uncut video. Otherwise the crop stands in for the original. Both nginx and
   // Flask serve the crop at the original's own URL, so each has a separate path for the
-  // uncut file, which needs edit permission on the video.
+  // uncut file, which needs edit permission on the video. A collection's video has one
+  // URL for both: the server sends the crop when there is one, else the original.
   const originalUrl = forceOriginal
     ? SERVED_BY === 'nginx'
       ? `${URL}/_content/video-raw/${videoId}${extension}`
       : `${URL}/api/video/original?id=${hasExtension(extension, '.mkv') ? `${videoId}&subid=1` : videoId}`
-    : hasCrop
+    : hasCrop || urls
       ? derivedUrl('cropped', 'cropped')
       : getVideoUrl(videoId, 'original', extension, version)
 
@@ -580,14 +620,16 @@ export const getVideoSources = (videoId, videoInfo, extension, { forceOriginal =
   ]) {
     if (has) {
       sources.push({
-        src: getVideoUrl(videoId, `${height}p`, extension, version),
+        src: urls
+          ? withVersion(urls.media(`${height}p`), version)
+          : getVideoUrl(videoId, `${height}p`, extension, version),
         type: 'video/mp4',
         label: `${height}p`,
         media: getTranscodeMedia(videoInfo, height),
       })
     } else if (streamed.includes(height)) {
       sources.push({
-        src: `${URL}/api/video/${videoId}/live/${height}p.m3u8?s=${getLiveSession()}`,
+        src: `${urls ? urls.live(height) : `${URL}/api/video/${videoId}/live/${height}p.m3u8`}?s=${getLiveSession()}`,
         type: 'application/x-mpegurl',
         label: `${height}p`,
         hls: true,
