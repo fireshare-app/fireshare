@@ -305,11 +305,11 @@ def _video_chain(video, quality, fallback):
     return names
 
 
-def video_redirect(video, quality, fallback=True, download_name=None):
-    """A redirect to the bucket for this quality of a video, or None.
+def video_object(video, quality, fallback=True):
+    """The bucket's RemoteObject for this quality of a video, or None.
 
     Walks the fallback chain and stops at the first file that is either on local
-    disk (None: the caller serves it as before) or in the bucket (the redirect).
+    disk (None: the caller serves it from there) or in the bucket (its row).
     """
     if not enabled() or video is None:
         return None
@@ -320,9 +320,49 @@ def video_redirect(video, quality, fallback=True, download_name=None):
         if _video_local_path(video, name).exists():
             return None
         if name in rows:
-            duration = video.info.duration if video.info else None
-            return _redirect_to(rows[name].key, video_url_ttl(duration), download_name=download_name)
+            return rows[name]
     return None
+
+
+def video_redirect(video, quality, fallback=True, download_name=None):
+    """A redirect to the bucket for this quality of a video, or None when it is
+    on local disk (the caller serves it as before) or nowhere."""
+    row = video_object(video, quality, fallback)
+    if row is None:
+        return None
+    duration = video.info.duration if video.info else None
+    return _redirect_to(row.key, video_url_ttl(duration), download_name=download_name)
+
+
+# One read from the bucket while a video is streamed through this server.
+STREAM_CHUNK = 1024 * 1024
+
+
+class _ObjectStream:
+    """The chunks of an object being read from the bucket. Its close(), which
+    Werkzeug calls when the response ends or the viewer goes away, closes the
+    connection to the bucket instead of leaving it open until it is collected."""
+
+    def __init__(self, body):
+        self._body = body
+        self._chunks = body.iter_chunks(STREAM_CHUNK)
+
+    def __iter__(self):
+        return self._chunks
+
+    def close(self):
+        self._body.close()
+
+
+def open_range(key, start, end, app=None):
+    """The bytes start..end (inclusive) of an object, as an iterable of chunks
+    with a close().
+
+    For files that are streamed through Fireshare rather than redirected to:
+    a redirect hands the browser a URL naming the object's key."""
+    resp = _client(app=app).get_object(
+        Bucket=(app or current_app).config['S3_BUCKET'], Key=key, Range=f'bytes={start}-{end}')
+    return _ObjectStream(resp['Body'])
 
 
 def image_original_redirect(img, download_name=None):

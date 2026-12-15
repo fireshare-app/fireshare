@@ -139,9 +139,21 @@ if ! [[ "$NGINX_WORKER_PROCESSES" =~ ^([1-9][0-9]*|auto)$ ]]; then
     warn "NGINX_WORKER_PROCESSES=$NGINX_WORKER_PROCESSES is not a positive number or auto — using 2"
     NGINX_WORKER_PROCESSES=2
 fi
+# The certificates nginx trusts when it fetches a collection's file from the S3
+# bucket: the system's, or AWS_CA_BUNDLE's, which boto3 trusts for the same
+# bucket. nginx won't start with a file it can't read, so a bad one is skipped.
+S3_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
+if [ -n "$AWS_CA_BUNDLE" ]; then
+    if [ -r "$AWS_CA_BUNDLE" ]; then
+        S3_CA_BUNDLE=$AWS_CA_BUNDLE
+    else
+        warn "AWS_CA_BUNDLE=$AWS_CA_BUNDLE can't be read — nginx uses the system certificates for the bucket"
+    fi
+fi
 log "Configuring nginx to listen on port ${FIRESHARE_PORT} with ${NGINX_WORKER_PROCESSES} worker process(es)"
 sed -e "s/__FIRESHARE_PORT__/${FIRESHARE_PORT}/" \
     -e "s/__NGINX_WORKER_PROCESSES__/${NGINX_WORKER_PROCESSES}/" \
+    -e "s|__S3_CA_BUNDLE__|${S3_CA_BUNDLE}|" \
     /etc/nginx/nginx.conf.template > /etc/nginx/nginx.conf
 log "Starting nginx"
 nginx -g 'daemon on;'

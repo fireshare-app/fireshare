@@ -81,11 +81,16 @@ def record_watch(video_id):
     Body: {position, duration} while playing (`ended: true` when it finishes),
     or {watched: true|false} to mark it by hand. Answers with the stored state.
     """
-    body = request.json_body
-    if 'watched' in body and not isinstance(body['watched'], bool):
-        return jsonify({'error': 'watched must be true or false.'}), 400
     if not db.session.query(Video.query.filter_by(video_id=video_id).exists()).scalar():
         return jsonify({'error': 'Video not found.'}), 404
+    return record_watch_for(video_id, request.json_body)
+
+
+def record_watch_for(video_id, body):
+    """record_watch for a video the caller has found: the signed-in account's
+    record of it, updated from `body`, as the response."""
+    if 'watched' in body and not isinstance(body['watched'], bool):
+        return jsonify({'error': 'watched must be true or false.'}), 400
 
     for attempt in range(2):
         row = VideoWatch.query.filter_by(user_id=current_user.id, video_id=video_id).first()
