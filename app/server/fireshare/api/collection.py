@@ -7,7 +7,8 @@ removing it from one leaves the video alone.
 Access is exactly one of the modes in models.COLLECTION_ACCESS_MODES. It governs
 the collection itself: who finds it in the list, and who can open it and see what
 it holds. A video in a collection keeps its own settings. Its share link works as
-it always did, and a video with its own password still asks for it.
+it always did, and a video with its own password still asks for it, unless the
+collection's own password opens it (see password_opens_link).
 
 Managing collections takes manage_collections. Linking a private (link-only)
 video additionally takes edit rights on that video, so a collection can never be
@@ -475,16 +476,37 @@ def _link_password_fingerprint(link):
     return hashlib.sha256(secret.encode()).hexdigest()[:16]
 
 
+def password_opens_link(link):
+    """Whether the collection's own password opens this link's video when the
+    video has a password of its own.
+
+    A password-protected collection is a gate for the people its password is
+    given to, as a video's password is, so once past it they aren't asked again
+    for each video in it. Only for a video whoever added it can edit, and so
+    could have taken its password off: anyone who manages collections may add
+    someone else's public video, and could otherwise swap its password for one
+    of their own. Asked on every request, so it follows that person's rights.
+    """
+    if link.collection.access != 'password' or not link.added_by:
+        return False
+    adder = db.session.get(User, link.added_by)
+    return adder is not None and adder.can_modify(link.video, 'edit')
+
+
 def link_unlocked(link):
     """Whether the current visitor is past the video's own password, if it has one.
 
-    Signed-in accounts never need it. A visitor needs to have entered it on this
-    collection's page, by the link's id, so the video's own id never goes into
-    the session cookie, which the browser can read. One who unlocked it on the
-    video's own page knows that id already, and gets past it here too.
+    Signed-in accounts never need it. Nor does a visitor let into a password-
+    protected collection whose password opens the video (password_opens_link).
+    Anyone else needs to have entered it on this collection's page, by the link's
+    id, so the video's own id never goes into the session cookie, which the
+    browser can read. One who unlocked it on the video's own page knows that id
+    already, and gets past it here too.
     """
     info = link.video.info
     if current_user.is_authenticated or not info.password_hash:
+        return True
+    if _session_unlocked(link.collection) and password_opens_link(link):
         return True
     if _is_session_unlocked(link.video_id):
         return True

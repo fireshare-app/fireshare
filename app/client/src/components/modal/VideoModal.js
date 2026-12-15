@@ -64,6 +64,7 @@ import MediaModalShell, {
 } from './MediaModalShell'
 import { GameField, TagsField } from './MediaEditFields'
 import DateField from './DateField'
+import PasswordCollectionsNote from './PasswordCollectionsNote'
 
 const URL = getUrl()
 const PURL = getPublicWatchUrl()
@@ -1199,6 +1200,7 @@ const VideoModal = ({
                     />
                   )
                 })()}
+                {hasPassword && <PasswordCollectionsNote collections={vid.password_collections} />}
               </Box>
             )}
 
