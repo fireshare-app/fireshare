@@ -750,6 +750,13 @@ class CollectionVideo(db.Model):
     __table_args__ = (db.UniqueConstraint("collection_id", "video_id"),)
 
     id            = db.Column(db.Integer, primary_key=True)
+    # The video's id within the collection: everything the collection page asks for
+    # (the video's details, poster, files, streams, views and watch record) goes by
+    # this, and the server looks the real video up from it. A viewer who may open a
+    # collection is never given the video's own id, which on its own opens the video
+    # at /w/ for anyone, outside the collection. Random, and one per link, so the
+    # same video in two collections can't be matched up.
+    uuid          = db.Column(db.String(32), unique=True, index=True, nullable=False, default=lambda: uuid_lib.uuid4().hex)
     collection_id = db.Column(db.Integer, db.ForeignKey("collection.id"), nullable=False, index=True)
     video_id      = db.Column(db.String(32), db.ForeignKey("video.video_id"), nullable=False, index=True)
     position      = db.Column(db.Integer, nullable=False, default=0, server_default='0')
