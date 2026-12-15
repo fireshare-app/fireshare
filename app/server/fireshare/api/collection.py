@@ -47,7 +47,7 @@ from ..models import (
 from . import api
 from ..ip_whitelist import get_client_ip
 from .custom_games import AssetError, process_asset_upload
-from .decorators import browse_login_required, demo_restrict, json_body, require_perm
+from .decorators import browse_login_required, browse_requires_login, demo_restrict, json_body, require_perm
 from .helpers import add_poster_cache_headers, viewer_sees_private
 from .video import _is_session_unlocked
 from .watch import watch_states
@@ -268,12 +268,14 @@ def _shown_links_filter():
 
 
 def _private_links_refused(collection):
-    """The ids of the private videos in this collection the current user could not
-    link, leaving out withheld ones, which a public collection doesn't show."""
+    """The link ids of the private videos in this collection the current user could
+    not link, leaving out withheld ones, which a public collection doesn't show.
+    Link ids, not video ids: someone who manages collections but may not edit these
+    videos is not otherwise given their ids."""
     links = (CollectionVideo.query.options(joinedload(CollectionVideo.video))
              .filter(CollectionVideo.collection_id == collection.id).all())
     return [
-        link.video_id for link in links
+        link.uuid for link in links
         if link.video is not None and link.video.info is not None and link.video.info.private
         and not link.withheld and not may_link_video(link.video)
     ]
@@ -291,9 +293,9 @@ def _thumbnail_path(collection):
     return _thumbnail_dir(collection) / f"{THUMBNAIL_SPEC['slot']}.webp"
 
 
-def _first_added_video_ids(collection_ids):
-    """{collection id: the id of the first video added to it} for these collections,
-    of those the current visitor is shown."""
+def _first_added_links(collection_ids):
+    """{collection id: the link of the first video added to it} for these
+    collections, of those the current visitor is shown."""
     if not collection_ids:
         return {}
     first_link_ids = (
@@ -304,7 +306,7 @@ def _first_added_video_ids(collection_ids):
         .group_by(CollectionVideo.collection_id)
     )
     return {
-        link.collection_id: link.video_id
+        link.collection_id: link
         for link in CollectionVideo.query.filter(CollectionVideo.id.in_(first_link_ids)).all()
     }
 
@@ -325,17 +327,19 @@ def _video_counts(collection_ids):
     return dict(rows)
 
 
-def _thumbnail_url(collection, first_video_id):
+def _thumbnail_url(collection, first_link):
     """Where the card's image is, or None for an empty collection with no upload.
 
     Always the collection's own route, even when it stands in the first video's
     poster: naming that video here would hand out the id of a link-only video to
-    anyone who can see a locked collection in the list.
+    anyone who can see a locked collection in the list. The version comes from the
+    link's own id for the same reason: a hash of the video's id could be matched
+    against the ids of videos someone already knows.
     """
     if collection.thumbnail_version:
         version = f"c{collection.thumbnail_version}"
-    elif first_video_id:
-        version = 'v' + hashlib.sha256(first_video_id.encode()).hexdigest()[:10]
+    elif first_link is not None:
+        version = 'v' + hashlib.sha256(first_link.uuid.encode()).hexdigest()[:10]
     else:
         return None
     return f"/api/collections/{collection.uuid}/thumbnail?v={version}"
@@ -345,7 +349,7 @@ def _member_json(user):
     return {**user.mention_json(), 'id': user.id}
 
 
-def collection_json(collection, state=None, video_count=0, first_video_id=None, include_members=False):
+def collection_json(collection, state=None, video_count=0, first_link=None, include_members=False):
     manage = can_manage_collections()
     data = {
         'uuid': collection.uuid,
@@ -355,7 +359,7 @@ def collection_json(collection, state=None, video_count=0, first_video_id=None, 
         'audience': collection.audience if collection.access == 'users' else None,
         'manual_order': bool(collection.manual_order),
         'video_count': video_count,
-        'thumbnail_url': _thumbnail_url(collection, first_video_id),
+        'thumbnail_url': _thumbnail_url(collection, first_link),
         'has_custom_thumbnail': bool(collection.thumbnail_version),
         'creator': collection.creator.mention_json() if collection.creator else None,
         'created_at': collection.created_at.isoformat() if collection.created_at else None,
@@ -370,7 +374,7 @@ def collection_json(collection, state=None, video_count=0, first_video_id=None, 
     return data
 
 
-def _locked_json(collection, state, video_count, first_video_id):
+def _locked_json(collection, state, video_count, first_link):
     """What a visitor who can't open the collection is told about it.
 
     Behind a password the title and picture are shown, as a locked video shows
@@ -382,7 +386,7 @@ def _locked_json(collection, state, video_count, first_video_id):
             'title': collection.title,
             'access': collection.access,
             'video_count': video_count,
-            'thumbnail_url': _thumbnail_url(collection, first_video_id),
+            'thumbnail_url': _thumbnail_url(collection, first_link),
         }
     return {'uuid': collection.uuid, 'access': collection.access}
 
@@ -411,6 +415,120 @@ def ordered_links(collection, include_unavailable=False, include_withheld=False)
     return links
 
 
+# ---------------------------------------------------------------------------
+# A video as the collection gives it out
+#
+# Everything a collection page has of a video goes by its link's id (see
+# CollectionVideo.uuid): the server looks the video up from that, so the page
+# never learns the video's own id, which would open it at /w/ for anyone.
+# ---------------------------------------------------------------------------
+
+# What the page is told about a video. Listed, not filtered out, so a field added
+# to VideoInfo.json() later doesn't reach collection pages unless it is added here.
+_INFO_FIELDS = (
+    'title', 'description', 'width', 'height', 'duration', 'framerate', 'codec', 'bitrate',
+    'has_480p', 'has_720p', 'has_1080p', 'start_time', 'end_time', 'has_crop',
+    'is_hdr', 'hdr_format', 'tonemap', 'has_sdr', 'has_password',
+)
+
+# How long a video password entered on a collection page keeps that video open
+# there, as its own page does (video._is_session_unlocked).
+LINK_UNLOCK_SECONDS = 60 * 60
+# The most of those kept at once. Each is a few dozen bytes of the session cookie,
+# which a browser drops whole past 4 KB, taking every other unlock with it.
+LINK_UNLOCKS_KEPT = 20
+
+
+def find_link(collection, link_id, by_video_id=False):
+    """The collection's link with this id, with its video, or None. Anything that
+    isn't a uuid is None.
+
+    by_video_id: also take the video's own id, as these routes did before links
+    had ids, from someone who is told that id anyway (_reveals_video_id).
+    """
+    if not isinstance(link_id, str) or not _UUID_RE.match(link_id):
+        return None
+    query = CollectionVideo.query.options(joinedload(CollectionVideo.video))
+    link = query.filter_by(collection_id=collection.id, uuid=link_id).first()
+    if link is None and by_video_id:
+        link = query.filter_by(collection_id=collection.id, video_id=link_id).first()
+        if link is not None and (link.video is None or not _reveals_video_id(link.video)):
+            return None
+    return link
+
+
+def link_shown(collection, link):
+    """Whether the current visitor, who may open the collection, is shown this link."""
+    if link is None or link.video is None or link.video.info is None:
+        return False
+    return _sees_withheld() or not _withheld_link(collection, link)
+
+
+def _link_password_fingerprint(link):
+    """Changes whenever the video's password does, so a new one locks out old unlocks.
+
+    Made from the link's id as well: the session cookie can be read, and a value
+    from the password alone would be the same in every collection the video is in,
+    matching up links that are meant to look unrelated.
+    """
+    secret = f"{link.uuid}|{link.video.info.password_hash or ''}"
+    return hashlib.sha256(secret.encode()).hexdigest()[:16]
+
+
+def link_unlocked(link):
+    """Whether the current visitor is past the video's own password, if it has one.
+
+    Signed-in accounts never need it. A visitor needs to have entered it on this
+    collection's page, by the link's id, so the video's own id never goes into
+    the session cookie, which the browser can read. One who unlocked it on the
+    video's own page knows that id already, and gets past it here too.
+    """
+    info = link.video.info
+    if current_user.is_authenticated or not info.password_hash:
+        return True
+    if _is_session_unlocked(link.video_id):
+        return True
+    unlocked = session.get('unlocked_collection_videos')
+    entry = unlocked.get(link.uuid) if isinstance(unlocked, dict) else None
+    return bool(
+        isinstance(entry, dict)
+        and isinstance(entry.get('at'), (int, float))
+        and time.time() - entry['at'] < LINK_UNLOCK_SECONDS
+        and entry.get('fp') == _link_password_fingerprint(link)
+    )
+
+
+def remember_link_unlock(link):
+    """Keep this link open in the session, with the newest others, up to
+    LINK_UNLOCKS_KEPT, that haven't run out."""
+    session.permanent = True
+    unlocked = session.get('unlocked_collection_videos')
+    now = time.time()
+    live = [
+        (k, v) for k, v in (unlocked.items() if isinstance(unlocked, dict) else ())
+        if k != link.uuid and isinstance(v, dict) and isinstance(v.get('at'), (int, float))
+        and now - v['at'] < LINK_UNLOCK_SECONDS
+    ]
+    live.sort(key=lambda item: item[1]['at'])
+    unlocked = dict(live[-(LINK_UNLOCKS_KEPT - 1):])
+    unlocked[link.uuid] = {'at': now, 'fp': _link_password_fingerprint(link)}
+    session['unlocked_collection_videos'] = unlocked
+
+
+def _reveals_video_id(video):
+    """Whether the current visitor is told the video's own id, for the links to
+    its page: only one who could find the video in the library anyway. That is
+    a public video, for anyone who may browse the library, or any video, for an
+    account that sees private media or may edit this one."""
+    info = video.info
+    if (info is not None and not info.private and video.available
+            and (current_user.is_authenticated or not browse_requires_login())):
+        return True
+    if not current_user.is_authenticated:
+        return False
+    return viewer_sees_private() or current_user.can_modify(video, 'edit')
+
+
 def _videos_json(collection, links):
     ids = [link.video_id for link in links]
     views = dict(
@@ -425,17 +543,27 @@ def _videos_json(collection, links):
     result = []
     for link in links:
         video = link.video
-        vjson = video.json()
-        vjson['view_count'] = views.get(video.video_id, 0)
-        vjson['added_at'] = link.added_at.isoformat() if link.added_at else None
-        vjson['watch'] = watches.get(video.video_id)
-        # Only those who see withheld links get them, flagged so the page can say
-        # the public no longer sees it.
-        vjson['withheld'] = _withheld_link(collection, link)
-        if vjson['info'].get('has_password'):
-            vjson['info']['session_unlocked'] = (
-                current_user.is_authenticated or _is_session_unlocked(video.video_id)
-            )
+        full_info = video.info.json()
+        info = {key: full_info.get(key) for key in _INFO_FIELDS}
+        if info['has_password']:
+            info['session_unlocked'] = link_unlocked(link)
+        vjson = {
+            'id': link.uuid,
+            'extension': video.extension,
+            'available': video.available,
+            'recorded_at': video.recorded_at.isoformat() if video.recorded_at else None,
+            'created_at': video.created_at.isoformat() if video.created_at else None,
+            'added_at': link.added_at.isoformat() if link.added_at else None,
+            'uploader': video.uploader.mention_json() if video.uploader else None,
+            'info': info,
+            'view_count': views.get(video.video_id, 0),
+            'watch': watches.get(video.video_id),
+            # Only those who see withheld links get them, flagged so the page can say
+            # the public no longer sees it.
+            'withheld': _withheld_link(collection, link),
+        }
+        if _reveals_video_id(video):
+            vjson['video_id'] = video.video_id
         result.append(vjson)
     return result
 
@@ -444,7 +572,7 @@ def _detail_json(collection):
     """The collection as its page shows it, for someone who may open it."""
     links = ordered_links(collection, include_unavailable=can_manage_collections(),
                           include_withheld=_sees_withheld())
-    first = _first_added_video_ids([collection.id]).get(collection.id)
+    first = _first_added_links([collection.id]).get(collection.id)
     available = sum(1 for link in links if link.video.available)
     return {
         'collection': collection_json(collection, None, available, first, include_members=True),
@@ -592,7 +720,7 @@ def list_collections():
 
     ids = [c.id for c, _ in visible]
     counts = _video_counts(ids)
-    firsts = _first_added_video_ids(ids)
+    firsts = _first_added_links(ids)
     return jsonify([
         collection_json(c, state, counts.get(c.id, 0), firsts.get(c.id))
         for c, state in visible
@@ -630,7 +758,7 @@ def get_collection(uuid):
         return _not_found()
     state = access_state(collection)
     if state:
-        first = _first_added_video_ids([collection.id]).get(collection.id)
+        first = _first_added_links([collection.id]).get(collection.id)
         count = _video_counts([collection.id]).get(collection.id, 0)
         body = {'locked': state, 'collection': _locked_json(collection, state, count, first)}
         return jsonify(body), (403 if state == 'forbidden' else 401)
@@ -782,14 +910,14 @@ def add_collection_videos(uuid):
     })
 
 
-@api.route('/api/collections/<uuid>/videos/<video_id>', methods=['DELETE'])
+@api.route('/api/collections/<uuid>/videos/<link_id>', methods=['DELETE'])
 @require_perm(P.MANAGE_COLLECTIONS)
-def remove_collection_video(uuid, video_id):
-    """Take a video out of the collection. The video itself is untouched."""
+def remove_collection_video(uuid, link_id):
+    """Take a video, by its link's id, out of the collection. The video itself is untouched."""
     collection = find_collection(uuid)
     if not collection:
         return _not_found()
-    link = CollectionVideo.query.filter_by(collection_id=collection.id, video_id=video_id).first()
+    link = find_link(collection, link_id, by_video_id=True)
     if not link:
         return jsonify({'error': 'That video is not in this collection.'}), 404
     db.session.delete(link)
@@ -804,9 +932,10 @@ def remove_collection_video(uuid, video_id):
 def order_collection(uuid):
     """Arrange the collection by hand, or put it back in date order.
 
-    {"video_ids": [...]} sets the order; any video left out keeps its place
-    relative to the others, after the ones listed. {"manual": false} goes back to
-    date order and forgets the arrangement.
+    {"ids": [...]} sets the order, by the videos' link ids; any video left out
+    keeps its place relative to the others, after the ones listed. {"manual": false} goes back to
+    date order and forgets the arrangement. The older {"video_ids": [...]}, by the
+    videos' own ids, still works for the videos whose ids the caller is told.
     """
     collection = find_collection(uuid)
     if not collection:
@@ -816,17 +945,22 @@ def order_collection(uuid):
     if data.get('manual') is False:
         collection.manual_order = False
     else:
-        ids = data.get('video_ids')
+        by_video_id = 'ids' not in data and 'video_ids' in data
+        ids = data.get('video_ids') if by_video_id else data.get('ids')
         if not isinstance(ids, list) or not all(isinstance(v, str) for v in ids):
-            return jsonify({'error': 'video_ids must be a list of video ids.'}), 400
+            return jsonify({'error': 'ids must be a list of the collection\'s video ids.'}), 400
         # Start from what the viewer saw, so a partial list moves only those videos.
         current = ordered_links(collection, include_unavailable=True, include_withheld=True)
-        by_id = {link.video_id: link for link in current}
+        if by_video_id:
+            by_id = {link.video_id: link for link in current if _reveals_video_id(link.video)}
+        else:
+            by_id = {link.uuid: link for link in current}
         listed = [by_id[v] for v in dict.fromkeys(ids) if v in by_id]
-        listed_ids = {link.video_id for link in listed}
-        rest = [link for link in current if link.video_id not in listed_ids]
+        listed_ids = {link.id for link in listed}
+        rest = [link for link in current if link.id not in listed_ids]
         # Links whose video is gone or has no info sort after everything else.
-        orphans = [link for link in collection.links if link.video_id not in by_id]
+        current_ids = {link.id for link in current}
+        orphans = [link for link in collection.links if link.id not in current_ids]
         for position, link in enumerate(listed + rest + orphans, start=1):
             link.position = position
         collection.manual_order = True
@@ -856,15 +990,30 @@ def get_collection_thumbnail(uuid):
             response.headers['X-Content-Type-Options'] = 'nosniff'
             return response
 
-    first = _first_added_video_ids([collection.id]).get(collection.id)
-    if first:
-        derived_dir = Path(current_app.config['PATHS']['processed']) / 'derived' / first
-        for name, mimetype in (('custom_poster.webp', 'image/webp'), ('poster.jpg', 'image/jpeg')):
-            path = derived_dir / name
-            if path.is_file():
-                response = send_file(str(path), mimetype=mimetype)
-                return add_poster_cache_headers(response, f'collection-{collection.uuid}-{first}-{name}')
+    first = _first_added_links([collection.id]).get(collection.id)
+    if first is not None:
+        path, mimetype = poster_file(first.video_id)
+        if path:
+            # The ETag names the link, not the video: the browser can read it. It is
+            # set after the file is sent, so it is checked here: Werkzeug's own
+            # check would compare against the ETag it made, which never matches.
+            etag = f'collection-{collection.uuid}-{first.uuid}-{path.name}'
+            if request.if_none_match.contains(etag):
+                return add_poster_cache_headers(Response(status=304), etag)
+            response = send_file(str(path), mimetype=mimetype, etag=False, conditional=False)
+            return add_poster_cache_headers(response, etag)
     return Response(status=404)
+
+
+def poster_file(video_id):
+    """(path, mimetype) of a video's poster, its own upload before the generated
+    one, or (None, None)."""
+    derived_dir = Path(current_app.config['PATHS']['processed']) / 'derived' / video_id
+    for name, mimetype in (('custom_poster.webp', 'image/webp'), ('poster.jpg', 'image/jpeg')):
+        path = derived_dir / name
+        if path.is_file():
+            return path, mimetype
+    return None, None
 
 
 @api.route('/api/collections/<uuid>/thumbnail', methods=['POST'])
