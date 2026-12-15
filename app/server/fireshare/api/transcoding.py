@@ -9,7 +9,7 @@ import sqlalchemy as sa
 from flask import current_app, jsonify, Response
 from flask_login import login_required
 
-from .. import db, logger, util
+from .. import db, logger, remote_storage, util
 from ..models import TranscodeJob, VideoInfo
 from ..transcode_qualities import enabled_heights
 from .. import permissions as P
@@ -110,6 +110,8 @@ def _drain_queue(app, data_path):
                 util.write_transcoding_status(data_path, 0, 0, None, _transcoding_process.pid)
                 returncode = _transcoding_process.wait()
                 _finish_job(job_id, 'complete' if returncode == 0 else 'failed')
+                # What it made or fetched back is on the list for the S3 bucket.
+                remote_storage.wake()
             except Exception as e:
                 # Roll back first: a failed flush leaves the session unusable, and
                 # without this the next query raises and ends the drain thread.

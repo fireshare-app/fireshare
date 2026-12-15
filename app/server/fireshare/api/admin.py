@@ -103,6 +103,8 @@ def get_or_update_config():
         # GPU now if it was just turned on.
         live_transcode.forget_config()
         live_transcode.probe_gpu_in_background(current_app._get_current_object())
+        # The cache may have been turned off or made smaller.
+        live_transcode.sweep_soon()
 
         # Check if SteamGridDB API key was added and remove warning if present
         steamgrid_api_key = config.get('integrations', {}).get('steamgriddb_api_key', '')

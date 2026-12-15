@@ -28,6 +28,17 @@ class AppTestCase(unittest.TestCase):
         # first imported, in the system temp directory, which other tests share.
         from fireshare import util
         self._patch(mock.patch.object(util, '_VIDEO_LOCK_DIR', Path(self.tmp, 'video-locks')))
+        # With S3_BUCKET set, the web app's timer starts `fireshare offload --due`:
+        # never from a test, and no timer outlives the test that armed it.
+        from fireshare import remote_storage
+        remote_storage._reset_waker()
+        self.due_runs = []
+        self._patch(mock.patch.object(remote_storage, '_start_due_run', self._fake_due_run))
+        self.addCleanup(remote_storage._reset_waker)
+        # Live transcoding's sweep timer, likewise.
+        from fireshare import live_transcode
+        live_transcode._reset_sweeper()
+        self.addCleanup(live_transcode._reset_sweeper)
         self.videos = Path(self.tmp, 'videos')
         self.images = Path(self.tmp, 'images')
         self.data = Path(self.tmp, 'data')
@@ -57,6 +68,14 @@ class AppTestCase(unittest.TestCase):
         app = create_app()
         app.config['TESTING'] = True
         return app
+
+    def _fake_due_run(self):
+        """Stands in for starting `fireshare offload --due`: a finished process."""
+        self.due_runs.append(True)
+        proc = mock.Mock()
+        proc.wait.return_value = 0
+        proc.poll.return_value = 0
+        return proc
 
     def _patch(self, patcher):
         patcher.start()
