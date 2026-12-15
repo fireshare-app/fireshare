@@ -20,7 +20,7 @@ from sqlalchemy import func
 from sqlalchemy.sql import text
 
 from .. import db, logger, util, remote_storage
-from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, FolderRule, MediaFolder, CollectionVideo, VideoWatch
+from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, FolderRule, MediaFolder, Collection, CollectionVideo, VideoWatch
 from .. import permissions as P
 from ..transcode_qualities import allowed_heights, enabled_heights
 from ..constants import auto_transcode_default
@@ -999,6 +999,19 @@ def move_video(id):
         return Response(status=500, response=str(e))
 
 
+def _password_collections(video):
+    """The password-protected collections whose own password opens this video
+    too, as {uuid, title}, so its password setting can say who else gets in."""
+    from .collection import password_opens_link
+    links = (CollectionVideo.query
+             .join(Collection, Collection.id == CollectionVideo.collection_id)
+             .filter(CollectionVideo.video_id == video.video_id, Collection.access == 'password')
+             .order_by(Collection.title)
+             .all())
+    return [{'uuid': link.collection.uuid, 'title': link.collection.title}
+            for link in links if password_opens_link(link)]
+
+
 @api.route('/api/video/details/<id>', methods=["GET", "PUT"])
 def handle_video_details(id):
     if request.method == 'GET':
@@ -1017,6 +1030,8 @@ def handle_video_details(id):
                 vjson["info"]["session_unlocked"] = (
                     current_user.is_authenticated or _is_session_unlocked(video.video_id)
                 )
+            if current_user.is_authenticated and current_user.can_modify(video, 'edit'):
+                vjson["password_collections"] = _password_collections(video)
             return jsonify(vjson)
         else:
             return jsonify({

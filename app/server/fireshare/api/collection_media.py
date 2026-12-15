@@ -71,7 +71,8 @@ def _open(uuid, link_id, play=False):
     """(link, None) for a link the visitor may have, else (None, error response).
 
     play: the visitor wants the video itself, which takes a file that is there
-    and, for a visitor without an account, the video's own password when it has one.
+    and, for a visitor without an account, the video's own password when it has
+    one and the collection's doesn't open it (link_unlocked).
     """
     collection = find_collection(uuid)
     if collection is None:
