@@ -22,6 +22,7 @@ import EditIcon from '@mui/icons-material/Edit'
 import CheckIcon from '@mui/icons-material/Check'
 import DeleteIcon from '@mui/icons-material/Delete'
 import LinkIcon from '@mui/icons-material/Link'
+import SportsEsportsIcon from '@mui/icons-material/SportsEsports'
 import { GameService, VideoService, ImageService } from '../services'
 import { recordAssetBust, applyAssetBusts } from '../services/GameService'
 import { applyImageUpdate, getGameAssetUrl } from '../common/utils'
@@ -32,6 +33,7 @@ import ImageModal from '../components/modal/ImageModal'
 import GameVideosHeader from '../components/game/GameVideosHeader'
 import GameSearch from '../components/game/GameSearch'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
+import EmptyState, { NoResults } from '../components/ui/EmptyState'
 import EditGameAssetsModal from '../components/modal/EditGameAssetsModal'
 import CustomGameModal from '../components/modal/CustomGameModal'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
@@ -488,20 +490,15 @@ const GameVideos = ({ cardSize, authenticated, searchText }) => {
 
       <Box sx={{ px: 2 }}>
         {sortedMedia.length === 0 ? (
-          <Box
-            sx={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              py: 8,
-              gap: 2,
-              border: '1px solid #FFFFFF14',
-              borderRadius: '16px',
-              background: '#00000040',
-            }}
-          >
-            <Typography sx={{ fontWeight: 700, fontSize: 20, color: 'white' }}>No media found</Typography>
-          </Box>
+          videos.length + images.length === 0 ? (
+            <EmptyState
+              icon={SportsEsportsIcon}
+              title="Nothing here yet"
+              description={`Videos and images tagged with ${game?.name || 'this game'} show up here.`}
+            />
+          ) : (
+            <NoResults query={searchText} />
+          )
         ) : (
           <Box
             sx={{

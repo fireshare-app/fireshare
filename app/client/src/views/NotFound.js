@@ -1,28 +1,42 @@
 import React from 'react'
-import { Grid, Paper, Typography } from '@mui/material'
+import { Box } from '@mui/material'
+import LinkOffIcon from '@mui/icons-material/LinkOff'
+import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline'
+import RefreshIcon from '@mui/icons-material/Refresh'
 import { DisableDragDrop } from '../components/utils/GlobalDragDropOverlay'
+import EmptyState from '../components/ui/EmptyState'
 
-const NotFound = ({ title, body }) => {
+// The one "there is nothing at this address" page: an unknown URL, a video,
+// image, collection, folder or profile that is gone or not shared, or a load that
+// failed (error). It is the shared empty state, centred in the page.
+const NotFound = ({ title, body, icon, error = false, backTo = '/', backLabel = 'Back to home' }) => {
+  const back = { label: backLabel, to: backTo }
   return (
     <DisableDragDrop>
-      <Paper square sx={{ overflow: 'auto' }}>
-        <Grid
-          sx={{ height: 'calc(100vh - 65px)' }}
-          container
-          direction="row"
-          justifyContent="center"
-          alignItems="center"
-        >
-          <Grid item>
-            <Typography align="center" variant="h1">
-              {title || '404'}
-            </Typography>
-            <Typography align="center" variant="h3">
-              {body || 'Page Not Found'}
-            </Typography>
-          </Grid>
-        </Grid>
-      </Paper>
+      <Box
+        sx={{
+          minHeight: 'calc(100vh - 128px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          px: 2,
+        }}
+      >
+        <EmptyState
+          framed={false}
+          icon={icon || (error ? ErrorOutlineIcon : LinkOffIcon)}
+          title={title || (error ? 'Something went wrong' : 'Page not found')}
+          description={
+            body ||
+            (error
+              ? 'This page couldn’t be loaded. Check your connection and try again.'
+              : 'The page you’re looking for doesn’t exist, or the link is incorrect.')
+          }
+          primaryAction={error ? { label: 'Try again', icon: RefreshIcon, onClick: () => window.location.reload() } : back}
+          secondaryAction={error ? back : null}
+          sx={{ maxWidth: 560 }}
+        />
+      </Box>
     </DisableDragDrop>
   )
 }

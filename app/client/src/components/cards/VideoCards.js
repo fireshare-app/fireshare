@@ -1,11 +1,9 @@
 import React, { useCallback } from 'react'
 import { motion } from 'framer-motion'
-import { Box, Button, Grid, Typography } from '@mui/material'
+import { Box, Grid } from '@mui/material'
 import SnackbarAlert from '../alert/SnackbarAlert'
 import VideoModal from '../modal/VideoModal'
-import SensorsIcon from '@mui/icons-material/Sensors'
-import OndemandVideoIcon from '@mui/icons-material/OndemandVideo'
-import { VideoService } from '../../services'
+import LibraryEmptyState from '../ui/LibraryEmptyState'
 import CompactVideoCard from './CompactVideoCard'
 
 const PAGE_SIZE = 48
@@ -13,6 +11,9 @@ const PAGE_SIZE = 48
 const VideoCards = ({
   videos,
   loadingIcon = null,
+  // What to show when there are no videos: each page knows whether that means an
+  // empty library, an empty folder or a search with no hits.
+  emptyState = null,
   feedView = false,
   authenticated,
   size,
@@ -52,21 +53,6 @@ const VideoCards = ({
     setAlert(alert)
   }, [])
 
-  const handleScan = () => {
-    VideoService.scan().catch((err) =>
-      setAlert({
-        open: true,
-        type: 'error',
-        message: err.response?.data || 'Unknown Error',
-      }),
-    )
-    setAlert({
-      open: true,
-      type: 'info',
-      message: 'Scan initiated. This could take a few minutes.',
-    })
-  }
-
   const handleUpdate = (update) => {
     const { id, ...rest } = update
     setVideos((vs) => vs.map((v) => (v.video_id === id ? { ...v, info: { ...v.info, ...rest } } : v)))
@@ -92,53 +78,6 @@ const VideoCards = ({
     observer.observe(sentinel)
     return () => observer.disconnect()
   }, [vids.length])
-
-  const EMPTY_STATE = () => (
-    <Box
-      sx={{
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 2,
-        py: 8,
-        px: 3,
-        border: '1px solid #FFFFFF14',
-        borderRadius: '16px',
-        background: '#00000040',
-      }}
-    >
-      {!loadingIcon && (
-        <>
-          <OndemandVideoIcon sx={{ fontSize: 56, color: '#FFFFFF33' }} />
-          <Box sx={{ textAlign: 'center' }}>
-            <Typography sx={{ fontWeight: 700, fontSize: 20, color: 'white', mb: 0.5 }}>No videos found</Typography>
-            {!feedView && (
-              <Typography sx={{ fontSize: 14, color: '#FFFFFF66' }}>Scan your library to discover videos</Typography>
-            )}
-          </Box>
-          {!feedView && (
-            <Button
-              variant="contained"
-              size="large"
-              startIcon={<SensorsIcon />}
-              onClick={handleScan}
-              sx={{
-                background: 'linear-gradient(90deg, #BC00E6, #FF3729)',
-                '&:hover': { background: 'linear-gradient(90deg, #CC10F6, #FF4739)' },
-                fontWeight: 600,
-                px: 3,
-                mt: 1,
-              }}
-            >
-              Scan Library
-            </Button>
-          )}
-        </>
-      )}
-      {loadingIcon}
-    </Box>
-  )
 
   return (
     <Box>
@@ -168,7 +107,7 @@ const VideoCards = ({
         {alert.message}
       </SnackbarAlert>
 
-      {(!vids || vids.length === 0) && EMPTY_STATE()}
+      {(!vids || vids.length === 0) && (loadingIcon || emptyState || <LibraryEmptyState kind="video" />)}
       {vids && vids.length !== 0 && (
         <>
           <Box
