@@ -38,6 +38,7 @@ import CollectionsBookmarkIcon from '@mui/icons-material/CollectionsBookmark'
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline'
 import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked'
 import DoneAllIcon from '@mui/icons-material/DoneAll'
+import TaskAltIcon from '@mui/icons-material/TaskAlt'
 import { CollectionService } from '../services'
 import {
   collectionVideoUrls,
@@ -60,6 +61,7 @@ import { useWatchReporter } from '../common/watchSync'
 import { inputSx } from '../common/modalStyles'
 import NotFound from './NotFound'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
+import EmptyState, { NoResults } from '../components/ui/EmptyState'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
 import VideoJSPlayer from '../components/player/VideoJSPlayer'
 import UploaderMention from '../components/user/UploaderMention'
@@ -499,9 +501,15 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
           setLock({ reason: err.response.data.locked, collection: err.response.data.collection })
           setData(null)
         } else if (status === 404) {
-          setNotFound({ title: "We're Sorry...", body: "But the collection you're looking for was not found." })
+          setNotFound({
+            icon: CollectionsBookmarkIcon,
+            title: 'Collection not found',
+            body: 'It may have been deleted, or the link is incorrect.',
+            backTo: '/collections',
+            backLabel: 'Back to collections',
+          })
         } else {
-          setNotFound({ title: 'Oops!', body: 'Something somewhere went wrong.' })
+          setNotFound({ error: true })
         }
       })
   }, [uuid])
@@ -703,7 +711,7 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
     setAlert({ open: true, type: 'info', message: 'Collection link copied to clipboard' })
   }
 
-  if (notFound) return <NotFound title={notFound.title} body={notFound.body} />
+  if (notFound) return <NotFound {...notFound} />
   if (lock) return <CollectionLockScreen reason={lock.reason} collection={lock.collection} onUnlocked={load} />
   if (!data) return <LoadingSpinner />
 
@@ -715,7 +723,20 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
   // can be matched against the library: it tells only accounts that could find
   // them there anyway (see collection._reveals_video_id).
   const existingIds = new Set(videos.filter((v) => !v.withheld && v.video_id).map((v) => v.video_id))
-  const emptyMessage = needle ? `No videos match “${filter.trim()}”.` : 'You’ve watched everything here.'
+  // The list can come up empty two ways once the collection has videos: the
+  // filter matched nothing, or Hide watched hid everything already seen.
+  const emptyList = (variant) =>
+    needle ? (
+      <NoResults query={filter} variant={variant} />
+    ) : (
+      <EmptyState
+        icon={TaskAltIcon}
+        variant={variant}
+        title="You’re all caught up"
+        description="You’ve watched every video here. Turn off Hide watched to see them again."
+      />
+    )
+
   const rowMenu = menu && (
     <Menu
       anchorEl={menu.anchor}
@@ -1016,9 +1037,7 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
                 />
               </Box>
               {visible.length === 0 ? (
-                <Typography sx={{ color: '#FFFFFF66', fontSize: 14, textAlign: 'center', py: 4 }}>
-                  {emptyMessage}
-                </Typography>
+                emptyList('inline')
               ) : (
                 <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
                   {visible.map((video, i) => (
@@ -1353,16 +1372,21 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
           )}
 
           {videos.length === 0 ? (
-            <Box sx={{ textAlign: 'center', py: 8, color: '#FFFFFF80' }}>
-              <Typography sx={{ fontSize: 16, fontWeight: 600, color: '#FFFFFFB3' }}>
-                This collection is empty.
-              </Typography>
-              {canManage && (
-                <Typography sx={{ fontSize: 14, mt: 0.5 }}>
-                  Add videos from your library{canUpload ? ' or upload new ones straight into it' : ''}.
-                </Typography>
-              )}
-            </Box>
+            <EmptyState
+              icon={CollectionsBookmarkIcon}
+              title="This collection is empty"
+              description={
+                canManage
+                  ? `Add videos from your library${canUpload ? ' or upload new ones straight into it' : ''}.`
+                  : 'Videos added to this collection show up here.'
+              }
+              primaryAction={canManage && { label: 'Add videos', icon: AddIcon, onClick: () => setAddOpen(true) }}
+              secondaryAction={
+                canManage &&
+                canUpload &&
+                uploadCardRef && { label: 'Upload', icon: FileUploadIcon, onClick: () => fileInputRef.current?.click() }
+              }
+            />
           ) : arranging ? (
             <Reorder.Group
               axis="y"
@@ -1377,7 +1401,7 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
               })}
             </Reorder.Group>
           ) : visible.length === 0 ? (
-            <Typography sx={{ textAlign: 'center', py: 6, color: '#FFFFFF66' }}>{emptyMessage}</Typography>
+            emptyList('page')
           ) : (
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
               {visible.map((video, i) => (

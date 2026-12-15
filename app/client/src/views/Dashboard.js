@@ -24,6 +24,8 @@ import LinkIcon from '@mui/icons-material/Link'
 import LocalOfferIcon from '@mui/icons-material/LocalOffer'
 import VideoCards from '../components/cards/VideoCards'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
+import LibraryEmptyState from '../components/ui/LibraryEmptyState'
+import { NoResults } from '../components/ui/EmptyState'
 import { VideoService, GameService, TagService } from '../services'
 import Select from 'react-select'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
@@ -45,6 +47,7 @@ import { inputSx, dialogPaperSx, dialogTitleSx } from '../common/modalStyles'
 
 const Dashboard = ({
   authenticated,
+  can,
   searchText,
   cardSize,
   selectedFolder,
@@ -652,6 +655,13 @@ const Dashboard = ({
                     editMode={editMode}
                     selectedVideos={selectedVideos}
                     onVideoSelect={handleVideoSelect}
+                    emptyState={
+                      videos.length === 0 ? (
+                        <LibraryEmptyState kind="video" authenticated={authenticated} can={can} />
+                      ) : (
+                        <NoResults query={searchText} />
+                      )
+                    }
                   />
                 )}
               </Box>

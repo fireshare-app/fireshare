@@ -25,6 +25,8 @@ import ImageModal from '../components/modal/ImageModal'
 import { applyImageUpdate } from '../common/utils'
 import { ImageService } from '../services'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
+import LibraryEmptyState from '../components/ui/LibraryEmptyState'
+import { NoResults } from '../components/ui/EmptyState'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
 import { folderSelectTheme as selectFolderTheme } from '../common/reactSelectThemes'
 import OutlinedIconButton from '../components/ui/OutlinedIconButton'
@@ -39,7 +41,7 @@ import {
 import TagFilter, { hasAllTags, useTagFilter } from '../components/nav/TagFilter'
 import ToolbarFilterMenu from '../components/nav/ToolbarFilterMenu'
 
-const ImageFeed = ({ authenticated, searchText, cardSize, selectedImageFolder, onImageFoldersLoaded, onImageFolderChange, showFolderDropdown, uploadTick }) => {
+const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFolder, onImageFoldersLoaded, onImageFolderChange, showFolderDropdown, uploadTick }) => {
   const [images, setImages] = React.useState([])
   const [filteredImages, setFilteredImages] = React.useState([])
   const [loading, setLoading] = React.useState(true)
@@ -514,6 +516,13 @@ const ImageFeed = ({ authenticated, searchText, cardSize, selectedImageFolder, o
                     editMode={editMode}
                     selectedImages={selectedImages}
                     onImageSelect={handleImageSelect}
+                    emptyState={
+                      images.length === 0 ? (
+                        <LibraryEmptyState kind="image" authenticated={authenticated} can={can} />
+                      ) : (
+                        <NoResults query={searchText} />
+                      )
+                    }
                   />
                 )}
               </Box>
