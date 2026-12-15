@@ -1,6 +1,6 @@
 import React from 'react'
 
-import { VideoService } from '../services'
+import Api from '../services/Api'
 import { getUrl } from './utils'
 import { WATCHED_FRACTION } from './videoProgress'
 
@@ -10,9 +10,9 @@ const REPORT_EVERY_MS = 20000
 // ...and also on pause, at the end, when the player goes away and when the page
 // is hidden or closed. A request sent as the page closes has to be a keepalive
 // fetch: an ordinary one is cancelled with the page.
-const post = (videoId, body, keepalive) => {
-  if (!keepalive) return VideoService.recordWatch(videoId, body).catch(() => {})
-  return fetch(`${getUrl()}/api/video/${videoId}/watch`, {
+const post = (path, body, keepalive) => {
+  if (!keepalive) return Api().post(path, body).catch(() => {})
+  return fetch(`${getUrl()}${path}`, {
     method: 'POST',
     credentials: 'include',
     keepalive: true,
@@ -26,9 +26,14 @@ const post = (videoId, body, keepalive) => {
  * up to date, so collections show it as watched on any device. Does nothing
  * when `enabled` is false (visitors, whose progress stays in their browser).
  *
+ * `watchPath` is where the record is sent: the video's own route by default, or
+ * a collection's (CollectionService.watchPath), which names the video by its id in
+ * the collection rather than its own.
+ *
  * Returns { onTime(seconds), onPause(), onEnded(duration) } for the player.
  */
-export function useWatchReporter(videoId, duration, enabled) {
+export function useWatchReporter(videoId, duration, enabled, watchPath) {
+  const path = videoId ? watchPath || `/api/video/${videoId}/watch` : null
   const enabledRef = React.useRef(enabled)
   enabledRef.current = enabled
   const durationRef = React.useRef(duration)
@@ -43,9 +48,9 @@ export function useWatchReporter(videoId, duration, enabled) {
       if ((!enabledRef.current && !force) || !videoId || !s?.last || s.last.position === s.sentPosition) return
       s.sentPosition = s.last.position
       s.sentAt = Date.now()
-      post(videoId, s.last, keepalive)
+      post(path, s.last, keepalive)
     },
-    [videoId],
+    [videoId, path],
   )
 
   React.useEffect(() => {
@@ -90,9 +95,9 @@ export function useWatchReporter(videoId, duration, enabled) {
         s.finished = true
         s.last = { position: total || 0, duration: total || undefined }
         s.sentPosition = s.last.position
-        post(videoId, { ...s.last, ended: true })
+        post(path, { ...s.last, ended: true })
       },
     }),
-    [videoId, flush],
+    [videoId, path, flush],
   )
 }

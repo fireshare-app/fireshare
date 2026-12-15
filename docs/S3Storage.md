@@ -27,6 +27,14 @@ than `S3_URL_TTL` seconds. The video's bytes come straight from the bucket and
 never pass through your server. With Cloudflare R2, which charges nothing for
 downloads, that makes playback free however much it is watched.
 
+Videos played from a collection page are the exception. A bucket link names the
+object, and the object's name holds the video's id, which would let a viewer open
+the video outside the collection. So Fireshare's own nginx fetches those files from
+the bucket and passes them on, and they do go through your server. It reaches the
+bucket at `S3_ENDPOINT_URL` and checks its TLS certificate against the system's
+certificates, or against `AWS_CA_BUNDLE` when you set that for a bucket with a
+certificate of your own.
+
 Fireshare brings files back to local disk on its own when it needs them: when you
 crop a video or change its tone map, and when a transcode run has something to make
 for it. They go back to the bucket after the delay, without being uploaded again.
