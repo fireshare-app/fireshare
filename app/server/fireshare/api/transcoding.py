@@ -10,6 +10,7 @@ from flask import current_app, jsonify, Response
 from flask_login import login_required
 
 from .. import db, logger, remote_storage, util
+from .. import env_settings
 from ..models import TranscodeJob, VideoInfo
 from ..transcode_qualities import enabled_heights
 from .. import permissions as P
@@ -32,7 +33,7 @@ def _count_expected_tasks(video_id, data_path):
     tc = {}
     if config_path.exists():
         with open(config_path) as f:
-            tc = json.load(f).get('transcoding', {})
+            tc = env_settings.apply(json.load(f)).get('transcoding', {})
     resolutions = enabled_heights(tc)
     vi = VideoInfo.query.filter_by(video_id=video_id).first()
     original_height = vi.height or 0 if vi else 0

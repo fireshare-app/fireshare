@@ -17,6 +17,7 @@ import { setSetting, getSetting } from '../common/utils'
 import { loadUiConfig } from '../common/uiConfig'
 import { ADMIN_CONFIG_SAVED, restartSetup } from '../common/setupWizard'
 import { SIDEBAR_PAGES } from '../common/sidebarPages'
+import { SettingLocksContext } from '../common/settingLocks'
 import { SaveBar, SETTINGS_COLORS as C } from '../components/settings/SettingsUI'
 import { SettingsNav, SettingsMenuList } from '../components/settings/SettingsNav'
 import {
@@ -92,6 +93,7 @@ const UI_TAB = {
 }
 const SECTION_TAB = { integrations: 'integrations', rss_config: 'integrations', transcoding: 'transcoding' }
 const LEGACY_SIDEBAR_FLAGS = new Set(SIDEBAR_PAGES.map((p) => p.legacyFlag))
+const NO_LOCKS = {}
 
 /** Every leaf path where two configs differ. Arrays count as one value. */
 const changedPaths = (a, b, prefix = []) => {
@@ -533,15 +535,18 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
   )
 
   // Demo accounts can look but not change anything. A disabled fieldset
-  // disables every control inside it, the Settings switches included.
+  // disables every control inside it, the Settings switches included. Settings the
+  // server locks (config.locked) are disabled one by one, with a note saying why.
   const pane = (
-    <Box
-      component="fieldset"
-      disabled={Boolean(demoMode)}
-      sx={{ border: 0, p: 0, m: 0, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}
-    >
-      {renderPane()}
-    </Box>
+    <SettingLocksContext.Provider value={config?.locked || NO_LOCKS}>
+      <Box
+        component="fieldset"
+        disabled={Boolean(demoMode)}
+        sx={{ border: 0, p: 0, m: 0, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}
+      >
+        {renderPane()}
+      </Box>
+    </SettingLocksContext.Provider>
   )
 
   return (

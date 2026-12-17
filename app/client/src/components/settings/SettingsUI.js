@@ -1,7 +1,8 @@
 import React from 'react'
 import Box from '@mui/material/Box'
 import ButtonBase from '@mui/material/ButtonBase'
-import { CheckIcon } from './settingsIcons'
+import { CheckIcon, LockIcon } from './settingsIcons'
+import { lockNote, useSettingLock } from '../../common/settingLocks'
 
 // The building blocks every Settings page is made from: a page header, sections
 // of cards, rows of name + description + control, and the controls themselves.
@@ -171,14 +172,44 @@ const rowTitleSx = {
   lineHeight: 1.4,
 }
 
+/** The line under a setting a server lock holds: why it can't be changed here. */
+export function LockNote({ lock, sx }) {
+  if (!lock) return null
+  return (
+    <Box
+      sx={{
+        display: 'flex',
+        alignItems: 'flex-start',
+        gap: '6px',
+        mt: '6px',
+        fontSize: 12.5,
+        lineHeight: 1.5,
+        color: C.faint,
+        '& svg': { flexShrink: 0, mt: '2px' },
+        '& code': { ...monoSx, fontSize: 12, color: C.soft },
+        ...sx,
+      }}
+    >
+      <LockIcon size={14} />
+      <span>{lockNote(lock)}</span>
+    </Box>
+  )
+}
+
+// Disables every control inside it, as the demo-mode fieldset around a page does.
+const lockedFieldsetSx = { border: 0, p: 0, m: 0, minWidth: 0, display: 'contents' }
+
 /**
  * One setting: its name and what it does on the left, its control on the right.
  * `stack` puts a wide control (a field or a select) under the text on a phone;
  * `nested` indents a row that depends on the one above it, and `disabled` fades
  * it while that parent is off. `htmlFor` makes the name the control's label, so
- * clicking it works the control too.
+ * clicking it works the control too. `setting` is its key in config.json
+ * ("app_config.allow_public_upload"): when the server locks it the control is
+ * disabled and the row says why.
  */
-export function SettingRow({ title, description, children, htmlFor, icon, nested, disabled, top, stack, sx }) {
+export function SettingRow({ title, description, children, htmlFor, icon, nested, disabled, top, stack, setting, sx }) {
+  const lock = useSettingLock(setting)
   return (
     <Box
       sx={{
@@ -211,8 +242,15 @@ export function SettingRow({ title, description, children, htmlFor, icon, nested
             {description}
           </Box>
         )}
+        <LockNote lock={lock} />
       </Box>
-      {children}
+      {lock ? (
+        <Box component="fieldset" disabled sx={lockedFieldsetSx}>
+          {children}
+        </Box>
+      ) : (
+        children
+      )}
     </Box>
   )
 }
@@ -260,10 +298,19 @@ export function SettingSwitch({ checked, onChange, id, label, disabled }) {
 }
 
 /** The common case: a row whose control is a switch, with the name wired up as its label. */
-export function SwitchRow({ id, title, description, checked, onChange, disabled, nested, top }) {
+export function SwitchRow({ id, title, description, checked, onChange, disabled, nested, top, setting }) {
+  const lock = useSettingLock(setting)
   return (
-    <SettingRow title={title} description={description} htmlFor={id} nested={nested} disabled={disabled} top={top}>
-      <SettingSwitch id={id} checked={checked} onChange={onChange} disabled={disabled} />
+    <SettingRow
+      title={title}
+      description={description}
+      htmlFor={id}
+      nested={nested}
+      disabled={disabled}
+      top={top}
+      setting={setting}
+    >
+      <SettingSwitch id={id} checked={checked} onChange={onChange} disabled={disabled || Boolean(lock)} />
     </SettingRow>
   )
 }
@@ -415,7 +462,8 @@ export function SelectInput({ children, sx, ...rest }) {
 }
 
 /** A labelled field: label above, control, then a hint (or the error, in its place). */
-export function Field({ label, htmlFor, hint, error, children, sx }) {
+export function Field({ label, htmlFor, hint, error, setting, children, sx }) {
+  const lock = useSettingLock(setting)
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0, ...sx }}>
       {label && (
@@ -429,6 +477,7 @@ export function Field({ label, htmlFor, hint, error, children, sx }) {
           {error || hint}
         </Box>
       )}
+      <LockNote lock={lock} sx={{ mt: 0 }} />
     </Box>
   )
 }
@@ -494,11 +543,12 @@ export function Segmented({ value, onChange, options, label, fullWidth, sx }) {
 }
 
 /** A pill-shaped toggle for picking several of a few options (the qualities to transcode). */
-export function ChipToggle({ selected, onClick, children }) {
+export function ChipToggle({ selected, onClick, disabled, children }) {
   return (
     <ButtonBase
       aria-pressed={selected}
       onClick={onClick}
+      disabled={disabled}
       sx={{
         height: 32,
         px: '12px',
@@ -512,6 +562,7 @@ export function ChipToggle({ selected, onClick, children }) {
         fontWeight: 600,
         transition: 'background-color 0.15s, border-color 0.15s, color 0.15s',
         '&.Mui-focusVisible': { outline: `2px solid ${C.link}`, outlineOffset: 1 },
+        '&.Mui-disabled': { opacity: 0.6 },
       }}
     >
       {selected && <CheckIcon size={14} />}

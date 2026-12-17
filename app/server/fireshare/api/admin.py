@@ -14,6 +14,7 @@ from werkzeug.security import generate_password_hash
 from sqlalchemy import func
 
 from .. import db, logger, remote_storage, util
+from .. import env_settings
 from ..models import Video, VideoInfo, VideoView, GameMetadata, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageView, TranscodeJob, MediaFolder, RemoteObject, CollectionVideo, VideoWatch
 from .. import permissions as perms
 from ..default_credentials import DEFAULT_CREDENTIALS_WARNING, default_credentials_in_use
@@ -40,6 +41,10 @@ from .decorators import admin_required, demo_restrict
 from .setup import _write_config
 
 
+# Stands in for a SteamGridDB key set by STEAMGRIDDB_API_KEY in what Settings is sent.
+STEAMGRIDDB_KEY_MASK = '••••••••'
+
+
 @api.route('/api/admin/config', methods=["GET", "PUT"])
 @admin_required
 def get_or_update_config():
@@ -48,7 +53,7 @@ def get_or_update_config():
     if request.method == 'GET':
         config_path = paths['data'] / 'config.json'
         file = open(config_path)
-        config = json.load(file)
+        config = env_settings.apply(json.load(file))
         file.close()
         if config_path.exists():
             # Include transcoding status (from env vars, doesn't change at runtime)
@@ -62,6 +67,13 @@ def get_or_update_config():
             # A quality TRANSCODE_QUALITIES leaves out shows as off, whatever is stored.
             if isinstance(config.get('transcoding'), dict):
                 config['transcoding'] = effective_transcoding_config(config['transcoding'])
+            # The settings an environment variable locks, and which variable, so Settings
+            # shows them disabled. A save leaves them as they are stored (below).
+            config['locked'] = env_settings.locks()
+            # A key set in the environment is the deployment's, not the admin's: Settings
+            # shows that one is set, never what it is.
+            if 'integrations.steamgriddb_api_key' in config['locked']:
+                config.setdefault('integrations', {})['steamgriddb_api_key'] = STEAMGRIDDB_KEY_MASK
             # Strip sensitive API keys when the demo account is viewing config
             if demo_mode and current_user.username == 'demo':
                 config.get('integrations', {}).pop('steamgriddb_api_key', None)
@@ -87,6 +99,13 @@ def get_or_update_config():
             config['setup_wizard'] = on_disk['setup_wizard']
         else:
             config.pop('setup_wizard', None)
+        # What GET adds for the page, not settings.
+        config.pop('locked', None)
+        config.pop('transcoding_status', None)
+        # A setting an environment variable locks keeps the value config.json has, so a
+        # save can't change it, and the choice made here comes back if the variable is
+        # removed. The value Settings was shown is the variable's, not the stored one.
+        config = env_settings.keep_locked(config, on_disk)
         # A quality TRANSCODE_QUALITIES leaves out keeps its stored value, so it can't be
         # switched on here, and comes back as it was if the variable is removed.
         if isinstance(config.get('transcoding'), dict):
@@ -700,7 +719,7 @@ def delete_video_folder():
     # Load config to get protected folder names
     try:
         with open(paths['data'] / 'config.json', 'r') as f:
-            config = json.load(f)
+            config = env_settings.apply(json.load(f))
     except Exception:
         config = {}
 
@@ -1362,7 +1381,7 @@ def delete_image_folder():
     paths = current_app.config['PATHS']
     try:
         with open(paths['data'] / 'config.json', 'r') as f:
-            config = json.load(f)
+            config = env_settings.apply(json.load(f))
     except Exception:
         config = {}
 

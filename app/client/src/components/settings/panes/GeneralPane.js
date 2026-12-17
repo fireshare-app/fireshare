@@ -44,6 +44,7 @@ export default function GeneralPane({ draft, patch, setDraft }) {
           </SettingRow>
           <SwitchRow
             id="require-login-to-browse"
+            setting="app_config.require_login_to_browse"
             title="Require sign-in to browse"
             description="Direct links to a video, image or shared folder still open for anyone. Browsing pages, profiles and the RSS feed ask visitors to sign in first."
             checked={Boolean(app.require_login_to_browse)}
@@ -53,6 +54,7 @@ export default function GeneralPane({ draft, patch, setDraft }) {
             title="Share link domain"
             description="Links you copy use this address instead of the one you're browsing from."
             htmlFor="shareable-link-domain"
+            setting="ui_config.shareable_link_domain"
             stack
           >
             <TextInput
@@ -70,6 +72,7 @@ export default function GeneralPane({ draft, patch, setDraft }) {
         <SettingsCard>
           <SwitchRow
             id="show-admin-upload"
+            setting="ui_config.show_admin_upload"
             title="Show the upload card"
             description="Adds the upload card to the sidebar while you're signed in as an administrator."
             checked={Boolean(ui.show_admin_upload)}
@@ -79,6 +82,7 @@ export default function GeneralPane({ draft, patch, setDraft }) {
             title="Upload folder"
             description="Where uploads from signed-in accounts are saved."
             htmlFor="admin-upload-folder"
+            setting="app_config.admin_upload_folder_name"
             stack
           >
             <TextInput
@@ -90,6 +94,7 @@ export default function GeneralPane({ draft, patch, setDraft }) {
           </SettingRow>
           <SwitchRow
             id="allow-public-upload"
+            setting="app_config.allow_public_upload"
             title="Allow public uploads"
             description="Anyone who can open Fireshare can upload, without signing in."
             checked={publicUpload}
@@ -99,6 +104,7 @@ export default function GeneralPane({ draft, patch, setDraft }) {
             title="Public upload folder"
             description="Where visitors' uploads are saved."
             htmlFor="public-upload-folder"
+            setting="app_config.public_upload_folder_name"
             nested
             disabled={!publicUpload}
             stack
@@ -113,6 +119,7 @@ export default function GeneralPane({ draft, patch, setDraft }) {
           </SettingRow>
           <SwitchRow
             id="allow-public-folder-selection"
+            setting="app_config.allow_public_folder_selection"
             title="Let visitors choose a folder"
             description="Visitors can pick another folder instead of the public upload folder."
             checked={Boolean(app.allow_public_folder_selection)}
@@ -122,6 +129,7 @@ export default function GeneralPane({ draft, patch, setDraft }) {
           />
           <SwitchRow
             id="allow-public-game-tag"
+            setting="app_config.allow_public_game_tag"
             title="Let visitors tag a game"
             description="Visitors can say which game a clip is from as they upload it."
             checked={Boolean(app.allow_public_game_tag)}
@@ -136,6 +144,7 @@ export default function GeneralPane({ draft, patch, setDraft }) {
         <SettingsCard>
           <SwitchRow
             id="home-own-uploads-only"
+            setting="ui_config.home_own_uploads_only"
             title="Show only your own uploads on Home"
             description="Each signed-in uploader sees just their own videos and images on Home. Viewers, visitors, and the Videos and Images pages still show everything."
             checked={Boolean(ui.home_own_uploads_only)}
