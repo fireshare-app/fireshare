@@ -120,6 +120,11 @@ def config():
             demo_mode and current_user.is_authenticated and current_user.username == 'demo'
         )
         public_config["transcoding_enabled"] = current_app.config.get('ENABLE_TRANSCODING', False)
+        # The heights live transcoding offers, for the player to list the ones a video
+        # has no copy of. None when it is off.
+        from .. import live_transcode
+        live_heights = live_transcode.offered_heights(config.get('transcoding') or {})
+        public_config["live_transcode"] = {"heights": live_heights} if live_heights else None
         # Whether a key is set (config.json or the env var), never the key itself:
         # the Games page uses it to tell an admin to add one when it has nothing to show.
         public_config["steamgriddb_configured"] = bool(get_steamgriddb_api_key())

@@ -73,6 +73,20 @@ def lock_exists(path: Path, filename: str = "fireshare.lock"):
             pass
         return False
 
+# Held by `fireshare transcode` (the scan) while it runs, with its pid in it.
+TRANSCODE_LOCK = "fireshare_transcode.lock"
+
+
+def lock_pid(path: Path, filename: str = "fireshare.lock"):
+    """The pid of the live process holding this lock file, or None (see lock_exists)."""
+    if not lock_exists(path, filename):
+        return None
+    try:
+        return int((path / filename).read_text().strip())
+    except (OSError, ValueError):
+        return None
+
+
 def create_lock(path: Path, filename: str = "fireshare.lock"):
     """
     Creates the lock file, writing the current PID so stale locks can be detected.
@@ -158,6 +172,65 @@ def video_lock(video_id, wait=True):
         os.close(fd)  # releases the lock
 
 
+# How long a rebuild marker counts while nothing holds the video's lock: the time a
+# save's thread takes to start and take the lock. Past it, the worker that wrote the
+# marker has died with its thread.
+_REBUILD_START_GRACE_SECONDS = 10
+
+
+def _rebuild_markers(video_id):
+    """The markers of this video's unfinished rebuilds, one per save."""
+    return list(_VIDEO_LOCK_DIR.glob(f"{video_id}.rebuilding.*"))
+
+
+def mark_video_rebuilding(video_id):
+    """Record that a save's rebuild of this video (api.video._rebuild_derived_async)
+    has been started, for the editor to follow (video_rebuilding). Returns the token
+    to pass to unmark_video_rebuilding when it is done. Each save has a marker of its
+    own, so one replaced part-way never ends a newer one's."""
+    token = f"{os.getpid()}-{threading.get_ident()}-{time.time_ns()}"
+    try:
+        os.close(_open_video_lock_file(video_id))  # makes the shared directory
+        (_VIDEO_LOCK_DIR / f"{video_id}.rebuilding.{token}").touch()
+    except OSError as e:
+        logger.warning(f"Could not mark video {video_id} as rebuilding: {e}")
+    return token
+
+
+def unmark_video_rebuilding(video_id, token):
+    try:
+        (_VIDEO_LOCK_DIR / f"{video_id}.rebuilding.{token}").unlink()
+    except OSError:
+        pass
+
+
+def video_rebuilding(video_id):
+    """Whether a save's rebuild of this video is still running or waiting to run.
+
+    A rebuild holds the video's lock while it runs, and waits on whoever holds it
+    before that. A marker with the lock free has only just been written, or its
+    worker died with the thread (the kernel frees a dead process's flock), and is
+    removed once it is older than that.
+    """
+    markers = _rebuild_markers(video_id)
+    if not markers:
+        return False
+    with video_lock(video_id, wait=False) as free:
+        if not free:
+            return True
+    now = time.time()
+    live = False
+    for marker in markers:
+        try:
+            if now - marker.stat().st_mtime < _REBUILD_START_GRACE_SECONDS:
+                live = True
+            else:
+                marker.unlink()
+        except OSError:
+            pass
+    return live
+
+
 @contextmanager
 def data_file_lock(filename):
     """
@@ -172,13 +245,15 @@ def data_file_lock(filename):
 # Transcoding status file functions
 TRANSCODING_STATUS_FILE = "transcoding_status.json"
 
-def write_transcoding_status(data_path: Path, current: int, total: int, current_video: str = None, pid: int = None, percent: float = None, eta_seconds: float = None, resolution: str = None):
+def write_transcoding_status(data_path: Path, current: int, total: int, current_video: str = None, pid: int = None, percent: float = None, eta_seconds: float = None, resolution: str = None, editor: bool = False):
     """
     Writes the current transcoding progress to a status file.
     Called by the CLI during transcoding to report progress.
     If pid is provided, it will be included. Otherwise, uses the current process PID.
     percent and eta_seconds are optional per-video progress info from ffmpeg.
     resolution is the target resolution (e.g., "1080p").
+    editor marks an editor's rebuild, which runs in a web worker under the worker's
+    pid: cancelling asks it to stop rather than killing that pid.
     """
     status_file = data_path / TRANSCODING_STATUS_FILE
 
@@ -201,6 +276,8 @@ def write_transcoding_status(data_path: Path, current: int, total: int, current_
         status["eta_seconds"] = round(eta_seconds)
     if resolution is not None:
         status["resolution"] = resolution
+    if editor:
+        status["editor"] = True
     tmp_file = status_file.with_suffix(f"{status_file.suffix}.tmp")
     try:
         with open(tmp_file, 'w') as f:
@@ -252,6 +329,33 @@ def clear_transcoding_status_if_mine(data_path: Path):
     """
     if read_transcoding_status(data_path).get('pid') == os.getpid():
         clear_transcoding_status(data_path)
+
+
+TRANSCODE_CANCEL_FILE = "transcoding_cancelled_at"
+
+
+def request_transcode_cancel(data_path: Path):
+    """
+    Ask the editors' rebuilds to stop: the SDR copy and transcodes a saved crop or tone
+    map makes in a thread of a web worker. A worker can't be killed for that the way the
+    scan's own process is, so the time of the request is written down for each rebuild
+    to find (see transcode_cancel_requested_since); every worker reads the same file.
+    """
+    path = data_path / TRANSCODE_CANCEL_FILE
+    tmp = path.with_name(path.name + '.tmp')
+    try:
+        tmp.write_text(repr(time.time()))
+        os.replace(tmp, path)
+    except OSError as e:
+        logger.warning(f"Failed to record the transcode cancel: {e}")
+
+
+def transcode_cancel_requested_since(data_path: Path, since: float) -> bool:
+    """Whether a cancel came in at or after `since`, a time.time()."""
+    try:
+        return float((data_path / TRANSCODE_CANCEL_FILE).read_text()) >= since
+    except (OSError, ValueError):
+        return False
 
 
 def video_id(path: Path, mb=16):
@@ -1204,6 +1308,8 @@ def sdr_failure_message(failure_reason):
     """What the editor is shown when an SDR copy could not be made."""
     if failure_reason == 'corruption':
         return 'The video could not be read'
+    if failure_reason == 'cancelled':
+        return 'Cancelled before it finished. Apply to make it again'
     return 'No encoder could make the SDR copy; see the server log'
 
 
@@ -1211,11 +1317,13 @@ def sdr_failure_message(failure_reason):
 _SDR_OUTPUT_ARGS = ['-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709']
 
 
-def create_sdr_video(video_path, out_path, operator, use_gpu=False, encoder_preference='auto', data_path=None, assume_pq=False):
+def create_sdr_video(video_path, out_path, operator, use_gpu=False, encoder_preference='auto', data_path=None, assume_pq=False,
+                     should_stop=None):
     """Tone map an HDR video into an SDR copy at its own resolution.
 
     Encodes with the same encoder chain as the transcodes, so the result plays wherever
-    they do. Returns (success, failure_reason) exactly like transcode_video_quality.
+    they do. Returns (success, failure_reason) exactly like transcode_video_quality,
+    should_stop included.
     """
     input_args, vf = tonemap_filter(operator, assume_pq)
     # The encoders want even dimensions; a source with an odd edge loses one line.
@@ -1223,6 +1331,7 @@ def create_sdr_video(video_path, out_path, operator, use_gpu=False, encoder_pref
     return transcode_video_quality(
         video_path, out_path, None, use_gpu, None, encoder_preference, data_path=data_path,
         video_filter=vf, input_args=input_args, output_args=_SDR_OUTPUT_ARGS, label=f'SDR ({operator})',
+        should_stop=should_stop,
     )
 
 
@@ -1375,7 +1484,7 @@ def run_ffmpeg_with_progress(cmd, total_duration, timeout_seconds=None, data_pat
     # Insert -progress pipe:1 before output file (last arg)
     cmd_with_progress = cmd[:-1] + ['-progress', 'pipe:1'] + [cmd[-1]]
 
-    # Snapshot the stable status fields (current, total, current_video, pid, resolution)
+    # Snapshot the stable status fields (current, total, current_video, pid, resolution, editor)
     # once before ffmpeg starts. Using a snapshot prevents a concurrent write (e.g. from
     # an upload scan resetting total=0) from being silently preserved through the
     # read-modify-write that happens on every progress tick.
@@ -1388,6 +1497,7 @@ def run_ffmpeg_with_progress(cmd, total_duration, timeout_seconds=None, data_pat
             'current_video': existing.get('current_video'),
             'pid': existing.get('pid'),
             'resolution': existing.get('resolution'),
+            'editor': existing.get('editor', False),
         }
 
     process = sp.Popen(background_priority(cmd_with_progress), stdout=sp.PIPE, stderr=sp.PIPE, text=True)
@@ -1459,7 +1569,8 @@ def run_ffmpeg_with_progress(cmd, total_duration, timeout_seconds=None, data_pat
                         status_snapshot.get('pid'),
                         percent,
                         eta_seconds,
-                        status_snapshot.get('resolution')
+                        status_snapshot.get('resolution'),
+                        editor=status_snapshot.get('editor', False),
                     )
                     last_update = now
 
@@ -1538,7 +1649,7 @@ def _transcode_output_args(height, encoder, framerate=None, video_filter=None, o
     return cmd
 
 def transcode_video_quality(video_path, out_path, height, use_gpu=False, timeout_seconds=None, encoder_preference='auto', data_path=None,
-                            video_filter=None, input_args=None, output_args=None, label=None):
+                            video_filter=None, input_args=None, output_args=None, label=None, should_stop=None):
     """
     Transcode a video to a specific height (e.g., 720, 1080) while maintaining aspect ratio.
     
@@ -1559,12 +1670,15 @@ def transcode_video_quality(video_path, out_path, height, use_gpu=False, timeout
         label: what to call the output in logs when height is None
         use_gpu: Whether to use GPU acceleration (NVENC if available)
         timeout_seconds: Maximum time allowed for encoding (default: calculated based on video duration)
+        should_stop: asked every few seconds while ffmpeg runs (see run_ffmpeg_with_progress);
+            once it returns true the transcode stops, and no other encoder is tried
     
     Returns:
         tuple: (success: bool, failure_reason: str or None)
             - (True, None) if transcoding succeeded
             - (False, 'corruption') if source file appears corrupt
             - (False, 'encoders') if all encoders failed
+            - (False, 'cancelled') if should_stop stopped it
     """
     global _working_encoder_cache
     s = time.time()
@@ -1621,7 +1735,7 @@ def transcode_video_quality(video_path, out_path, height, use_gpu=False, timeout
         logger.debug(f"$: {' '.join(cmd)}")
 
         try:
-            result = run_ffmpeg_with_progress(cmd, total_duration, timeout_seconds, data_path)
+            result = run_ffmpeg_with_progress(cmd, total_duration, timeout_seconds, data_path, should_stop=should_stop)
             if result.returncode == 0:
                 tmp_path.rename(out_path)
                 e = time.time()
@@ -1637,6 +1751,11 @@ def transcode_video_quality(video_path, out_path, height, use_gpu=False, timeout
                         tmp_path.unlink()
                     except OSError as cleanup_ex:
                         logger.debug(f"Could not clean up temp file: {cleanup_ex}")
+        except TranscodeCancelled:
+            # Stopped on purpose: not the encoder's fault, so the cache stays.
+            tmp_path.unlink(missing_ok=True)
+            logger.info(f"Stopped transcoding {str(out_path)} to {target}")
+            return (False, 'cancelled')
         except sp.TimeoutExpired:
             logger.warning(f"Cached encoder {encoder['name']} timed out after {timeout_seconds} seconds")
             logger.info("Clearing encoder cache and retrying with all available encoders...")
@@ -1768,7 +1887,7 @@ def transcode_video_quality(video_path, out_path, height, use_gpu=False, timeout
         logger.debug(f"$: {' '.join(cmd)}")
 
         try:
-            result = run_ffmpeg_with_progress(cmd, total_duration, timeout_seconds, data_path)
+            result = run_ffmpeg_with_progress(cmd, total_duration, timeout_seconds, data_path, should_stop=should_stop)
             if result.returncode == 0:
                 # Success! Move temp file to final location, cache encoder, and return.
                 tmp_path.rename(out_path)
@@ -1787,6 +1906,10 @@ def transcode_video_quality(video_path, out_path, height, use_gpu=False, timeout
                         logger.debug(f"Cleaned up failed temp file: {tmp_path_str}")
                     except OSError as cleanup_ex:
                         logger.debug(f"Could not clean up failed temp file: {cleanup_ex}")
+        except TranscodeCancelled:
+            tmp_path.unlink(missing_ok=True)
+            logger.info(f"Stopped transcoding {str(out_path)} to {target}")
+            return (False, 'cancelled')
         except sp.TimeoutExpired:
             logger.warning(f"✗ {encoder['name']} timed out after {timeout_seconds} seconds")
             last_exception = Exception(f"Transcode timed out after {timeout_seconds} seconds")
@@ -1903,7 +2026,7 @@ def _set_status_resolution(data_path, resolution):
         return
     status = read_transcoding_status(data_path)
     write_transcoding_status(data_path, status.get('current', 0), status.get('total', 0), status.get('current_video'),
-                             status.get('pid'), resolution=resolution)
+                             status.get('pid'), resolution=resolution, editor=status.get('editor', False))
 
 
 def _transcode_in_one_pass(video_path, targets, use_gpu, encoder_preference, data_path, should_stop):

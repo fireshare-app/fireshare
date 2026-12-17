@@ -277,6 +277,12 @@ Fireshare automatically selects the best available encoder.
 | H.264   | Most compatible, faster encoding |
 | AV1     | Best compression, slower         |
 
+#### Live Transcoding
+
+Instead of storing a copy of each quality, Fireshare can transcode the lower qualities as they are watched. Turn it on in **Settings → Transcoding → Live transcoding**, on the GPU (NVIDIA NVENC, used first), the CPU, or both. Each setting can also be fixed on the container with a `LIVE_TRANSCODE_*` variable, which locks it in Settings.
+
+While it's on, no quality copies are made automatically; a video's own **Transcode** action still makes them. Copies you already have keep playing, and cost nothing to serve. HDR videos still get their SDR copy, which their qualities are streamed from. What's been streamed is kept in a size-capped cache, on local disk or in your S3 bucket. See [LiveTranscoding.md](./docs/LiveTranscoding.md).
+
 #### HDR Videos
 
 HDR captures (10-bit BT.2020 with the PQ or HLG transfer, as NVIDIA and console recorders produce) play back flat and washed out in most browsers, and plain transcodes inherit the problem. Fireshare flags these videos and can make a tone-mapped SDR copy at the source resolution, which then plays as the **Source** quality and is what the lower qualities are made from. The original file is never modified, and the copy can be removed again from the video's editor.

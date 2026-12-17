@@ -13,6 +13,15 @@ bucket.
 
 Keys are built from the media id, never from the file's folder or name, so
 moving or renaming a file in Fireshare never has to touch the bucket.
+
+Nothing looks for files to move on a clock. Whatever leaves a video or an image
+with large files on local disk (its import, a transcode, a crop, a fetch back
+from the bucket) puts it on a list, queue(); the web app arms a timer for the
+first one due when that work ends and when a worker starts, wake(), and the
+timer runs `fireshare offload --due`, which moves only what the list names. A
+deletion puts a tidy-up on the same list, so a removed file's bucket copy goes
+within a minute. A manual library scan ends with offload_pass, which looks at
+everything, for anything the list missed.
 """
 import fcntl
 import mimetypes
@@ -305,11 +314,11 @@ def _video_chain(video, quality, fallback):
     return names
 
 
-def video_redirect(video, quality, fallback=True, download_name=None):
-    """A redirect to the bucket for this quality of a video, or None.
+def video_object(video, quality, fallback=True):
+    """The bucket's RemoteObject for this quality of a video, or None.
 
     Walks the fallback chain and stops at the first file that is either on local
-    disk (None: the caller serves it as before) or in the bucket (the redirect).
+    disk (None: the caller serves it from there) or in the bucket (its row).
     """
     if not enabled() or video is None:
         return None
@@ -320,9 +329,49 @@ def video_redirect(video, quality, fallback=True, download_name=None):
         if _video_local_path(video, name).exists():
             return None
         if name in rows:
-            duration = video.info.duration if video.info else None
-            return _redirect_to(rows[name].key, video_url_ttl(duration), download_name=download_name)
+            return rows[name]
     return None
+
+
+def video_redirect(video, quality, fallback=True, download_name=None):
+    """A redirect to the bucket for this quality of a video, or None when it is
+    on local disk (the caller serves it as before) or nowhere."""
+    row = video_object(video, quality, fallback)
+    if row is None:
+        return None
+    duration = video.info.duration if video.info else None
+    return _redirect_to(row.key, video_url_ttl(duration), download_name=download_name)
+
+
+# One read from the bucket while a video is streamed through this server.
+STREAM_CHUNK = 1024 * 1024
+
+
+class _ObjectStream:
+    """The chunks of an object being read from the bucket. Its close(), which
+    Werkzeug calls when the response ends or the viewer goes away, closes the
+    connection to the bucket instead of leaving it open until it is collected."""
+
+    def __init__(self, body):
+        self._body = body
+        self._chunks = body.iter_chunks(STREAM_CHUNK)
+
+    def __iter__(self):
+        return self._chunks
+
+    def close(self):
+        self._body.close()
+
+
+def open_range(key, start, end, app=None):
+    """The bytes start..end (inclusive) of an object, as an iterable of chunks
+    with a close().
+
+    For files that are streamed through Fireshare rather than redirected to:
+    a redirect hands the browser a URL naming the object's key."""
+    resp = _client(app=app).get_object(
+        Bucket=(app or current_app).config['S3_BUCKET'], Key=key, Range=f'bytes={start}-{end}')
+    return _ObjectStream(resp['Body'])
 
 
 def image_original_redirect(img, download_name=None):
@@ -443,6 +492,8 @@ def ensure_local_video(video):
             ok = False
     if marker.parent.exists():
         marker.touch()
+    # Back on local disk: on the list to move again once the job is done with it.
+    queue('video', video.video_id)
     return ok
 
 
@@ -526,6 +577,17 @@ def _too_new(kind, media_id, newest, delay, now):
                 f"and they move to the bucket once they're {delay // 60} min old "
                 f"(S3_OFFLOAD_DELAY_MINUTES), at the first offload after that")
     return True
+
+
+class Later:
+    """What _offload_video and _offload_image return for media to try again later:
+    something is still being written, another job holds it, or its files changed
+    too recently. `newest` is the newest file's mtime when that is why, so the next
+    try can wait just until the files are old enough."""
+    __slots__ = ('newest',)
+
+    def __init__(self, newest=None):
+        self.newest = newest
 
 
 def _same_as_row(stat, row):
@@ -624,12 +686,13 @@ def _offload_video(video, delay, now):
     # Something is still being written (ffmpeg's temporary files), or the video
     # was worked on too recently.
     if any('.tmp' in p.name or p.name.endswith('.download') for p in derived_files):
-        return None
-    if _too_new('video', vid, _newest_mtime([c[2] for c in candidates] + derived_files), delay, now):
-        return None
+        return Later()
+    newest = _newest_mtime([c[2] for c in candidates] + derived_files)
+    if _too_new('video', vid, newest, delay, now):
+        return Later(newest)
     with util.video_lock(vid, wait=False) as held:
         if not held:
-            return None
+            return Later()
         rows = rows_for('video', vid)
         # Never leave a video with its derived files in the bucket and no original
         # anywhere.
@@ -644,6 +707,22 @@ def _offload_video(video, delay, now):
             row = _store('video', vid, name, key_for('video', vid, key_name), path, stat, rows)
             stored.append((path, row))
         freed = sum(_drop_local(path, row) for path, row in stored)
+        # The copies of the whole video a cropped, tone-mapped video keeps beside its
+        # crop's (api.video._quality_path) only save a later crop change from tone
+        # mapping and transcoding again. Left on local disk they would undo the move, and
+        # they are not worth a place in the bucket: they go, and a crop changed after
+        # the move is made again, as it always was. So does any previous crop's copy a
+        # stopped crop change left behind.
+        for suffix in ('sdr', '480p', '720p', '1080p'):
+            for kind in ('full', 'part'):
+                copy = derived / f"{vid}-{suffix}-{kind}.mp4"
+                try:
+                    size = copy.stat().st_size
+                    copy.unlink()
+                    freed += size
+                except FileNotFoundError:
+                    pass
+        (derived / f"{vid}-part.json").unlink(missing_ok=True)
         marker = derived / '.local-copy'
         if marker.exists():
             marker.unlink()
@@ -665,8 +744,9 @@ def _offload_image(img, delay, now):
     original = paths['images'] / img.path
     if not original.is_file() or not is_own_original('image', iid, original):
         return None
-    if _too_new('image', iid, _newest_mtime([original] + _dir_files(derived)), delay, now):
-        return None
+    newest = _newest_mtime([original] + _dir_files(derived))
+    if _too_new('image', iid, newest, delay, now):
+        return Later(newest)
     rows = rows_for('image', iid)
     try:
         stat = original.stat()
@@ -679,9 +759,9 @@ def _offload_image(img, delay, now):
 
 
 def offload_pass():
-    """Move processed files that are due to the bucket. Every scan ends with this;
-    with the automatic scan off, the scheduler runs `fireshare offload` every few
-    minutes instead.
+    """Move processed files that are due to the bucket, looking at every video and
+    image. Every scan ends with this, so a manual scan catches anything the list
+    (queue) missed; offload_due moves just what the list names.
 
     Skips videos while a scan or a transcode run is going, since both work through
     every video and expect the files they listed to stay put.
@@ -704,7 +784,10 @@ def offload_pass():
             return
         if not check_bucket(app):
             return
+        tidy = _entry(app, TIDY)
         forget_stale()
+        if tidy:
+            _drop(tidy)
 
         delay = app.config.get('S3_OFFLOAD_DELAY_MINUTES', 10) * 60
         now = time.time()
@@ -737,7 +820,7 @@ def offload_pass():
                     logger.error("S3: stopping this offload after 3 failures")
                     return
                 continue
-            if result is not None:
+            if isinstance(result, int):
                 moved += 1
                 freed += result
 
@@ -752,7 +835,7 @@ def offload_pass():
                     logger.error("S3: stopping this offload after 3 failures")
                     return
                 continue
-            if result is not None:
+            if isinstance(result, int):
                 moved += 1
                 freed += result
 
@@ -760,3 +843,399 @@ def offload_pass():
             from . import storage_usage
             storage_usage.library_usage(refresh=True)
             logger.info(f"S3: offload done, {moved} item(s) moved, {freed:,} bytes freed locally")
+
+
+# ---------------------------------------------------------------------------
+# The list of what to move, and moving just that
+# ---------------------------------------------------------------------------
+#
+# One empty file per entry in <data>/offload-queue: "video-<id>", "image-<id>",
+# or "tidy" for a deletion's leftovers. Files rather than a table, so the CLI
+# commands and every web worker share it with no migration, and it outlasts a
+# restart. An entry is due S3_OFFLOAD_DELAY_MINUTES after its file's mtime (a
+# tidy-up after TIDY_GRACE_SECONDS), so marking it again restarts the wait.
+
+TIDY = 'tidy'
+# Long enough for the deletion that asked for it to be committed.
+TIDY_GRACE_SECONDS = 30
+# However often work ends, `fireshare offload --due` starts at most this often per worker.
+MIN_RUN_GAP_SECONDS = 60
+
+
+class _Entry:
+    __slots__ = ('path', 'kind', 'media_id', 'mtime_ns')
+
+    def __init__(self, path, kind, media_id, mtime_ns):
+        self.path, self.kind, self.media_id, self.mtime_ns = path, kind, media_id, mtime_ns
+
+    def due(self, delay):
+        wait = TIDY_GRACE_SECONDS if self.kind == TIDY else delay
+        return self.mtime_ns / 1e9 + wait
+
+
+def _queue_dir(app):
+    return Path(app.config['PATHS']['data']) / 'offload-queue'
+
+
+def _entry_from(path):
+    try:
+        mtime_ns = path.stat().st_mtime_ns
+    except FileNotFoundError:
+        return None
+    if path.name == TIDY:
+        return _Entry(path, TIDY, None, mtime_ns)
+    kind, _, media_id = path.name.partition('-')
+    if kind not in ('video', 'image') or not media_id:
+        return None
+    return _Entry(path, kind, media_id, mtime_ns)
+
+
+def _entry(app, name):
+    return _entry_from(_queue_dir(app) / name)
+
+
+def _entries(app):
+    try:
+        names = os.listdir(_queue_dir(app))
+    except FileNotFoundError:
+        return []
+    entries = (_entry_from(_queue_dir(app) / name) for name in names)
+    return [e for e in entries if e is not None]
+
+
+def _mark(app, name, mtime=None):
+    folder = _queue_dir(app)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / name
+    path.touch()
+    if mtime is not None:
+        os.utime(path, (mtime, mtime))
+
+
+def _drop(entry):
+    """Take an entry off the list, unless it was marked again since it was read."""
+    try:
+        if entry.path.stat().st_mtime_ns == entry.mtime_ns:
+            entry.path.unlink()
+    except FileNotFoundError:
+        pass
+
+
+def queue(media_type, media_id, app=None):
+    """Put a video or image on the list to move to the bucket, once its files have
+    been left alone for S3_OFFLOAD_DELAY_MINUTES. Called by whatever leaves it
+    with large files on local disk; marking it again restarts the wait. Nothing
+    without S3_BUCKET."""
+    try:
+        app = app or current_app._get_current_object()
+    except RuntimeError:
+        return
+    if not enabled(app) or not media_id:
+        return
+    try:
+        _mark(app, f"{media_type}-{media_id}")
+    except OSError as e:
+        logger.warning(f"S3: could not list {media_type} {media_id} for the bucket: {e}")
+
+
+def queue_tidy(app=None):
+    """Ask for the bucket copies nothing uses any more to be removed (forget_stale):
+    after a deletion, or a video's derived file being dropped."""
+    try:
+        app = app or current_app._get_current_object()
+    except RuntimeError:
+        return
+    if not enabled(app):
+        return
+    try:
+        _mark(app, TIDY)
+    except OSError as e:
+        logger.warning(f"S3: could not ask for a tidy-up of the bucket: {e}")
+        return
+    wake(app)
+
+
+def next_due(app):
+    """When the first entry on the list is due (epoch seconds), or None when it's empty."""
+    delay = app.config.get('S3_OFFLOAD_DELAY_MINUTES', 10) * 60
+    dues = [e.due(delay) for e in _entries(app)]
+    return min(dues) if dues else None
+
+
+def offload_due():
+    """Move the videos and images the list names that are due, and nothing else:
+    `fireshare offload --due`, which the web app's timer runs (see wake). Each one
+    is moved and taken off, put back for later when it's busy or was changed too
+    recently, or taken off when there's nothing to move."""
+    app = current_app._get_current_object()
+    if not enabled(app):
+        return
+    paths = app.config['PATHS']
+    delay = app.config.get('S3_OFFLOAD_DELAY_MINUTES', 10) * 60
+    lock_path = paths['data'] / 'fireshare_offload.lock'
+    with open(lock_path, 'a') as lock_file:
+        try:
+            fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            logger.info("S3: an offload is already running; the list waits for the next")
+            return
+        now = time.time()
+        due = [e for e in _entries(app) if e.due(delay) <= now]
+        if not due:
+            return
+
+        def later(entry, at=None):
+            # Due again a full delay after `at`: now, unless the files' age says sooner.
+            try:
+                os.utime(entry.path, (at or now, at or now))
+            except FileNotFoundError:
+                pass
+
+        try:
+            _offload_entries(app, due, delay, now, later)
+        except Exception as e:
+            db.session.rollback()
+            logger.error(f"S3: the offload stopped: {e}")
+            # Whatever is still on the list waits a delay, rather than starting a
+            # run every minute that fails the same way.
+            for entry in due:
+                later(entry)
+
+
+def _offload_entries(app, due, delay, now, later):
+    """offload_due's work, with the lock held."""
+    from . import util
+    from .models import Video, Image, TranscodeJob
+    paths = app.config['PATHS']
+    if not check_bucket(app):
+        for entry in due:
+            later(entry)
+        return
+
+    tidy = next((e for e in due if e.kind == TIDY), None)
+    if tidy:
+        forget_stale()
+        _drop(tidy)
+
+    busy = {vid for (vid,) in db.session.query(TranscodeJob.video_id)
+            .filter(TranscodeJob.status.in_(('pending', 'running')))}
+    videos_wait = (util.lock_exists(paths['data'])
+                   or util.lock_exists(paths['data'], 'fireshare_transcode.lock') or None in busy)
+    moved = freed = failures = 0
+    for entry in due:
+        if entry.kind == TIDY:
+            continue
+        if entry.kind == 'video' and (videos_wait or entry.media_id in busy):
+            # Tried again a delay from now, by when a transcode that changed its
+            # files will have marked it again anyway.
+            later(entry)
+            continue
+        if entry.kind == 'video':
+            item = Video.query.filter_by(video_id=entry.media_id, available=True).first()
+        else:
+            item = Image.query.filter_by(image_id=entry.media_id, available=True).first()
+        if item is None:
+            _drop(entry)
+            continue
+        try:
+            result = (_offload_video if entry.kind == 'video' else _offload_image)(item, delay, now)
+        except Exception as e:
+            db.session.rollback()
+            failures += 1
+            logger.error(f"S3: could not move {entry.kind} {entry.media_id}: {e}")
+            later(entry)
+            if failures >= 3:
+                logger.error("S3: stopping this offload after 3 failures")
+                for rest in due[due.index(entry) + 1:]:
+                    if rest.kind != TIDY:
+                        later(rest)
+                break
+            continue
+        if isinstance(result, Later):
+            later(entry, result.newest)
+            continue
+        _drop(entry)
+        if result is not None:
+            moved += 1
+            freed += result
+
+    if moved:
+        from . import storage_usage
+        storage_usage.library_usage(refresh=True)
+        logger.info(f"S3: moved {moved} item(s) to the bucket, {freed:,} bytes freed locally")
+
+
+# ---------------------------------------------------------------------------
+# The web app's timer
+# ---------------------------------------------------------------------------
+#
+# Each web worker keeps at most one timer, armed for the first entry due, and
+# only when there is one: nothing ticks while the list is empty. It is armed
+# when work that fills the list ends (wake_after, or wake from the code that did
+# it in this process) and when the worker starts, which also picks up whatever a
+# recycled worker's timer would have done. Two workers' timers can both fire;
+# the offload lock lets one run through and the other finds nothing due.
+
+_waker_lock = threading.Lock()
+_waker = {'app': None, 'timer': None, 'at': None, 'proc': None, 'started': 0.0}
+
+
+def start_waking(app):
+    """In a web worker that serves requests: arm the timer for what's already on
+    the list, and look out for deletions."""
+    if not enabled(app):
+        return
+    _waker['app'] = app
+    _watch_deletions()
+    _seed_list(app)
+    wake(app)
+
+
+def _seed_list(app):
+    """At the first start with a list, everything available goes on it once, so
+    files an earlier version left on local disk move too. Those already in the
+    bucket come off at their first run, with nothing to move."""
+    from .models import Video, Image
+    if _queue_dir(app).exists():
+        return
+    try:
+        names = ([f"video-{vid}" for (vid,) in db.session.query(Video.video_id).filter_by(available=True)]
+                 + [f"image-{iid}" for (iid,) in db.session.query(Image.image_id).filter_by(available=True)])
+        _queue_dir(app).mkdir(parents=True, exist_ok=True)
+        for name in names:
+            _mark(app, name)
+    except Exception as e:
+        db.session.rollback()
+        logger.warning(f"S3: could not list the library for the bucket: {e}")
+        return
+    if names:
+        logger.info(f"S3: listed {len(names)} video(s) and image(s) to check for the bucket")
+
+
+def _reset_waker():
+    """Cancel the timer and forget the app: for tests."""
+    with _waker_lock:
+        if _waker['timer'] is not None:
+            _waker['timer'].cancel()
+        _waker.update(app=None, timer=None, at=None, proc=None, started=0.0)
+
+
+def wake(app=None):
+    """Arm this worker's timer for the first entry due, if there is one and no
+    earlier timer or a run is already going. Only in a web worker (start_waking):
+    a CLI command marks the list and leaves the timer to the web app."""
+    app = app or _waker['app']
+    if app is None or _waker['app'] is None or not enabled(app):
+        return
+    with app.app_context():
+        due = next_due(app)
+    if due is None:
+        return
+    with _waker_lock:
+        running = _waker['proc'] is not None and _waker['proc'].poll() is None
+        if running:
+            return  # it wakes again when it ends
+        due = max(due, _waker['started'] + MIN_RUN_GAP_SECONDS)
+        if _waker['timer'] is not None:
+            if _waker['at'] <= due:
+                return
+            _waker['timer'].cancel()
+        timer = threading.Timer(max(0.0, due - time.time()), _fire, args=[app])
+        timer.daemon = True
+        _waker['timer'], _waker['at'] = timer, due
+        timer.start()
+
+
+def _fire(app):
+    with _waker_lock:
+        _waker['timer'] = _waker['at'] = None
+    with app.app_context():
+        due = next_due(app)
+    if due is None:
+        return
+    if due > time.time() + 1:
+        wake(app)
+        return
+    with _waker_lock:
+        _waker['started'] = time.time()
+        try:
+            proc = _start_due_run()
+        except OSError as e:
+            logger.error(f"S3: could not start the offload: {e}")
+            proc = None
+        _waker['proc'] = proc
+    if proc is not None:
+        wake_after(proc, app)
+    else:
+        wake(app)
+
+
+def _start_due_run():
+    from subprocess import Popen
+    return Popen(['fireshare', 'offload', '--due'], shell=False, start_new_session=True)
+
+
+def wake_after(proc, app=None):
+    """Wait for proc (a command that may have filled the list) in the background,
+    then arm the timer."""
+    try:
+        app = app or current_app._get_current_object()
+    except RuntimeError:
+        app = _waker['app']
+
+    def wait():
+        try:
+            proc.wait()
+        finally:
+            with _waker_lock:
+                if _waker['proc'] is proc:
+                    _waker['proc'] = None
+            wake(app)
+
+    threading.Thread(target=wait, daemon=True).start()
+
+
+_watching = False
+
+
+def _watch_deletions():
+    """Ask for a tidy-up (queue_tidy) whenever a video or image is deleted, or a
+    video's derived file is dropped: forget_stale then removes its bucket copies.
+    Session events see every delete path, the bulk ones included, so none of them
+    has to know about the bucket."""
+    global _watching
+    if _watching:
+        return
+    _watching = True
+    from sqlalchemy import event, inspect
+    from sqlalchemy.orm import Session
+    from .models import Video, Image, VideoInfo
+    flags = {flag for _, flag in VIDEO_DERIVED}
+
+    @event.listens_for(Session, 'do_orm_execute')
+    def _bulk(state):
+        mapper = state.bind_mapper
+        if mapper is None or not (state.is_delete or state.is_update):
+            return
+        cls = mapper.class_
+        if state.is_delete and cls in (Video, Image, VideoInfo):
+            queue_tidy()
+        elif state.is_update and cls is VideoInfo:
+            try:
+                keys = {getattr(k, 'key', k) for k in state.statement._values}
+            except Exception:
+                keys = flags
+            if keys & flags:
+                queue_tidy()
+
+    @event.listens_for(Session, 'after_flush')
+    def _flushed(session, _context):
+        if any(isinstance(o, (Video, Image)) for o in session.deleted):
+            queue_tidy()
+            return
+        for o in session.dirty:
+            if isinstance(o, VideoInfo):
+                attrs = inspect(o).attrs
+                if any(any(attrs[f].history.deleted) for f in flags):
+                    queue_tidy()
+                    return

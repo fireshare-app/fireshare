@@ -69,7 +69,10 @@ class ParseTest(unittest.TestCase):
         # sidebar ones are all held by SIDEBAR_PAGES.
         unused = {('ui_config', k) for k in ('show_my_videos', 'show_public_videos', 'show_public_upload',
                                              'show_games', 'show_images')}
-        missing = set(_leaves(DEFAULT_CONFIG)) - covered - unused
+        # Live transcoding's settings have their LIVE_TRANSCODE_* variables in live_transcode.py.
+        from fireshare.live_transcode import SETTING_ENV
+        live = {('transcoding', k) for k in SETTING_ENV}
+        missing = set(_leaves(DEFAULT_CONFIG)) - covered - unused - live
         self.assertEqual(missing, set())
 
     def test_variable_names_are_unique(self):

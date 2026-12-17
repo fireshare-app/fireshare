@@ -1,1 +1,4 @@
 *.html
+
+# Video.js skin source, copied from its registry; kept as published so updates diff cleanly
+app/client/src/components/videojs/

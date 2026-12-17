@@ -65,6 +65,15 @@ DEFAULT_CONFIG = {
     # automatic conversion of every HDR video stays off until an admin turns it on.
     "tonemap_default": "auto",
     "auto_tonemap": False,
+    # Live transcoding (see live_transcode.py): the encoders it may use, how many
+    # streams at once (None picks for the server), and its cache of finished segments.
+    # Each LIVE_TRANSCODE_* variable that is set overrides its setting here.
+    "live_gpu": False,
+    "live_cpu": False,
+    "live_max_streams": None,
+    "live_cache": True,
+    "live_cache_size_gb": 10,
+    "live_cache_storage": "local",
   }
 }
 
