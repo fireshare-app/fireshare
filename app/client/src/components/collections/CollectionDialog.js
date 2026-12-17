@@ -291,6 +291,10 @@ const CollectionDialog = ({ open, collection, onClose, onSaved, onDeleted }) => 
                   ),
                 }}
               />
+              <Typography sx={{ ...helperTextSx, fontSize: 12, mt: 0.75 }}>
+                It also opens the videos in it that have a password of their own, when whoever added them can edit
+                them.
+              </Typography>
             </Box>
           )}
 

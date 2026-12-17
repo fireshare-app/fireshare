@@ -9,7 +9,11 @@ off unless `S3_BUCKET` is set.
 Uploads and scanned files are taken in, probed and transcoded on local disk exactly
 as before. Once a video or an image has been processed and left alone for
 `S3_OFFLOAD_DELAY_MINUTES`, a background job copies its large files to the bucket
-and deletes the local copies.
+and deletes the local copies. Nothing runs on a clock for this: whatever leaves a
+file on local disk (an upload or scan, a transcode, a crop, a fetch back from the
+bucket) puts it on a list, and the job moves just what the list names once its
+delay has passed. When a video or image is deleted, its files in the bucket go
+within about a minute.
 
 | Moved to the bucket | Kept on local disk |
 | --- | --- |
@@ -26,6 +30,14 @@ twice the video's length, whichever is longer, for a video. No link lasts longer
 than `S3_URL_TTL` seconds. The video's bytes come straight from the bucket and
 never pass through your server. With Cloudflare R2, which charges nothing for
 downloads, that makes playback free however much it is watched.
+
+Videos played from a collection page are the exception. A bucket link names the
+object, and the object's name holds the video's id, which would let a viewer open
+the video outside the collection. So Fireshare's own nginx fetches those files from
+the bucket and passes them on, and they do go through your server. It reaches the
+bucket at `S3_ENDPOINT_URL` and checks its TLS certificate against the system's
+certificates, or against `AWS_CA_BUNDLE` when you set that for a bucket with a
+certificate of your own.
 
 Fireshare brings files back to local disk on its own when it needs them: when you
 crop a video or change its tone map, and when a transcode run has something to make
@@ -59,8 +71,9 @@ or uploaded into it.
 1. Create a private bucket and an access key that can read, write, list and delete
    in it.
 2. Set the variables below and restart Fireshare.
-3. When the first scan finishes (five minutes after startup by default), the log
-   shows `S3 storage: using bucket …`, or says why the bucket can't be reached. Files start moving once they have been processed and
+3. When the first scan finishes (five minutes after startup by default), or the
+   first file is moved, the log shows `S3 storage: using bucket …`, or says why
+   the bucket can't be reached. Files start moving once they have been processed and
    left alone for `S3_OFFLOAD_DELAY_MINUTES`.
 
 ```yaml
@@ -84,10 +97,10 @@ All the settings are listed in [Environment Variables](./EnvironmentVariables.md
 
 ## Running it by hand
 
-The job runs at the end of every library scan, including one that fails, so a long
-scan delays it but never skips it. With the automatic scan off
-(`MINUTES_BETWEEN_VIDEO_SCANS=0`) it runs every 5 minutes on its own instead. To run
-it at once:
+Every library scan, including one that fails, ends with the job looking at the whole
+library rather than only the list, so anything the list missed is still moved. With
+the automatic scan off (`MINUTES_BETWEEN_VIDEO_SCANS=0`), the manual scan in the
+admin panel does the same. To run that full pass at once:
 
 ```bash
 docker exec -it fireshare fireshare offload

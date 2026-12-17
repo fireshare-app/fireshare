@@ -119,7 +119,9 @@ def folder_size():
 @demo_restrict
 def manual_scan():
     current_app.logger.info(f"Executed manual scan")
-    Popen(["fireshare", "bulk-import"], shell=False, start_new_session=True)
+    # It ends by moving everything ready to the S3 bucket; what it fetched back to
+    # transcode is on the list for after.
+    remote_storage.wake_after(Popen(["fireshare", "bulk-import"], shell=False, start_new_session=True))
     return Response(status=200)
 
 
@@ -128,7 +130,7 @@ def manual_scan():
 @demo_restrict
 def manual_scan_images():
     current_app.logger.info(f"Executed manual image scan")
-    Popen(["fireshare", "scan-images"], shell=False, start_new_session=True)
+    remote_storage.wake_after(Popen(["fireshare", "scan-images"], shell=False, start_new_session=True))
     return Response(status=200)
 
 

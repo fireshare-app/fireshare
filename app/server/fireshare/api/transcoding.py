@@ -9,7 +9,8 @@ import sqlalchemy as sa
 from flask import current_app, jsonify, Response
 from flask_login import login_required
 
-from .. import db, logger, util
+from .. import db, logger, remote_storage, util
+from .. import env_settings
 from ..models import TranscodeJob, VideoInfo
 from ..transcode_qualities import enabled_heights
 from .. import permissions as P
@@ -32,7 +33,7 @@ def _count_expected_tasks(video_id, data_path):
     tc = {}
     if config_path.exists():
         with open(config_path) as f:
-            tc = json.load(f).get('transcoding', {})
+            tc = env_settings.apply(json.load(f)).get('transcoding', {})
     resolutions = enabled_heights(tc)
     vi = VideoInfo.query.filter_by(video_id=video_id).first()
     original_height = vi.height or 0 if vi else 0
@@ -103,11 +104,15 @@ def _drain_queue(app, data_path):
             try:
                 cmd = ['fireshare', 'transcode-videos']
                 if video_id is not None:
-                    cmd += ['--video', video_id]
+                    # Only a video's own Transcode action queues one video: its copies
+                    # are made even with live transcoding on.
+                    cmd += ['--video', video_id, '--asked']
                 _transcoding_process = subprocess.Popen(cmd, env=os.environ.copy(), start_new_session=True)
                 util.write_transcoding_status(data_path, 0, 0, None, _transcoding_process.pid)
                 returncode = _transcoding_process.wait()
                 _finish_job(job_id, 'complete' if returncode == 0 else 'failed')
+                # What it made or fetched back is on the list for the S3 bucket.
+                remote_storage.wake()
             except Exception as e:
                 # Roll back first: a failed flush leaves the session unusable, and
                 # without this the next query raises and ends the drain thread.
@@ -279,12 +284,24 @@ def cancel_transcoding():
 
     if pid_to_kill is None:
         status = util.read_transcoding_status(paths['data'])
-        pid_to_kill = status.get('pid')
-        if not status.get('is_running', False):
+        # A scan started by another worker is found by its lock: the status file only
+        # names whoever wrote it last, and an editor's rebuild writes it too.
+        scan_pid = util.lock_pid(paths['data'], util.TRANSCODE_LOCK)
+        if not status.get('is_running', False) and scan_pid is None:
             # No active process — still clear any pending jobs
             TranscodeJob.query.filter(TranscodeJob.status.in_(['pending', 'running'])).delete()
             db.session.commit()
             return Response(status=400, response='No transcoding in progress')
+        # An editor's rebuild (a saved crop or tone map) runs in a thread of a web
+        # worker and reports under that worker's pid. Killing it took the worker down,
+        # every request it was serving with it, and left the video waiting on an SDR
+        # copy nothing was making any more. It is asked to stop below instead.
+        if status.get('is_running', False) and not status.get('editor'):
+            pid_to_kill = status.get('pid')
+        else:
+            pid_to_kill = scan_pid
+
+    util.request_transcode_cancel(paths['data'])
 
     if pid_to_kill is not None:
         try:

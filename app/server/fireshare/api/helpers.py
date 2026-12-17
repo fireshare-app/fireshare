@@ -10,6 +10,7 @@ from pathlib import Path
 from datetime import datetime
 from flask import current_app, Response
 from .. import db, logger
+from .. import env_settings
 from ..models import TranscodeJob, Video, VideoInfo, Image, MediaFolder, ImageFolderRule, ImageGameLink, CollectionVideo
 
 
@@ -361,6 +362,13 @@ def delete_video_files(video_id, file_path, link_path, derived_path):
     elif had_derived:
         logger.info(f"Deleted derived directory: {derived_path}")
 
+    try:
+        # Its live-transcoded segments, and any running ffmpeg making more.
+        from .. import live_transcode
+        live_transcode.purge_video(video_id)
+    except Exception as e:
+        errors.append(f"live transcodes: {e}")
+
     for error in errors:
         logger.error(f"Error deleting files for video {video_id}: {error}")
     return errors
@@ -425,23 +433,23 @@ def add_poster_cache_headers(response, etag):
 
 def get_steamgriddb_api_key():
     """
-    Get SteamGridDB API key from config.json first, then fall back to environment variable.
+    The SteamGridDB API key: STEAMGRIDDB_API_KEY when it is set (it locks the
+    setting, see env_settings.py), otherwise the one saved in Settings.
     """
-    # First check config.json
     paths = current_app.config['PATHS']
     config_path = paths['data'] / 'config.json'
     if config_path.exists():
         try:
             with open(config_path, 'r') as configfile:
-                config = json.load(configfile)
+                config = env_settings.apply(json.load(configfile))
                 api_key = config.get('integrations', {}).get('steamgriddb_api_key', '')
                 if api_key:
                     return api_key
         except:
             pass
 
-    # Fall back to environment variable
-    return os.environ.get('STEAMGRIDDB_API_KEY', '')
+    # No config.json yet, or one that can't be read.
+    return os.environ.get('STEAMGRIDDB_API_KEY', '').strip()
 
 
 def public_game_tagging_enabled():
@@ -451,7 +459,7 @@ def public_game_tagging_enabled():
         return False
     try:
         with open(config_path, 'r') as configfile:
-            config = json.load(configfile)
+            config = env_settings.apply(json.load(configfile))
     except (OSError, ValueError):
         return False
     return bool(config.get('app_config', {}).get('allow_public_game_tag', False))
@@ -478,7 +486,7 @@ def home_feed_own_uploads_only(feed):
         return False
     try:
         with open(config_path, 'r') as configfile:
-            config = json.load(configfile)
+            config = env_settings.apply(json.load(configfile))
     except (OSError, ValueError):
         return False
     ui_config = config.get('ui_config') if isinstance(config, dict) else None

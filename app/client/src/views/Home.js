@@ -8,6 +8,8 @@ import VideoModal from '../components/modal/VideoModal'
 import ImageModal from '../components/modal/ImageModal'
 import { applyImageUpdate } from '../common/utils'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
+import LibraryEmptyState from '../components/ui/LibraryEmptyState'
+import { NoResults } from '../components/ui/EmptyState'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
 import ToolbarFilterMenu from '../components/nav/ToolbarFilterMenu'
 import { VideoService, ImageService } from '../services'
@@ -147,7 +149,7 @@ function Waterfall({ items, columnCount, columnWidth, renderItem }) {
   )
 }
 
-const Home = ({ authenticated, searchText, cardSize, uploadTick }) => {
+const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
   const [videos, setVideos] = React.useState([])
   const [images, setImages] = React.useState([])
   const [ownUploadsOnly, setOwnUploadsOnly] = React.useState(false)
@@ -504,31 +506,12 @@ const Home = ({ authenticated, searchText, cardSize, uploadTick }) => {
       {loading && <LoadingSpinner />}
       {!loading && (
         <Box ref={containerRef} sx={{ width: '100%' }}>
-          {groups.length === 0 && (
-            <Box
-              sx={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: 1,
-                py: 8,
-                px: 3,
-                border: '1px solid #FFFFFF14',
-                borderRadius: '16px',
-                background: '#00000040',
-                textAlign: 'center',
-              }}
-            >
-              <Typography sx={{ fontWeight: 700, fontSize: 20, color: 'white' }}>Nothing here yet</Typography>
-              <Typography sx={{ fontSize: 14, color: '#FFFFFF66' }}>
-                {items.length === 0
-                  ? ownUploadsOnly
-                    ? 'Your videos and photos show up here as you upload them.'
-                    : 'Videos and photos show up here together as they are uploaded or scanned in.'
-                  : 'Nothing matches the current search and filters.'}
-              </Typography>
-            </Box>
-          )}
+          {groups.length === 0 &&
+            (items.length === 0 ? (
+              <LibraryEmptyState kind="media" authenticated={authenticated} can={can} ownUploadsOnly={ownUploadsOnly} />
+            ) : (
+              <NoResults query={searchText} />
+            ))}
           {width > 0 && (
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
               {groups.map((group) => (

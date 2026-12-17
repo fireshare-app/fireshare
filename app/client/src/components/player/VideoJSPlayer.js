@@ -1,11 +1,12 @@
-import React, { useEffect, useRef, useState, useMemo } from 'react'
-import '@videojs/react/video/skin.css'
-import './videoSkinOverrides.css'
-import { createPlayer, useMedia, Poster } from '@videojs/react'
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState, useMemo } from 'react'
+
+import { createPlayer, Hotkey } from '@videojs/react'
 import { Video, videoFeatures } from '@videojs/react/video'
-import CustomVideoSkin from './CustomVideoSkin'
+
+import { getSavedVolume, rememberSourceChoice, saveVolume } from '../../common/utils'
+import { VideoSkin } from '../videojs/video/skin'
+import { SourceMenuContext } from './SourceMenu'
 import usePlayableSources from './usePlayableSources'
-import { rememberSourceChoice } from '../../common/utils'
 
 // Tolerance threshold for checking if player is already at the desired start time (in seconds)
 const SEEK_TOLERANCE_SECONDS = 0.5
@@ -16,13 +17,37 @@ const BUFFER_STALL_TIMEOUT_MS = 7000
 // ...within this window, in one stall or several short ones (in ms)
 const BUFFER_STALL_WINDOW_MS = 30000
 
-// Create the Video.js 10 player instance (module-level singleton)
-const Player = createPlayer({ features: videoFeatures })
+// The Video.js player component and its hooks, for the standard video features
+const { Player, usePlayer, useMedia } = createPlayer({ features: videoFeatures })
 
-function PlayerEffects({ sources, onSourceChange, onTimeUpdate, onReady, startTime }) {
-  const store = Player.usePlayer()
-  const media = Player.useMedia()
-  const currentTime = Player.usePlayer((s) => s.currentTime)
+// Live transcoding's HLS streams play through Video.js's MPEG-TS engine, loaded only when
+// one is picked. A browser that plays HLS itself (Safari) is given the stream directly.
+const HlsTsVideo = lazy(() => import('./HlsTsVideo'))
+const NATIVE_HLS =
+  typeof document !== 'undefined' && !!document.createElement('video').canPlayType('application/vnd.apple.mpegurl')
+
+const sameUrl = (a, b) => {
+  try {
+    return new URL(a, window.location.href).href === new URL(b, window.location.href).href
+  } catch {
+    return a === b
+  }
+}
+
+function PlayerEffects({
+  sources,
+  currentSourceIndex,
+  onSourceChange,
+  onTimeUpdate,
+  onReady,
+  startTime,
+  restore,
+  restoreKey,
+  requestRestore,
+}) {
+  const store = usePlayer()
+  const media = useMedia()
+  const currentTime = usePlayer((s) => s.currentTime)
   const onTimeUpdateRef = useRef(onTimeUpdate)
   const onReadyRef = useRef(onReady)
   const startTimeApplied = useRef(false)
@@ -75,6 +100,8 @@ function PlayerEffects({ sources, onSourceChange, onTimeUpdate, onReady, startTi
   // which accumulates across open/close cycles and can crash the GPU process.
   useEffect(() => {
     if (!media) return
+    // An HLS stream's media is Video.js's adapter, which tears itself down.
+    if (typeof media.removeAttribute !== 'function') return
     return () => {
       // isConnected is still true during StrictMode's simulated unmount —
       // only tear down once the element has really left the DOM.
@@ -83,6 +110,18 @@ function PlayerEffects({ sources, onSourceChange, onTimeUpdate, onReady, startTi
       media.removeAttribute('src')
       media.load()
     }
+  }, [media])
+
+  // --- volume: the viewer's last volume on this device, half the first time --------
+  // Follows `media`, so a switch between a file and a live stream, which swaps the media
+  // itself, keeps it too.
+  useEffect(() => {
+    if (!media) return
+    const saved = getSavedVolume()
+    if (Math.abs((media.volume ?? 1) - saved) > 0.001) media.volume = saved
+    const remember = () => saveVolume(media.volume)
+    media.addEventListener('volumechange', remember)
+    return () => media.removeEventListener('volumechange', remember)
   }, [media])
 
   // --- startTime: seek to the requested position once the player is ready ----
@@ -138,7 +177,47 @@ function PlayerEffects({ sources, onSourceChange, onTimeUpdate, onReady, startTi
     }
   }, [media, startTime])
 
+  // --- Position across a source switch --------------------------------------
+  // Picking another quality, or a step down, loads another file or stream, which starts
+  // at its beginning. A switch between a file and a live stream also swaps the media
+  // itself, so this follows `media` rather than listening on the one that was playing.
+  // The last position a switch picked up from, for a step down from a source that fails
+  // before it gets there (a live stream the server has no room for).
+  const lastRestore = useRef(null)
+  useEffect(() => {
+    const pending = restore.current
+    if (!media || !pending) return
+    // Until the new source is in, this is still the media that was playing.
+    if (pending.src && !sameUrl(media.src, pending.src)) return
+    restore.current = null
+    lastRestore.current = pending
+    const { time, wasPlaying } = pending
+    // Back to where the viewer was as soon as the new source's metadata is in, so that
+    // part is fetched first, and playing again once it can play from there.
+    let restored = false
+    const restorePosition = () => {
+      if (restored) return
+      restored = true
+      if (time > 0) media.currentTime = media.duration > 0 ? Math.min(time, media.duration) : time
+    }
+    const resume = () => {
+      restorePosition()
+      if (wasPlaying && media.paused) {
+        const p = media.play()
+        if (p) p.catch(() => {})
+      }
+    }
+    media.addEventListener('loadedmetadata', restorePosition, { once: true })
+    media.addEventListener('canplay', resume, { once: true })
+    return () => {
+      media.removeEventListener('loadedmetadata', restorePosition)
+      media.removeEventListener('canplay', resume)
+    }
+  }, [media, restore, restoreKey])
+
   // --- Auto-downgrade: switch to lower quality on buffering / error ----------
+  const currentIndexRef = useRef(currentSourceIndex)
+  currentIndexRef.current = currentSourceIndex
   useEffect(() => {
     if (!media || !sources || sources.length <= 1) return
 
@@ -163,15 +242,32 @@ function PlayerEffects({ sources, onSourceChange, onTimeUpdate, onReady, startTi
       }
     }
 
-    const switchToNextSource = () => {
-      onSourceChange((prev) => {
-        // A stall calls for a smaller file. A tone-mapped video lists its source twice,
-        // as the SDR copy and the HDR original, and those are the same size, so when
-        // one of them stalls the other is passed over for the first transcode.
-        let next = prev + 1
-        while (next < sources.length && sources[prev]?.variant && sources[next]?.variant) next += 1
-        return next < sources.length ? next : prev
-      })
+    const switchToNextSource = (failed = false) => {
+      // A stall calls for a smaller file. A tone-mapped video lists its source twice,
+      // as the SDR copy and the HDR original, and those are the same size, so when
+      // one of them stalls the other is passed over for the first transcode.
+      const prev = currentIndexRef.current
+      let next = prev + 1
+      while (next < sources.length && sources[prev]?.variant && sources[next]?.variant) next += 1
+      // A live stream that fails, as when the server is at its limit of streams, would
+      // fail at the next live quality too, so a stored file plays instead: a smaller copy
+      // if there is one, else the original.
+      if (failed && sources[prev]?.hls) {
+        next = sources.findIndex((s, i) => i > prev && !s.hls)
+        if (next < 0) next = sources.findIndex((s) => !s.hls)
+      }
+      if (next < 0 || next >= sources.length || next === prev) return
+      // A stall happens while the viewer means to be playing, so the next source plays on.
+      // A source that failed before it loaded passes on where it was to start.
+      const pending = lastRestore.current
+      const position =
+        media.currentTime > 0
+          ? { time: media.currentTime, wasPlaying: true }
+          : pending?.src && sameUrl(pending.src, sources[prev]?.src)
+            ? pending
+            : null
+      if (position) requestRestore({ time: position.time, wasPlaying: position.wasPlaying, src: sources[next].src })
+      onSourceChange(next)
     }
 
     const handleError = () => {
@@ -180,11 +276,11 @@ function PlayerEffects({ sources, onSourceChange, onTimeUpdate, onReady, startTi
           if (media.error) {
             isSourceTransitioning = false
             clearTransitionTimer()
-            switchToNextSource()
+            switchToNextSource(true)
           }
         }, 1000)
       } else {
-        switchToNextSource()
+        switchToNextSource(true)
       }
     }
 
@@ -277,38 +373,7 @@ function PlayerEffects({ sources, onSourceChange, onTimeUpdate, onReady, startTi
       media.removeEventListener('seeking', handleSeeking)
       media.removeEventListener('seeked', handleSeeked)
     }
-  }, [media, sources, onSourceChange])
-
-  return null
-}
-
-/**
- * SpacebarToggle — listens for the spacebar key and toggles play/pause.
- * Must be rendered inside <Player.Provider>.
- */
-function SpacebarToggle() {
-  const media = Player.useMedia()
-
-  useEffect(() => {
-    if (!media) return
-
-    const handleKeyDown = (e) => {
-      // Only handle spacebar; ignore if user is typing in an input/textarea
-      if (e.code !== 'Space' && e.key !== ' ') return
-      const tag = document.activeElement?.tagName?.toLowerCase()
-      if (tag === 'input' || tag === 'textarea' || tag === 'select') return
-
-      e.preventDefault()
-      if (media.paused) {
-        media.play()?.catch(() => {})
-      } else {
-        media.pause()
-      }
-    }
-
-    document.addEventListener('keydown', handleKeyDown)
-    return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [media])
+  }, [media, sources, onSourceChange, requestRestore])
 
   return null
 }
@@ -317,12 +382,12 @@ function SpacebarToggle() {
  * FrameStepKeys — listens for , and . keys to step one frame backward/forward.
  * Detects the actual frame duration via requestVideoFrameCallback during playback;
  * falls back to 30 fps until the real rate is known.
- * Must be rendered inside <Player.Provider>.
+ * Must be rendered inside <Player>.
  */
 const FRAME_STEP_INTERVAL_MS = 150
 
 function FrameStepKeys() {
-  const media = Player.useMedia()
+  const media = useMedia()
   const lastStepAt = useRef(0)
   const frameDuration = useRef(1 / 30)
   // Prevents the play/pause frame-render trick from poisoning rVFC measurements
@@ -369,6 +434,8 @@ function FrameStepKeys() {
 
     const handleKeyDown = (e) => {
       if (e.key !== ',' && e.key !== '.') return
+      // A key the player's own shortcuts already took
+      if (e.defaultPrevented) return
       const tag = document.activeElement?.tagName?.toLowerCase()
       if (tag === 'input' || tag === 'textarea' || tag === 'select') return
 
@@ -448,7 +515,15 @@ const PlayerWithSources = ({
     }
   }, [sources])
 
-  const activeSrc = sources?.[currentSourceIndex]?.src || sources?.[0]?.src
+  const active = sources?.[currentSourceIndex] || sources?.[0]
+  const activeSrc = active?.src
+  // Where to pick up after a switch of source, for PlayerEffects to apply to the new media.
+  const restore = useRef(null)
+  const [restoreKey, setRestoreKey] = useState(0)
+  const requestRestore = useCallback((position) => {
+    restore.current = position
+    setRestoreKey((k) => k + 1)
+  }, [])
 
   // Container styles: emulate fluid / fill behaviour
   const containerStyle = {
@@ -457,32 +532,55 @@ const PlayerWithSources = ({
     ...style,
   }
 
+  const sourceMenu = useMemo(
+    () => ({
+      sources,
+      currentSourceIndex,
+      onSelect: (index, position) => {
+        // A pick from the menu is the viewer's word on HDR versus SDR for this device.
+        rememberSourceChoice(sources?.[index])
+        if (position && sources?.[index]) requestRestore({ ...position, src: sources[index].src })
+        setCurrentSourceIndex(index)
+      },
+    }),
+    [sources, currentSourceIndex, requestRestore],
+  )
+
   return (
-    <Player.Provider>
-      <CustomVideoSkin
-        className={className}
-        style={containerStyle}
-        sources={sources}
-        currentSourceIndex={currentSourceIndex}
-        onQualitySelect={(index) => {
-          // A pick from the menu is the viewer's word on HDR versus SDR for this device.
-          rememberSourceChoice(sources?.[index])
-          setCurrentSourceIndex(index)
-        }}
-      >
-        <Video src={activeSrc} autoPlay={autoplay} playsInline={playsinline} preload="auto" />
-        {poster && <Poster src={poster} alt="" />}
-      </CustomVideoSkin>
+    <Player poster={poster || undefined}>
+      <SourceMenuContext.Provider value={sourceMenu}>
+        <VideoSkin className={className} style={containerStyle}>
+          {active?.hls && !NATIVE_HLS ? (
+            <Suspense fallback={null}>
+              <HlsTsVideo
+                key="hls"
+                src={activeSrc}
+                autoPlay={autoplay}
+                playsInline={playsinline}
+                preload="auto"
+              />
+            </Suspense>
+          ) : (
+            <Video src={activeSrc} autoPlay={autoplay} playsInline={playsinline} preload="auto" />
+          )}
+          {/* The skin's Space works while the player has focus. This one covers the rest of
+              the page; it stands down for a key the skin's own shortcut already took. */}
+          <Hotkey keys="Space" action="togglePaused" target="document" />
+        </VideoSkin>
+      </SourceMenuContext.Provider>
       <PlayerEffects
         sources={sources}
         onSourceChange={setCurrentSourceIndex}
         onTimeUpdate={onTimeUpdate}
         onReady={onReady}
         startTime={initialStartTime}
+        currentSourceIndex={currentSourceIndex}
+        restore={restore}
+        restoreKey={restoreKey}
+        requestRestore={requestRestore}
       />
-      <SpacebarToggle />
       <FrameStepKeys />
-    </Player.Provider>
+    </Player>
   )
 }
 

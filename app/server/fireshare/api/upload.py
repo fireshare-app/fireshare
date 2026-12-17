@@ -9,6 +9,7 @@ from flask import current_app, jsonify, request, Response
 from flask_login import login_required, current_user
 
 from .. import chunked_upload, db, logger, remote_storage, storage_usage, upload_claims, util
+from .. import env_settings
 from ..constants import SUPPORTED_FILE_TYPES, auto_transcode_default
 from ..models import Collection, Video
 from .. import permissions as P
@@ -324,6 +325,8 @@ def _launch_scan_video(save_path, config, tag_ids=None, game_id=None, title=None
                 util.clear_transcoding_status(data_path)
         except Exception as e:
             logger.debug(f"Scan process cleanup skipped: {e}")
+        # scan-video put the new video on the list for the S3 bucket.
+        remote_storage.wake(app)
 
     threading.Thread(target=reap_and_cleanup, daemon=True).start()
 
@@ -344,7 +347,7 @@ def public_upload_video():
     paths = current_app.config['PATHS']
     with open(paths['data'] / 'config.json', 'r') as configfile:
         try:
-            config = json.load(configfile)
+            config = env_settings.apply(json.load(configfile))
         except:
             logger.error("Invalid or corrupt config file")
             return Response(status=400)
@@ -396,7 +399,7 @@ def public_upload_videoChunked():
     paths = current_app.config['PATHS']
     with open(paths['data'] / 'config.json', 'r') as configfile:
         try:
-            config = json.load(configfile)
+            config = env_settings.apply(json.load(configfile))
         except:
             logger.error("Invalid or corrupt config file")
             return Response(status=400)
@@ -470,7 +473,7 @@ def get_upload_folders():
     default_folder = None
     try:
         with open(paths['data'] / 'config.json', 'r') as configfile:
-            config = json.load(configfile)
+            config = env_settings.apply(json.load(configfile))
         default_folder = config['app_config']['admin_upload_folder_name']
     except Exception:
         pass
@@ -485,7 +488,7 @@ def get_public_upload_folders():
     paths = current_app.config['PATHS']
     try:
         with open(paths['data'] / 'config.json', 'r') as configfile:
-            config = json.load(configfile)
+            config = env_settings.apply(json.load(configfile))
     except Exception:
         return jsonify({'folders': [], 'default_folder': None})
 
@@ -507,7 +510,7 @@ def upload_video():
     paths = current_app.config['PATHS']
     with open(paths['data'] / 'config.json', 'r') as configfile:
         try:
-            config = json.load(configfile)
+            config = env_settings.apply(json.load(configfile))
         except:
             return Response(status=500, response="Invalid or corrupt config file")
         configfile.close()
@@ -559,7 +562,7 @@ def upload_videoChunked():
     paths = current_app.config['PATHS']
     with open(paths['data'] / 'config.json', 'r') as configfile:
         try:
-            config = json.load(configfile)
+            config = env_settings.apply(json.load(configfile))
         except:
             return Response(status=500, response="Invalid or corrupt config file")
         configfile.close()

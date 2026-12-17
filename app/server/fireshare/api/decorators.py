@@ -3,6 +3,8 @@ from functools import wraps
 from flask import current_app, Response, jsonify, request
 from flask_login import current_user, login_required
 
+from .. import env_settings
+
 
 def demo_restrict(f):
     """Block the decorated endpoint when the logged-in user is the demo account."""
@@ -39,7 +41,7 @@ def browse_requires_login():
         mtime = path.stat().st_mtime
         if _browse_setting_cache['mtime'] != mtime:
             with open(path) as f:
-                app_config = json.load(f).get('app_config', {})
+                app_config = env_settings.apply(json.load(f)).get('app_config', {})
             value = bool(app_config.get('require_login_to_browse', default))
             _browse_setting_cache.update(mtime=mtime, value=value)
     except (OSError, ValueError, AttributeError):

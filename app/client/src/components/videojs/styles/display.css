@@ -1,0 +1,78 @@
+@layer components {
+  @scope (.media-skin[data-theme="default"]) {
+    .media-title {
+      pointer-events: none;
+      isolation: isolate;
+      z-index: 20;
+      transform-origin: top;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      padding-inline: calc(var(--media-spacing) * 6);
+      padding-top: calc(var(--media-spacing) * 2.5);
+      font-size: calc(var(--media-spacing) * 4);
+      line-height: calc(var(--media-control-size) - (calc(var(--media-spacing) * 0.5)));
+      letter-spacing: -0.0125em;
+      color: var(--media-controls-foreground);
+      transition-property: filter, opacity, scale, translate;
+      transition-duration: 0.15s;
+      transition-duration: calc(var(--media-duration-controls) / 2);
+      text-shadow: 0 1px 0 var(--media-shadow-current-color);
+      font-weight: 500;
+      transition-timing-function: cubic-bezier(0, 0, 0.2, 1);
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+    }
+
+    .media-title:not([data-visible]) {
+      translate: 0 calc(var(--media-hidden-offset) * -1);
+      scale: var(--media-hidden-scale) var(--media-hidden-scale);
+      opacity: 0;
+      transition-duration: var(--media-duration-controls);
+    }
+
+    @media (pointer: fine) {
+      .media-title:not([data-visible]) {
+        filter: blur(var(--media-hidden-blur));
+      }
+    }
+
+    @container media-root (width < 15rem) {
+      .media-title {
+        display: none;
+      }
+    }
+
+    @container media-root (width < 17.5rem) {
+      .media-title {
+        font-size: calc(var(--media-spacing) * 3.25);
+      }
+    }
+
+    @container media-root (width >= 28rem) {
+      .media-title {
+        padding-inline: calc(var(--media-spacing) * 6);
+        padding-top: calc(var(--media-spacing) * 4);
+        line-height: calc(var(--media-control-size) - (calc(var(--media-spacing) * 2)));
+      }
+    }
+
+    @container media-root (width >= 32rem) {
+      .media-title:before {
+        z-index: -1;
+        height: var(--media-controls-gradient-height);
+        content: "";
+        background-image: var(--media-controls-top-gradient);
+        inset-inline: 0;
+        position: absolute;
+        top: 0;
+      }
+    }
+
+    @container media-root (width < 32rem) {
+      .media-title {
+        padding-right: calc(var(--media-spacing) * 36);
+      }
+    }
+  }
+}

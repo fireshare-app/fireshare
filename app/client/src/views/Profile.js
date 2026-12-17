@@ -27,16 +27,20 @@ import PhotoLibraryIcon from '@mui/icons-material/PhotoLibrary'
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
 import PersonOffIcon from '@mui/icons-material/PersonOff'
 import SportsEsportsIcon from '@mui/icons-material/SportsEsports'
+import FileUploadOutlinedIcon from '@mui/icons-material/FileUploadOutlined'
 import { CopyToClipboard } from 'react-copy-to-clipboard'
 
 import { UserService } from '../services'
 import VideoCards from '../components/cards/VideoCards'
 import ImageCards from '../components/cards/ImageCards'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
+import EmptyState from '../components/ui/EmptyState'
+import NotFound from './NotFound'
+import { useUploadPicker } from '../components/ui/LibraryEmptyState'
 import ImageModal from '../components/modal/ImageModal'
 import UserAvatar, { gradientFor } from '../components/user/UserAvatar'
 import { dialogTitleSx, inputSx, helperTextSx } from '../common/modalStyles'
-import { applyImageUpdate, useMobileFullScreenDialog } from '../common/utils'
+import { applyImageUpdate, uploadsAllowed, useMobileFullScreenDialog } from '../common/utils'
 
 /** Short "how long ago" label for the profile subtext. */
 const relativeTime = (iso) => {
@@ -92,9 +96,11 @@ const StatBlock = ({ value, label, tone }) => (
   </Box>
 )
 
-const Profile = ({ authenticated }) => {
+const Profile = ({ authenticated, can }) => {
   const { username } = useParams()
   const mobileFullScreen = useMobileFullScreenDialog()
+  const openPicker = useUploadPicker()
+  const canUpload = uploadsAllowed(Boolean(authenticated && typeof can === 'function' && can('upload')))
 
   const [profile, setProfile] = React.useState(null)
   const [loading, setLoading] = React.useState(true)
@@ -306,36 +312,11 @@ const Profile = ({ authenticated }) => {
 
   if (notFound || !profile) {
     return (
-      <Box
-        sx={{
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          gap: 2,
-          py: 10,
-          px: 3,
-          // The route renders with mainPadding={0} so the profile banner can bleed
-          // to the edges, which leaves this card to supply its own inset on all
-          // four sides rather than just the horizontal ones.
-          m: 3,
-          border: '1px solid #FFFFFF14',
-          borderRadius: '16px',
-          background: '#00000040',
-        }}
-      >
-        <PersonOffIcon sx={{ fontSize: 56, color: '#FFFFFF33' }} />
-        <Box sx={{ textAlign: 'center' }}>
-          <Typography sx={{ fontWeight: 700, fontSize: 20, color: 'white', mb: 0.5 }}>
-            Profile not available
-          </Typography>
-          <Typography sx={{ fontSize: 14, color: '#FFFFFF66' }}>
-            This user does not exist, or their profile is not shared.
-          </Typography>
-        </Box>
-        <Button component={RouterLink} to="/videos" variant="outlined" sx={{ mt: 1 }}>
-          Back to videos
-        </Button>
-      </Box>
+      <NotFound
+        icon={PersonOffIcon}
+        title="Profile not available"
+        body="This user doesn’t exist, or their profile isn’t shared."
+      />
     )
   }
 
@@ -686,6 +667,19 @@ const Profile = ({ authenticated }) => {
               authenticated={authenticated}
               size={300}
               hideUploader
+              emptyState={
+                <EmptyState
+                  icon={VideoLibraryIcon}
+                  title="No videos yet"
+                  description={
+                    isSelf ? 'Videos you upload show up on your profile.' : `@${profile.username} hasn’t shared any videos yet.`
+                  }
+                  primaryAction={
+                    isSelf &&
+                    canUpload && { label: 'Upload videos', icon: FileUploadOutlinedIcon, onClick: () => openPicker('video') }
+                  }
+                />
+              }
             />
           ))}
         {tab === 1 &&
@@ -701,6 +695,19 @@ const Profile = ({ authenticated }) => {
               size={300}
               onImageOpen={handleImageOpen}
               hideUploader
+              emptyState={
+                <EmptyState
+                  icon={PhotoLibraryIcon}
+                  title="No images yet"
+                  description={
+                    isSelf ? 'Images you upload show up on your profile.' : `@${profile.username} hasn’t shared any images yet.`
+                  }
+                  primaryAction={
+                    isSelf &&
+                    canUpload && { label: 'Upload images', icon: FileUploadOutlinedIcon, onClick: () => openPicker('image') }
+                  }
+                />
+              }
             />
           ))}
         {tab === 2 &&
@@ -709,24 +716,15 @@ const Profile = ({ authenticated }) => {
               <CircularProgress />
             </Box>
           ) : games.length === 0 ? (
-            <Box
-              sx={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: 1,
-                py: 7,
-                border: '1px solid #FFFFFF14',
-                borderRadius: '16px',
-                background: '#00000040',
-              }}
-            >
-              <SportsEsportsIcon sx={{ fontSize: 48, color: '#FFFFFF33' }} />
-              <Typography sx={{ fontWeight: 700, fontSize: 18 }}>No games yet</Typography>
-              <Typography sx={{ fontSize: 13.5, color: '#FFFFFF66' }}>
-                Uploads tagged with a game will show up here.
-              </Typography>
-            </Box>
+            <EmptyState
+              icon={SportsEsportsIcon}
+              title="No games yet"
+              description={
+                isSelf
+                  ? 'Tag an upload with a game and it shows up here.'
+                  : `Games show up here once @${profile.username} tags an upload with one.`
+              }
+            />
           ) : (
             <Box
               sx={{

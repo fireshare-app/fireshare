@@ -2,6 +2,8 @@ import React from 'react'
 import ReactDOM from 'react-dom'
 import { Box, Typography } from '@mui/material'
 import { useParams } from 'react-router-dom'
+import FolderOpenIcon from '@mui/icons-material/FolderOpen'
+import FolderOffIcon from '@mui/icons-material/FolderOff'
 import Select from 'react-select'
 import { FolderService } from '../services'
 import VideoCards from '../components/cards/VideoCards'
@@ -9,6 +11,8 @@ import ImageCards from '../components/cards/ImageCards'
 import ImageModal from '../components/modal/ImageModal'
 import { applyImageUpdate } from '../common/utils'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
+import EmptyState, { NoResults } from '../components/ui/EmptyState'
+import NotFound from './NotFound'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
 import { SORT_OPTIONS, SORT_SELECT_WIDTH } from '../common/constants'
 import { sortSelectTheme as selectSortTheme } from '../common/reactSelectThemes'
@@ -111,23 +115,13 @@ const FolderView = ({ authenticated, cardSize, searchText }) => {
 
   if (!folder) {
     return (
-      <Box
-        sx={{
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          py: 8,
-          gap: 2,
-          m: 3,
-          border: '1px solid #FFFFFF14',
-          borderRadius: '16px',
-          background: '#00000040',
-        }}
-      >
-        <Typography sx={{ fontWeight: 700, fontSize: 20, color: 'white' }}>
-          This folder doesn't exist or is private
-        </Typography>
-      </Box>
+      <NotFound
+        icon={FolderOffIcon}
+        title="Folder not available"
+        body="This folder doesn’t exist, or it isn’t shared."
+        backTo="/folders"
+        backLabel="Back to folders"
+      />
     )
   }
 
@@ -150,6 +144,18 @@ const FolderView = ({ authenticated, cardSize, searchText }) => {
       </Typography>
     </Box>
   )
+
+  const isImageFolder = folder.media_type === 'image'
+  const emptyState =
+    media.length === 0 ? (
+      <EmptyState
+        icon={FolderOpenIcon}
+        title="This folder is empty"
+        description={`${isImageFolder ? 'Images' : 'Videos'} added to this folder show up here after the next library scan.`}
+      />
+    ) : (
+      <NoResults query={searchText} />
+    )
 
   return (
     <Box>
@@ -199,9 +205,16 @@ const FolderView = ({ authenticated, cardSize, searchText }) => {
             size={cardSize}
             onImageOpen={handleImageOpen}
             removeOnMove
+            emptyState={emptyState}
           />
         ) : (
-          <VideoCards videos={filteredMedia} authenticated={authenticated} feedView={!authenticated} size={cardSize} />
+          <VideoCards
+            videos={filteredMedia}
+            authenticated={authenticated}
+            feedView={!authenticated}
+            size={cardSize}
+            emptyState={emptyState}
+          />
         )}
       </Box>
     </Box>
