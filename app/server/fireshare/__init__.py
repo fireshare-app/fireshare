@@ -314,6 +314,14 @@ def create_app(init_schedule=False, cli=False):
     except ValueError as e:
         logger.error(f"FATAL: AUTO_TRANSCODE_DEFAULT has '{e}'. Use true or false")
         sys.exit(1)
+    # Live transcoding (see live_transcode.py) is set up in Settings; each LIVE_TRANSCODE_*
+    # variable that is set overrides its setting there.
+    from . import live_transcode
+    try:
+        live_transcode.load_env_config(app)
+    except ValueError as e:
+        logger.error(f"FATAL: {e}")
+        sys.exit(1)
 
     # Settings an environment variable locks or sets the default of (env_settings.py).
     # A value the setting can't take stops the server here, not at the first request.
@@ -462,6 +470,14 @@ def create_app(init_schedule=False, cli=False):
         if app.config['AUTO_TRANSCODE_DEFAULT'] is not None:
             state = 'on' if app.config['AUTO_TRANSCODE_DEFAULT'] else 'off'
             logger.info(f"AUTO_TRANSCODE_DEFAULT: automatic transcoding starts {state} where settings don't say")
+        try:
+            live_on = live_transcode.encoders(app=app)
+        except Exception:
+            live_on = (False, False)
+        if any(live_on):
+            allowed = [name for name, on in zip(('GPU', 'CPU'), live_on) if on]
+            logger.info(f"Live transcoding is on ({' then '.join(allowed)}): quality copies are not made, "
+                        "lower qualities are transcoded as they are watched")
 
     if _should_cleanup:
         # Only uploads that have gone stale (see chunked_upload.sweep_abandoned).
@@ -503,7 +519,7 @@ def create_app(init_schedule=False, cli=False):
     # to 'pending', and restart the queue if anything is waiting.
     #
     # Only one web worker does this. Every `fireshare` CLI process also runs
-    # create_app(): the scheduled scan and offload, and the `transcode-videos` run
+    # create_app(): a scan, an offload, and the `transcode-videos` run
     # the queue itself launches. When they did this too, the job the queue had just
     # started went back to 'pending', a second queue in the CLI process ran it,
     # marked it complete and purged it while it was still encoding, and the real
@@ -564,6 +580,15 @@ def create_app(init_schedule=False, cli=False):
             app.config['MINUTES_BETWEEN_VIDEO_SCANS'],
             offload=bool(app.config.get('S3_BUCKET')),
             upload_roots=_upload_roots(paths))
+    if not cli:
+        # The NVENC check takes a moment; start it before the first page asks.
+        live_transcode.probe_gpu_in_background(app)
+        # Moving files to the S3 bucket: a timer for what's already on the list.
+        from . import remote_storage
+        with app.app_context():
+            remote_storage.start_waking(app)
+        # Live transcoding's sweep: once soon, then only when there's something to do.
+        live_transcode.start_sweeping(app)
     
     #Integrations Validation
     if app.config.get('DISCORD_WEBHOOK_URL'):

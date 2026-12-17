@@ -38,8 +38,15 @@ import CollectionsBookmarkIcon from '@mui/icons-material/CollectionsBookmark'
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline'
 import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked'
 import DoneAllIcon from '@mui/icons-material/DoneAll'
-import { CollectionService, VideoService } from '../services'
-import { copyToClipboard, getPosterUrl, getPublicWatchUrl, getVideoSources } from '../common/utils'
+import TaskAltIcon from '@mui/icons-material/TaskAlt'
+import { CollectionService } from '../services'
+import {
+  collectionVideoUrls,
+  copyToClipboard,
+  getCollectionPosterUrl,
+  getPublicWatchUrl,
+  getVideoSources,
+} from '../common/utils'
 import { loadUiConfig } from '../common/uiConfig'
 import {
   getCollectionPlace,
@@ -54,6 +61,7 @@ import { useWatchReporter } from '../common/watchSync'
 import { inputSx } from '../common/modalStyles'
 import NotFound from './NotFound'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
+import EmptyState, { NoResults } from '../components/ui/EmptyState'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
 import VideoJSPlayer from '../components/player/VideoJSPlayer'
 import UploaderMention from '../components/user/UploaderMention'
@@ -201,11 +209,11 @@ const ListControls = ({ filter, onFilter, order, onOrder, hideWatched, onHideWat
 )
 
 // A row picked up by its handle, so a finger on the rest of it still scrolls.
-const ArrangeRow = ({ video, index }) => {
+const ArrangeRow = ({ uuid, video, index, access }) => {
   const controls = useDragControls()
   return (
     <Reorder.Item
-      value={video.video_id}
+      value={video.id}
       as="div"
       dragListener={false}
       dragControls={controls}
@@ -213,8 +221,10 @@ const ArrangeRow = ({ video, index }) => {
       style={{ position: 'relative', borderRadius: 12, background: '#041223' }}
     >
       <CollectionVideoRow
+        uuid={uuid}
         video={video}
         index={index}
+        access={access}
         dragHandle={
           <Box
             role="button"
@@ -238,23 +248,33 @@ const ArrangeRow = ({ video, index }) => {
   )
 }
 
+// Where this browser keeps a video's place (videoProgress): by the video's own id
+// when the page is told it, so the place is the same one its own page keeps, and
+// otherwise by its id in the collection.
+const progressKey = (video) => video.video_id || video.id
+
 /**
  * The player for the video picked from the collection. Remounted for every video
  * (keyed by id), so the start position and the view count are per video.
  *
+ * Everything goes by the video's `id` in the collection (`uuid`), never by its own
+ * id: its files, live streams, poster, view, watch record and password.
+ *
  * Progress is kept in this browser for everyone and, for a signed-in account,
  * on the server too (`serverWatch` is the account's record when it opened).
  */
-const CollectionPlayer = ({ video, uiConfig, unlocked, authenticated, serverWatch, onUnlocked, onEnded }) => {
-  const id = video.video_id
+const CollectionPlayer = ({ uuid, video, uiConfig, unlocked, authenticated, serverWatch, onUnlocked, onEnded }) => {
+  const id = video.id
+  const key = progressKey(video)
   const duration = video.info?.duration
   const playerRef = React.useRef(null)
   const lastSavedRef = React.useRef(0)
   const viewAddedRef = React.useRef(false)
   const onEndedRef = React.useRef(onEnded)
   onEndedRef.current = onEnded
-  const [startTime] = React.useState(() => getResumePosition(id, duration, serverWatch))
-  const reporter = useWatchReporter(id, duration, authenticated && unlocked)
+  const [startTime] = React.useState(() => getResumePosition(key, duration, serverWatch))
+  const reporter = useWatchReporter(id, duration, authenticated && unlocked, CollectionService.watchPath(uuid, id))
+  const posterUrl = getCollectionPosterUrl(uuid, id)
   const [password, setPassword] = React.useState('')
   const [passwordError, setPasswordError] = React.useState(null)
   const [busy, setBusy] = React.useState(false)
@@ -262,9 +282,13 @@ const CollectionPlayer = ({ video, uiConfig, unlocked, authenticated, serverWatc
   const sources = React.useMemo(
     () =>
       uiConfig
-        ? getVideoSources(id, video.info, video.extension || '.mp4', { defaultQuality: uiConfig.default_quality })
+        ? getVideoSources(id, video.info, video.extension || '.mp4', {
+            defaultQuality: uiConfig.default_quality,
+            live: uiConfig.live_transcode,
+            urls: collectionVideoUrls(uuid, id),
+          })
         : null,
-    [id, video.info, video.extension, uiConfig],
+    [uuid, id, video.info, video.extension, uiConfig],
   )
 
   // Views count as on the watch page: after ten seconds, or at once for a clip
@@ -272,15 +296,15 @@ const CollectionPlayer = ({ video, uiConfig, unlocked, authenticated, serverWatc
   React.useEffect(() => {
     if (unlocked && !viewAddedRef.current && (!duration || duration < 10)) {
       viewAddedRef.current = true
-      VideoService.addView(id).catch(() => {})
+      CollectionService.addView(uuid, id).catch(() => {})
     }
-  }, [unlocked, id, duration])
+  }, [unlocked, uuid, id, duration])
 
   const savePosition = React.useCallback(() => {
     const t = playerRef.current?.currentTime?.()
     // 0 is what a torn-down element reports, not a real position.
-    if (t && t > 0) saveProgress(id, t, duration)
-  }, [id, duration])
+    if (t && t > 0) saveProgress(key, t, duration)
+  }, [key, duration])
 
   const handlePause = React.useCallback(() => {
     savePosition()
@@ -305,7 +329,7 @@ const CollectionPlayer = ({ video, uiConfig, unlocked, authenticated, serverWatc
     el.addEventListener('pause', handlePause)
     el.addEventListener('ended', () => {
       const total = el.duration || duration
-      markFinished(id, total)
+      markFinished(key, total)
       reporter.onEnded(total)
       onEndedRef.current?.()
     })
@@ -314,12 +338,12 @@ const CollectionPlayer = ({ video, uiConfig, unlocked, authenticated, serverWatc
   const handleTimeUpdate = (e) => {
     if (!viewAddedRef.current && e.playedSeconds >= 10) {
       viewAddedRef.current = true
-      VideoService.addView(id).catch(() => {})
+      CollectionService.addView(uuid, id).catch(() => {})
     }
     const now = Date.now()
     if (now - lastSavedRef.current > 5000 && e.playedSeconds > 0) {
       lastSavedRef.current = now
-      saveProgress(id, e.playedSeconds, duration)
+      saveProgress(key, e.playedSeconds, duration)
     }
     reporter.onTime(e.playedSeconds)
   }
@@ -329,10 +353,12 @@ const CollectionPlayer = ({ video, uiConfig, unlocked, authenticated, serverWatc
     setBusy(true)
     setPasswordError(null)
     try {
-      await VideoService.unlockVideo(id, password)
+      await CollectionService.unlockVideo(uuid, id, password)
       onUnlocked(id)
     } catch (err) {
-      setPasswordError(err.response?.status === 403 ? 'Incorrect password.' : 'An error occurred.')
+      const status = err.response?.status
+      const messages = { 403: 'Incorrect password.', 429: 'Too many attempts. Try again later.' }
+      setPasswordError(messages[status] || 'An error occurred.')
       setBusy(false)
     }
   }
@@ -359,7 +385,7 @@ const CollectionPlayer = ({ video, uiConfig, unlocked, authenticated, serverWatc
           <VideoJSPlayer
             sources={sources}
             hardwareFallback={uiConfig?.hardware_decode_fallback !== false}
-            poster={getPosterUrl(id)}
+            poster={posterUrl}
             autoplay
             controls
             onTimeUpdate={handleTimeUpdate}
@@ -380,7 +406,7 @@ const CollectionPlayer = ({ video, uiConfig, unlocked, authenticated, serverWatc
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            backgroundImage: `url(${getPosterUrl(id)})`,
+            backgroundImage: `url(${posterUrl})`,
             backgroundSize: 'cover',
             backgroundPosition: 'center',
           }}
@@ -476,9 +502,15 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
           setLock({ reason: err.response.data.locked, collection: err.response.data.collection })
           setData(null)
         } else if (status === 404) {
-          setNotFound({ title: "We're Sorry...", body: "But the collection you're looking for was not found." })
+          setNotFound({
+            icon: CollectionsBookmarkIcon,
+            title: 'Collection not found',
+            body: 'It may have been deleted, or the link is incorrect.',
+            backTo: '/collections',
+            backLabel: 'Back to collections',
+          })
         } else {
-          setNotFound({ title: 'Oops!', body: 'Something somewhere went wrong.' })
+          setNotFound({ error: true })
         }
       })
   }, [uuid])
@@ -535,7 +567,7 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
   const collection = data?.collection
   const videos = React.useMemo(() => data?.videos || [], [data])
   const serverWatchOf = React.useCallback(
-    (v) => (v.video_id in watchOverrides ? watchOverrides[v.video_id] : v.watch),
+    (v) => (v.id in watchOverrides ? watchOverrides[v.id] : v.watch),
     [watchOverrides],
   )
   // { watched, fraction, position } per video for this viewer. Re-read from
@@ -544,15 +576,15 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
   const progressById = React.useMemo(() => {
     const result = {}
     videos.forEach((v) => {
-      result[v.video_id] = getWatchState(v.video_id, v.info?.duration, serverWatchOf(v))
+      result[v.id] = getWatchState(progressKey(v), v.info?.duration, serverWatchOf(v))
     })
     return result
   }, [videos, serverWatchOf, progressTick, currentId]) // eslint-disable-line react-hooks/exhaustive-deps
-  const isWatched = React.useCallback((v) => Boolean(progressById[v.video_id]?.watched), [progressById])
+  const isWatched = React.useCallback((v) => Boolean(progressById[v.id]?.watched), [progressById])
   const ordered = React.useMemo(() => sortVideos(videos, order), [videos, order])
   const needle = filter.trim().toLowerCase()
   const visible = React.useMemo(
-    () => ordered.filter((v) => matches(v, needle) && !(hideWatched && isWatched(v) && v.video_id !== currentId)),
+    () => ordered.filter((v) => matches(v, needle) && !(hideWatched && isWatched(v) && v.id !== currentId)),
     [ordered, needle, hideWatched, isWatched, currentId],
   )
   // Playback follows the chosen order but ignores the filter, which is only for
@@ -560,8 +592,8 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
   const playable = React.useMemo(() => ordered.filter((v) => v.available !== false), [ordered])
   const watchedCount = playable.filter(isWatched).length
   const allWatched = playable.length > 0 && watchedCount === playable.length
-  const current = currentId ? videos.find((v) => v.video_id === currentId) : null
-  const currentIndex = current ? playable.findIndex((v) => v.video_id === current.video_id) : -1
+  const current = currentId ? videos.find((v) => v.id === currentId) : null
+  const currentIndex = current ? playable.findIndex((v) => v.id === current.id) : -1
   const prev = currentIndex > 0 ? playable[currentIndex - 1] : null
   const next = currentIndex >= 0 && currentIndex < playable.length - 1 ? playable[currentIndex + 1] : null
   // Where to pick up: the video last left in this browser if it isn't finished,
@@ -570,9 +602,9 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
   const resumeVideo = React.useMemo(() => {
     if (!data || allWatched) return null
     const savedId = getCollectionPlace(uuid)
-    const at = savedId ? playable.findIndex((v) => v.video_id === savedId) : -1
+    const at = savedId ? playable.findIndex((v) => v.id === savedId) : -1
     if (at >= 0 && !isWatched(playable[at])) return playable[at]
-    const started = playable.some((v) => progressById[v.video_id]?.fraction > 0)
+    const started = playable.some((v) => progressById[v.id]?.fraction > 0)
     if (!started && at < 0) return null
     const after = at >= 0 ? playable.slice(at + 1).find((v) => !isWatched(v)) : null
     return after || playable.find((v) => !isWatched(v)) || null
@@ -587,7 +619,7 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
 
   // Remember where the collection was left, and bring the player back into view:
   // a video picked from the list under it starts with the list scrolled away.
-  const currentVideoId = current?.video_id
+  const currentVideoId = current?.id
   React.useEffect(() => {
     if (!currentVideoId) return
     saveCollectionPlace(uuid, currentVideoId)
@@ -600,12 +632,12 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
   }, [data, currentId, current, setSearchParams])
 
   const markWatched = async (video, watched) => {
-    setWatched(video.video_id, watched, video.info?.duration)
+    setWatched(progressKey(video), watched, video.info?.duration)
     setProgressTick((t) => t + 1)
     if (!authenticated) return
     try {
-      const res = await VideoService.recordWatch(video.video_id, { watched, duration: video.info?.duration })
-      setWatchOverrides((o) => ({ ...o, [video.video_id]: res.data }))
+      const res = await CollectionService.recordWatch(uuid, video.id, { watched, duration: video.info?.duration })
+      setWatchOverrides((o) => ({ ...o, [video.id]: res.data }))
     } catch {
       setAlert({ open: true, type: 'error', message: 'Could not save that to your account' })
     }
@@ -613,13 +645,13 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
 
   const handleEnded = React.useCallback(() => {
     setProgressTick((t) => t + 1)
-    if (autoplay && next) play(next.video_id)
+    if (autoplay && next) play(next.id)
   }, [autoplay, next, play])
 
   const startArranging = () => {
     setFilter('')
     setOrder('default')
-    setArrangeIds(videos.map((v) => v.video_id))
+    setArrangeIds(videos.map((v) => v.id))
     setArranging(true)
   }
 
@@ -653,12 +685,12 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
 
   const removeVideo = async (video) => {
     try {
-      await CollectionService.removeVideo(uuid, video.video_id)
+      await CollectionService.removeVideo(uuid, video.id)
       setData((d) => ({
         collection: { ...d.collection, video_count: Math.max(0, (d.collection.video_count || 1) - 1) },
-        videos: d.videos.filter((v) => v.video_id !== video.video_id),
+        videos: d.videos.filter((v) => v.id !== video.id),
       }))
-      if (currentId === video.video_id) setSearchParams({}, { replace: true })
+      if (currentId === video.id) setSearchParams({}, { replace: true })
       setAlert({ open: true, type: 'info', message: `Removed “${video.info?.title || 'video'}” from the collection` })
       // The thumbnail may have been standing in from that video.
       load()
@@ -680,7 +712,7 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
     setAlert({ open: true, type: 'info', message: 'Collection link copied to clipboard' })
   }
 
-  if (notFound) return <NotFound title={notFound.title} body={notFound.body} />
+  if (notFound) return <NotFound {...notFound} />
   if (lock) return <CollectionLockScreen reason={lock.reason} collection={lock.collection} onUnlocked={load} />
   if (!data) return <LoadingSpinner />
 
@@ -688,9 +720,23 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
   const { Icon: AccessIcon } = accessMode(collection.access)
   const totalDuration = formatTotal(videos.reduce((sum, v) => sum + (v.info?.duration || 0), 0))
   // A withheld video (made private after it was added) can be added again, which
-  // shows it to visitors once more.
-  const existingIds = new Set(videos.filter((v) => !v.withheld).map((v) => v.video_id))
-  const emptyMessage = needle ? `No videos match “${filter.trim()}”.` : 'You’ve watched everything here.'
+  // shows it to visitors once more. Only videos the server named by their own id
+  // can be matched against the library: it tells only accounts that could find
+  // them there anyway (see collection._reveals_video_id).
+  const existingIds = new Set(videos.filter((v) => !v.withheld && v.video_id).map((v) => v.video_id))
+  // The list can come up empty two ways once the collection has videos: the
+  // filter matched nothing, or Hide watched hid everything already seen.
+  const emptyList = (variant) =>
+    needle ? (
+      <NoResults query={filter} variant={variant} />
+    ) : (
+      <EmptyState
+        icon={TaskAltIcon}
+        variant={variant}
+        title="You’re all caught up"
+        description="You’ve watched every video here. Turn off Hide watched to see them again."
+      />
+    )
 
   const rowMenu = menu && (
     <Menu
@@ -719,29 +765,36 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
           {isWatched(menu.video) ? 'Mark as unwatched' : 'Mark as watched'}
         </MenuItem>
       )}
-      <MenuItem
-        onClick={() => {
-          setMenu(null)
-          navigate(`/watch/${menu.video.video_id}`)
-        }}
-      >
-        <ListItemIcon>
-          <OpenInNewIcon fontSize="small" sx={{ color: 'white' }} />
-        </ListItemIcon>
-        Open video page
-      </MenuItem>
-      <MenuItem
-        onClick={() => {
-          copyToClipboard(`${PURL}${menu.video.video_id}`)
-          setAlert({ open: true, type: 'info', message: 'Video link copied to clipboard' })
-          setMenu(null)
-        }}
-      >
-        <ListItemIcon>
-          <LinkIcon fontSize="small" sx={{ color: 'white' }} />
-        </ListItemIcon>
-        Copy video link
-      </MenuItem>
+      {/* The video's own page and link are only for those the server tells its own id:
+        accounts that could find it in the library anyway. Everyone else has the
+        collection's link, which is what they were given. */}
+      {menu.video.video_id && (
+        <MenuItem
+          onClick={() => {
+            setMenu(null)
+            navigate(`/watch/${menu.video.video_id}`)
+          }}
+        >
+          <ListItemIcon>
+            <OpenInNewIcon fontSize="small" sx={{ color: 'white' }} />
+          </ListItemIcon>
+          Open video page
+        </MenuItem>
+      )}
+      {menu.video.video_id && (
+        <MenuItem
+          onClick={() => {
+            copyToClipboard(`${PURL}${menu.video.video_id}`)
+            setAlert({ open: true, type: 'info', message: 'Video link copied to clipboard' })
+            setMenu(null)
+          }}
+        >
+          <ListItemIcon>
+            <LinkIcon fontSize="small" sx={{ color: 'white' }} />
+          </ListItemIcon>
+          Copy video link
+        </MenuItem>
+      )}
       {canManage && (
         <MenuItem
           onClick={() => {
@@ -817,14 +870,15 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
       authenticated ||
       !current.info?.has_password ||
       current.info?.session_unlocked ||
-      unlockedIds.has(current.video_id)
+      unlockedIds.has(current.id)
     return (
       <>
         {shared}
         <Box sx={pageContainer}>
           <Box sx={{ p: 0, [PAGE_SM]: { p: 2 }, [PAGE_MD]: { p: 3 } }}>
             <CollectionPlayer
-              key={current.video_id}
+              key={current.id}
+              uuid={uuid}
               video={current}
               uiConfig={uiConfig}
               unlocked={unlocked}
@@ -882,7 +936,7 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
                         size="small"
                         startIcon={<SkipPreviousIcon />}
                         disabled={!prev}
-                        onClick={() => prev && play(prev.video_id)}
+                        onClick={() => prev && play(prev.id)}
                         sx={actionButtonSx}
                       >
                         Previous
@@ -896,19 +950,24 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
                         size="small"
                         endIcon={<SkipNextIcon />}
                         disabled={!next}
-                        onClick={() => next && play(next.video_id)}
+                        onClick={() => next && play(next.id)}
                         sx={actionButtonSx}
                       >
                         Next
                       </Button>
                     </span>
                   </Tooltip>
-                  <Tooltip title="Copy video link">
+                  {/* A link to this video in the collection, which opens for whoever can
+                    open the collection: never the video's own link, which would open it
+                    for anyone. */}
+                  <Tooltip title="Copy link to this video">
                     <IconButton
                       size="small"
                       onClick={() => {
-                        copyToClipboard(`${PURL}${current.video_id}`)
-                        setAlert({ open: true, type: 'info', message: 'Video link copied to clipboard' })
+                        copyToClipboard(
+                          `${window.location.origin}/collections/${uuid}?v=${encodeURIComponent(current.id)}`,
+                        )
+                        setAlert({ open: true, type: 'info', message: 'Link copied to clipboard' })
                       }}
                       sx={{ color: '#FFFFFFB3', border: '1px solid #FFFFFF33', borderRadius: '8px' }}
                     >
@@ -979,19 +1038,19 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
                 />
               </Box>
               {visible.length === 0 ? (
-                <Typography sx={{ color: '#FFFFFF66', fontSize: 14, textAlign: 'center', py: 4 }}>
-                  {emptyMessage}
-                </Typography>
+                emptyList('inline')
               ) : (
                 <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
                   {visible.map((video, i) => (
                     <CollectionVideoRow
-                      key={video.video_id}
+                      key={video.id}
+                      uuid={uuid}
                       video={video}
                       index={order === 'default' && !needle ? ordered.indexOf(video) : i}
-                      nowPlaying={video.video_id === current.video_id}
-                      progress={progressById[video.video_id]}
-                      onClick={video.available === false ? undefined : () => play(video.video_id)}
+                      nowPlaying={video.id === current.id}
+                      progress={progressById[video.id]}
+                      access={collection.access}
+                      onClick={video.available === false ? undefined : () => play(video.id)}
                       onMenu={(anchor) => setMenu({ anchor, video })}
                     />
                   ))}
@@ -1146,7 +1205,7 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
                     <Button
                       variant="contained"
                       startIcon={<PlayArrowRoundedIcon />}
-                      onClick={() => play(resumeVideo.video_id)}
+                      onClick={() => play(resumeVideo.id)}
                       sx={{
                         borderRadius: '8px',
                         textTransform: 'none',
@@ -1158,15 +1217,15 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
                       }}
                     >
                       <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {progressById[resumeVideo.video_id]?.fraction > 0 ? 'Continue' : 'Next up'}:{' '}
+                        {progressById[resumeVideo.id]?.fraction > 0 ? 'Continue' : 'Next up'}:{' '}
                         {resumeVideo.info?.title || 'Untitled'}
                       </Box>
                     </Button>
-                    {playable[0] && playable[0].video_id !== resumeVideo.video_id && (
+                    {playable[0] && playable[0].id !== resumeVideo.id && (
                       <Button
                         variant="outlined"
                         startIcon={<ReplayIcon />}
-                        onClick={() => play(playable[0].video_id)}
+                        onClick={() => play(playable[0].id)}
                         sx={actionButtonSx}
                       >
                         Start from the beginning
@@ -1178,7 +1237,7 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
                     variant="contained"
                     startIcon={allWatched ? <ReplayIcon /> : <PlayArrowRoundedIcon />}
                     disabled={!firstVisible}
-                    onClick={() => firstVisible && play(allWatched ? playable[0].video_id : firstVisible.video_id)}
+                    onClick={() => firstVisible && play(allWatched ? playable[0].id : firstVisible.id)}
                     sx={{
                       borderRadius: '8px',
                       textTransform: 'none',
@@ -1315,16 +1374,21 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
           )}
 
           {videos.length === 0 ? (
-            <Box sx={{ textAlign: 'center', py: 8, color: '#FFFFFF80' }}>
-              <Typography sx={{ fontSize: 16, fontWeight: 600, color: '#FFFFFFB3' }}>
-                This collection is empty.
-              </Typography>
-              {canManage && (
-                <Typography sx={{ fontSize: 14, mt: 0.5 }}>
-                  Add videos from your library{canUpload ? ' or upload new ones straight into it' : ''}.
-                </Typography>
-              )}
-            </Box>
+            <EmptyState
+              icon={CollectionsBookmarkIcon}
+              title="This collection is empty"
+              description={
+                canManage
+                  ? `Add videos from your library${canUpload ? ' or upload new ones straight into it' : ''}.`
+                  : 'Videos added to this collection show up here.'
+              }
+              primaryAction={canManage && { label: 'Add videos', icon: AddIcon, onClick: () => setAddOpen(true) }}
+              secondaryAction={
+                canManage &&
+                canUpload &&
+                uploadCardRef && { label: 'Upload', icon: FileUploadIcon, onClick: () => fileInputRef.current?.click() }
+              }
+            />
           ) : arranging ? (
             <Reorder.Group
               axis="y"
@@ -1334,21 +1398,25 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
               style={{ display: 'flex', flexDirection: 'column', gap: 4 }}
             >
               {arrangeIds.map((id, i) => {
-                const video = videos.find((v) => v.video_id === id)
-                return video ? <ArrangeRow key={id} video={video} index={i} /> : null
+                const video = videos.find((v) => v.id === id)
+                return video ? (
+                  <ArrangeRow key={id} uuid={uuid} video={video} index={i} access={collection.access} />
+                ) : null
               })}
             </Reorder.Group>
           ) : visible.length === 0 ? (
-            <Typography sx={{ textAlign: 'center', py: 6, color: '#FFFFFF66' }}>{emptyMessage}</Typography>
+            emptyList('page')
           ) : (
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
               {visible.map((video, i) => (
                 <CollectionVideoRow
-                  key={video.video_id}
+                  key={video.id}
+                  uuid={uuid}
                   video={video}
                   index={order === 'default' && !needle ? ordered.indexOf(video) : i}
-                  progress={progressById[video.video_id]}
-                  onClick={video.available === false ? undefined : () => play(video.video_id)}
+                  progress={progressById[video.id]}
+                  access={collection.access}
+                  onClick={video.available === false ? undefined : () => play(video.id)}
                   onMenu={(anchor) => setMenu({ anchor, video })}
                 />
               ))}

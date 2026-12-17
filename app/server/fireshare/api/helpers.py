@@ -362,6 +362,13 @@ def delete_video_files(video_id, file_path, link_path, derived_path):
     elif had_derived:
         logger.info(f"Deleted derived directory: {derived_path}")
 
+    try:
+        # Its live-transcoded segments, and any running ffmpeg making more.
+        from .. import live_transcode
+        live_transcode.purge_video(video_id)
+    except Exception as e:
+        errors.append(f"live transcodes: {e}")
+
     for error in errors:
         logger.error(f"Error deleting files for video {video_id}: {error}")
     return errors

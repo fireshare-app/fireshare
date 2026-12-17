@@ -2,11 +2,12 @@ import React from 'react'
 import ReactDOM from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { Box, Button, Typography } from '@mui/material'
+import { Box, Button } from '@mui/material'
 import AddIcon from '@mui/icons-material/Add'
 import CollectionsBookmarkIcon from '@mui/icons-material/CollectionsBookmark'
 import { CollectionService } from '../services'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
+import EmptyState, { NoResults } from '../components/ui/EmptyState'
 import CollectionCard from '../components/collections/CollectionCard'
 import CollectionDialog from '../components/collections/CollectionDialog'
 import { pageContainer, PAGE_SM } from '../components/collections/pageWidth'
@@ -80,39 +81,26 @@ const Collections = ({ searchText, can = () => false }) => {
         )}
       <Box sx={{ ...pageContainer, p: 3 }}>
         {filtered.length === 0 ? (
-          <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', mt: 10, gap: 2 }}>
-            <Box
-              sx={{
-                width: 80,
-                height: 80,
-                borderRadius: '50%',
-                bgcolor: '#FFFFFF08',
-                border: '1px solid #FFFFFF12',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <CollectionsBookmarkIcon sx={{ fontSize: 36, color: '#FFFFFF33' }} />
-            </Box>
-            <Typography sx={{ color: '#FFFFFF66', fontSize: 16, fontWeight: 500, textAlign: 'center' }}>
-              {searchText
-                ? 'No collections match your search.'
-                : canManage
-                  ? 'No collections yet. Group videos into a series, a trip, a course — anything you watch in order.'
-                  : 'No collections yet.'}
-            </Typography>
-            {canManage && !searchText && (
-              <Button
-                variant="contained"
-                startIcon={<AddIcon />}
-                onClick={() => setDialog({ open: true, collection: null })}
-                sx={{ borderRadius: '8px', bgcolor: '#3399FF', '&:hover': { bgcolor: '#1976D2' } }}
-              >
-                Create a collection
-              </Button>
-            )}
-          </Box>
+          collections.length === 0 ? (
+            <EmptyState
+              icon={CollectionsBookmarkIcon}
+              title="No collections yet"
+              description={
+                canManage
+                  ? 'Group videos into a series, a trip or a course: anything that’s best watched in order.'
+                  : 'Collections show up here once they’re shared.'
+              }
+              primaryAction={
+                canManage && {
+                  label: 'New collection',
+                  icon: AddIcon,
+                  onClick: () => setDialog({ open: true, collection: null }),
+                }
+              }
+            />
+          ) : (
+            <NoResults query={searchText} />
+          )
         ) : (
           <Box
             sx={{

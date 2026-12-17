@@ -206,6 +206,36 @@ export const getPosterUrl = (videoId, cacheBuster) => {
 }
 
 /**
+ * Where a collection's video is served from: by the id of its link in the
+ * collection, never by the video's own id, which would open it at /w/ outside the
+ * collection. The server looks the video up, and every file, stream, view, watch
+ * record and password goes under here.
+ * @param {string} collectionUuid - The collection's uuid
+ * @param {string} linkId - The video's `id` in the collection's response
+ * @returns {string} The base URL, without a trailing slash
+ */
+export const getCollectionVideoBase = (collectionUuid, linkId) =>
+  `${getUrl()}/api/collections/${encodeURIComponent(collectionUuid)}/videos/${encodeURIComponent(linkId)}`
+
+export const getCollectionPosterUrl = (collectionUuid, linkId) =>
+  `${getCollectionVideoBase(collectionUuid, linkId)}/poster`
+
+/**
+ * The `urls` option of getVideoSources for a collection's video: its files and
+ * live streams by its link's id (see getCollectionVideoBase). Behind nginx the
+ * files come from /_content/collection/, which nginx serves itself after asking
+ * the server, as it does a video's own files; Flask serves them otherwise.
+ */
+export const collectionVideoUrls = (collectionUuid, linkId) => {
+  const base = getCollectionVideoBase(collectionUuid, linkId)
+  const content = `${getUrl()}/_content/collection/${encodeURIComponent(collectionUuid)}/${encodeURIComponent(linkId)}`
+  return {
+    media: (quality) => (getServedBy() === 'nginx' ? `${content}/${quality}` : `${base}/media?quality=${quality}`),
+    live: (height) => `${base}/live/${height}p.m3u8`,
+  }
+}
+
+/**
  * A version for the URLs of a video's crop, its SDR copy and the transcodes made from
  * them. They are rebuilt under the same names whenever the video is re-cropped or tone
  * mapped again, so without one the browser plays the previous files from its cache.
@@ -406,6 +436,27 @@ export const setHdrPreference = (value) => {
   } catch {}
 }
 
+// The player's volume on this device: half to begin with, then whatever the viewer last
+// set it to, on every video.
+const VOLUME_KEY = 'fireshare_volume'
+export const DEFAULT_VOLUME = 0.5
+
+export const getSavedVolume = () => {
+  try {
+    const raw = localStorage.getItem(VOLUME_KEY)
+    const value = raw === null ? NaN : Number(raw)
+    return Number.isFinite(value) && value >= 0 && value <= 1 ? value : DEFAULT_VOLUME
+  } catch {
+    return DEFAULT_VOLUME
+  }
+}
+
+export const saveVolume = (value) => {
+  try {
+    if (Number.isFinite(value) && value >= 0 && value <= 1) localStorage.setItem(VOLUME_KEY, String(value))
+  } catch {}
+}
+
 /**
  * Remember a quality the viewer chose by hand, when it is one of the Source variants of
  * a tone-mapped video. Transcodes say nothing about HDR and are not remembered.
@@ -423,6 +474,32 @@ const getTranscodeMedia = (videoInfo, height) => {
 }
 
 const TRANSCODE_HEIGHTS = { '1080p': 1080, '720p': 720, '480p': 480 }
+
+// Names this page to the server's live transcoding, which keeps one viewer's position
+// apart from another's when they watch the same quality. Once per page load.
+let liveSession = null
+const getLiveSession = () => {
+  if (!liveSession) {
+    liveSession =
+      (window.crypto?.randomUUID?.() || `${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`).replace(
+        /[^A-Za-z0-9_-]/g,
+        '',
+      )
+  }
+  return liveSession
+}
+
+/**
+ * The heights a video is streamed at by live transcoding: those the server offers
+ * (ui_config's live_transcode, from loadUiConfig) below the video's own height, except
+ * ones it has a copy of, which play instead and spare the server the work. An HDR video
+ * gets none until it has an SDR copy, which is what they are made from.
+ */
+export const liveHeights = (videoInfo, live) => {
+  if (!live?.heights?.length || !videoInfo?.height) return []
+  if (videoInfo.is_hdr && !videoInfo.has_sdr) return []
+  return live.heights.filter((h) => videoInfo.height > h && !videoInfo[`has_${h}p`])
+}
 
 /**
  * Move `selected` to the quality an admin set videos to start at (ui_config's
@@ -450,9 +527,17 @@ const applyDefaultQuality = (sources, sourceHeight, quality) => {
  * @param {Object} [options]
  * @param {boolean} [options.forceOriginal] - Only the uncut original selected (the editor)
  * @param {string} [options.defaultQuality] - ui_config's default_quality
+ * @param {Object} [options.live] - ui_config's live_transcode: the heights streamed as they're watched
+ * @param {Object} [options.urls] - Where the files are instead of under the video's own id:
+ *   { media(quality), live(height) } (collectionVideoUrls). Not with forceOriginal.
  * @returns {Array} Array of video sources for Video.js
  */
-export const getVideoSources = (videoId, videoInfo, extension, { forceOriginal = false, defaultQuality } = {}) => {
+export const getVideoSources = (
+  videoId,
+  videoInfo,
+  extension,
+  { forceOriginal = false, defaultQuality, live, urls } = {},
+) => {
   const sources = []
   const URL = getUrl()
   const SERVED_BY = getServedBy()
@@ -466,21 +551,24 @@ export const getVideoSources = (videoId, videoInfo, extension, { forceOriginal =
 
   const derivedUrl = (name, quality) =>
     withVersion(
-      SERVED_BY === 'nginx'
-        ? `${URL}/_content/derived/${videoId}/${videoId}-${name}.mp4`
-        : `${URL}/api/video?id=${videoId}&quality=${quality}`,
+      urls
+        ? urls.media(quality)
+        : SERVED_BY === 'nginx'
+          ? `${URL}/_content/derived/${videoId}/${videoId}-${name}.mp4`
+          : `${URL}/api/video?id=${videoId}&quality=${quality}`,
       version,
     )
 
   // forceOriginal bypasses the crop and the SDR copy — used by the editor so admins see
   // the full uncut video. Otherwise the crop stands in for the original. Both nginx and
   // Flask serve the crop at the original's own URL, so each has a separate path for the
-  // uncut file, which needs edit permission on the video.
+  // uncut file, which needs edit permission on the video. A collection's video has one
+  // URL for both: the server sends the crop when there is one, else the original.
   const originalUrl = forceOriginal
     ? SERVED_BY === 'nginx'
       ? `${URL}/_content/video-raw/${videoId}${extension}`
       : `${URL}/api/video/original?id=${hasExtension(extension, '.mkv') ? `${videoId}&subid=1` : videoId}`
-    : hasCrop
+    : hasCrop || urls
       ? derivedUrl('cropped', 'cropped')
       : getVideoUrl(videoId, 'original', extension, version)
 
@@ -523,31 +611,31 @@ export const getVideoSources = (videoId, videoInfo, extension, { forceOriginal =
     })
   }
 
-  if (has1080p) {
-    sources.push({
-      src: getVideoUrl(videoId, '1080p', extension, version),
-      type: 'video/mp4',
-      label: '1080p',
-      media: getTranscodeMedia(videoInfo, 1080),
-    })
-  }
-
-  if (has720p) {
-    sources.push({
-      src: getVideoUrl(videoId, '720p', extension, version),
-      type: 'video/mp4',
-      label: '720p',
-      media: getTranscodeMedia(videoInfo, 720),
-    })
-  }
-
-  if (has480p) {
-    sources.push({
-      src: getVideoUrl(videoId, '480p', extension, version),
-      type: 'video/mp4',
-      label: '480p',
-      media: getTranscodeMedia(videoInfo, 480),
-    })
+  // A copy plays where there is one; live transcoding streams the rest it offers.
+  const streamed = forceOriginal ? [] : liveHeights(videoInfo, live)
+  for (const [height, has] of [
+    [1080, has1080p],
+    [720, has720p],
+    [480, has480p],
+  ]) {
+    if (has) {
+      sources.push({
+        src: urls
+          ? withVersion(urls.media(`${height}p`), version)
+          : getVideoUrl(videoId, `${height}p`, extension, version),
+        type: 'video/mp4',
+        label: `${height}p`,
+        media: getTranscodeMedia(videoInfo, height),
+      })
+    } else if (streamed.includes(height)) {
+      sources.push({
+        src: `${urls ? urls.live(height) : `${URL}/api/video/${videoId}/live/${height}p.m3u8`}?s=${getLiveSession()}`,
+        type: 'application/x-mpegurl',
+        label: `${height}p`,
+        hls: true,
+        media: getTranscodeMedia(videoInfo, height),
+      })
+    }
   }
 
   // The editor always shows the original.

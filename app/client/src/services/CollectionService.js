@@ -28,11 +28,26 @@ const service = {
   addVideos(uuid, videoIds) {
     return Api().post(`${base(uuid)}/videos`, { video_ids: videoIds })
   },
-  removeVideo(uuid, videoId) {
-    return Api().delete(`${base(uuid)}/videos/${encodeURIComponent(videoId)}`)
+  // A collection's videos go by their `id` in it, never by the video's own id
+  // (see getCollectionVideoBase).
+  removeVideo(uuid, id) {
+    return Api().delete(`${base(uuid)}/videos/${encodeURIComponent(id)}`)
   },
-  setOrder(uuid, videoIds) {
-    return Api().put(`${base(uuid)}/order`, { video_ids: videoIds })
+  setOrder(uuid, ids) {
+    return Api().put(`${base(uuid)}/order`, { ids })
+  },
+  addView(uuid, id) {
+    return Api().post(`${base(uuid)}/videos/${encodeURIComponent(id)}/view`)
+  },
+  unlockVideo(uuid, id, password) {
+    return Api().post(`${base(uuid)}/videos/${encodeURIComponent(id)}/unlock`, { password })
+  },
+  // How far the signed-in account has got: {position, duration, ended?} or {watched}.
+  recordWatch(uuid, id, body) {
+    return Api().post(`${base(uuid)}/videos/${encodeURIComponent(id)}/watch`, body)
+  },
+  watchPath(uuid, id) {
+    return `${base(uuid)}/videos/${encodeURIComponent(id)}/watch`
   },
   resetOrder(uuid) {
     return Api().put(`${base(uuid)}/order`, { manual: false })

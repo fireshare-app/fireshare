@@ -306,6 +306,8 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
             gpu_enabled: conf.data.transcoding_status.gpu_enabled,
             // The qualities the server's TRANSCODE_QUALITIES allows.
             qualities: conf.data.transcoding_status.qualities,
+            // Live transcoding: its mode, streams and cache, as of loading the page.
+            live: conf.data.transcoding_status.live,
           }))
         }
         await checkForWarnings()
@@ -398,6 +400,13 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
     try {
       await ConfigService.updateConfig(updatedConfig)
       setConfig(_.cloneDeep(updatedConfig))
+      // Live transcoding can be turned on or off here: show what it does now.
+      ConfigService.getAdminConfig()
+        .then((res) => {
+          const live = res.data?.transcoding_status?.live
+          if (live) setTranscodingStatus((prev) => ({ ...prev, live }))
+        })
+        .catch((err) => console.error(err))
       // The cached ui_config is the public config, which carries keys the admin
       // config's ui_config does not (transcoding_enabled, allow_public_upload and
       // others), so the saved values are laid over it rather than replacing it.

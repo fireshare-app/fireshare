@@ -1108,6 +1108,8 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, co
                         if auto_transcode:
                             logger.info(f"Auto-transcoding uploaded video {video_id}")
                             ctx.invoke(transcode_videos, video=video_id)
+                    # Processed: on the list to move to the S3 bucket, if there is one.
+                    remote_storage.queue('video', video_id)
                 else:
                     logger.warning(f"Skipping creation of poster for video {info.video_id} because the video at {str(video_path)} does not exist or is not accessible")
         else:
@@ -1314,16 +1316,31 @@ def create_boomerang_posters(regenerate):
 @click.option("--regenerate", "-r", help="Overwrite existing transcoded videos", is_flag=True)
 @click.option("--video", "-v", help="Transcode a specific video by id", default=None)
 @click.option("--include-corrupt", help="Include videos previously marked as corrupt", is_flag=True)
-def transcode_videos(regenerate, video, include_corrupt):
+@click.option("--asked", help="Someone asked for this video's copies: they are made even with live "
+              "transcoding on", is_flag=True)
+def transcode_videos(regenerate, video, include_corrupt, asked):
     """Transcode videos to the enabled resolutions (1080p, 720p, 480p; see TRANSCODE_QUALITIES)"""
 
-    _TRANSCODE_LOCK = "fireshare_transcode.lock"
+    _TRANSCODE_LOCK = util.TRANSCODE_LOCK
 
-    # Store data_path for signal handler access
-    _transcode_state = {'data_path': None}
+    # Store data_path for signal handler access, and the video whose SDR copy is being
+    # made while it is
+    _transcode_state = {'data_path': None, 'sdr_video_id': None}
 
     def handle_cancel(signum, frame):
         logger.info("Transcoding cancelled by user")
+        # The copy is recorded as cancelled, so the editor offers to make it again rather
+        # than waiting on it, and the next scan leaves it alone as it does a failed one.
+        sdr_video_id = _transcode_state['sdr_video_id']
+        if sdr_video_id:
+            try:
+                db.session.rollback()
+                vi = VideoInfo.query.filter_by(video_id=sdr_video_id).first()
+                if vi and not vi.has_sdr:
+                    vi.sdr_error = util.sdr_failure_message('cancelled')
+                    db.session.commit()
+            except Exception as ex:
+                logger.warning(f"Could not record the cancelled SDR copy of {sdr_video_id}: {ex}")
         if _transcode_state['data_path']:
             util.clear_transcoding_status(_transcode_state['data_path'])
             util.remove_lock(_transcode_state['data_path'], _TRANSCODE_LOCK)
@@ -1434,10 +1451,14 @@ def transcode_videos(regenerate, video, include_corrupt):
                     cropped_path = derived_path / f"{vi.video_id}-cropped.mp4"
                     source_path = cropped_path if vi.has_crop and cropped_path.exists() else video_path
                     logger.info(f"[{idx}/{len(sdr_items)}] Tone mapping {vi.video_id} to SDR with {vi.tonemap_operator} ({vi.video.path})")
-                    success, failure_reason = util.create_sdr_video(
-                        source_path, sdr_path, vi.tonemap_operator, use_gpu, encoder_preference,
-                        data_path=paths['data'], assume_pq=util.stream_needs_pq_assumed(vi.vcodec),
-                    )
+                    _transcode_state['sdr_video_id'] = vi.video_id
+                    try:
+                        success, failure_reason = util.create_sdr_video(
+                            source_path, sdr_path, vi.tonemap_operator, use_gpu, encoder_preference,
+                            data_path=paths['data'], assume_pq=util.stream_needs_pq_assumed(vi.vcodec),
+                        )
+                    finally:
+                        _transcode_state['sdr_video_id'] = None
                     if success:
                         vi.has_sdr = True
                         vi.sdr_error = None
@@ -1463,6 +1484,16 @@ def transcode_videos(regenerate, video, include_corrupt):
 
             # Build work queue: list of (video_info, height) tuples that actually need transcoding
             # Also reconcile has_* flags if outputs already exist on disk.
+            # With live transcoding on, the qualities are made as they're watched: no copy
+            # is made here, and the ones already made stay and keep playing. A video's
+            # Transcode action still makes its copies: someone asked for them.
+            from . import live_transcode
+            live_mode = live_transcode.mode()
+            if live_mode and asked and video:
+                logger.info(f"Live transcoding is on, but {video}'s copies were asked for: making them")
+                live_mode = None
+            elif live_mode:
+                logger.info(f"Live transcoding is on ({live_mode.upper()}): no quality copies are made")
             remote_names = remote_storage.remote_names_by_id('video')
             work_items = []
             skipped_missing_source = 0
@@ -1506,6 +1537,9 @@ def transcode_videos(regenerate, video, include_corrupt):
                         skipped_existing_output += 1
                         if video:
                             logger.debug(f"Skipping {vi.video_id} {height}p: output already exists at {transcode_path}")
+                        continue
+
+                    if live_mode:
                         continue
 
                     work_items.append((vi, height, video_path, derived_path, transcode_path))
@@ -1635,6 +1669,7 @@ def _transcode_video_group(group, first_idx, total_jobs, regenerate, use_gpu, en
                 clear_video_corrupt(vi.video_id)
             db.session.add(vi)
             db.session.commit()
+            remote_storage.queue('video', vi.video_id)
         if any(reason == 'corruption' for _, reason in results.values()):
             logger.warning(f"Skipping video {vi.video_id} transcodes - source file appears corrupt")
             mark_video_corrupt(vi.video_id)
@@ -1682,13 +1717,27 @@ def _fetch_sources_for_transcode(vinfos, processed_root, resolutions, regenerate
 
 
 @cli.command()
-def offload():
-    """Move processed videos' and images' large files to the S3 bucket (S3_BUCKET)."""
+def live_sweep():
+    """Clean up after live transcoding and keep its cache under its size."""
+    from . import live_transcode
+    with _app_context():
+        live_transcode.run_sweep()
+
+
+@cli.command()
+@click.option("--due", is_flag=True, help="only what the list says is due (what the web app runs)")
+def offload(due):
+    """Move processed videos' and images' large files to the S3 bucket (S3_BUCKET):
+    every one that is ready, or with --due only those on the list (see
+    remote_storage.queue)."""
     with _app_context():
         if not remote_storage.enabled():
             logger.info("S3 storage is not configured (S3_BUCKET is unset); nothing to offload.")
             return
-        remote_storage.offload_pass()
+        if due:
+            remote_storage.offload_due()
+        else:
+            remote_storage.offload_pass()
 
 
 @cli.command()
@@ -2138,6 +2187,8 @@ def scan_image(ctx, path, game_id, tag_ids, title, uploaded_by, client_mtime):
                 info.file_size = src.stat().st_size
             db.session.commit()
             logger.info(f"Image {iid} indexed successfully")
+            # On the list to move to the S3 bucket, if there is one.
+            remote_storage.queue('image', iid)
 
 
 @cli.command()

@@ -1,10 +1,10 @@
 import React from 'react'
-import { Box, IconButton, Typography } from '@mui/material'
+import { Box, IconButton, Tooltip, Typography } from '@mui/material'
 import { keyframes } from '@mui/system'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
 import LockIcon from '@mui/icons-material/Lock'
 import CheckCircleIcon from '@mui/icons-material/CheckCircle'
-import { getPosterUrl, toHHMMSS } from '../../common/utils'
+import { getCollectionPosterUrl, toHHMMSS } from '../../common/utils'
 import { PAGE_SM } from './pageWidth'
 
 const bounce = keyframes`
@@ -59,12 +59,18 @@ const clampSx = (lines) => ({
 
 /**
  * One video in a collection, as a full-width row of the collection page and of
- * the list under the player.
+ * the list under the player. `uuid` is the collection's: the video is named by its
+ * `id` in the collection, never by its own id.
  *
  * `progress` is the viewer's { watched, fraction } (see getWatchState): a watched
  * video is checked off and dimmed, one in progress shows how much is left.
+ *
+ * `access` is the collection's. Those who manage it never need a video's own
+ * password, so a lock badge tells them where visitors are still asked for one
+ * (the server's `asks_password`).
  */
 const CollectionVideoRow = ({
+  uuid,
   video,
   index,
   nowPlaying = false,
@@ -72,10 +78,12 @@ const CollectionVideoRow = ({
   onClick,
   onMenu,
   dragHandle = null,
+  access,
 }) => {
   const [posterBroken, setPosterBroken] = React.useState(false)
   const info = video.info || {}
   const locked = info.has_password && !info.session_unlocked
+  const asksPassword = Boolean(video.asks_password) && !locked
   const date = formatVideoDate(video)
   const views = video.view_count ?? 0
   const finished = Boolean(progress?.watched)
@@ -88,7 +96,7 @@ const CollectionVideoRow = ({
   return (
     <Box
       onClick={onClick}
-      data-video-id={video.video_id}
+      data-collection-video={video.id}
       sx={{
         position: 'relative',
         display: 'flex',
@@ -143,7 +151,7 @@ const CollectionVideoRow = ({
         {!posterBroken && (
           <Box
             component="img"
-            src={getPosterUrl(video.video_id)}
+            src={getCollectionPosterUrl(uuid, video.id)}
             alt=""
             loading="lazy"
             onError={() => setPosterBroken(true)}
@@ -195,6 +203,35 @@ const CollectionVideoRow = ({
           >
             <LockIcon sx={{ color: 'white', fontSize: 26 }} />
           </Box>
+        )}
+        {asksPassword && (
+          <Tooltip
+            title={
+              access === 'password'
+                ? 'Visitors still need this video’s own password. The collection’s password doesn’t open it, because whoever added it can’t edit it.'
+                : 'Visitors need this video’s own password.'
+            }
+          >
+            <Box
+              role="img"
+              aria-label="Visitors need this video’s own password"
+              sx={{
+                position: 'absolute',
+                top: 4,
+                right: 4,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                width: 22,
+                height: 20,
+                borderRadius: '4px',
+                bgcolor: '#000000CC',
+                color: 'white',
+              }}
+            >
+              <LockIcon sx={{ fontSize: 13 }} />
+            </Box>
+          </Tooltip>
         )}
         {/* A phone has no number column for the playing bars, so they go here. */}
         {nowPlaying && (

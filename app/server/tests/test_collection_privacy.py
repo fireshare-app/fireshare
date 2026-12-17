@@ -38,10 +38,15 @@ class CollectionPrivacyTest(AppTestCase):
         return uuid
 
     def shown_to(self, client, uuid):
+        """(the ids of the videos the client is shown, the count on the card). The
+        page names videos by their link's id; the admin, who sees every video in
+        the library, is also told each one's own id."""
         response = client.get(f'/api/collections/{uuid}')
         self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
         body = response.get_json()
-        return [v['video_id'] for v in body['videos']], body['collection']['video_count']
+        admin_view = self.client.get(f'/api/collections/{uuid}').get_json()
+        video_ids = {v['id']: v['video_id'] for v in admin_view['videos']}
+        return [video_ids[v['id']] for v in body['videos']], body['collection']['video_count']
 
     def make_private(self, video_id):
         response = self.client.put(f'/api/video/details/{video_id}', json={'private': True})

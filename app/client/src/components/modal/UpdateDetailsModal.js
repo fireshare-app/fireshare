@@ -26,6 +26,7 @@ import DateField from './DateField'
 import { UploaderSelect, useUploaderCandidates } from '../user/UploaderPicker'
 import { labelSx, inputSx, rowBoxSx, dialogPaperSx } from '../../common/modalStyles'
 import TonemapControls from './TonemapControls'
+import PasswordCollectionsNote from './PasswordCollectionsNote'
 
 const modalSx = {
   position: 'absolute',
@@ -333,6 +334,8 @@ const UpdateDetailsModal = ({
   const [allTags, setAllTags] = React.useState([])
   const [tagInput, setTagInput] = React.useState('')
   const [hasPassword, setHasPassword] = React.useState(currentHasPassword || false)
+  // The password-protected collections whose password opens this video too.
+  const [passwordCollections, setPasswordCollections] = React.useState([])
   const [uploader, setUploader] = React.useState(currentUploader?.username ?? null)
   const initialTagsRef = React.useRef([])
   const { users: uploaderCandidates, forbidden: uploaderForbidden } = useUploaderCandidates(open)
@@ -345,6 +348,10 @@ const UpdateDetailsModal = ({
     setHasPassword(currentHasPassword || false)
     setUploader(currentUploader?.username ?? null)
     setTagInput('')
+    setPasswordCollections([])
+    VideoService.getDetails(videoId)
+      .then((res) => setPasswordCollections(res.data?.password_collections || []))
+      .catch(() => {})
     Promise.all([TagService.getVideoTags(videoId), TagService.getTags()])
       .then(([videoTagsRes, allTagsRes]) => {
         const tags = videoTagsRes.data || []
@@ -543,6 +550,7 @@ const UpdateDetailsModal = ({
               onPasswordChange={setHasPassword}
               alertHandler={alertHandler}
             />
+            {hasPassword && <PasswordCollectionsNote collections={passwordCollections} />}
           </LabeledField>
         </Stack>
 

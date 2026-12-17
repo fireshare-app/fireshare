@@ -31,33 +31,10 @@ import { dialogPaperSx, dialogTitleSx, helperTextSx, checkboxSx } from '../commo
 import { recordAssetBust, applyAssetBusts } from '../services/GameService'
 import { getGameAssetUrl } from '../common/utils'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
+import EmptyState, { NoResults } from '../components/ui/EmptyState'
 import EditGameAssetsModal from '../components/modal/EditGameAssetsModal'
 import CustomGameModal from '../components/modal/CustomGameModal'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
-
-const EmptyState = ({ title, children, action }) => (
-  <Box
-    sx={{
-      display: 'flex',
-      flexDirection: 'column',
-      alignItems: 'center',
-      gap: 2,
-      py: 8,
-      px: 3,
-      border: '1px solid #FFFFFF14',
-      borderRadius: '16px',
-      background: '#00000040',
-      textAlign: 'center',
-    }}
-  >
-    <SportsEsportsIcon sx={{ fontSize: 56, color: '#FFFFFF33' }} />
-    <Box>
-      <Typography sx={{ fontWeight: 700, fontSize: 20, color: 'white', mb: 0.5 }}>{title}</Typography>
-      <Typography sx={{ fontSize: 14, color: '#FFFFFF66', maxWidth: 460 }}>{children}</Typography>
-    </Box>
-    {action}
-  </Box>
-)
 
 const Games = ({ authenticated, searchText, isAdmin, can }) => {
   const [games, setGames] = React.useState([])
@@ -318,29 +295,29 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
       {games.length === 0 ? (
         isAdmin && steamGridConfigured === false ? (
           <EmptyState
-            title="Set up SteamGridDB to add games"
-            action={
-              <Button
-                variant="contained"
-                size="large"
-                startIcon={<KeyIcon />}
-                onClick={() => navigate('/settings?tab=integrations&focus=steamgriddb')}
-                sx={{ fontWeight: 600, px: 3, mt: 1 }}
-              >
-                Add API key
-              </Button>
-            }
-          >
-            Fireshare finds games and their artwork on SteamGridDB. Add your free API key in Settings, then tag a video
-            or image with a game to create its category.
-          </EmptyState>
+            icon={SportsEsportsIcon}
+            title="Connect SteamGridDB to add games"
+            description="Fireshare looks up games and their artwork on SteamGridDB. Add your free API key in Settings, then tag a video or image with a game to create its page."
+            primaryAction={{
+              label: 'Add API key',
+              icon: KeyIcon,
+              onClick: () => navigate('/settings?tab=integrations&focus=steamgriddb'),
+            }}
+          />
         ) : (
-          <EmptyState title="No game categories yet">
-            A game shows up here once a video or image is tagged with it.
-          </EmptyState>
+          <EmptyState
+            icon={SportsEsportsIcon}
+            title="No games yet"
+            description={
+              canManageGames
+                ? 'A game shows up here once a video or image is tagged with it. You can also add one yourself.'
+                : 'A game shows up here once a video or image is tagged with it.'
+            }
+            primaryAction={canManageGames && { label: 'Add game', icon: AddIcon, onClick: () => setAddingGame(true) }}
+          />
         )
       ) : filteredGames.length === 0 ? (
-        <EmptyState title="No matching games">Nothing matches “{searchText}”.</EmptyState>
+        <NoResults query={searchText} />
       ) : (
         <Grid container spacing={2}>
           {[...filteredGames]

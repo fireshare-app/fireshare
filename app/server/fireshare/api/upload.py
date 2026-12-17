@@ -325,6 +325,8 @@ def _launch_scan_video(save_path, config, tag_ids=None, game_id=None, title=None
                 util.clear_transcoding_status(data_path)
         except Exception as e:
             logger.debug(f"Scan process cleanup skipped: {e}")
+        # scan-video put the new video on the list for the S3 bucket.
+        remote_storage.wake(app)
 
     threading.Thread(target=reap_and_cleanup, daemon=True).start()
 
