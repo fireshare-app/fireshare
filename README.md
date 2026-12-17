@@ -1,120 +1,103 @@
-<!-- PROJECT LOGO -->
-<br />
 <p align="center">
-  <a href="https://github.com/fireshare-app/fireshare">
-    <img src="app/client/src/assets/logo.png" alt="Logo" width="120" height="160">
+  <a href="https://fireshare.net">
+    <img src="app/client/src/assets/logo.png" alt="Fireshare logo" width="96">
   </a>
-
-  <h1 align="center">Fireshare</h1>
-
-  <p align="center">
-    Share your game clips, videos, or other media via unique links.
-    <br /><br />
-    <a href="https://github.com/fireshare-app/fireshare/actions">
-      <img alt="Docker Build" src="https://github.com/fireshare-app/fireshare/actions/workflows/docker-publish-main.yml/badge.svg" />
-    </a>
-    <a href="https://hub.docker.com/r/shaneisrael/fireshare">
-      <img alt="Docker Pulls" src="https://img.shields.io/docker/pulls/shaneisrael/fireshare?label=docker%20pulls">
-    </a>
-    <a href="https://hub.docker.com/r/shaneisrael/fireshare/tags?page=1&ordering=last_updated">
-      <img alt="GitHub tag (latest SemVer)" src="https://img.shields.io/github/v/tag/fireshare-app/fireshare?label=version">
-    </a>
-    <a href="https://github.com/fireshare-app/fireshare/stargazers">
-      <img alt="GitHub stars" src="https://img.shields.io/github/stars/fireshare-app/fireshare">
-    </a>
-    <br /><br />
-    <a href="https://ko-fi.com/fireshare">
-      <img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support Fireshare on Ko-fi" />
-    </a>
-    <br /><br />
-    <a href="https://demo.fireshare.net">Live Demo</a>
-    &nbsp;&middot;&nbsp;
-    <a href="https://github.com/fireshare-app/fireshare/issues">Report a Bug</a>
-  </p>
 </p>
 
----
+<h1 align="center">Fireshare</h1>
 
-If Fireshare is useful to you, [GitHub Sponsors](https://github.com/sponsors/ShaneIsrael) is the best way to support development. It keeps the demo server running and helps me carve out time on weekends for new features and updates.
+<p align="center">
+  Self-hosted sharing for your game clips, videos and photos.<br />
+  Point it at a folder, and every file gets a link you can send anywhere.
+</p>
 
-## Key Features
+<p align="center">
+  <a href="https://github.com/fireshare-app/fireshare/actions"><img alt="Docker build" src="https://github.com/fireshare-app/fireshare/actions/workflows/docker-publish-main.yml/badge.svg"></a>
+  <a href="https://hub.docker.com/r/shaneisrael/fireshare"><img alt="Docker pulls" src="https://img.shields.io/docker/pulls/shaneisrael/fireshare?label=docker%20pulls"></a>
+  <a href="https://hub.docker.com/r/shaneisrael/fireshare/tags?page=1&ordering=last_updated"><img alt="Latest version" src="https://img.shields.io/github/v/tag/fireshare-app/fireshare?label=version"></a>
+  <a href="https://github.com/fireshare-app/fireshare/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/fireshare-app/fireshare"></a>
+  <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/github/license/fireshare-app/fireshare"></a>
+</p>
 
-- Share videos through unique links
-- Public / private feeds (private is link-only)
-- [Video transcoding with CPU or GPU](#transcoding-optional)
-- [HDR to SDR tone mapping for washed-out HDR captures](#hdr-videos)
-- Password protected videos
-- Game-based organization with cover art, including games you add by hand with your own artwork
-- Folder sharing
-- Mobile device support
-- Uploads (optional, can be restricted)
-- Video view counting
-- Video cropping
-- Video tags for improved search and categorization
-- Open Graph metadata for rich link previews
-- [Notifications to Discord and others](./docs/Notifications.md)
-- RSS feed for new public videos
+<p align="center">
+  <a href="https://fireshare.net">Website</a>
+  &nbsp;&middot;&nbsp;
+  <a href="#installation">Install</a>
+  &nbsp;&middot;&nbsp;
+  <a href="./docs">Documentation</a>
+  &nbsp;&middot;&nbsp;
+  <a href="https://fireshare.net/changelog">Changelog</a>
+  &nbsp;&middot;&nbsp;
+  <a href="https://github.com/fireshare-app/fireshare/issues">Report a Bug</a>
+</p>
+
+<p align="center">
+  <a href="https://fireshare.net/cloud">
+    <img src=".github/images/fireshare-cloud-button.png" alt="Fireshare Cloud: all of Fireshare, none of the server" width="320">
+  </a>
+</p>
+
+<p align="center">
+  <img src=".github/images/fireshare.png" alt="The Fireshare Videos page: a grid of game clips with game icons, view counts and durations" width="100%">
+</p>
+
+## About
+
+Fireshare turns a folder of recordings into a media library with shareable links. It scans your videos and photos, sorts game clips by game, and gives each file a page that plays in any browser and previews properly when pasted into Discord or other chat apps. You decide what is public, what is link-only, and what needs a password.
+
+It runs as a single Docker container on hardware you already have.
+
+### Fireshare Cloud
+
+[Fireshare Cloud](https://fireshare.net/cloud) is the hosted version of Fireshare, for people who would rather not run a server. You get your own library at `your-name.fireshare.net`, with hosting, updates and HTTPS handled for you. Every plan is the full Fireshare, built on this open-source app, which stays free to self-host.
+
+Cloud exists to fund the project: subscriptions pay for Fireshare's continued development and upkeep. [See the plans](https://fireshare.net/cloud#plans) or [start a free trial](https://manage.fireshare.net/sign-up?trial=1).
+
+## Features
+
+**Sharing**
+
+- A unique link for every video and image, with Open Graph previews for Discord, Slack and other apps
+- Public, private (link-only) and password-protected media
+- Collections: ordered playlists with cover art, per-collection access and watch progress
+- Shareable user profiles and an RSS feed of new public videos
+
+**Library**
+
+- Automatic game detection with cover art, plus games you add by hand with your own artwork
+- Tags, folders and search across videos and photos
+- Browser uploads, which can be restricted or turned off
+- [Upload tokens](./docs/UploadTokens.md) for scripts and for [Firesync](https://github.com/fireshare-app/firesync/releases), the desktop app that uploads new clips from your capture folders automatically
+
+**Playback**
+
+- [Adaptive quality through CPU or NVIDIA GPU transcoding](./docs/Transcoding.md), stored ahead of time or [made live](./docs/LiveTranscoding.md) as viewers watch
+- [HDR to SDR tone mapping](./docs/Transcoding.md#hdr-videos) for captures that look washed out in the browser
+- Trim clips down to the moment worth sharing, right in the browser
+- View counts and a mobile-friendly player
+
+**Administration**
+
 - [Multiple users with per-user permissions](./docs/Users.md)
-- [Shareable user profiles for uploads](./docs/Users.md#profiles)
-- [Two-factor authentication (TOTP authenticator apps)](./docs/Security.md#two-factor-authentication-mfa)
-- [Login IP whitelisting](./docs/Security.md#login-ip-whitelist)
-- [Upload tokens for scripts and other tools](./docs/UploadTokens.md)
-
-## Supported Video Formats
-
-| Container   | Extension | Notes                                     |
-| ----------- | --------- | ----------------------------------------- |
-| MP4         | `.mp4`    | Most compatible, recommended              |
-| MP4 (Apple) | `.m4v`    | Identical to MP4, common on Apple devices |
-| QuickTime   | `.mov`    | Common on macOS / iOS                     |
-| WebM        | `.webm`   | Open format, browser-native               |
-
-**Supported encodings:** H.264 (AVC), H.265 (HEVC), AV1, VP9.
-
-Files must be in a supported format because the original file is always served directly to the viewer. Transcoding (when enabled) only generates additional lower-quality versions for adaptive streaming; the original is never modified.
-
-## Navigation
-
-- [Installation](#installation)
-- [Configuration](#configuration)
-- [Local Development](#local-development)
-- [Contributing](#contributing)
-- [Troubleshooting](#troubleshooting)
-
----
-
-<h4 align="center">Dashboard</h4>
-
-![card-view][card-view]
-
-<h4 align="center">Automatic Game Organization</h4>
-
-![folders][folders]
-
-![folders-game][folders-game]
-
-<h4 align="center">Video Details</h4>
-
-![edit][edit]
-
-<h4 align="center">Public / Private Uploading</h4>
-
-![uploading][uploading]
-
----
+- [Two-factor authentication and a login IP whitelist](./docs/Security.md)
+- [Notifications to Discord and generic webhooks](./docs/Notifications.md)
+- [S3 storage](./docs/S3Storage.md), [health checks and storage limits](./docs/Monitoring.md)
 
 ## Installation
 
-Fireshare is designed to run in Docker.
+There are two ways to run Fireshare:
 
-**Required volume mounts:**
+- **Self-host it** with Docker, on any machine that can reach your media. Free, and the rest of this section covers it.
+- **Let us host it** with [Fireshare Cloud](https://fireshare.net/cloud): no Docker, reverse proxy or port forwarding. [Sign up](https://manage.fireshare.net/sign-up) and pick a name, and your library is live.
 
-| Mount        | Purpose                                      |
-| ------------ | -------------------------------------------- |
-| `/data`      | Internal database                            |
-| `/processed` | Generated metadata (posters, metadata files) |
-| `/videos`    | Source video directory to scan               |
-| `/images`    | Source image directory to scan               |
+Fireshare is distributed as a Docker image. It needs four volumes:
+
+| Mount        | Purpose                                         |
+| ------------ | ----------------------------------------------- |
+| `/data`      | Database and settings                           |
+| `/processed` | Generated files such as posters and transcodes  |
+| `/videos`    | Your video library                              |
+| `/images`    | Your photo library                              |
 
 ### Docker Compose
 
@@ -135,7 +118,7 @@ services:
       - ADMIN_PASSWORD=your-admin-password
       # A key for signing login cookies is generated on first start and kept in
       # /data, so there is nothing to set here. See docs/Security.md
-      # The domain your instance is hosted at. e.x: demo.fireshare.net
+      # The domain your instance is hosted at. e.x: clips.example.com
       # this is required for opengraph to work correctly for shared links.
       - DOMAIN=
       # PUID/PGID: the user/group ID the container runs as. Files written to your
@@ -150,13 +133,13 @@ services:
       # - FIRESHARE_PORT=80
 ```
 
-Update the volume paths and credentials, then run:
+Set the volume paths and credentials, then start it:
 
 ```sh
-docker-compose up -d
+docker compose up -d
 ```
 
-Open `http://localhost:8080`.
+Fireshare is now running at `http://localhost:8080`.
 
 ### Docker Run
 
@@ -171,150 +154,72 @@ docker run --name fireshare \
   -e ADMIN_PASSWORD=your-admin-password \
   -e PUID=user-id-with-read-write-permissions \
   -e PGID=group-id-with-read-write-permissions \
-  -d shaneisrael/fireshare:latest
+  -d shaneisrael/fireshare:latest-lite
 ```
 
-Open `http://localhost:8080`.
+### Choosing an image
 
-### Fireshare Lite
+|                                | `latest`                 | `latest-lite`  |
+| ------------------------------ | ------------------------ | -------------- |
+| CPU transcoding                | Supported                | Supported      |
+| NVIDIA GPU transcoding (NVENC) | Supported                | Not available  |
+| Image size                     | Larger (CUDA libraries)  | Smaller        |
 
-The `fireshare:latest-lite` image is a smaller alternative that uses the system-provided FFmpeg instead of the CUDA-enabled build included in the standard image. It is a good fit for most users who do not need GPU transcoding.
+The lite image uses the system FFmpeg instead of the CUDA-enabled build, and is the right choice unless you plan to transcode on an NVIDIA GPU. Version tags work the same way: append `-lite` to any tag. `TRANSCODE_GPU=true` has no effect in the lite image.
 
-|                                | Standard                | Lite          |
-| ------------------------------ | ----------------------- | ------------- |
-| GPU transcoding (NVIDIA NVENC) | Supported               | Not available |
-| CPU transcoding                | Supported               | Supported     |
-| Image size                     | Larger (CUDA libraries) | Smaller       |
+### Updating
 
-Use the lite image by appending `-lite` to your tag:
+Pull the new image and recreate the container:
 
-> **Note:** Setting `TRANSCODE_GPU=true` has no effect in the lite image. GPU transcoding is permanently disabled regardless of environment variables.
+```sh
+docker compose pull
+docker compose up -d
+```
 
----
+With `docker run`, run `docker pull shaneisrael/fireshare:latest-lite`, then remove the container and start it again with the same command. Database migrations run automatically on start, and your library, settings and links carry over. Back up the `/data` volume before a major upgrade, and read the [changelog](https://fireshare.net/changelog) for anything that needs your attention.
 
 ## Configuration
 
-### Security (IP Whitelist & Two-Factor Authentication)
+Most settings are managed from **Settings** in the app. Deployment-level options are set with environment variables, and each topic has its own guide:
 
-Fireshare can restrict logins to a whitelist of IP addresses/CIDR ranges and supports TOTP two-factor
-authentication with any authenticator app. See [Security.md](./docs/Security.md) for setup instructions.
+| Guide                                                     | Covers                                                        |
+| --------------------------------------------------------- | ------------------------------------------------------------- |
+| [Environment variables](./docs/EnvironmentVariables.md)   | Every variable the container reads                            |
+| [Transcoding](./docs/Transcoding.md)                      | CPU and GPU transcoding, qualities, encoders and HDR videos   |
+| [Live transcoding](./docs/LiveTranscoding.md)             | Streaming lower qualities on demand instead of storing them   |
+| [Users and permissions](./docs/Users.md)                  | Accounts, permission presets, profiles and media ownership    |
+| [Security](./docs/Security.md)                            | Two-factor authentication, IP whitelist and login cookies     |
+| [Upload tokens](./docs/UploadTokens.md)                   | Uploading from scripts and other tools                        |
+| [Notifications](./docs/Notifications.md)                  | Discord and webhook notifications for new videos              |
+| [S3 storage](./docs/S3Storage.md)                         | Keeping media in an S3-compatible bucket                      |
+| [Monitoring](./docs/Monitoring.md)                        | Health checks and storage limits                              |
+| [Demo mode](./docs/DEMO_MODE.md)                          | Running a public demo instance                                |
 
-### Transcoding (Optional)
+### Supported video formats
 
-When enabled, Fireshare will create lower quality versions of your original supported file type videos. Your viewers can then choose to play your videos at lower qualities that their internet can handle. Fireshare will also attempt to automatically downgrade the quality of a viewer who is constantly buffering.
+| Container   | Extension | Notes                                     |
+| ----------- | --------- | ----------------------------------------- |
+| MP4         | `.mp4`    | Most compatible, recommended              |
+| MP4 (Apple) | `.m4v`    | Identical to MP4, common on Apple devices |
+| QuickTime   | `.mov`    | Common on macOS / iOS                     |
+| WebM        | `.webm`   | Open format, browser-native               |
 
-Transcoding is off by default. To enable it, set the following environment variables:
+Supported encodings are H.264 (AVC), H.265 (HEVC), AV1 and VP9. The original file is always served to the viewer as-is, so it must already be in a supported format. Transcoding only adds lower-quality versions for adaptive streaming and never modifies the original.
 
-```
-ENABLE_TRANSCODING=true
-TRANSCODE_GPU=true   # optional, NVIDIA only
-```
+## Troubleshooting
 
-CPU transcoding works out of the box. For NVIDIA GPU transcoding you need three things: an NVIDIA GPU with NVENC support, the NVIDIA driver and [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) installed on the host, and the container started with GPU access (`--gpus all` or `runtime: nvidia`).
+[TROUBLESHOOTING.md](./docs/TROUBLESHOOTING.md) covers installation issues, playback problems, permission errors, uploads behind a reverse proxy, transcoding and more. If your problem isn't there, [open an issue](https://github.com/fireshare-app/fireshare/issues).
 
-The image ships with `NVIDIA_DRIVER_CAPABILITIES=compute,utility,video`, which is what makes the NVIDIA Container Toolkit mount the NVENC libraries into the container. You do not need to set it yourself. If you do override it, it must include `video` (or be `all`), otherwise `nvidia-smi` will work inside the container but ffmpeg will have no NVENC encoder and Fireshare will fall back to CPU transcoding.
+## Development
 
-**GPU requirements:** NVIDIA GPU with NVENC support.
+Requires Python 3, Node.js and npm.
 
-#### Docker / Docker Compose Setup
-
-1. Install the NVIDIA driver and NVIDIA Container Toolkit on the host.
-2. In `docker-compose.yml`, uncomment either `runtime: nvidia` or the `deploy.resources.reservations.devices` block (or pass `--gpus all` to `docker run`).
-3. Set:
-   ```
-   ENABLE_TRANSCODING=true
-   TRANSCODE_GPU=true
-   ```
-
-#### Unraid Setup
-
-1. Install the "NVIDIA Driver" plugin from Apps / Community Applications.
-2. Add to the Fireshare container environment:
-   ```
-   ENABLE_TRANSCODING=true
-   TRANSCODE_GPU=true
-   NVIDIA_DRIVER_CAPABILITIES=all
-   ```
-   `NVIDIA_DRIVER_CAPABILITIES` is optional on current images, which already default to `compute,utility,video`. It is required on older images, and harmless to keep.
-3. Add `--gpus=all` to "Extra Parameters".
-
-#### Transcode Qualities
-
-Settings → Transcoding chooses which of 1080p, 720p and 480p are made. To restrict that list for a whole deployment, set `TRANSCODE_QUALITIES` to the qualities it may make:
-
-```
-TRANSCODE_QUALITIES=1080p,720p   # never make 480p
-```
-
-A quality left out is never made, by the automatic runs, **Transcode all videos** or a video's editor, and Settings no longer offers it, so it can't be switched back on there or through the API. Transcodes made before keep playing until you remove them. `none` allows no qualities at all. Leave it unset to offer all three, as before. Removing it later brings back each quality as it was set in Settings.
-
-#### Automatic Transcoding Default
-
-**Transcode new videos automatically** (Settings → Transcoding) starts on. To start new installs with it off, set:
-
-```
-AUTO_TRANSCODE_DEFAULT=false
-```
-
-It's only where the setting starts: an admin can still turn it on in Settings, and that choice survives restarts. Fireshare applies it when it writes `config.json` on first start, and to an older `config.json` that has no such setting yet; an install whose settings already say on or off keeps them. It accepts `true` or `false` (also `1`/`0`, `yes`/`no`, `on`/`off`), and the container won't start with any other value. **Transcode all videos** still works with it off.
-
-#### Encoder Selection
-
-Fireshare automatically selects the best available encoder.
-
-**GPU mode** (`TRANSCODE_GPU=true`):
-
-| Encoder            | Requirement                |
-| ------------------ | -------------------------- |
-| AV1 (av1_nvenc)    | RTX 40 series or newer     |
-| H.264 (h264_nvenc) | GTX 1050 or newer          |
-| CPU fallback       | Used if GPU encoding fails |
-
-**CPU mode** (`TRANSCODE_GPU=false`):
-
-| Encoder | Notes                            |
-| ------- | -------------------------------- |
-| H.264   | Most compatible, faster encoding |
-| AV1     | Best compression, slower         |
-
-#### Live Transcoding
-
-Instead of storing a copy of each quality, Fireshare can transcode the lower qualities as they are watched. Turn it on in **Settings → Transcoding → Live transcoding**, on the GPU (NVIDIA NVENC, used first), the CPU, or both. Each setting can also be fixed on the container with a `LIVE_TRANSCODE_*` variable, which locks it in Settings.
-
-While it's on, no quality copies are made automatically; a video's own **Transcode** action still makes them. Copies you already have keep playing, and cost nothing to serve. HDR videos still get their SDR copy, which their qualities are streamed from. What's been streamed is kept in a size-capped cache, on local disk or in your S3 bucket. See [LiveTranscoding.md](./docs/LiveTranscoding.md).
-
-#### HDR Videos
-
-HDR captures (10-bit BT.2020 with the PQ or HLG transfer, as NVIDIA and console recorders produce) play back flat and washed out in most browsers, and plain transcodes inherit the problem. Fireshare flags these videos and can make a tone-mapped SDR copy at the source resolution, which then plays as the **Source** quality and is what the lower qualities are made from. The original file is never modified, and the copy can be removed again from the video's editor.
-
-Open an HDR video, choose **Edit**, and use the **Dynamic Range** row: pick an operator and apply it, or **Compare** the operators side by side on a few random frames of the video before choosing. Under Settings → Transcoding you can set the default operator and turn on automatic conversion of every HDR video (`transcoding.tonemap_default` and `transcoding.auto_tonemap` in `config.json`).
-
-| Operator | Needs                                  | Notes                                                  |
-| -------- | -------------------------------------- | ------------------------------------------------------ |
-| bt.2390  | ffmpeg with libplacebo + a Vulkan device | The broadcast standard. Even-handed and faithful. On the GPU with the NVIDIA runtime, otherwise through Mesa's software Vulkan, which is slow |
-| spline   | ffmpeg with libplacebo + a Vulkan device | libplacebo's own curve; keeps contrast and punch        |
-| bt.2446a | ffmpeg with libplacebo + a Vulkan device | The other broadcast standard; brighter and more vivid   |
-| hable    | ffmpeg with libzimg (zscale), or libplacebo + GPU | Default on CPU, darker and more contrasty      |
-| mobius   | ffmpeg with libzimg (zscale), or libplacebo + GPU | Lighter than hable                             |
-| reinhard | ffmpeg with libzimg (zscale), or libplacebo + GPU | Lightest                                       |
-
-`Auto` picks bt.2390 when libplacebo can run on a GPU and hable otherwise. When a GPU is available every operator runs on it through libplacebo; without one, hable, mobius and reinhard run on the CPU. Each operator shows a GPU or CPU badge where it is chosen. Operators the server's ffmpeg cannot run are greyed out. Both images ship every operator; for bt.2390 to use the GPU the container needs `graphics` in `NVIDIA_DRIVER_CAPABILITIES`, which the full image sets by default.
-
-### Docker Environment Variables
-
-See [EnvironmentVariables.md](./docs/EnvironmentVariables.md) for the full list of available environment variables.
-
----
-
-## Local Development
-
-**Requirements:** Python 3, Node.js, and npm.
-
-1. Clone the repo:
+1. Clone the repository:
    ```sh
    git clone https://github.com/fireshare-app/fireshare.git
+   cd fireshare
    ```
-2. Start backend services from the project root:
+2. Start the backend from the project root:
    ```sh
    ./run_local.sh
    ```
@@ -326,53 +231,36 @@ See [EnvironmentVariables.md](./docs/EnvironmentVariables.md) for the full list 
    ```
 4. Open `http://localhost:3000` and sign in with `admin` / `admin`.
 
----
-
 ## Contributing
 
-Contributions are welcome. For larger changes, open an issue first to align on scope.
+Contributions are welcome. Please read the following before opening a pull request.
 
-1. Know how to code! **I DO NOT WANT VIBE CODERS SUBMITTING PRs**
-   AI assisted coding is fine if you can read, understand, and validate AI code.
-   _Asking AI to review itself doesn't count as reading, understanding, and validating AI code._
-2. Fork the repository
-3. Create a branch from `develop`
-4. Commit your changes
-5. Rebase on latest `develop`
-6. Open a pull request to `develop`
+- **Discuss it first.** Open an [issue](https://github.com/fireshare-app/fireshare/issues) and agree on the scope before starting a feature or addition. Pull requests for features that were not discussed beforehand will be closed.
+- **Understand your code.** AI-assisted contributions are fine, provided you have read, understood and tested every line yourself. Asking an AI to review its own output does not count.
+- **Work against `develop`.** Fork the repository, branch from `develop`, rebase on the latest `develop`, and open the pull request against `develop`.
+- **Database changes** need a migration. Review the generated migration by hand before opening the pull request.
 
-For issues and feature requests, visit the [issue tracker](https://github.com/fireshare-app/fireshare/issues).
+## Security
 
-**Please DO NOT open a pull request for a feature or addition that was not previously discussed with me. Pull requests that do this will be automatically closed.**
+Please report vulnerabilities privately through [GitHub's vulnerability reporting](https://github.com/fireshare-app/fireshare/security/advisories/new), not in public issues. See [SECURITY.md](./SECURITY.md) for what to include.
 
-### Database Changes
+## Support
 
-If you update models, create a migration and review it before opening a pull request.
+Fireshare is free and open source, and it is funded by the people who use it. If it is useful to you, there are two ways to support continued development and upkeep:
 
----
+- **[GitHub Sponsors](https://github.com/sponsors/ShaneIsrael)**: a direct contribution while you keep self-hosting.
+- **[Fireshare Cloud](https://fireshare.net/cloud)**: a Cloud subscription gets you a hosted instance, and also funds work on the open-source app.
 
-## Troubleshooting
-
-See [TROUBLESHOOTING.md](./docs/TROUBLESHOOTING.md) for a full guide covering installation issues, playback problems, permission errors, transcoding, and more.
-
----
-
-## Star History
-
-If you like the project, consider giving it a star. It helps increase visibility and supports continued development.
+Starring the repository also helps more people find the project.
 
 <a href="https://www.star-history.com/?repos=fireshare-app%2Ffireshare&type=date&legend=top-left">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=fireshare-app/fireshare&type=date&theme=dark&legend=top-left" />
     <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=fireshare-app/fireshare&type=date&legend=top-left" />
-    <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=fireshare-app/fireshare&type=date&legend=top-left" />
+    <img alt="Star history chart" src="https://api.star-history.com/chart?repos=fireshare-app/fireshare&type=date&legend=top-left" />
   </picture>
 </a>
 
----
+## License
 
-[card-view]: .github/images/card-view.png
-[folders]: .github/images/folders.png
-[folders-game]: .github/images/folders-game.png
-[edit]: .github/images/edit-details.png
-[uploading]: .github/images/uploading.png
+Fireshare is licensed under the [GNU General Public License v3.0](LICENSE).

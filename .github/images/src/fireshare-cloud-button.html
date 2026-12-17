@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<!--
+  Source for .github/images/fireshare-cloud-button.png, the README's Fireshare Cloud button.
+  Colors are the "blaze" theme from fireshare.net. To re-render at 2x with a transparent background:
+
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars \
+    --force-device-scale-factor=2 --window-size=320,64 --default-background-color=00000000 \
+    --virtual-time-budget=3000 --screenshot=../fireshare-cloud-button.png fireshare-cloud-button.html
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; background: transparent; }
+  body { width: 320px; height: 64px; display: flex; align-items: center; justify-content: center; }
+  .btn {
+    position: relative; box-sizing: border-box; width: 312px; height: 56px;
+    border-radius: 14px; padding: 1.5px;
+    background: linear-gradient(100deg, rgb(255 150 30), rgb(224 50 148) 60%, rgb(200 10 150));
+    box-shadow: 0 4px 18px -6px rgb(224 50 148 / 0.55);
+  }
+  .inner {
+    height: 100%; box-sizing: border-box; border-radius: 12.5px;
+    background:
+      radial-gradient(120px 60px at 0% 0%, rgb(255 150 30 / 0.20), transparent 70%),
+      radial-gradient(140px 70px at 100% 100%, rgb(224 50 148 / 0.16), transparent 70%),
+      #0b0b14;
+    display: flex; align-items: center; gap: 12px; padding: 0 16px 0 12px;
+    font-family: Inter, system-ui, sans-serif;
+  }
+  .logo { width: 34px; height: 34px; flex: none; }
+  .text { flex: 1; min-width: 0; line-height: 1; }
+  .title { color: #fff; font-weight: 800; font-size: 16.5px; letter-spacing: -0.02em; }
+  .title span {
+    background: linear-gradient(90deg, rgb(255 186 96), rgb(255 150 30) 35%, rgb(224 50 148));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .sub { margin-top: 5px; color: #a3a3b8; font-weight: 500; font-size: 11.5px; letter-spacing: -0.005em; }
+  .arrow { width: 18px; height: 18px; flex: none; color: rgb(255 186 96); }
+</style>
+</head>
+<body>
+  <div class="btn"><div class="inner">
+    <img class="logo" src="../../../app/client/src/assets/logo_square.png" alt="">
+    <div class="text">
+      <div class="title">Fireshare <span>Cloud</span></div>
+      <div class="sub">All of Fireshare. None of the server.</div>
+    </div>
+    <svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+  </div></div>
+</body>
+</html>
