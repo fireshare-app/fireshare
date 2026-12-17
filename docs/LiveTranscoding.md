@@ -11,7 +11,7 @@ How they work together:
 
 - With both on, the GPU is used. If NVENC can't encode in the container, the CPU is used instead, and Settings says so.
 - With only the GPU on, a server without a working GPU has no live transcoding. Use this when the CPU is too weak to transcode video as fast as it plays.
-- The GPU needs the same setup as GPU transcoding (see the [README](../README.md#transcoding-optional)). The lite image has no NVENC, so the GPU can't be turned on there.
+- The GPU needs the same setup as GPU transcoding (see [Transcoding.md](./Transcoding.md#gpu-transcoding-nvidia)). The lite image has no NVENC, so the GPU can't be turned on there.
 
 The same section shows whether live transcoding is running, on the GPU or the CPU, and how many streams are going. Changes take effect when saved, with no restart.
 
@@ -84,7 +84,7 @@ Anyone who can open the video can play its live qualities, including after enter
   - Are any qualities switched on?
   - Is the video taller than those qualities?
   - If it's an HDR video, does it have its SDR copy yet?
-- **`the GPU is turned on, but NVENC can't encode here`** in the logs. The container can't use the GPU. Check the GPU setup in the [README](../README.md#transcoding-optional). With the CPU on too, the CPU is used meanwhile.
+- **`the GPU is turned on, but NVENC can't encode here`** in the logs. The container can't use the GPU. Check the GPU setup in [Transcoding.md](./Transcoding.md#gpu-transcoding-nvidia). With the CPU on too, the CPU is used meanwhile.
 - **A setting is greyed out with "Set by LIVE_TRANSCODE_…".** That variable is set on the container. Remove it and restart to change the setting in Settings.
 - **Playback steps down to a lower quality on its own.** The server can't transcode that quality as fast as it plays. Use the GPU, offer fewer or lower qualities, or lower **Streams at once**.
 - **ffmpeg's errors.** When a stream fails, the end of its ffmpeg output is logged with the video's id, and that quality isn't tried again for 30 seconds.
