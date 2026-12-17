@@ -118,6 +118,9 @@ def auto_transcode_default():
 def default_config():
     """DEFAULT_CONFIG with the defaults the environment sets. config.json is written from this
     on a new install, and keys missing from an existing one are filled in from it."""
+    from .env_settings import apply_defaults
     config = copy.deepcopy(DEFAULT_CONFIG)
     config['transcoding']['auto_transcode'] = auto_transcode_default()
-    return config
+    # VIDEO_DEFAULTS_PRIVATE and IMAGE_DEFAULTS_PRIVATE. The variables that lock a
+    # setting are applied where config.json is read instead, so they never reach it.
+    return apply_defaults(config)

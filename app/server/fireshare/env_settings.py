@@ -1,0 +1,303 @@
+"""Settings an environment variable controls.
+
+Every setting the Settings pages edit (the ones kept in config.json) can also be set
+by an environment variable, so a deployment can fix it without opening the app. Most
+variables *lock* their setting: the value they hold is the one the server uses,
+whatever config.json says, Settings shows the setting as disabled, and a save cannot
+change it. config.json keeps the value it had, so removing the variable brings back
+whatever was chosen in the app.
+
+A few variables only set the setting's *default*: the value a new install starts
+with (or an existing one where config.json doesn't have the key). Admins can still
+change those in the app. They are the settings people reasonably choose for
+themselves rather than once for the whole server.
+
+The variable is the setting's name in config.json in capitals
+(allow_public_upload -> ALLOW_PUBLIC_UPLOAD). The RSS feed's settings take RSS_, the
+transcode quality switches take TRANSCODE_, and the two privacy defaults join their
+nested keys (video_defaults.private -> VIDEO_DEFAULTS_PRIVATE).
+
+A blank variable counts as unset. create_app() refuses to start on a value a setting
+can't take (see validate()), so the parsers below never see one at request time.
+"""
+import copy
+import json
+import os
+
+# Sidebar pages, in their default order, and the ui_config flag each one used to be
+# hidden by before ui_config.sidebar_pages existed (client: common/sidebarPages.js).
+SIDEBAR_PAGES = (
+    ('home', 'show_home'),
+    ('videos', 'show_videos'),
+    ('images', 'show_images'),
+    ('games', 'show_games'),
+    ('tags', 'show_tags'),
+    ('folders', 'show_folders'),
+    ('collections', 'show_collections'),
+)
+
+_TRUE = ('true', '1', 'yes', 'on')
+_FALSE = ('false', '0', 'no', 'off')
+
+
+def parse_bool(raw):
+    """true/false, 1/0, yes/no or on/off, any case. ValueError for anything else."""
+    cleaned = raw.strip().lower()
+    if cleaned in _TRUE:
+        return True
+    if cleaned in _FALSE:
+        return False
+    raise ValueError(f"'{raw.strip()}' is not true or false")
+
+
+def _parse_text(raw):
+    return raw.strip()
+
+
+def _parse_folder_name(raw):
+    name = raw.strip().strip('/\\')
+    if not name or '/' in name or '\\' in name or name in ('.', '..'):
+        raise ValueError(f"'{raw.strip()}' is not a folder name")
+    return name
+
+
+def _parse_json_object(raw):
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        raise ValueError('is not valid JSON')
+    if not isinstance(value, dict):
+        raise ValueError('must be a JSON object')
+    return value
+
+
+def _choice(*choices):
+    def parse(raw):
+        cleaned = raw.strip().lower()
+        if cleaned not in choices:
+            raise ValueError(f"'{raw.strip()}' is not one of {', '.join(choices)}")
+        return cleaned
+    parse.choices = choices
+    return parse
+
+
+def _parse_sidebar_pages(raw):
+    """A comma-separated list of the pages to show, in order; the rest are hidden.
+    "none" hides them all."""
+    entries = [e.strip().lower() for e in raw.split(',') if e.strip()]
+    if entries == ['none']:
+        return []
+    known = [key for key, _ in SIDEBAR_PAGES]
+    shown = []
+    for entry in entries:
+        if entry not in known:
+            raise ValueError(f"'{entry}' is not one of {', '.join(known)}, or none")
+        if entry not in shown:
+            shown.append(entry)
+    return shown
+
+
+def _tonemap_choices():
+    from .constants import TONEMAP_OPERATORS
+    return ('auto',) + TONEMAP_OPERATORS
+
+
+class Setting:
+    """One config.json setting and the variable that controls it.
+
+    path is where it lives in config.json, e.g. ('app_config', 'allow_public_upload').
+    default_only: the variable sets the default instead of locking the setting.
+    """
+
+    def __init__(self, path, var, parse, default_only=False, accepts=''):
+        self.path = path
+        self.var = var
+        self.parse = parse
+        self.default_only = default_only
+        self.accepts = accepts
+
+    @property
+    def key(self):
+        return '.'.join(self.path)
+
+    def read(self, environ=None):
+        """The variable's value, parsed, or None when it is unset or blank."""
+        env = os.environ if environ is None else environ
+        raw = env.get(self.var)
+        if raw is None or not raw.strip():
+            return None
+        return self.parse(raw)
+
+
+SETTINGS = (
+    # General
+    Setting(('app_config', 'video_defaults', 'private'), 'VIDEO_DEFAULTS_PRIVATE', parse_bool, default_only=True),
+    Setting(('app_config', 'image_defaults', 'private'), 'IMAGE_DEFAULTS_PRIVATE', parse_bool, default_only=True),
+    Setting(('app_config', 'require_login_to_browse'), 'REQUIRE_LOGIN_TO_BROWSE', parse_bool),
+    Setting(('ui_config', 'shareable_link_domain'), 'SHAREABLE_LINK_DOMAIN', _parse_text),
+    Setting(('ui_config', 'show_admin_upload'), 'SHOW_ADMIN_UPLOAD', parse_bool),
+    Setting(('app_config', 'admin_upload_folder_name'), 'ADMIN_UPLOAD_FOLDER_NAME', _parse_folder_name),
+    Setting(('app_config', 'allow_public_upload'), 'ALLOW_PUBLIC_UPLOAD', parse_bool),
+    Setting(('app_config', 'public_upload_folder_name'), 'PUBLIC_UPLOAD_FOLDER_NAME', _parse_folder_name),
+    Setting(('app_config', 'allow_public_folder_selection'), 'ALLOW_PUBLIC_FOLDER_SELECTION', parse_bool),
+    Setting(('app_config', 'allow_public_game_tag'), 'ALLOW_PUBLIC_GAME_TAG', parse_bool),
+    Setting(('ui_config', 'home_own_uploads_only'), 'HOME_OWN_UPLOADS_ONLY', parse_bool),
+    # Sidebar
+    Setting(('ui_config', 'sidebar_pages'), 'SIDEBAR_PAGES', _parse_sidebar_pages),
+    Setting(('ui_config', 'show_folder_dropdown'), 'SHOW_FOLDER_DROPDOWN', parse_bool),
+    # Integrations
+    Setting(('integrations', 'discord_webhook_url'), 'DISCORD_WEBHOOK_URL', _parse_text),
+    Setting(('integrations', 'generic_webhook_url'), 'GENERIC_WEBHOOK_URL', _parse_text),
+    Setting(('integrations', 'generic_webhook_payload'), 'GENERIC_WEBHOOK_PAYLOAD', _parse_json_object),
+    Setting(('integrations', 'webhook_wait_for_transcodes'), 'WEBHOOK_WAIT_FOR_TRANSCODES', parse_bool),
+    Setting(('integrations', 'webhook_announce_private'), 'WEBHOOK_ANNOUNCE_PRIVATE', parse_bool),
+    Setting(('integrations', 'steamgriddb_api_key'), 'STEAMGRIDDB_API_KEY', _parse_text),
+    Setting(('rss_config', 'title'), 'RSS_TITLE', _parse_text),
+    Setting(('rss_config', 'description'), 'RSS_DESCRIPTION', _parse_text),
+    # Playback
+    Setting(('ui_config', 'autoplay'), 'AUTOPLAY', parse_bool),
+    Setting(('ui_config', 'show_suggestions'), 'SHOW_SUGGESTIONS', parse_bool),
+    Setting(('ui_config', 'default_quality'), 'DEFAULT_QUALITY', _choice('source', '1080p', '720p', '480p')),
+    Setting(('ui_config', 'hardware_decode_fallback'), 'HARDWARE_DECODE_FALLBACK', parse_bool),
+    # Transcoding
+    Setting(('transcoding', 'encoder_preference'), 'ENCODER_PREFERENCE', _choice('auto', 'h264', 'av1')),
+    Setting(('transcoding', 'enable_1080p'), 'TRANSCODE_ENABLE_1080P', parse_bool),
+    Setting(('transcoding', 'enable_720p'), 'TRANSCODE_ENABLE_720P', parse_bool),
+    Setting(('transcoding', 'enable_480p'), 'TRANSCODE_ENABLE_480P', parse_bool),
+    Setting(('transcoding', 'auto_transcode'), 'AUTO_TRANSCODE', parse_bool),
+    Setting(('transcoding', 'tonemap_default'), 'TONEMAP_DEFAULT',
+            lambda raw: _choice(*_tonemap_choices())(raw)),
+    Setting(('transcoding', 'auto_tonemap'), 'AUTO_TONEMAP', parse_bool),
+)
+
+BY_VAR = {s.var: s for s in SETTINGS}
+
+
+def validate(environ=None):
+    """Every set variable's value parsed, or a list of messages for the ones a setting
+    can't take: ["ALLOW_PUBLIC_UPLOAD: 'ture' is not true or false"]."""
+    errors = []
+    for setting in SETTINGS:
+        try:
+            setting.read(environ)
+        except ValueError as e:
+            errors.append(f'{setting.var}: {e}')
+    return errors
+
+
+def _get(config, path):
+    node = config
+    for part in path:
+        if not isinstance(node, dict) or part not in node:
+            return None, False
+        node = node[part]
+    return node, True
+
+
+def _set(config, path, value):
+    node = config
+    for part in path[:-1]:
+        if not isinstance(node.get(part), dict):
+            node[part] = {}
+        node = node[part]
+    node[path[-1]] = value
+
+
+def _remove(config, path):
+    node = config
+    for part in path[:-1]:
+        node = node.get(part) if isinstance(node, dict) else None
+        if node is None:
+            return
+    if isinstance(node, dict):
+        node.pop(path[-1], None)
+
+
+def _sidebar_values(shown):
+    """The ui_config keys an arrangement is kept in: the ordered list, and each page's
+    old show_* flag, written together as the client does."""
+    shown_set = set(shown)
+    values = {'sidebar_pages': [{'key': k, 'enabled': True} for k in shown]
+              + [{'key': k, 'enabled': False} for k, _ in SIDEBAR_PAGES if k not in shown_set]}
+    for key, flag in SIDEBAR_PAGES:
+        values[flag] = key in shown_set
+    return values
+
+
+def _paths(setting):
+    """Every config.json path a setting's variable holds."""
+    if setting.var == 'SIDEBAR_PAGES':
+        return [('ui_config', k) for k in _sidebar_values([])]
+    return [setting.path]
+
+
+def locks(environ=None):
+    """The settings variables lock: {setting key: {'source': 'env', 'variable': name}}.
+
+    The key is the config.json path joined with dots ("app_config.allow_public_upload"),
+    as the Settings page looks it up. Default-only variables are not here."""
+    result = {}
+    for setting in SETTINGS:
+        if setting.default_only or setting.read(environ) is None:
+            continue
+        for path in _paths(setting):
+            result['.'.join(path)] = {'source': 'env', 'variable': setting.var}
+    return result
+
+
+def apply(config, environ=None):
+    """config (as read from config.json) with the values the locking variables hold.
+
+    Returns a new dict; config is not changed. Anything that isn't a dict comes back
+    as it is, so a caller's own handling of a damaged file still applies."""
+    if not isinstance(config, dict):
+        return config
+    result = copy.deepcopy(config)
+    for setting in SETTINGS:
+        if setting.default_only:
+            continue
+        value = setting.read(environ)
+        if value is None:
+            continue
+        if setting.var == 'SIDEBAR_PAGES':
+            for key, flag_value in _sidebar_values(value).items():
+                _set(result, ('ui_config', key), flag_value)
+        else:
+            _set(result, setting.path, copy.deepcopy(value))
+    return result
+
+
+def keep_locked(submitted, on_disk, environ=None):
+    """submitted (a settings save) with every locked setting put back to what config.json
+    holds, so a save cannot change one, and removing the variable later brings back the
+    choice made in the app before it was set. A key config.json doesn't have is left out."""
+    if not isinstance(submitted, dict):
+        return submitted
+    on_disk = on_disk if isinstance(on_disk, dict) else {}
+    result = copy.deepcopy(submitted)
+    for key in locks(environ):
+        path = tuple(key.split('.'))
+        value, found = _get(on_disk, path)
+        if found:
+            _set(result, path, copy.deepcopy(value))
+        else:
+            _remove(result, path)
+    return result
+
+
+def apply_defaults(defaults, environ=None):
+    """defaults (DEFAULT_CONFIG's copy) with the values the default-only variables set."""
+    for setting in SETTINGS:
+        if not setting.default_only:
+            continue
+        value = setting.read(environ)
+        if value is not None:
+            _set(defaults, setting.path, value)
+    return defaults
+
+
+def read_config(path, environ=None):
+    """config.json at path, with the locking variables' values applied. Raises what
+    open() and json.load() raise."""
+    with open(path) as f:
+        return apply(json.load(f), environ)

@@ -37,6 +37,7 @@ from flask import current_app, jsonify, request, Response
 from flask_login import current_user
 
 from .. import chunked_upload, db, logger, remote_storage, storage_usage, upload_claims
+from .. import env_settings
 from .. import permissions as P
 from ..constants import SUPPORTED_FILE_TYPES
 from ..ip_whitelist import get_client_ip
@@ -437,7 +438,7 @@ def _prepare_upload(raw_filename, file_size, token_user, check_quota=True):
     paths = current_app.config['PATHS']
     try:
         with open(paths['data'] / 'config.json', 'r') as configfile:
-            config = json.load(configfile)
+            config = env_settings.apply(json.load(configfile))
     except Exception:
         logger.error("Invalid or corrupt config file")
         return None, Response(status=500, response='Invalid or corrupt config file.')
@@ -694,7 +695,7 @@ def token_upload_check(token_user):
     paths = current_app.config['PATHS']
     try:
         with open(paths['data'] / 'config.json', 'r') as configfile:
-            config = json.load(configfile)
+            config = env_settings.apply(json.load(configfile))
         default_folder = config['app_config'].get('admin_upload_folder_name', 'uploads')
     except Exception:
         default_folder = None
@@ -769,7 +770,7 @@ def token_upload_options(token_user):
     paths = current_app.config['PATHS']
     try:
         with open(paths['data'] / 'config.json', 'r') as configfile:
-            config = json.load(configfile)
+            config = env_settings.apply(json.load(configfile))
         default_folder = config['app_config'].get('admin_upload_folder_name', 'uploads')
     except Exception:
         default_folder = None

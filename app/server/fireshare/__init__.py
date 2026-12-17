@@ -154,6 +154,8 @@ def update_config(path):
         # If image_defaults is missing, inherit from video_defaults so privacy stays consistent
         if 'image_defaults' not in current.get('app_config', {}):
             video_private = current.get('app_config', {}).get('video_defaults', {}).get('private', True)
+            if os.getenv('IMAGE_DEFAULTS_PRIVATE', '').strip():
+                video_private = defaults['app_config']['image_defaults']['private']
             current.setdefault('app_config', {})['image_defaults'] = {'private': video_private}
         if 'setup_wizard' not in current:
             # The setup wizard opens by itself only on a new instance. One that is
@@ -319,6 +321,15 @@ def create_app(init_schedule=False, cli=False):
         live_transcode.load_env_config(app)
     except ValueError as e:
         logger.error(f"FATAL: {e}")
+        sys.exit(1)
+
+    # Settings an environment variable locks or sets the default of (env_settings.py).
+    # A value the setting can't take stops the server here, not at the first request.
+    from . import env_settings
+    _setting_errors = env_settings.validate()
+    if _setting_errors:
+        for _message in _setting_errors:
+            logger.error(f"FATAL: {_message}")
         sys.exit(1)
 
     from .ip_whitelist import parse_ip_whitelist
@@ -629,22 +640,10 @@ def create_app(init_schedule=False, cli=False):
 
     update_config(paths['data'] / 'config.json')
 
-    # Only overwrite integration settings in config.json if the env vars are explicitly set.
-    # This preserves values the user may have configured via the UI or directly in config.json.
-    config_path = paths['data'] / 'config.json'
-    with open(config_path, 'r+') as f:
-        data = json.load(f)
-
-        if app.config.get('DISCORD_WEBHOOK_URL'):
-            data['integrations']['discord_webhook_url'] = app.config['DISCORD_WEBHOOK_URL']
-        if app.config.get('GENERIC_WEBHOOK_URL'):
-            data['integrations']['generic_webhook_url'] = app.config['GENERIC_WEBHOOK_URL']
-        if app.config.get('GENERIC_WEBHOOK_PAYLOAD'):
-            data['integrations']['generic_webhook_payload'] = app.config['GENERIC_WEBHOOK_PAYLOAD']
-
-        f.seek(0)
-        json.dump(data, f, indent=2)
-        f.truncate()
+    # DISCORD_WEBHOOK_URL, GENERIC_WEBHOOK_URL and GENERIC_WEBHOOK_PAYLOAD used to be
+    # copied into config.json here on every start. They lock their settings now
+    # (env_settings.py), which every reader applies, so config.json keeps the values
+    # chosen in Settings for when the variables are removed.
 
     with app.app_context():
         # db.create_all()
