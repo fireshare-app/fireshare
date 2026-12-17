@@ -13,10 +13,12 @@ import {
   SButton,
   monoSx,
   SETTINGS_COLORS as C,
+  LockNote,
 } from '../SettingsUI'
 import { LayersIcon, PlayIcon, StopIcon } from '../settingsIcons'
 import { TONEMAP_LABELS, deviceLabel, OperatorInfo } from '../../modal/TonemapCompareModal'
 import { ConfigService } from '../../../services'
+import { SettingLocksContext } from '../../../common/settingLocks'
 
 const QUALITIES = [
   { key: 'enable_1080p', label: '1080p' },
@@ -86,6 +88,9 @@ export default function TranscodingPane({ draft, patch, status, tonemapCaps, onA
   const tonemapShown = t.tonemap_default && t.tonemap_default !== 'auto' ? t.tonemap_default : tonemapCaps?.auto_default
   // The server's TRANSCODE_QUALITIES can leave some out; those are never made.
   const qualities = QUALITIES.filter((q) => !status.qualities || status.qualities.includes(q.label))
+  // Each quality has its own variable (TRANSCODE_ENABLE_1080P and so on).
+  const locks = React.useContext(SettingLocksContext) || {}
+  const qualityLock = (q) => locks[`transcoding.${q.key}`] || null
 
   return (
     <SettingsPage
@@ -102,6 +107,7 @@ export default function TranscodingPane({ draft, patch, status, tonemapCaps, onA
                 title="Encoder"
                 description="The codec new copies are made in. Auto picks one for this server's hardware."
                 htmlFor="encoder-preference"
+                setting="transcoding.encoder_preference"
                 stack
               >
                 <SelectInput
@@ -118,11 +124,16 @@ export default function TranscodingPane({ draft, patch, status, tonemapCaps, onA
               <SettingRow
                 title="Qualities to make"
                 description={
-                  qualities.length === QUALITIES.length
-                    ? 'Each one is a copy of the video at that size.'
-                    : qualities.length
-                      ? 'Each one is a copy of the video at that size. Only these are available on this server.'
-                      : 'No qualities are available on this server.'
+                  <>
+                    {qualities.length === QUALITIES.length
+                      ? 'Each one is a copy of the video at that size.'
+                      : qualities.length
+                        ? 'Each one is a copy of the video at that size. Only these are available on this server.'
+                        : 'No qualities are available on this server.'}
+                    {qualities.filter(qualityLock).map((q) => (
+                      <LockNote key={q.key} lock={qualityLock(q)} />
+                    ))}
+                  </>
                 }
                 stack
               >
@@ -132,6 +143,7 @@ export default function TranscodingPane({ draft, patch, status, tonemapCaps, onA
                       <ChipToggle
                         key={q.key}
                         selected={t[q.key] !== false}
+                        disabled={Boolean(qualityLock(q))}
                         onClick={() => set(q.key)(t[q.key] === false)}
                       >
                         {q.label}
@@ -142,6 +154,7 @@ export default function TranscodingPane({ draft, patch, status, tonemapCaps, onA
               </SettingRow>
               <SwitchRow
                 id="auto-transcode"
+                setting="transcoding.auto_transcode"
                 title="Transcode new videos automatically"
                 description="Start on each video as it's added. Off, nothing is transcoded until you run it."
                 checked={t.auto_transcode !== false}
@@ -164,6 +177,7 @@ export default function TranscodingPane({ draft, patch, status, tonemapCaps, onA
                 }
                 description="Auto uses bt.2390 on a GPU and hable otherwise. You can compare operators and change one video's in its editor."
                 htmlFor="tonemap-default"
+                setting="transcoding.tonemap_default"
                 top
                 stack
               >
@@ -187,6 +201,7 @@ export default function TranscodingPane({ draft, patch, status, tonemapCaps, onA
               </SettingRow>
               <SwitchRow
                 id="auto-tonemap"
+                setting="transcoding.auto_tonemap"
                 title="Tone map HDR videos automatically"
                 description="Convert HDR videos to SDR as they're transcoded."
                 checked={t.auto_tonemap === true}

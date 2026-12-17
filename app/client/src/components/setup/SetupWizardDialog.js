@@ -9,6 +9,7 @@ import Api from '../../services/Api'
 import { getSetting, setSetting } from '../../common/utils'
 import { loadUiConfig } from '../../common/uiConfig'
 import { ADMIN_CONFIG_SAVED, saveSetupState, wizardSteps } from '../../common/setupWizard'
+import { lockNote } from '../../common/settingLocks'
 import PipeWizard, { PIPE_WIZARD_HEADROOM } from './PipeWizard'
 
 /*
@@ -64,6 +65,7 @@ const inputSx = {
   fontSize: 14,
   outlineColor: '#3399FF',
   '&::placeholder': { color: '#FFFFFF66', opacity: 1 },
+  '&:disabled': { opacity: 0.6 },
 }
 const rowCardStyle = {
   display: 'flex',
@@ -277,6 +279,8 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState(null)
   const [configLoaded, setConfigLoaded] = React.useState(false)
+  // Settings the server locks (see common/settingLocks.js): shown, but not editable.
+  const [locks, setLocks] = React.useState({})
 
   // Fill the fields with what is saved now, so the wizard never quietly undoes a
   // choice made in Settings.
@@ -289,6 +293,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
         setDomain(config.ui_config?.shareable_link_domain || '')
         setSteamGridKey(config.integrations?.steamgriddb_api_key || '')
         setDiscordUrl(config.integrations?.discord_webhook_url || '')
+        setLocks(config.locked || {})
         setConfigLoaded(true)
       })
       .catch((err) => console.error(err))
@@ -443,6 +448,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
       })
     }
     if (pos === 'artwork') {
+      if (locks['integrations.steamgriddb_api_key']) return completeStep()
       const key = steamGridKey.trim()
       if (!key && !getSetting('ui_config')?.steamgriddb_configured) {
         return setError('Paste your SteamGridDB key, or skip this step for now.')
@@ -745,6 +751,14 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
     </div>
   )
 
+  // Under a field the server locks: why it can't be changed here.
+  const lockLine = (key) =>
+    locks[key] ? (
+      <span style={{ display: 'block', fontSize: 12, lineHeight: 1.45, color: '#8A9BAD' }}>
+        {lockNote(locks[key])}
+      </span>
+    ) : null
+
   const privacyOption = (value, title, description) => {
     const selected = privacy === value
     return (
@@ -757,7 +771,8 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
           border: `1px solid ${selected ? '#3399FF' : '#FFFFFF26'}`,
           borderRadius: '10px',
           background: selected ? '#3399FF14' : '#FFFFFF05',
-          cursor: 'pointer',
+          cursor: locks['app_config.require_login_to_browse'] ? 'default' : 'pointer',
+          opacity: locks['app_config.require_login_to_browse'] && !selected ? 0.6 : 1,
         }}
       >
         <span style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 14, fontWeight: 700 }}>
@@ -765,6 +780,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
             type="radio"
             name="wiz-privacy"
             checked={selected}
+            disabled={Boolean(locks['app_config.require_login_to_browse'])}
             onChange={() => setPrivacy(value)}
             // Light, as in the mock: the app's dark color-scheme would grey the circle.
             style={{ margin: 0, width: 16, height: 16, accentColor: '#3399FF', colorScheme: 'light' }}
@@ -797,6 +813,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
             'Shared links still open, but browsing your library needs an account.',
           )}
         </div>
+        <div style={{ marginTop: 8 }}>{lockLine('app_config.require_login_to_browse')}</div>
       </fieldset>
       <div
         style={{
@@ -815,6 +832,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
             Let visitors upload media
           </span>
           <span style={{ fontSize: 13, color: '#B2BAC2' }}>Friends can add videos and images without an account.</span>
+          {lockLine('app_config.allow_public_upload')}
         </span>
         <Box
           component="button"
@@ -822,6 +840,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
           role="switch"
           aria-checked={publicUpload ? 'true' : 'false'}
           aria-labelledby="wiz-up-label"
+          disabled={Boolean(locks['app_config.allow_public_upload'])}
           onClick={() => setPublicUpload(!publicUpload)}
           sx={{
             width: 52,
@@ -836,6 +855,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
             cursor: 'pointer',
             borderRadius: '8px',
             '&:focus-visible': { outline: '2px solid #3399FF' },
+            '&:disabled': { cursor: 'default', opacity: 0.6 },
           }}
         >
           <span
@@ -876,10 +896,12 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
           type="url"
           placeholder="https://clips.example.com"
           value={domain}
+          disabled={Boolean(locks['ui_config.shareable_link_domain'])}
           onChange={(e) => setDomain(e.target.value)}
           sx={inputSx}
         />
         <span style={{ fontSize: 12, color: '#B2BAC2' }}>Used in the links you copy and share.</span>
+        {lockLine('ui_config.shareable_link_domain')}
       </div>
       <FieldError>{error}</FieldError>
     </div>
@@ -962,9 +984,11 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
           autoComplete="off"
           spellCheck={false}
           value={steamGridKey}
+          disabled={Boolean(locks['integrations.steamgriddb_api_key'])}
           onChange={(e) => setSteamGridKey(e.target.value)}
           sx={inputSx}
         />
+        {lockLine('integrations.steamgriddb_api_key')}
       </div>
       <FieldError>{error}</FieldError>
       <div
@@ -1019,6 +1043,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
             type="url"
             placeholder="https://discord.com/api/webhooks/…"
             value={discordUrl}
+            disabled={Boolean(locks['integrations.discord_webhook_url'])}
             onChange={(e) => {
               setDiscordUrl(e.target.value)
               setDiscordTest(null)
@@ -1037,6 +1062,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
             {discordTest.message}
           </span>
         )}
+        {lockLine('integrations.discord_webhook_url')}
       </div>
       <FieldError>{error}</FieldError>
       <div style={{ marginTop: 16, border: '1px solid #FFFFFF1A', borderRadius: '10px', overflow: 'hidden' }}>

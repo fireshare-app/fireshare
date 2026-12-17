@@ -14,6 +14,7 @@ import {
   SETTINGS_COLORS as C,
 } from '../SettingsUI'
 import { CopyIcon, EyeIcon, EyeOffIcon, GamepadIcon, MessageIcon, SendIcon, WebhookIcon } from '../settingsIcons'
+import { useSettingLock } from '../../../common/settingLocks'
 
 export const isValidDiscordWebhook = (url) => /^https:\/\/discord\.com\/api\/webhooks\/\d{17,20}\/[\w-]{60,}$/.test(url)
 const isValidGenericWebhook = (url) => /^https?:\/\/[^\s/$.?#].[^\s]*$/.test(url)
@@ -82,6 +83,15 @@ export default function IntegrationsPane({
   const webhookUrl = integrations.generic_webhook_url || ''
   const [showKey, setShowKey] = React.useState(false)
   const [testing, setTesting] = React.useState(null)
+  // Fields the server locks (see SettingsUI's Field, which says why under each one).
+  const locked = {
+    discord: Boolean(useSettingLock('integrations.discord_webhook_url')),
+    hookUrl: Boolean(useSettingLock('integrations.generic_webhook_url')),
+    hookJson: Boolean(useSettingLock('integrations.generic_webhook_payload')),
+    steamgrid: Boolean(useSettingLock('integrations.steamgriddb_api_key')),
+    rssTitle: Boolean(useSettingLock('rss_config.title')),
+    rssDesc: Boolean(useSettingLock('rss_config.description')),
+  }
 
   const setIntegration = (key, value) =>
     setDraft((prev) => ({ ...prev, integrations: { ...prev.integrations, [key]: value } }))
@@ -169,6 +179,7 @@ export default function IntegrationsPane({
           <Field
             label="Webhook URL"
             htmlFor="discord-url"
+            setting="integrations.discord_webhook_url"
             error={discordInvalid && 'That isn’t a Discord webhook. It starts with https://discord.com/api/webhooks/'}
             hint={
               <>
@@ -186,6 +197,7 @@ export default function IntegrationsPane({
             <Box sx={inputRowSx}>
               <TextInput
                 id="discord-url"
+                disabled={locked.discord}
                 mono
                 error={discordInvalid}
                 placeholder="https://discord.com/api/webhooks/…"
@@ -212,10 +224,12 @@ export default function IntegrationsPane({
           <Field
             label="Endpoint URL"
             htmlFor="hook-url"
+            setting="integrations.generic_webhook_url"
             error={webhookInvalid && 'Enter the full address, starting with http:// or https://'}
           >
             <TextInput
               id="hook-url"
+              disabled={locked.hookUrl}
               mono
               error={webhookInvalid}
               placeholder="https://example.com/hooks/fireshare"
@@ -226,11 +240,13 @@ export default function IntegrationsPane({
           <Field
             label="JSON payload"
             htmlFor="hook-json"
+            setting="integrations.generic_webhook_payload"
             error={jsonInvalid && "That isn't valid JSON yet. Only valid JSON is saved."}
             hint="Use the fields your service's webhook docs ask for. Fireshare checks it's valid JSON as you type."
           >
             <TextInput
               id="hook-json"
+              disabled={locked.hookJson}
               mono
               multiline
               rows={5}
@@ -259,6 +275,7 @@ export default function IntegrationsPane({
         <SettingsCard>
           <SwitchRow
             id="webhook-announce-private"
+            setting="integrations.webhook_announce_private"
             title="Announce private videos"
             description="Post private (link-only) videos as soon as they are added, as public ones are. Everyone the webhook reaches gets the link. Private videos added while this was off and still waiting are posted at the next scan."
             checked={integrations.webhook_announce_private === true}
@@ -266,6 +283,7 @@ export default function IntegrationsPane({
           />
           <SwitchRow
             id="webhook-wait-for-transcodes"
+            setting="integrations.webhook_wait_for_transcodes"
             title="Wait for transcodes to finish"
             description={waitDescription}
             checked={integrations.webhook_wait_for_transcodes === true}
@@ -285,6 +303,7 @@ export default function IntegrationsPane({
           <Field
             label="API key"
             htmlFor="steamgrid-api-key-field"
+            setting="integrations.steamgriddb_api_key"
             hint={
               <>
                 Get a free key from your{' '}
@@ -298,6 +317,7 @@ export default function IntegrationsPane({
             <Box sx={inputRowSx}>
               <TextInput
                 id="steamgrid-api-key-field"
+                disabled={locked.steamgrid}
                 mono
                 type={showKey ? 'text' : 'password'}
                 autoComplete="off"
@@ -306,6 +326,7 @@ export default function IntegrationsPane({
               />
               <IconBtn
                 size={38}
+                disabled={locked.steamgrid}
                 aria-label={showKey ? 'Hide API key' : 'Show API key'}
                 onClick={() => setShowKey((v) => !v)}
                 sx={{ border: '1px solid rgba(255, 255, 255, 0.16)' }}
@@ -335,16 +356,18 @@ export default function IntegrationsPane({
             </Box>
           </Field>
           <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
-            <Field label="Feed title" htmlFor="rss-title" sx={{ flex: '1 1 220px' }}>
+            <Field label="Feed title" htmlFor="rss-title" setting="rss_config.title" sx={{ flex: '1 1 220px' }}>
               <TextInput
                 id="rss-title"
+                disabled={locked.rssTitle}
                 value={draft.rss_config?.title || ''}
                 onChange={(e) => setRss('title', e.target.value)}
               />
             </Field>
-            <Field label="Feed description" htmlFor="rss-desc" sx={{ flex: '2 1 300px' }}>
+            <Field label="Feed description" htmlFor="rss-desc" setting="rss_config.description" sx={{ flex: '2 1 300px' }}>
               <TextInput
                 id="rss-desc"
+                disabled={locked.rssDesc}
                 placeholder="Latest clips from our group"
                 value={draft.rss_config?.description || ''}
                 onChange={(e) => setRss('description', e.target.value)}

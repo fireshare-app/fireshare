@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.sql import text
 
 from .. import db, logger, remote_storage, storage_usage, util
+from .. import env_settings
 from ..models import Image, ImageInfo, ImageView, ImageGameLink, ImageTagLink, GameMetadata, MediaFolder
 from .. import permissions as P
 from . import api
@@ -87,7 +88,7 @@ def upload_image():
 
     try:
         with open(paths['data'] / 'config.json', 'r') as f:
-            config = json.load(f)
+            config = env_settings.apply(json.load(f))
     except Exception:
         return Response(status=500, response='Invalid config file.')
 
@@ -148,7 +149,7 @@ def upload_image_public():
 
     try:
         with open(paths['data'] / 'config.json', 'r') as f:
-            config = json.load(f)
+            config = env_settings.apply(json.load(f))
     except Exception:
         return Response(status=500, response='Invalid config file.')
 
@@ -218,7 +219,7 @@ def get_image_upload_folders():
     default_folder = None
     try:
         with open(paths['data'] / 'config.json', 'r') as f:
-            config = json.load(f)
+            config = env_settings.apply(json.load(f))
         default_folder = config['app_config'].get('admin_upload_folder_name', 'uploads')
     except Exception:
         pass
@@ -234,7 +235,7 @@ def get_public_image_upload_folders():
     image_directory = current_app.config.get('IMAGE_DIRECTORY')
     try:
         with open(paths['data'] / 'config.json', 'r') as f:
-            config = json.load(f)
+            config = env_settings.apply(json.load(f))
     except Exception:
         return jsonify({'folders': [], 'default_folder': None})
 

@@ -20,6 +20,7 @@ from sqlalchemy import func
 from sqlalchemy.sql import text
 
 from .. import db, logger, util, remote_storage
+from .. import env_settings
 from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, FolderRule, MediaFolder, CollectionVideo, VideoWatch
 from .. import permissions as P
 from ..transcode_qualities import allowed_heights, enabled_heights
@@ -100,7 +101,7 @@ def _transcoding_settings(paths):
     if not config_path.exists():
         return {}
     with open(config_path) as f:
-        return json.load(f).get('transcoding', {})
+        return env_settings.apply(json.load(f)).get('transcoding', {})
 
 
 def _wanted_heights(video_info, paths, had_480p, had_720p, had_1080p):

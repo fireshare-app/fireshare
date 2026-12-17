@@ -10,6 +10,7 @@ from flask_login import login_required, current_user
 from sqlalchemy import func, text
 
 from .. import db, logger, storage_usage
+from .. import env_settings
 from ..models import Image, ImageView, Video, VideoInfo, VideoView
 from ..cli import send_discord_webhook, send_generic_webhook, fill_webhook_placeholders, GENERIC_WEBHOOK_SAMPLE_VALUES
 from . import api
@@ -105,7 +106,7 @@ def config():
     paths = current_app.config['PATHS']
     config_path = paths['data'] / 'config.json'
     file = open(config_path)
-    config = json.load(file)
+    config = env_settings.apply(json.load(file))
     file.close()
     if config_path.exists():
         # Return ui_config plus specific app_config settings that are needed publicly
@@ -215,7 +216,7 @@ def rss_feed():
     if config_path.exists():
         try:
             with config_path.open() as f:
-                config = json.load(f)
+                config = env_settings.apply(json.load(f))
                 rss_title = config.get("rss_config", {}).get("title", rss_title)
                 rss_description = config.get("rss_config", {}).get("description", rss_description)
         except:
