@@ -5,6 +5,11 @@ import {
   Box,
   Button,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
   IconButton,
   InputAdornment,
   TextField,
@@ -44,6 +49,8 @@ import VideoJSPlayer from '../player/VideoJSPlayer'
 import SuggestionCard from '../cards/SuggestionCard'
 import WaveformCropper from './WaveformCropper'
 import TonemapControls from './TonemapControls'
+import { TONEMAP_LABELS } from './TonemapCompareModal'
+import { dialogPaperSx, dialogTitleSx } from '../../common/modalStyles'
 import MediaModalShell, {
   GamePill,
   MediaMetaRow,
@@ -57,6 +64,7 @@ import MediaModalShell, {
 } from './MediaModalShell'
 import { GameField, TagsField } from './MediaEditFields'
 import DateField from './DateField'
+import PasswordCollectionsNote from './PasswordCollectionsNote'
 
 const URL = getUrl()
 const PURL = getPublicWatchUrl()
@@ -117,6 +125,15 @@ const VideoModal = ({
   const thumbnailInputRef = React.useRef(null)
   const lastSavedRef = useRef(0)
   const cropPollRef = useRef(null)
+  // The server's answer when saving a crop would tone map the video: { operator,
+  // reason, cleared }, shown as a question before anything is saved.
+  const [cropTonemapOffer, setCropTonemapOffer] = useState(null)
+  // Set while a save is under way, so a second click or Enter doesn't save it twice.
+  // Editing again starts a new save, whatever became of the last one.
+  const savingRef = useRef(false)
+  useEffect(() => {
+    if (editMode) savingRef.current = false
+  }, [editMode])
 
   useEffect(() => {
     if (!open || editMode) return
@@ -170,6 +187,7 @@ const VideoModal = ({
         ? getVideoSources(vid.video_id, vid.info, vid.extension, {
             forceOriginal: editMode,
             defaultQuality: uiConfig.default_quality,
+            live: uiConfig.live_transcode,
           })
         : null,
     [vid, editMode, uiConfig],
@@ -349,13 +367,88 @@ const VideoModal = ({
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:00`
   }
 
-  const update = async () => {
-    if (!authenticated) return
+  /**
+   * Follows the server's rebuild of the video after a crop is saved or cleared, while
+   * it says one is running: shows the new cut as soon as it exists, switches to the SDR
+   * copy as soon as that is made, and picks up the transcodes, which only change the
+   * quality menu, once the rebuild is done. `shown` is the info the player was last
+   * loaded with, or null when the new cut is still to come.
+   */
+  const followRebuild = (videoId, shown) => {
+    let busy = false
+    let alerted = false
+    const flags = ['has_crop', 'has_sdr', 'has_480p', 'has_720p', 'has_1080p']
+    clearInterval(cropPollRef.current)
+    cropPollRef.current = setInterval(async () => {
+      if (busy) return
+      busy = true
+      try {
+        const next = (await VideoService.getDetails(videoId)).data?.info
+        if (!next) return
+        const done = !next.rebuilding
+        if (done) clearInterval(cropPollRef.current)
+        if (next.sdr_error && !alerted) {
+          alerted = true
+          setAlert({ type: 'error', message: `SDR copy failed: ${next.sdr_error}`, open: true })
+        }
+        if (shown === null && !next.has_crop) {
+          if (!done) return
+          setCropProcessing(false)
+          setAlert({ type: 'error', message: 'The crop could not be made; see the server log', open: true })
+          return
+        }
+        const load =
+          shown === null ||
+          (next.has_sdr && !shown.has_sdr) ||
+          (done && flags.some((flag) => Boolean(next[flag]) !== Boolean(shown[flag])))
+        if (!load) return
+        shown = next
+        setVideo((prev) => ({ ...prev, info: { ...prev.info, ...next } }))
+        setPlayerVersion((v) => v + 1)
+        setCropProcessing(false)
+        setPosterCacheKey(Date.now())
+      } catch {
+        // ignore transient poll errors
+      } finally {
+        busy = false
+      }
+    }, 2000)
+  }
+
+  /**
+   * Saves the edits. A crop change that would tone map the video (the server decides:
+   * one with no SDR copy yet, or whose SDR copy does not cover the new crop) asks
+   * first; tonemapChoice is the answer: an operator tone maps it, null keeps it HDR.
+   */
+  const update = async (tonemapChoice) => {
+    if (!authenticated || savingRef.current) return
+    savingRef.current = true
+    try {
+      await save(tonemapChoice)
+    } finally {
+      savingRef.current = false
+    }
+  }
+
+  const save = async (tonemapChoice) => {
     const cropChanged = cropStart !== (vid?.info?.start_time ?? null) || cropEnd !== (vid?.info?.end_time ?? null)
     if (!updateable && !cropChanged && !pendingThumbnailFile) {
       setEditMode(false)
       return
     }
+    if (tonemapChoice === undefined && cropChanged && vid?.info?.is_hdr) {
+      let offer = null
+      try {
+        offer = (await VideoService.getCropTonemap(vid.video_id, cropStart, cropEnd)).data
+      } catch {
+        // Only asked to offer the choice: the save goes ahead without it.
+      }
+      if (offer?.operator) {
+        setCropTonemapOffer({ ...offer, cleared: cropStart === null && cropEnd === null })
+        return
+      }
+    }
+    const tonemapChosen = tonemapChoice !== undefined
 
     // Optimistically close edit mode and reflect changes in the UI immediately.
     setUpdatable(false)
@@ -366,11 +459,21 @@ const VideoModal = ({
     const cropApplied = cropChanged && (cropStart !== null || cropEnd !== null)
     const cropCleared = cropChanged && cropStart === null && cropEnd === null
 
+    // What the server resets on a crop change, until the rebuild makes them again: the
+    // player asks for none of them before they exist.
+    const resetInfo = {
+      start_time: cropStart,
+      end_time: cropEnd,
+      has_crop: false,
+      has_sdr: false,
+      has_480p: false,
+      has_720p: false,
+      has_1080p: false,
+      sdr_error: null,
+      ...(tonemapChosen && { tonemap: tonemapChoice }),
+    }
     if (cropChanged) {
-      setVideo((prev) => ({
-        ...prev,
-        info: { ...prev.info, start_time: cropStart, end_time: cropEnd, has_crop: false },
-      }))
+      setVideo((prev) => ({ ...prev, info: { ...prev.info, ...resetInfo } }))
     }
     if (cropApplied) {
       setCropProcessing(true)
@@ -402,26 +505,12 @@ const VideoModal = ({
       if (cropChanged) {
         payload.start_time = cropStart
         payload.end_time = cropEnd
+        // null is recorded as no tone map, so the scan does not tone map the crop later.
+        if (tonemapChosen) payload.tonemap = tonemapChoice
       }
       await VideoService.updateDetails(vid.video_id, payload)
-      if (cropApplied) {
-        const videoId = vid.video_id
-        clearInterval(cropPollRef.current)
-        cropPollRef.current = setInterval(async () => {
-          try {
-            const res = await VideoService.getDetails(videoId)
-            if (res.data?.info?.has_crop) {
-              clearInterval(cropPollRef.current)
-              setVideo((prev) => ({ ...prev, info: { ...prev.info, ...res.data.info } }))
-              setPlayerVersion((v) => v + 1)
-              setCropProcessing(false)
-              setPosterCacheKey(Date.now())
-            }
-          } catch {
-            // ignore transient poll errors
-          }
-        }, 2000)
-      }
+      // A cleared crop plays the original straight away; an applied one waits for its cut.
+      if (cropChanged) followRebuild(vid.video_id, cropApplied ? null : resetInfo)
     } catch {
       setAlert({ type: 'error', message: 'An error occurred trying to save changes', open: true })
       if (cropApplied) setCropProcessing(false)
@@ -560,6 +649,64 @@ const VideoModal = ({
       <SnackbarAlert severity={alert.type} open={alert.open} setOpen={(open) => setAlert({ ...alert, open })}>
         {alert.message}
       </SnackbarAlert>
+      <Dialog
+        open={Boolean(cropTonemapOffer)}
+        onClose={() => setCropTonemapOffer(null)}
+        slotProps={{ paper: { sx: { ...dialogPaperSx, maxWidth: 440 } } }}
+      >
+        <DialogTitle sx={dialogTitleSx}>
+          {cropTonemapOffer?.cleared ? 'Tone map the whole video?' : 'Tone map the cropped video?'}
+        </DialogTitle>
+        <DialogContent>
+          <DialogContentText sx={{ color: '#FFFFFFAA', mb: 1.5 }}>
+            {{
+              not_covered: `Its SDR copy only covers the earlier crop, so ${
+                cropTonemapOffer?.cleared ? 'the whole video' : 'this crop'
+              } has to be tone mapped again`,
+              not_reusable: `Its SDR copy can't be reused for ${
+                cropTonemapOffer?.cleared ? 'the whole video' : 'this crop'
+              }, so it has to be tone mapped again`,
+              in_progress: `Its SDR copy isn't finished, so ${
+                cropTonemapOffer?.cleared ? 'the whole video' : 'this crop'
+              } has to be tone mapped`,
+            }[cropTonemapOffer?.reason] ||
+              `This HDR video hasn't been converted to SDR yet. Converting ${
+                cropTonemapOffer?.cleared ? 'it' : 'the crop'
+              } makes it look right on most displays`}{' '}
+            with {TONEMAP_LABELS[cropTonemapOffer?.operator] || cropTonemapOffer?.operator}.
+          </DialogContentText>
+          <DialogContentText sx={{ color: '#FFFFFFAA' }}>
+            Keep it HDR and {cropTonemapOffer?.cleared ? 'it' : 'the crop'} plays the original, which looks washed out
+            on most displays. It won't be converted automatically, but you can still convert it under Dynamic Range.
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2, gap: 1 }}>
+          <Button onClick={() => setCropTonemapOffer(null)} sx={{ color: '#FFFFFF88', textTransform: 'none' }}>
+            Cancel
+          </Button>
+          <Button
+            variant="outlined"
+            onClick={() => {
+              setCropTonemapOffer(null)
+              update(null)
+            }}
+            sx={{ textTransform: 'none', color: '#fff', borderColor: '#FFFFFF44' }}
+          >
+            Keep HDR
+          </Button>
+          <Button
+            variant="contained"
+            onClick={() => {
+              const operator = cropTonemapOffer.operator
+              setCropTonemapOffer(null)
+              update(operator)
+            }}
+            sx={{ textTransform: 'none' }}
+          >
+            Tone map it
+          </Button>
+        </DialogActions>
+      </Dialog>
       <MediaModalShell
         open={open}
         onClose={onClose}
@@ -680,7 +827,7 @@ const VideoModal = ({
                     <Button
                       size="small"
                       variant="outlined"
-                      onClick={update}
+                      onClick={() => update()}
                       sx={{
                         ...panelButtonSx,
                         color: updateable ? '#3399FF' : '#FFFFFF',
@@ -1053,6 +1200,7 @@ const VideoModal = ({
                     />
                   )
                 })()}
+                {hasPassword && <PasswordCollectionsNote collections={vid.password_collections} />}
               </Box>
             )}
 

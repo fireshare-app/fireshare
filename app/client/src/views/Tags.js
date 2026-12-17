@@ -31,6 +31,7 @@ import { TagService } from '../services'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
 import { getPosterUrl } from '../common/utils'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
+import EmptyState, { NoResults } from '../components/ui/EmptyState'
 import { labelSx, inputSx, dialogPaperSx, dialogTitleSx } from '../common/modalStyles'
 
 const DEFAULT_TAG_COLOR = '#1a3a5c'
@@ -301,34 +302,16 @@ const Tags = ({ authenticated, searchText }) => {
         )}
       <Box sx={{ p: 3 }}>
         {filteredTags.length === 0 ? (
-        <Box
-          sx={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            mt: 10,
-            gap: 2,
-          }}
-        >
-          <Box
-            sx={{
-              width: 80,
-              height: 80,
-              borderRadius: '50%',
-              bgcolor: '#FFFFFF08',
-              border: '1px solid #FFFFFF12',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <LocalOfferIcon sx={{ fontSize: 36, color: '#FFFFFF33' }} />
-          </Box>
-          <Typography sx={{ color: '#FFFFFF44', fontSize: 16, fontWeight: 500 }}>
-            {searchText ? 'No tags match your search.' : 'No tags yet. Create one to get started.'}
-          </Typography>
-        </Box>
+          tags.length === 0 ? (
+            <EmptyState
+              icon={LocalOfferIcon}
+              title="No tags yet"
+              description="Tags group related videos so they’re easy to find. Create one, then add it to any video."
+              primaryAction={{ label: 'New tag', icon: AddIcon, onClick: () => setNewTagDialogOpen(true) }}
+            />
+          ) : (
+            <NoResults query={searchText} />
+          )
       ) : (
         <Grid container spacing={1.5}>
           {[...filteredTags]

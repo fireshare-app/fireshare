@@ -14,6 +14,7 @@ from werkzeug.security import generate_password_hash
 from sqlalchemy import func
 
 from .. import db, logger, remote_storage, util
+from .. import env_settings
 from ..models import Video, VideoInfo, VideoView, GameMetadata, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageView, TranscodeJob, MediaFolder, RemoteObject, CollectionVideo, VideoWatch
 from .. import permissions as perms
 from ..default_credentials import DEFAULT_CREDENTIALS_WARNING, default_credentials_in_use
@@ -33,10 +34,15 @@ from .helpers import (
     resolve_media_subfolder,
 )
 from ..transcode_qualities import allowed_heights, effective_transcoding_config
+from .. import live_transcode
 from .transcoding import _is_pid_running
 from .scan import game_scan_progress
 from .decorators import admin_required, demo_restrict
 from .setup import _write_config
+
+
+# Stands in for a SteamGridDB key set by STEAMGRIDDB_API_KEY in what Settings is sent.
+STEAMGRIDDB_KEY_MASK = '••••••••'
 
 
 @api.route('/api/admin/config', methods=["GET", "PUT"])
@@ -47,7 +53,7 @@ def get_or_update_config():
     if request.method == 'GET':
         config_path = paths['data'] / 'config.json'
         file = open(config_path)
-        config = json.load(file)
+        config = env_settings.apply(json.load(file))
         file.close()
         if config_path.exists():
             # Include transcoding status (from env vars, doesn't change at runtime)
@@ -56,10 +62,18 @@ def get_or_update_config():
                 'gpu_enabled': current_app.config.get('TRANSCODE_GPU', False),
                 # The qualities TRANSCODE_QUALITIES allows; Settings offers only these.
                 'qualities': [f'{h}p' for h in allowed_heights()],
+                'live': live_transcode.status(),
             }
             # A quality TRANSCODE_QUALITIES leaves out shows as off, whatever is stored.
             if isinstance(config.get('transcoding'), dict):
                 config['transcoding'] = effective_transcoding_config(config['transcoding'])
+            # The settings an environment variable locks, and which variable, so Settings
+            # shows them disabled. A save leaves them as they are stored (below).
+            config['locked'] = env_settings.locks()
+            # A key set in the environment is the deployment's, not the admin's: Settings
+            # shows that one is set, never what it is.
+            if 'integrations.steamgriddb_api_key' in config['locked']:
+                config.setdefault('integrations', {})['steamgriddb_api_key'] = STEAMGRIDDB_KEY_MASK
             # Strip sensitive API keys when the demo account is viewing config
             if demo_mode and current_user.username == 'demo':
                 config.get('integrations', {}).pop('steamgriddb_api_key', None)
@@ -85,15 +99,31 @@ def get_or_update_config():
             config['setup_wizard'] = on_disk['setup_wizard']
         else:
             config.pop('setup_wizard', None)
+        # What GET adds for the page, not settings.
+        config.pop('locked', None)
+        config.pop('transcoding_status', None)
+        # A setting an environment variable locks keeps the value config.json has, so a
+        # save can't change it, and the choice made here comes back if the variable is
+        # removed. The value Settings was shown is the variable's, not the stored one.
+        config = env_settings.keep_locked(config, on_disk)
         # A quality TRANSCODE_QUALITIES leaves out keeps its stored value, so it can't be
         # switched on here, and comes back as it was if the variable is removed.
         if isinstance(config.get('transcoding'), dict):
             stored = on_disk.get('transcoding') if isinstance(on_disk, dict) else None
             config['transcoding'] = effective_transcoding_config(
                 config['transcoding'], on_disk=stored if isinstance(stored, dict) else {})
+            # The live transcoding settings an environment variable holds, likewise.
+            config['transcoding'] = live_transcode.keep_locked_keys(
+                config['transcoding'], stored if isinstance(stored, dict) else {})
         # Written beside it and renamed into place, so nothing that reads config.json
         # (the browse-login gate on every listing, scans) ever sees half a file.
         _write_config(config)
+        # Live transcoding takes up what was saved on the next request, and tests the
+        # GPU now if it was just turned on.
+        live_transcode.forget_config()
+        live_transcode.probe_gpu_in_background(current_app._get_current_object())
+        # The cache may have been turned off or made smaller.
+        live_transcode.sweep_soon()
 
         # Check if SteamGridDB API key was added and remove warning if present
         steamgrid_api_key = config.get('integrations', {}).get('steamgriddb_api_key', '')
@@ -103,6 +133,22 @@ def get_or_update_config():
                 current_app.config['WARNINGS'].remove(steamgridWarning)
 
         return Response(status=200)
+
+
+@api.route('/api/admin/live/cache', methods=["GET"])
+@admin_required
+def live_cache_usage():
+    """How much live transcoding's cache holds now."""
+    return jsonify(live_transcode.cache_usage())
+
+
+@api.route('/api/admin/live/cache/clear', methods=["POST"])
+@admin_required
+@demo_restrict
+def clear_live_cache():
+    """Empty live transcoding's cache, but for the qualities being streamed now."""
+    result = live_transcode.clear_cache()
+    return jsonify({**result, 'usage': live_transcode.cache_usage()})
 
 
 @api.route('/api/admin/warnings', methods=["GET"])
@@ -673,7 +719,7 @@ def delete_video_folder():
     # Load config to get protected folder names
     try:
         with open(paths['data'] / 'config.json', 'r') as f:
-            config = json.load(f)
+            config = env_settings.apply(json.load(f))
     except Exception:
         config = {}
 
@@ -734,9 +780,11 @@ def bulk_remove_transcodes():
         try:
             derived_dir = paths['processed'] / 'derived' / vid_id
             for res in ['480p', '720p', '1080p']:
-                f = derived_dir / f'{vid_id}-{res}.mp4'
-                if f.exists():
-                    f.unlink()
+                # With the copies a cropped, tone-mapped video keeps of them, which a
+                # later crop change would otherwise cut instead of transcoding again.
+                for f in (derived_dir / f'{vid_id}-{res}{kind}.mp4' for kind in ('', '-full', '-part')):
+                    if f.exists():
+                        f.unlink()
             video_info.has_480p = False
             video_info.has_720p = False
             video_info.has_1080p = False
@@ -747,6 +795,28 @@ def bulk_remove_transcodes():
             results['errors'].append({'video_id': vid_id, 'error': str(e)})
 
     return jsonify(results)
+
+
+def _uncrop_tone_mapped_copies(vid_id, video_info, derived_dir):
+    """The SDR copy of a cropped video, and the transcodes made from it, cover only its
+    crop. With the crop removed, the copies of the whole video kept beside them (see
+    api.video._quality_path) play again; with none kept, the SDR copy goes, and the scan
+    tone maps the whole video, as it does any video with a tone map and no SDR copy.
+    The transcodes are gone already: the scan remakes those that have no copy kept."""
+    full_sdr = derived_dir / f'{vid_id}-sdr-full.mp4'
+    restore = bool(video_info.tonemap_operator) and full_sdr.exists()
+    (derived_dir / f'{vid_id}-part.json').unlink(missing_ok=True)
+    for quality in ('sdr', '480p', '720p', '1080p'):
+        path, full = derived_dir / f'{vid_id}-{quality}.mp4', derived_dir / f'{vid_id}-{quality}-full.mp4'
+        (derived_dir / f'{vid_id}-{quality}-part.mp4').unlink(missing_ok=True)
+        if restore and full.exists():
+            os.replace(full, path)
+            setattr(video_info, 'has_sdr' if quality == 'sdr' else f'has_{quality}', True)
+        else:
+            full.unlink(missing_ok=True)
+            if quality == 'sdr':
+                path.unlink(missing_ok=True)
+                video_info.has_sdr = False
 
 
 @api.route('/api/admin/files/bulk-remove-crop', methods=['POST'])
@@ -772,6 +842,7 @@ def bulk_remove_crop():
             continue
         try:
             derived_dir = paths['processed'] / 'derived' / vid_id
+            was_cropped = video_info.has_crop or video_info.start_time is not None or video_info.end_time is not None
             for fname in [f'{vid_id}-cropped.mp4', f'{vid_id}-480p.mp4', f'{vid_id}-720p.mp4', f'{vid_id}-1080p.mp4']:
                 f = derived_dir / fname
                 if f.exists():
@@ -782,6 +853,8 @@ def bulk_remove_crop():
             video_info.has_480p = False
             video_info.has_720p = False
             video_info.has_1080p = False
+            if was_cropped:
+                _uncrop_tone_mapped_copies(vid_id, video_info, derived_dir)
             db.session.commit()
             results['updated'].append(vid_id)
         except Exception as e:
@@ -1308,7 +1381,7 @@ def delete_image_folder():
     paths = current_app.config['PATHS']
     try:
         with open(paths['data'] / 'config.json', 'r') as f:
-            config = json.load(f)
+            config = env_settings.apply(json.load(f))
     except Exception:
         config = {}
 

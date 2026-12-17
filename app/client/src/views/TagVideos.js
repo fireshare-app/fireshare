@@ -6,6 +6,8 @@ import Select from 'react-select'
 import { TagService } from '../services'
 import VideoCards from '../components/cards/VideoCards'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
+import EmptyState, { NoResults } from '../components/ui/EmptyState'
+import LocalOfferIcon from '@mui/icons-material/LocalOffer'
 import { SORT_OPTIONS, SORT_SELECT_WIDTH } from '../common/constants'
 import { sortSelectTheme as selectSortTheme } from '../common/reactSelectThemes'
 
@@ -213,7 +215,23 @@ const TagVideos = ({ cardSize, authenticated, searchText }) => {
       </Box>
 
       <Box sx={{ p: 3 }}>
-        <VideoCards videos={sortedVideos} authenticated={authenticated} size={cardSize} feedView={false} />
+        <VideoCards
+          videos={sortedVideos}
+          authenticated={authenticated}
+          size={cardSize}
+          feedView={false}
+          emptyState={
+            videos.length === 0 ? (
+              <EmptyState
+                icon={LocalOfferIcon}
+                title="No videos with this tag"
+                description={`Add the ${(tag?.name || 'tag').replace(/_/g, ' ')} tag to a video and it shows up here.`}
+              />
+            ) : (
+              <NoResults query={searchText} />
+            )
+          }
+        />
       </Box>
       </Box>
     </>
