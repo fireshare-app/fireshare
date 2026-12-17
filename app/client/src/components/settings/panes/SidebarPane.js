@@ -1,6 +1,7 @@
 import React from 'react'
 import Box from '@mui/material/Box'
-import { SettingsPage, SettingsSection, SettingsCard, SwitchRow, SETTINGS_COLORS as C } from '../SettingsUI'
+import { SettingsPage, SettingsSection, SettingsCard, SwitchRow, LockNote, SETTINGS_COLORS as C } from '../SettingsUI'
+import { useSettingLock } from '../../../common/settingLocks'
 import SidebarPagesEditor from '../SidebarPagesEditor'
 import { SIDEBAR_PAGES, resolveSidebarPages, sidebarPagesPatch } from '../../../common/sidebarPages'
 
@@ -68,6 +69,8 @@ function SidebarPreview({ pages }) {
 export default function SidebarPane({ draft, patch, setDraft }) {
   const ui = draft.ui_config || {}
   const pages = React.useMemo(() => resolveSidebarPages(ui), [ui])
+  // SIDEBAR_PAGES sets the whole arrangement at once.
+  const pagesLock = useSettingLock('ui_config.sidebar_pages')
 
   const setPages = (next) =>
     setDraft((prev) => ({ ...prev, ui_config: { ...prev.ui_config, ...sidebarPagesPatch(next) } }))
@@ -80,7 +83,16 @@ export default function SidebarPane({ draft, patch, setDraft }) {
       >
         <Box sx={{ display: 'flex', gap: 3, flexWrap: 'wrap', alignItems: 'flex-start' }}>
           <Box sx={{ flex: '1 1 380px', minWidth: 0 }}>
-            <SidebarPagesEditor pages={pages} onChange={setPages} />
+            {pagesLock ? (
+              <Box component="fieldset" disabled sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
+                <Box aria-disabled sx={{ pointerEvents: 'none', opacity: 0.6 }}>
+                  <SidebarPagesEditor pages={pages} onChange={() => {}} />
+                </Box>
+                <LockNote lock={pagesLock} sx={{ px: '6px' }} />
+              </Box>
+            ) : (
+              <SidebarPagesEditor pages={pages} onChange={setPages} />
+            )}
           </Box>
           <SidebarPreview pages={pages} />
         </Box>
@@ -90,6 +102,7 @@ export default function SidebarPane({ draft, patch, setDraft }) {
         <SettingsCard>
           <SwitchRow
             id="show-folder-dropdown"
+            setting="ui_config.show_folder_dropdown"
             title="Folder filter on Videos and Images"
             description="Adds a folder picker to the toolbar on the Videos and Images pages, when there's more than one folder to pick from."
             checked={ui.show_folder_dropdown === true}

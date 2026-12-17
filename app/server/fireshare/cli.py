@@ -8,6 +8,7 @@ from datetime import datetime
 from contextlib import nullcontext
 from flask import current_app, has_app_context, request
 from fireshare import create_app, db, util, logger, permissions, remote_storage, upload_claims
+from fireshare import env_settings
 from fireshare.models import User, Video, VideoInfo, FolderRule, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageFolderRule, MediaFolder, Collection
 from werkzeug.security import generate_password_hash
 from pathlib import Path
@@ -204,7 +205,7 @@ def get_public_watch_url(video_id, config, host):
 
 def _read_config():
     with open(current_app.config['PATHS']['data'] / 'config.json') as f:
-        return json.load(f)
+        return env_settings.apply(json.load(f))
 
 def _has_webhook(config):
     integrations = config.get("integrations", {})
@@ -674,7 +675,7 @@ def scan_videos(root):
         video_links = paths["processed"] / "video_links"
 
         config_file = open(paths["data"] / "config.json")
-        config = json.load(config_file)
+        config = env_settings.apply(json.load(config_file))
         video_config = config["app_config"]["video_defaults"]
         config_file.close()
 
@@ -937,7 +938,7 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, co
         thumbnail_skip = util.thumbnail_skip_fraction(current_app.config['THUMBNAIL_VIDEO_LOCATION'])
         
         config_file = open(paths["data"] / "config.json")
-        config = json.load(config_file)
+        config = env_settings.apply(json.load(config_file))
         video_config = config["app_config"]["video_defaults"]
 
         config_file.close()
@@ -1352,7 +1353,7 @@ def transcode_videos(regenerate, video, include_corrupt):
             transcoding_config = {}
             if config_path.exists():
                 with open(config_path, 'r') as f:
-                    config = json.load(f)
+                    config = env_settings.apply(json.load(f))
                     transcoding_config = config.get('transcoding', {})
 
             encoder_preference = transcoding_config.get('encoder_preference', 'auto')
@@ -1729,7 +1730,7 @@ def bulk_import(ctx, root):
                 auto_transcode = auto_transcode_default()
                 if config_path.exists():
                     with open(config_path, 'r') as f:
-                        config = json.load(f)
+                        config = env_settings.apply(json.load(f))
                         auto_transcode = config.get('transcoding', {}).get('auto_transcode', auto_transcode_default())
 
                 if auto_transcode:
@@ -1799,7 +1800,7 @@ def scan_images(root):
             image_links.mkdir(parents=True)
 
         config_file = open(paths["data"] / "config.json")
-        config = json.load(config_file)
+        config = env_settings.apply(json.load(config_file))
         image_config = config["app_config"].get("image_defaults", {"private": True})
         config_file.close()
 
@@ -2024,7 +2025,7 @@ def scan_image(ctx, path, game_id, tag_ids, title, uploaded_by, client_mtime):
             image_links.mkdir(parents=True)
 
         config_file = open(paths["data"] / "config.json")
-        config = json.load(config_file)
+        config = env_settings.apply(json.load(config_file))
         image_config = config["app_config"].get("image_defaults", {"private": True})
         config_file.close()
 

@@ -4,7 +4,7 @@
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------- | -------- |
 | **App Configuration**         |                                                                                                                                                                                                                          |                               |
 | `DOMAIN`                      | The base URL or domain name where the instance is hosted. Required for link sharing and notifications to work properly.                                                                                                  |                               |
-| `STEAMGRIDDB_API_KEY`         | API key for SteamGridDB integration to fetch game metadata and assets. Games can also be added by hand with uploaded artwork from the Games page, with or without a key.                                                  |                               |
+| `STEAMGRIDDB_API_KEY`         | API key for SteamGridDB integration to fetch game metadata and assets. Games can also be added by hand with uploaded artwork from the Games page, with or without a key. Locks the key in Settings → Integrations, which shows that one is set but not what it is. See [Settings set by the environment](#settings-set-by-the-environment). |                               |
 | `MINUTES_BETWEEN_VIDEO_SCANS` | How often (in minutes) the video library is scanned for new or removed files. `0` disables the automatic scan entirely; you can still scan on demand from the admin panel.                                               | `5`                           |
 | `ANALYTICS_TRACKING_SCRIPT`   | A full `<script>` tag from an analytics provider (e.g. Umami, Plausible) to inject into the frontend.                                                                                                                    |                               |
 | `TZ`                          | Timezone for the container.                                                                                                                                                                                              | `UTC`                         |
@@ -49,11 +49,12 @@
 | `NVIDIA_DRIVER_CAPABILITIES`  | Driver capabilities the NVIDIA Container Toolkit exposes to the container. Must include `video` (or be `all`) for NVENC to work. Set by the image; only override it if you know you need to.                         | `compute,utility,video`       |
 | `TRANSCODE_TIMEOUT`           | Maximum time in seconds allowed for a single transcoding job before it is cancelled.                                                                                                                                     | `7200`                        |
 | `TRANSCODE_QUALITIES`         | Comma-separated transcode qualities this server may make, from `1080p`, `720p` and `480p`, e.g. `1080p,720p`; or `none`. A quality left out is never made, is hidden in Settings → Transcoding and can't be switched on there or through the API; the ones listed can still be switched off. Existing transcodes keep playing. Unset allows all three. The container fails to start on any other value. See [README](../README.md#transcode-qualities) | *(unset)*                     |
-| `AUTO_TRANSCODE_DEFAULT`      | Whether **Transcode new videos automatically** starts on (`true`) or off (`false`) on a new install. Admins can still change it in Settings → Transcoding, and an install whose settings already say on or off keeps them. The container fails to start on any value but true/false, 1/0, yes/no or on/off. See [README](../README.md#automatic-transcoding-default) | *(unset: on)*                 |
+| `AUTO_TRANSCODE_DEFAULT`      | Whether **Transcode new videos automatically** starts on (`true`) or off (`false`) on a new install. To fix it instead, use `AUTO_TRANSCODE`. Admins can still change it in Settings → Transcoding, and an install whose settings already say on or off keeps them. The container fails to start on any value but true/false, 1/0, yes/no or on/off. See [README](../README.md#automatic-transcoding-default) | *(unset: on)*                 |
 | **Integrations**              |                                                                                                                                                                                                                          |                               |
-| `DISCORD_WEBHOOK_URL`         | Discord Server/Channel webhook URL used to send a notification on new uploads. [See Docs](./Notifications.md#discord)                                                                                                    |                               |
-| `GENERIC_WEBHOOK_URL`         | Endpoint for a generic webhook POST notification. Must be used with `GENERIC_WEBHOOK_PAYLOAD`. [See Docs](./Notifications.md#generic-webhook)                                                                            |                               |
-| `GENERIC_WEBHOOK_PAYLOAD`     | JSON payload template POSTed to `GENERIC_WEBHOOK_URL`. [See Docs](./Notifications.md#generic-webhook) for full example and payload options.                                                                              |                               |
+| `DISCORD_WEBHOOK_URL`         | Discord Server/Channel webhook URL used to send a notification on new uploads. Locks the setting in Settings → Integrations. [See Docs](./Notifications.md#discord)                                                      |                               |
+| `GENERIC_WEBHOOK_URL`         | Endpoint for a generic webhook POST notification. Must be used with `GENERIC_WEBHOOK_PAYLOAD`. Locks the setting. [See Docs](./Notifications.md#generic-webhook)                                                          |                               |
+| `GENERIC_WEBHOOK_PAYLOAD`     | JSON payload template POSTed to `GENERIC_WEBHOOK_URL`. Locks the setting. [See Docs](./Notifications.md#generic-webhook) for full example and payload options.                                                          |                               |
+| *Every other setting*         | Each setting in Settings can be set by a variable too. See [Settings set by the environment](#settings-set-by-the-environment). |                               |
 | **Container**                 |                                                                                                                                                                                                                          |                               |
 | `PUID`                        | User ID the container process runs as. Useful for matching host file permissions.                                                                                                                                        | `1000`                        |
 | `PGID`                        | Group ID the container process runs as. Useful for matching host file permissions.                                                                                                                                       | `1000`                        |
@@ -65,3 +66,68 @@
 | `NGINX_WORKER_PROCESSES`      | Number of nginx worker processes. Each one serves many connections at once; raise it only for heavy traffic.                                                                                                            | `2`                           |
 
 > **Note:** `ADMIN_USERNAME` is re-applied on every start. `ADMIN_PASSWORD` is applied only when its value changes, so changing your password in Fireshare sticks; to reset a forgotten admin password, set `ADMIN_PASSWORD` to a new value and restart. Both manage exactly one account — the administrator created on first run. Additional accounts created through Settings > Users or `fireshare add-user` are never touched by these variables, and that pinned account cannot be demoted or deleted while they are set. See [Users, Permissions, and Profiles](./Users.md).
+
+## Settings set by the environment
+
+Every setting on the Settings pages (the ones Fireshare keeps in `data/config.json`) can also be set by an environment variable, so a deployment can fix it without opening the app.
+
+**Most variables lock their setting.** While the variable is set, its value is the one Fireshare uses, whatever `config.json` says. Settings shows the setting disabled with *"Set by the `NAME` environment variable. Remove it to change this here."*, and the server ignores any attempt to change it, from Settings, the setup guide or the API. `config.json` keeps the value it had, so removing the variable brings back whatever was chosen in the app.
+
+**A few only set the default** (marked *default* below): the value a new install starts with, or an existing one where `config.json` doesn't have the setting yet. Admins can still change these in the app. They are the choices people reasonably make for themselves rather than once for the whole server: whether new media starts private, and whether new videos are transcoded automatically.
+
+**Naming:** the variable is the setting's name in `config.json` in capitals (`allow_public_upload` → `ALLOW_PUBLIC_UPLOAD`). The RSS feed's settings take `RSS_`, the transcode quality switches take `TRANSCODE_`, and the privacy defaults join their nested keys (`video_defaults.private` → `VIDEO_DEFAULTS_PRIVATE`).
+
+**Values:** switches take `true`/`false`, `1`/`0`, `yes`/`no` or `on`/`off`, in any case. A variable set to an empty string counts as unset. Fireshare refuses to start, naming the variable, if a value is anything the setting can't take.
+
+| Environment Variable | Setting (`config.json`) | Where in Settings | Accepted values | Built-in default | Effect |
+| -------------------- | ----------------------- | ----------------- | --------------- | ---------------- | ------ |
+| `VIDEO_DEFAULTS_PRIVATE` | `app_config.video_defaults.private` | General → Default visibility for new media | true / false | `true` | *default* |
+| `IMAGE_DEFAULTS_PRIVATE` | `app_config.image_defaults.private` | General → Default visibility for new media | true / false | `true` | *default* |
+| `REQUIRE_LOGIN_TO_BROWSE` | `app_config.require_login_to_browse` | General → Require sign-in to browse | true / false | `false` | locks |
+| `SHAREABLE_LINK_DOMAIN` | `ui_config.shareable_link_domain` | General → Share link domain | an address, e.g. `clips.example.com` | *(empty)* | locks |
+| `SHOW_ADMIN_UPLOAD` | `ui_config.show_admin_upload` | General → Show the upload card | true / false | `true` | locks |
+| `ADMIN_UPLOAD_FOLDER_NAME` | `app_config.admin_upload_folder_name` | General → Upload folder | a folder name (no `/`) | `uploads` | locks |
+| `ALLOW_PUBLIC_UPLOAD` | `app_config.allow_public_upload` | General → Allow public uploads | true / false | `true` | locks |
+| `PUBLIC_UPLOAD_FOLDER_NAME` | `app_config.public_upload_folder_name` | General → Public upload folder | a folder name (no `/`) | `public uploads` | locks |
+| `ALLOW_PUBLIC_FOLDER_SELECTION` | `app_config.allow_public_folder_selection` | General → Let visitors choose a folder | true / false | `true` | locks |
+| `ALLOW_PUBLIC_GAME_TAG` | `app_config.allow_public_game_tag` | General → Let visitors tag a game | true / false | `true` | locks |
+| `HOME_OWN_UPLOADS_ONLY` | `ui_config.home_own_uploads_only` | General → Show only your own uploads on Home | true / false | `false` | locks |
+| `SIDEBAR_PAGES` | `ui_config.sidebar_pages` (and the old `show_home`, `show_videos`, `show_images`, `show_games`, `show_tags`, `show_folders`, `show_collections`) | Sidebar → Pages | the pages to show, in order, comma-separated, from `home`, `videos`, `images`, `games`, `tags`, `folders`, `collections`; the rest are hidden. `none` hides them all | all, in that order | locks |
+| `SHOW_FOLDER_DROPDOWN` | `ui_config.show_folder_dropdown` | Sidebar → Folder filter on Videos and Images | true / false | `true` | locks |
+| `DISCORD_WEBHOOK_URL` | `integrations.discord_webhook_url` | Integrations → Discord | a Discord webhook URL | *(empty)* | locks |
+| `GENERIC_WEBHOOK_URL` | `integrations.generic_webhook_url` | Integrations → Custom webhook | an `http(s)://` URL; needs `GENERIC_WEBHOOK_PAYLOAD` | *(empty)* | locks |
+| `GENERIC_WEBHOOK_PAYLOAD` | `integrations.generic_webhook_payload` | Integrations → Custom webhook → JSON payload | a JSON object; needs `GENERIC_WEBHOOK_URL` | `{}` | locks |
+| `WEBHOOK_ANNOUNCE_PRIVATE` | `integrations.webhook_announce_private` | Integrations → Announce private videos | true / false | `false` | locks |
+| `WEBHOOK_WAIT_FOR_TRANSCODES` | `integrations.webhook_wait_for_transcodes` | Integrations → Wait for transcodes to finish | true / false | `false` | locks |
+| `STEAMGRIDDB_API_KEY` | `integrations.steamgriddb_api_key` | Integrations → SteamGridDB | an API key | *(empty)* | locks |
+| `RSS_TITLE` | `rss_config.title` | Integrations → Feed title | text | `Fireshare Feed` | locks |
+| `RSS_DESCRIPTION` | `rss_config.description` | Integrations → Feed description | text | `Latest videos from Fireshare` | locks |
+| `AUTOPLAY` | `ui_config.autoplay` | Playback → Autoplay videos | true / false | `false` | locks |
+| `SHOW_SUGGESTIONS` | `ui_config.show_suggestions` | Playback → Show suggested videos | true / false | `true` | locks |
+| `DEFAULT_QUALITY` | `ui_config.default_quality` | Playback → Starting quality | `source`, `1080p`, `720p`, `480p` | `source` | locks |
+| `HARDWARE_DECODE_FALLBACK` | `ui_config.hardware_decode_fallback` | Playback → Prefer hardware decoding | true / false | `true` | locks |
+| `ENCODER_PREFERENCE` | `transcoding.encoder_preference` | Transcoding → Encoder | `auto`, `h264`, `av1` | `auto` | locks |
+| `TRANSCODE_ENABLE_1080P` | `transcoding.enable_1080p` | Transcoding → Qualities to make | true / false | `true` | locks |
+| `TRANSCODE_ENABLE_720P` | `transcoding.enable_720p` | Transcoding → Qualities to make | true / false | `true` | locks |
+| `TRANSCODE_ENABLE_480P` | `transcoding.enable_480p` | Transcoding → Qualities to make | true / false | `true` | locks |
+| `AUTO_TRANSCODE` | `transcoding.auto_transcode` | Transcoding → Transcode new videos automatically | true / false | `true` | locks |
+| `AUTO_TRANSCODE_DEFAULT` | `transcoding.auto_transcode` | Transcoding → Transcode new videos automatically | true / false | `true` | *default* (`AUTO_TRANSCODE` wins when both are set) |
+| `TONEMAP_DEFAULT` | `transcoding.tonemap_default` | Transcoding → Tone mapping | `auto`, `bt2390`, `spline`, `bt2446a`, `hable`, `mobius`, `reinhard` | `auto` | locks |
+| `AUTO_TONEMAP` | `transcoding.auto_tonemap` | Transcoding → Tone map HDR videos automatically | true / false | `false` | locks |
+
+`TRANSCODE_QUALITIES` still limits which qualities can be made at all: a quality it leaves out stays off whatever `TRANSCODE_ENABLE_*` says.
+
+`ui_config.show_my_videos`, `show_public_videos` and `show_public_upload` are still written to `config.json` for older installs, but nothing reads them, so they have no variable.
+
+### Turning off anonymous uploads
+
+To make sure visitors who aren't signed in can never upload, set:
+
+```yaml
+environment:
+  - ALLOW_PUBLIC_UPLOAD=false
+  - ALLOW_PUBLIC_FOLDER_SELECTION=false
+  - ALLOW_PUBLIC_GAME_TAG=false
+```
+
+`ALLOW_PUBLIC_UPLOAD=false` alone refuses every public upload. The other two are separate: `ALLOW_PUBLIC_FOLDER_SELECTION` also lists the library's folder names to anyone, and `ALLOW_PUBLIC_GAME_TAG` lets anyone give a game to a video that has none, so turn them off as well.

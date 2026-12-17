@@ -36,6 +36,7 @@ export default function PlaybackPane({ draft, patch, transcodingEnabled, qualiti
         <SettingsCard>
           <SwitchRow
             id="autoplay"
+            setting="ui_config.autoplay"
             title="Autoplay videos"
             description="Start playing as soon as a video's page opens."
             checked={Boolean(ui.autoplay)}
@@ -43,6 +44,7 @@ export default function PlaybackPane({ draft, patch, transcodingEnabled, qualiti
           />
           <SwitchRow
             id="show-suggestions"
+            setting="ui_config.show_suggestions"
             title="Show suggested videos"
             description="Offer more videos to watch next on a video's page."
             checked={ui.show_suggestions !== false}
@@ -57,6 +59,7 @@ export default function PlaybackPane({ draft, patch, transcodingEnabled, qualiti
             title="Starting quality"
             description="Videos start at this quality, or the next one down when a video doesn't have it. A video that hasn't been transcoded, or whose source is no larger, plays its source."
             htmlFor="default-quality"
+            setting="ui_config.default_quality"
             top
             stack
           >
@@ -77,6 +80,7 @@ export default function PlaybackPane({ draft, patch, transcodingEnabled, qualiti
           <SettingRow
             title="Prefer hardware decoding"
             htmlFor="hardware-decode-fallback"
+            setting="ui_config.hardware_decode_fallback"
             top
             description={
               <>
