@@ -13,11 +13,21 @@ FROM nvidia/cuda:11.8.0-devel-ubuntu22.04 AS ffmpeg-builder
 WORKDIR /tmp
 
 # Install build dependencies
-# Remove stale NVIDIA apt sources (GPG keys rotate) and swap archive.ubuntu.com
-# for kernel.org's mirror, which is accessible when Canonical's servers aren't
+# Remove stale NVIDIA apt sources (GPG keys rotate). Point archive.ubuntu.com at a
+# mirror list so apt falls back to the next mirror when one is unreachable,
+# instead of depending on any single host. Fail fast on a dead mirror and retry.
 RUN rm -f /etc/apt/sources.list.d/cuda.list /etc/apt/sources.list.d/nvidia-ml.list \
-    && sed -i 's|http://archive.ubuntu.com/ubuntu|http://mirrors.edge.kernel.org/ubuntu|g' /etc/apt/sources.list
-RUN apt-get update && apt-get install -y --no-install-recommends \
+    && printf '%s\n' \
+        'http://archive.ubuntu.com/ubuntu' \
+        'http://mirrors.edge.kernel.org/ubuntu' \
+        'http://azure.archive.ubuntu.com/ubuntu' \
+        > /etc/apt/ubuntu-mirrors.txt \
+    && sed -i -E 's#http://archive\.ubuntu\.com/ubuntu/?#mirror+file:/etc/apt/ubuntu-mirrors.txt#g' /etc/apt/sources.list \
+    && printf '%s\n' \
+        'Acquire::Retries "5";' \
+        'Acquire::http::Timeout "20";' \
+        > /etc/apt/apt.conf.d/80-retries
+RUN apt-get update --error-on=any && apt-get install -y --no-install-recommends \
     build-essential \
     cmake \
     pkg-config \
