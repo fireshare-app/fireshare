@@ -11,6 +11,7 @@ import { loadUiConfig } from '../../common/uiConfig'
 import { ADMIN_CONFIG_SAVED, saveSetupState, wizardSteps } from '../../common/setupWizard'
 import { lockNote } from '../../common/settingLocks'
 import PipeWizard, { PIPE_WIZARD_HEADROOM } from './PipeWizard'
+import { PASSWORD_MIN_LENGTH } from '../../common/constants'
 
 /*
  * The first-time setup wizard. Its look follows the "First-time setup wizard" design
@@ -21,7 +22,6 @@ import PipeWizard, { PIPE_WIZARD_HEADROOM } from './PipeWizard'
 
 const FONT = "Inter, 'IBM Plex Sans', system-ui, sans-serif"
 const MONO = 'Consolas, Menlo, monospace'
-const PASSWORD_MIN = 8
 // The same check Settings makes before it saves a Discord link.
 const DISCORD_WEBHOOK = /^https:\/\/discord\.com\/api\/webhooks\/\d{17,20}\/[\w-]{60,}$/
 const DISCORD_LINK_HINT = "That doesn't look like a webhook link. It starts with https://discord.com/api/webhooks/"
@@ -403,7 +403,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
   const primary = () => {
     if (pos === 'account') {
       if (accountView === 'password') {
-        if (password.length < PASSWORD_MIN) return setError(`Use at least ${PASSWORD_MIN} characters.`)
+        if (password.length < PASSWORD_MIN_LENGTH) return setError(`Use at least ${PASSWORD_MIN_LENGTH} characters.`)
         if (password !== passwordAgain) return setError("The two passwords don't match.")
         if (password === 'admin') return setError('Pick something other than the default password.')
         return run(async () => {
