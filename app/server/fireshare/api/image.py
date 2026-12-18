@@ -1,4 +1,3 @@
-import json
 import logging
 import os
 import re
@@ -12,7 +11,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.sql import text
 
 from .. import db, logger, remote_storage, storage_usage, util
-from .. import env_settings
 from ..models import Image, ImageInfo, ImageView, ImageGameLink, ImageTagLink, GameMetadata, MediaFolder
 from .. import permissions as P
 from . import api
@@ -23,6 +21,7 @@ from .helpers import (
     image_games,
     image_tags,
     image_view_counts,
+    load_config,
     media_folder_names,
     move_image_file,
     unique_media_path,
@@ -81,14 +80,12 @@ def _client_mtimes(files):
 @api.route('/api/upload/image', methods=['POST'])
 @require_perm(P.UPLOAD)
 def upload_image():
-    paths = current_app.config['PATHS']
     image_directory = current_app.config.get('IMAGE_DIRECTORY')
     if not image_directory:
         return Response(status=503, response='IMAGE_DIRECTORY is not configured.')
 
     try:
-        with open(paths['data'] / 'config.json', 'r') as f:
-            config = env_settings.apply(json.load(f))
+        config = load_config()
     except Exception:
         return Response(status=500, response='Invalid config file.')
 
@@ -142,14 +139,12 @@ def upload_image():
 
 @api.route('/api/upload/image/public', methods=['POST'])
 def upload_image_public():
-    paths = current_app.config['PATHS']
     image_directory = current_app.config.get('IMAGE_DIRECTORY')
     if not image_directory:
         return Response(status=503, response='IMAGE_DIRECTORY is not configured.')
 
     try:
-        with open(paths['data'] / 'config.json', 'r') as f:
-            config = env_settings.apply(json.load(f))
+        config = load_config()
     except Exception:
         return Response(status=500, response='Invalid config file.')
 
@@ -211,16 +206,13 @@ def upload_image_public():
 @api.route('/api/upload/image/folders', methods=['GET'])
 @login_required
 def get_image_upload_folders():
-    paths = current_app.config['PATHS']
     image_directory = current_app.config.get('IMAGE_DIRECTORY')
     if not image_directory:
         return jsonify({'folders': [], 'default_folder': None})
     folders = media_folder_names('image', image_directory)
     default_folder = None
     try:
-        with open(paths['data'] / 'config.json', 'r') as f:
-            config = env_settings.apply(json.load(f))
-        default_folder = config['app_config'].get('admin_upload_folder_name', 'uploads')
+        default_folder = load_config()['app_config'].get('admin_upload_folder_name', 'uploads')
     except Exception:
         pass
     if default_folder and default_folder not in folders:
@@ -231,11 +223,9 @@ def get_image_upload_folders():
 
 @api.route('/api/upload/image-folders/public', methods=['GET'])
 def get_public_image_upload_folders():
-    paths = current_app.config['PATHS']
     image_directory = current_app.config.get('IMAGE_DIRECTORY')
     try:
-        with open(paths['data'] / 'config.json', 'r') as f:
-            config = env_settings.apply(json.load(f))
+        config = load_config()
     except Exception:
         return jsonify({'folders': [], 'default_folder': None})
 

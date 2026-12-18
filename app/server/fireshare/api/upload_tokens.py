@@ -23,7 +23,6 @@ extension allowlist, folder containment, demo size cap, duplicate rejection, and
 uploader attribution are all literally the same code paths the browser uses.
 """
 import hashlib
-import json
 import os
 import re
 import secrets
@@ -37,7 +36,6 @@ from flask import current_app, jsonify, request, Response
 from flask_login import current_user
 
 from .. import chunked_upload, db, logger, remote_storage, storage_usage, upload_claims
-from .. import env_settings
 from .. import permissions as P
 from ..constants import SUPPORTED_FILE_TYPES
 from ..ip_whitelist import get_client_ip
@@ -46,6 +44,7 @@ from ..models import (Collection, CustomTag, FolderRule, GameMetadata, Image, Im
 from . import api
 from .decorators import json_body, require_perm
 from .helpers import (
+    load_config,
     media_folder_names,
     parse_client_mtime,
     resolve_upload_directory,
@@ -437,8 +436,7 @@ def _prepare_upload(raw_filename, file_size, token_user, check_quota=True):
     """
     paths = current_app.config['PATHS']
     try:
-        with open(paths['data'] / 'config.json', 'r') as configfile:
-            config = env_settings.apply(json.load(configfile))
+        config = load_config()
     except Exception:
         logger.error("Invalid or corrupt config file")
         return None, Response(status=500, response='Invalid or corrupt config file.')
@@ -692,11 +690,8 @@ def token_upload_check(token_user):
     putting a file in somebody's library. Deliberately cheap — the folder and game
     listings live on /api/upload/token/options.
     """
-    paths = current_app.config['PATHS']
     try:
-        with open(paths['data'] / 'config.json', 'r') as configfile:
-            config = env_settings.apply(json.load(configfile))
-        default_folder = config['app_config'].get('admin_upload_folder_name', 'uploads')
+        default_folder = load_config()['app_config'].get('admin_upload_folder_name', 'uploads')
     except Exception:
         default_folder = None
 
@@ -769,9 +764,7 @@ def token_upload_options(token_user):
     """
     paths = current_app.config['PATHS']
     try:
-        with open(paths['data'] / 'config.json', 'r') as configfile:
-            config = env_settings.apply(json.load(configfile))
-        default_folder = config['app_config'].get('admin_upload_folder_name', 'uploads')
+        default_folder = load_config()['app_config'].get('admin_upload_folder_name', 'uploads')
     except Exception:
         default_folder = None
 

@@ -15,6 +15,7 @@ from flask_login import login_required, current_user
 
 from .. import db, logger, storage_usage, util, remote_storage
 from ..constants import DEFAULT_CONFIG
+from ..jsonfile import write_json_atomic
 from ..models import Video, VideoInfo, VideoGameLink, GameMetadata, FolderRule, Image, ImageGameLink, ImageFolderRule, MediaFolder
 from .. import permissions as P
 from . import api
@@ -81,10 +82,7 @@ def _read_game_scan_state():
 
 
 def _write_game_scan_state(state):
-    tmp = f"{_GAME_SCAN_STATE_PATH}.{os.getpid()}.tmp"
-    with open(tmp, 'w') as f:
-        json.dump(state, f)
-    os.replace(tmp, _GAME_SCAN_STATE_PATH)  # readers never see half a file
+    write_json_atomic(_GAME_SCAN_STATE_PATH, state)
 
 
 def _update_game_scan_state(**fields):

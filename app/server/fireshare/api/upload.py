@@ -1,4 +1,3 @@
-import json
 import os
 import re
 import threading
@@ -9,13 +8,13 @@ from flask import current_app, jsonify, request, Response
 from flask_login import login_required, current_user
 
 from .. import chunked_upload, db, logger, remote_storage, storage_usage, upload_claims, util
-from .. import env_settings
 from ..constants import SUPPORTED_FILE_TYPES, auto_transcode_default
 from ..models import Collection, Video
 from .. import permissions as P
 from . import api
 from .decorators import require_perm
 from .helpers import (
+    load_config,
     media_folder_names,
     parse_client_mtime,
     resolve_upload_directory,
@@ -345,13 +344,11 @@ def _launch_scan_video(save_path, config, tag_ids=None, game_id=None, title=None
 @api.route('/api/upload/public', methods=['POST'])
 def public_upload_video():
     paths = current_app.config['PATHS']
-    with open(paths['data'] / 'config.json', 'r') as configfile:
-        try:
-            config = env_settings.apply(json.load(configfile))
-        except:
-            logger.error("Invalid or corrupt config file")
-            return Response(status=400)
-        configfile.close()
+    try:
+        config = load_config()
+    except ValueError:
+        logger.error("Invalid or corrupt config file")
+        return Response(status=400)
 
     if not config['app_config']['allow_public_upload']:
         logger.warning("A public upload attempt was made but public uploading is disabled")
@@ -397,13 +394,11 @@ def public_upload_video():
 @api.route('/api/uploadChunked/public', methods=['POST'])
 def public_upload_videoChunked():
     paths = current_app.config['PATHS']
-    with open(paths['data'] / 'config.json', 'r') as configfile:
-        try:
-            config = env_settings.apply(json.load(configfile))
-        except:
-            logger.error("Invalid or corrupt config file")
-            return Response(status=400)
-        configfile.close()
+    try:
+        config = load_config()
+    except ValueError:
+        logger.error("Invalid or corrupt config file")
+        return Response(status=400)
 
     if not config['app_config']['allow_public_upload']:
         logger.warning("A public upload attempt was made but public uploading is disabled")
@@ -472,9 +467,7 @@ def get_upload_folders():
     folders = media_folder_names('video', paths['video'])
     default_folder = None
     try:
-        with open(paths['data'] / 'config.json', 'r') as configfile:
-            config = env_settings.apply(json.load(configfile))
-        default_folder = config['app_config']['admin_upload_folder_name']
+        default_folder = load_config()['app_config']['admin_upload_folder_name']
     except Exception:
         pass
     if default_folder and default_folder not in folders:
@@ -487,8 +480,7 @@ def get_upload_folders():
 def get_public_upload_folders():
     paths = current_app.config['PATHS']
     try:
-        with open(paths['data'] / 'config.json', 'r') as configfile:
-            config = env_settings.apply(json.load(configfile))
+        config = load_config()
     except Exception:
         return jsonify({'folders': [], 'default_folder': None})
 
@@ -508,12 +500,10 @@ def get_public_upload_folders():
 @require_perm(P.UPLOAD)
 def upload_video():
     paths = current_app.config['PATHS']
-    with open(paths['data'] / 'config.json', 'r') as configfile:
-        try:
-            config = env_settings.apply(json.load(configfile))
-        except:
-            return Response(status=500, response="Invalid or corrupt config file")
-        configfile.close()
+    try:
+        config = load_config()
+    except ValueError:
+        return Response(status=500, response="Invalid or corrupt config file")
 
     collection_id, collection_error = _requested_collection()
     if collection_error:
@@ -560,12 +550,10 @@ def upload_video():
 @require_perm(P.UPLOAD)
 def upload_videoChunked():
     paths = current_app.config['PATHS']
-    with open(paths['data'] / 'config.json', 'r') as configfile:
-        try:
-            config = env_settings.apply(json.load(configfile))
-        except:
-            return Response(status=500, response="Invalid or corrupt config file")
-        configfile.close()
+    try:
+        config = load_config()
+    except ValueError:
+        return Response(status=500, response="Invalid or corrupt config file")
 
     collection_id, collection_error = _requested_collection()
     if collection_error:

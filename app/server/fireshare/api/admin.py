@@ -26,6 +26,7 @@ from .helpers import (
     ensure_media_folder,
     folder_has_media,
     get_or_create_media_folder as _get_or_create_media_folder,
+    load_config,
     media_folder_names,
     media_path_taken,
     move_image_file,
@@ -51,35 +52,29 @@ def get_or_update_config():
     paths = current_app.config['PATHS']
     demo_mode = current_app.config.get('DEMO_MODE', False)
     if request.method == 'GET':
-        config_path = paths['data'] / 'config.json'
-        file = open(config_path)
-        config = env_settings.apply(json.load(file))
-        file.close()
-        if config_path.exists():
-            # Include transcoding status (from env vars, doesn't change at runtime)
-            config['transcoding_status'] = {
-                'enabled': current_app.config.get('ENABLE_TRANSCODING', False),
-                'gpu_enabled': current_app.config.get('TRANSCODE_GPU', False),
-                # The qualities TRANSCODE_QUALITIES allows; Settings offers only these.
-                'qualities': [f'{h}p' for h in allowed_heights()],
-                'live': live_transcode.status(),
-            }
-            # A quality TRANSCODE_QUALITIES leaves out shows as off, whatever is stored.
-            if isinstance(config.get('transcoding'), dict):
-                config['transcoding'] = effective_transcoding_config(config['transcoding'])
-            # The settings an environment variable locks, and which variable, so Settings
-            # shows them disabled. A save leaves them as they are stored (below).
-            config['locked'] = env_settings.locks()
-            # A key set in the environment is the deployment's, not the admin's: Settings
-            # shows that one is set, never what it is.
-            if 'integrations.steamgriddb_api_key' in config['locked']:
-                config.setdefault('integrations', {})['steamgriddb_api_key'] = STEAMGRIDDB_KEY_MASK
-            # Strip sensitive API keys when the demo account is viewing config
-            if demo_mode and current_user.username == 'demo':
-                config.get('integrations', {}).pop('steamgriddb_api_key', None)
-            return config
-        else:
-            return jsonify({})
+        config = load_config()
+        # Include transcoding status (from env vars, doesn't change at runtime)
+        config['transcoding_status'] = {
+            'enabled': current_app.config.get('ENABLE_TRANSCODING', False),
+            'gpu_enabled': current_app.config.get('TRANSCODE_GPU', False),
+            # The qualities TRANSCODE_QUALITIES allows; Settings offers only these.
+            'qualities': [f'{h}p' for h in allowed_heights()],
+            'live': live_transcode.status(),
+        }
+        # A quality TRANSCODE_QUALITIES leaves out shows as off, whatever is stored.
+        if isinstance(config.get('transcoding'), dict):
+            config['transcoding'] = effective_transcoding_config(config['transcoding'])
+        # The settings an environment variable locks, and which variable, so Settings
+        # shows them disabled. A save leaves them as they are stored (below).
+        config['locked'] = env_settings.locks()
+        # A key set in the environment is the deployment's, not the admin's: Settings
+        # shows that one is set, never what it is.
+        if 'integrations.steamgriddb_api_key' in config['locked']:
+            config.setdefault('integrations', {})['steamgriddb_api_key'] = STEAMGRIDDB_KEY_MASK
+        # Strip sensitive API keys when the demo account is viewing config
+        if demo_mode and current_user.username == 'demo':
+            config.get('integrations', {}).pop('steamgriddb_api_key', None)
+        return config
     if request.method == 'PUT':
         if demo_mode and current_user.username == 'demo':
             return Response(status=403, response='Settings cannot be changed in demo mode.')
@@ -718,8 +713,7 @@ def delete_video_folder():
 
     # Load config to get protected folder names
     try:
-        with open(paths['data'] / 'config.json', 'r') as f:
-            config = env_settings.apply(json.load(f))
+        config = load_config()
     except Exception:
         config = {}
 
@@ -1378,10 +1372,8 @@ def delete_image_folder():
     results = {'deleted': [], 'errors': []}
 
     # Load config to get protected folder names
-    paths = current_app.config['PATHS']
     try:
-        with open(paths['data'] / 'config.json', 'r') as f:
-            config = env_settings.apply(json.load(f))
+        config = load_config()
     except Exception:
         config = {}
 
