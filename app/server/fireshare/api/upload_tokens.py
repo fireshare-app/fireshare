@@ -47,10 +47,11 @@ from .helpers import (
     load_config,
     media_folder_names,
     parse_client_mtime,
+    requested_upload_folder,
     resolve_upload_directory,
-    sanitize_upload_folder,
     secure_filename,
     unique_media_path,
+    with_default_folder,
 )
 from .image import SUPPORTED_IMAGE_TYPES, _launch_scan_image
 from .upload import (_check_chunk_room, _check_upload_size, _launch_scan_video, _parse_chunk_numbers,
@@ -467,10 +468,7 @@ def _prepare_upload(raw_filename, file_size, token_user, check_quota=True):
     # Same default as /api/upload and /api/upload/image: a token belongs to a real
     # account with the upload permission, so it files media where that account's
     # own uploads go, not into the public drop folder.
-    upload_folder = config['app_config'].get('admin_upload_folder_name', 'uploads')
-    requested_folder = sanitize_upload_folder(request.form.get('folder'))
-    if requested_folder:
-        upload_folder = requested_folder
+    upload_folder = requested_upload_folder(config['app_config'].get('admin_upload_folder_name', 'uploads'))
 
     if media_type == 'image':
         image_directory = current_app.config.get('IMAGE_DIRECTORY')
@@ -774,9 +772,7 @@ def token_upload_options(token_user):
 
     # The default is offerable whether or not it has been created on disk yet.
     for folders in (video_folders, image_folders):
-        if default_folder and default_folder not in folders:
-            folders.append(default_folder)
-            folders.sort()
+        with_default_folder(folders, default_folder)
 
     games = GameMetadata.query.order_by(GameMetadata.name).all()
 

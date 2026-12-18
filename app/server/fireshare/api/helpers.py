@@ -7,7 +7,7 @@ import time
 from functools import wraps
 from pathlib import Path
 from datetime import datetime
-from flask import current_app, Response
+from flask import current_app, request, Response
 from .. import db, logger
 from .. import env_settings
 from ..models import TranscodeJob, Video, VideoInfo, Image, MediaFolder, ImageFolderRule, ImageGameLink, CollectionVideo
@@ -115,6 +115,25 @@ def resolve_upload_directory(root, folder):
     """
     resolved = resolve_media_subfolder(root, folder)
     return resolved[0] if resolved else None
+
+
+def requested_upload_folder(default, allowed=True):
+    """The folder an upload goes in: the one its form names when choosing is
+    allowed and the name is usable (see sanitize_upload_folder), otherwise default."""
+    if allowed:
+        requested = sanitize_upload_folder(request.form.get('folder'))
+        if requested:
+            return requested
+    return default
+
+
+def with_default_folder(folders, default_folder):
+    """folders, for an upload form's folder picker, with the default upload folder
+    among them in order: it is offered before anything has been put in it."""
+    if default_folder and default_folder not in folders:
+        folders.append(default_folder)
+        folders.sort()
+    return folders
 
 
 def resolve_media_subfolder(root, folder):
