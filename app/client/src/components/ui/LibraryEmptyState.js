@@ -9,11 +9,9 @@ import SnackbarAlert from '../alert/SnackbarAlert'
 import { RegisterUploadCardContext, RegisterImageUploadCardContext } from '../utils/GlobalDragDropOverlay'
 import { VideoService, ImageService } from '../../services'
 import { uploadsAllowed } from '../../common/utils'
+import { ACCEPTED_IMAGE_TYPES, ACCEPTED_VIDEO_TYPES } from '../../common/constants'
 
-const ACCEPT = {
-  video: 'video/mp4,video/webm,video/mov',
-  image: 'image/jpeg,image/png,image/webp,image/gif',
-}
+const ACCEPT = { video: ACCEPTED_VIDEO_TYPES, image: ACCEPTED_IMAGE_TYPES }
 
 /**
  * Opens a file picker and hands the chosen files to the sidebar's upload card,

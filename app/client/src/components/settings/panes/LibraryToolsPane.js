@@ -13,9 +13,11 @@ import {
 } from '../SettingsUI'
 import {
   CalendarIcon,
+  CopyIcon,
   FolderMoveIcon,
   GamepadIcon,
   HistoryIcon,
+  RefreshIcon,
   ImageIcon,
   SpinnerIcon,
   SwapIcon,
@@ -288,6 +290,46 @@ export default function LibraryToolsPane({ canScanLibrary, canScanGames, missing
                       'folders',
                     )} removed`,
                   'Tidying…',
+                )
+              }
+            />
+            <ToolRow
+              icon={<RefreshIcon size={20} />}
+              title="Rebuild processed files"
+              description="For an emptied or new processed folder: link every video and image again, then make their posters, previews and transcodes. Runs in the background."
+              status={status.rebuild}
+              onRun={() =>
+                run(
+                  'rebuild',
+                  () => VideoService.rebuildProcessed(),
+                  (res) => {
+                    const links = (res.data.video_links || 0) + (res.data.image_links || 0)
+                    return links
+                      ? `Started · ${plural(links, 'link', 'links')} put back, rebuilding the rest`
+                      : 'Started · rebuilding anything missing'
+                  },
+                  'Starting…',
+                )
+              }
+            />
+            <ToolRow
+              icon={<CopyIcon size={20} />}
+              title="Merge duplicate entries"
+              description="Show each video and image once where the library lists the same file twice. Tags, games and views stay with the one kept. No files are deleted."
+              status={status.duplicates}
+              onRun={() =>
+                run(
+                  'duplicates',
+                  () => VideoService.mergeDuplicates(),
+                  (res) =>
+                    res.data.videos || res.data.images
+                      ? `Last run: merged ${plural(res.data.videos, 'video', 'videos')} and ${plural(
+                          res.data.images,
+                          'image',
+                          'images',
+                        )}`
+                      : 'Last run: no duplicates',
+                  'Merging…',
                 )
               }
             />

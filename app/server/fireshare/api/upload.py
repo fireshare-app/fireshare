@@ -1,4 +1,3 @@
-import json
 import os
 import re
 import threading
@@ -9,19 +8,20 @@ from flask import current_app, jsonify, request, Response
 from flask_login import login_required, current_user
 
 from .. import chunked_upload, db, logger, remote_storage, storage_usage, upload_claims, util
-from .. import env_settings
 from ..constants import SUPPORTED_FILE_TYPES, auto_transcode_default
 from ..models import Collection, Video
 from .. import permissions as P
 from . import api
 from .decorators import require_perm
 from .helpers import (
+    load_config,
     media_folder_names,
     parse_client_mtime,
+    requested_upload_folder,
     resolve_upload_directory,
-    sanitize_upload_folder,
     secure_filename,
     unique_media_path,
+    with_default_folder,
 )
 from . import transcoding as _transcoding_mod
 
@@ -342,27 +342,10 @@ def _launch_scan_video(save_path, config, tag_ids=None, game_id=None, title=None
     return scan_proc
 
 
-@api.route('/api/upload/public', methods=['POST'])
-def public_upload_video():
+def _receive_upload(config, upload_folder, collection_id=None):
+    """Save a video sent whole in the `file` field into upload_folder, and start its
+    scan. Returns the response for the request."""
     paths = current_app.config['PATHS']
-    with open(paths['data'] / 'config.json', 'r') as configfile:
-        try:
-            config = env_settings.apply(json.load(configfile))
-        except:
-            logger.error("Invalid or corrupt config file")
-            return Response(status=400)
-        configfile.close()
-
-    if not config['app_config']['allow_public_upload']:
-        logger.warning("A public upload attempt was made but public uploading is disabled")
-        return Response(status=401)
-
-    upload_folder = config['app_config']['public_upload_folder_name']
-    if config['app_config'].get('allow_public_folder_selection', False):
-        requested_folder = sanitize_upload_folder(request.form.get('folder'))
-        if requested_folder:
-            upload_folder = requested_folder
-
     if 'file' not in request.files:
         return Response(status=400)
     file = request.files['file']
@@ -385,36 +368,31 @@ def public_upload_video():
     os.makedirs(upload_directory, exist_ok=True)
     save_path = _new_video_path(paths, upload_directory, filename)
     file.save(save_path)
-    duplicate = _reject_duplicate(save_path)
+    duplicate = _reject_duplicate(save_path, collection_id)
     if duplicate:
         return duplicate
     _launch_scan_video(save_path, config, *_parse_upload_metadata(),
                        uploaded_by=_current_uploader_id(),
-                       client_mtime=parse_client_mtime(request.form.get('lastModified')))
+                       client_mtime=parse_client_mtime(request.form.get('lastModified')),
+                       collection_id=collection_id)
     return Response(status=201)
 
 
-@api.route('/api/uploadChunked/public', methods=['POST'])
-def public_upload_videoChunked():
+def _receive_chunked_upload(config, upload_folder, collection_id=None, name_in_form=True):
+    """Store one part of a video sent in parts into upload_folder, and once the last
+    part is in, start the video's scan. Returns the response for the request.
+
+    The signed-in upload form names the file in a `fileName` field; the public one
+    (name_in_form=False) leaves it as the name of the `blob` part.
+    """
     paths = current_app.config['PATHS']
-    with open(paths['data'] / 'config.json', 'r') as configfile:
-        try:
-            config = env_settings.apply(json.load(configfile))
-        except:
-            logger.error("Invalid or corrupt config file")
-            return Response(status=400)
-        configfile.close()
-
-    if not config['app_config']['allow_public_upload']:
-        logger.warning("A public upload attempt was made but public uploading is disabled")
-        return Response(status=401)
-
-    upload_folder = config['app_config']['public_upload_folder_name']
-
     required_files = ['blob']
     required_form_fields = ['chunkPart', 'totalChunks', 'checkSum', 'fileSize']
+    if name_in_form:
+        required_form_fields.append('fileName')
     if not all(key in request.files for key in required_files) or not all(key in request.form for key in required_form_fields):
         return Response(status=400)
+
     blob = request.files.get('blob')
     chunkPart, totalChunks, chunk_error = _parse_chunk_numbers()
     if chunk_error:
@@ -425,22 +403,23 @@ def public_upload_videoChunked():
         return Response(status=400, response='fileSize must be a positive integer.')
     if not checkSum:
         return Response(status=400)
-    if not blob.filename or blob.filename.strip() == '' or blob.filename == 'blob':
-        return Response(status=400)
-    filename = secure_filename(blob.filename)
+
+    if name_in_form:
+        raw_name = request.form.get('fileName')
+    else:
+        raw_name = blob.filename
+        if not raw_name or raw_name.strip() == '' or raw_name == 'blob':
+            return Response(status=400)
+    filename = secure_filename(raw_name)
     if not filename:
         return Response(status=400)
     filetype = filename.split('.')[-1]  # TODO, probe filetype with fmpeg instead and remux to supporrted
     if filetype.lower() not in SUPPORTED_FILE_TYPES:
         return Response(status=400)
+
     size_err = _check_upload_size(fileSize, check_quota=False)
     if size_err:
         return size_err
-
-    if config['app_config'].get('allow_public_folder_selection', False):
-        requested_folder = sanitize_upload_folder(request.form.get('folder'))
-        if requested_folder:
-            upload_folder = requested_folder
 
     upload_directory = resolve_upload_directory(paths['video'], upload_folder)
     if upload_directory is None:
@@ -456,30 +435,78 @@ def public_upload_videoChunked():
     if response is not None:
         return response
 
-    duplicate = _reject_duplicate(save_path)
+    duplicate = _reject_duplicate(save_path, collection_id)
     if duplicate:
         return duplicate
     _launch_scan_video(save_path, config, *_parse_upload_metadata(),
                        uploaded_by=_current_uploader_id(),
-                       client_mtime=parse_client_mtime(request.form.get('lastModified')))
+                       client_mtime=parse_client_mtime(request.form.get('lastModified')),
+                       collection_id=collection_id)
     return Response(status=201)
+
+
+def _public_upload_setup():
+    """Settings and folder for an upload from the public form, as
+    (config, folder, None), or (None, None, response) when it is refused."""
+    try:
+        config = load_config()
+    except ValueError:
+        logger.error("Invalid or corrupt config file")
+        return None, None, Response(status=400)
+
+    app_config = config['app_config']
+    if not app_config['allow_public_upload']:
+        logger.warning("A public upload attempt was made but public uploading is disabled")
+        return None, None, Response(status=401)
+
+    folder = requested_upload_folder(app_config['public_upload_folder_name'],
+                                     allowed=app_config.get('allow_public_folder_selection', False))
+    return config, folder, None
+
+
+def _member_upload_setup():
+    """Settings, folder and collection for an upload from a signed-in account, as
+    (config, folder, collection_id, None), or (None, None, None, response) when it
+    is refused."""
+    try:
+        config = load_config()
+    except ValueError:
+        return None, None, None, Response(status=500, response="Invalid or corrupt config file")
+
+    collection_id, collection_error = _requested_collection()
+    if collection_error:
+        return None, None, None, collection_error
+
+    folder = requested_upload_folder(config['app_config']['admin_upload_folder_name'])
+    return config, folder, collection_id, None
+
+
+@api.route('/api/upload/public', methods=['POST'])
+def public_upload_video():
+    config, folder, refused = _public_upload_setup()
+    if refused:
+        return refused
+    return _receive_upload(config, folder)
+
+
+@api.route('/api/uploadChunked/public', methods=['POST'])
+def public_upload_videoChunked():
+    config, folder, refused = _public_upload_setup()
+    if refused:
+        return refused
+    return _receive_chunked_upload(config, folder, name_in_form=False)
 
 
 @api.route('/api/upload-folders', methods=['GET'])
 @login_required
 def get_upload_folders():
     paths = current_app.config['PATHS']
-    folders = media_folder_names('video', paths['video'])
     default_folder = None
     try:
-        with open(paths['data'] / 'config.json', 'r') as configfile:
-            config = env_settings.apply(json.load(configfile))
-        default_folder = config['app_config']['admin_upload_folder_name']
+        default_folder = load_config()['app_config']['admin_upload_folder_name']
     except Exception:
         pass
-    if default_folder and default_folder not in folders:
-        folders.append(default_folder)
-        folders.sort()
+    folders = with_default_folder(media_folder_names('video', paths['video']), default_folder)
     return jsonify({'folders': folders, 'default_folder': default_folder})
 
 
@@ -487,144 +514,31 @@ def get_upload_folders():
 def get_public_upload_folders():
     paths = current_app.config['PATHS']
     try:
-        with open(paths['data'] / 'config.json', 'r') as configfile:
-            config = env_settings.apply(json.load(configfile))
+        config = load_config()
     except Exception:
         return jsonify({'folders': [], 'default_folder': None})
 
     if not config.get('app_config', {}).get('allow_public_folder_selection', False):
         return Response(status=403)
 
-    folders = media_folder_names('video', paths['video'])
-
     default_folder = config['app_config'].get('public_upload_folder_name')
-    if default_folder and default_folder not in folders:
-        folders.append(default_folder)
-        folders.sort()
+    folders = with_default_folder(media_folder_names('video', paths['video']), default_folder)
     return jsonify({'folders': folders, 'default_folder': default_folder})
 
 
 @api.route('/api/upload', methods=['POST'])
 @require_perm(P.UPLOAD)
 def upload_video():
-    paths = current_app.config['PATHS']
-    with open(paths['data'] / 'config.json', 'r') as configfile:
-        try:
-            config = env_settings.apply(json.load(configfile))
-        except:
-            return Response(status=500, response="Invalid or corrupt config file")
-        configfile.close()
-
-    collection_id, collection_error = _requested_collection()
-    if collection_error:
-        return collection_error
-
-    upload_folder = config['app_config']['admin_upload_folder_name']
-    requested_folder = sanitize_upload_folder(request.form.get('folder'))
-    if requested_folder:
-        upload_folder = requested_folder
-
-    if 'file' not in request.files:
-        return Response(status=400)
-    file = request.files['file']
-    if file.filename == '':
-        return Response(status=400)
-    filename = secure_filename(file.filename)
-    if not filename:
-        return Response(status=400)
-    filetype = filename.split('.')[-1]
-    if filetype.lower() not in SUPPORTED_FILE_TYPES:
-        return Response(status=400)
-    file.seek(0, 2)
-    size_err = _check_upload_size(file.tell())
-    file.seek(0)
-    if size_err:
-        return size_err
-    upload_directory = resolve_upload_directory(paths['video'], upload_folder)
-    if upload_directory is None:
-        return Response(status=400, response='That upload folder is not inside the video directory.')
-    os.makedirs(upload_directory, exist_ok=True)
-    save_path = _new_video_path(paths, upload_directory, filename)
-    file.save(save_path)
-    duplicate = _reject_duplicate(save_path, collection_id)
-    if duplicate:
-        return duplicate
-    _launch_scan_video(save_path, config, *_parse_upload_metadata(),
-                       uploaded_by=_current_uploader_id(),
-                       client_mtime=parse_client_mtime(request.form.get('lastModified')),
-                       collection_id=collection_id)
-    return Response(status=201)
+    config, folder, collection_id, refused = _member_upload_setup()
+    if refused:
+        return refused
+    return _receive_upload(config, folder, collection_id=collection_id)
 
 
 @api.route('/api/uploadChunked', methods=['POST'])
 @require_perm(P.UPLOAD)
 def upload_videoChunked():
-    paths = current_app.config['PATHS']
-    with open(paths['data'] / 'config.json', 'r') as configfile:
-        try:
-            config = env_settings.apply(json.load(configfile))
-        except:
-            return Response(status=500, response="Invalid or corrupt config file")
-        configfile.close()
-
-    collection_id, collection_error = _requested_collection()
-    if collection_error:
-        return collection_error
-
-    upload_folder = config['app_config']['admin_upload_folder_name']
-    requested_folder = sanitize_upload_folder(request.form.get('folder'))
-    if requested_folder:
-        upload_folder = requested_folder
-
-    required_files = ['blob']
-    required_form_fields = ['chunkPart', 'totalChunks', 'checkSum', 'fileName', 'fileSize']
-
-    if not all(key in request.files for key in required_files) or not all(key in request.form for key in required_form_fields):
-        return Response(status=400)
-
-    blob = request.files.get('blob')
-    chunkPart, totalChunks, chunk_error = _parse_chunk_numbers()
-    if chunk_error:
-        return chunk_error
-    checkSum = re.sub(r'[^a-zA-Z0-9_-]', '', request.form.get('checkSum'))
-    fileName = secure_filename(request.form.get('fileName'))
-    fileSize = _positive_int(request.form.get('fileSize'))
-    if fileSize is None:
-        return Response(status=400, response='fileSize must be a positive integer.')
-
-    if not checkSum:
-        return Response(status=400)
-
-    if not fileName:
-        return Response(status=400)
-
-    filetype = fileName.split('.')[-1]
-    if filetype.lower() not in SUPPORTED_FILE_TYPES:
-        return Response(status=400)
-
-    size_err = _check_upload_size(fileSize, check_quota=False)
-    if size_err:
-        return size_err
-
-    upload_directory = resolve_upload_directory(paths['video'], upload_folder)
-    if upload_directory is None:
-        return Response(status=400, response='That upload folder is not inside the video directory.')
-    room_err = _check_chunk_room(blob, fileSize, chunkPart,
-                                 chunked_upload.part_path(upload_directory, checkSum, chunkPart))
-    if room_err:
-        return room_err
-    os.makedirs(upload_directory, exist_ok=True)
-
-    save_path, response = _store_chunk(paths, upload_directory, checkSum, chunkPart, totalChunks,
-                                       blob, fileSize, fileName)
-    if response is not None:
-        return response
-
-    duplicate = _reject_duplicate(save_path, collection_id)
-    if duplicate:
-        return duplicate
-    _launch_scan_video(save_path, config, *_parse_upload_metadata(),
-                       uploaded_by=_current_uploader_id(),
-                       client_mtime=parse_client_mtime(request.form.get('lastModified')),
-                       collection_id=collection_id)
-    return Response(status=201)
+    config, folder, collection_id, refused = _member_upload_setup()
+    if refused:
+        return refused
+    return _receive_chunked_upload(config, folder, collection_id=collection_id)

@@ -92,6 +92,7 @@ const UI_TAB = {
   ...Object.fromEntries(SIDEBAR_PAGES.map((p) => [p.legacyFlag, 'sidebar'])),
 }
 const SECTION_TAB = { integrations: 'integrations', rss_config: 'integrations', transcoding: 'transcoding' }
+const APP_TAB = { game_suggestions: 'integrations', ignored_suggestion_games: 'integrations' }
 const LEGACY_SIDEBAR_FLAGS = new Set(SIDEBAR_PAGES.map((p) => p.legacyFlag))
 const NO_LOCKS = {}
 
@@ -116,6 +117,7 @@ const logicalChange = ([section, key, ...rest]) => {
 const tabForChange = (change) => {
   const [section, key] = change.split('.')
   if (section === 'ui_config') return UI_TAB[key] || (key === 'sidebar' ? 'sidebar' : 'general')
+  if (section === 'app_config' && APP_TAB[key]) return APP_TAB[key]
   return SECTION_TAB[section] || 'general'
 }
 

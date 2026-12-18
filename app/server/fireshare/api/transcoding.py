@@ -1,4 +1,3 @@
-import json
 import os
 import signal
 import subprocess
@@ -32,8 +31,7 @@ def _count_expected_tasks(video_id, data_path):
     config_path = data_path / 'config.json'
     tc = {}
     if config_path.exists():
-        with open(config_path) as f:
-            tc = env_settings.apply(json.load(f)).get('transcoding', {})
+        tc = env_settings.read_config(config_path).get('transcoding', {})
     resolutions = enabled_heights(tc)
     vi = VideoInfo.query.filter_by(video_id=video_id).first()
     original_height = vi.height or 0 if vi else 0

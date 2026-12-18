@@ -18,7 +18,12 @@ DEFAULT_CONFIG = {
     # in first.
     "require_login_to_browse": False,
     "public_upload_folder_name": "public uploads",
-    "admin_upload_folder_name": "uploads"
+    "admin_upload_folder_name": "uploads",
+    # Suggest a game for videos with none, from the folder or file name. Off: scans
+    # make no suggestions and the ones already made aren't shown.
+    "game_suggestions": True,
+    # Games never to suggest, by name, whatever their case.
+    "ignored_suggestion_games": []
   },
   "ui_config": {
     "shareable_link_domain": "",

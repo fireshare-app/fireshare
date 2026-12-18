@@ -4,11 +4,11 @@ import LinkIcon from '@mui/icons-material/Link'
 import VisibilityIcon from '@mui/icons-material/Visibility'
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
-import CheckIcon from '@mui/icons-material/Check'
 import ImageIcon from '@mui/icons-material/Image'
 import { getImageThumbnailUrl, mediaTitle } from '../../common/utils'
 import UploaderMention from '../user/UploaderMention'
 import CardMenu from './CardMenu'
+import SelectionCheckbox from './SelectionCheckbox'
 import useImageCardActions from './useImageCardActions'
 
 const IMAGE_VERSION = Date.now()
@@ -40,6 +40,7 @@ const MasonryImageCard = ({
   removeOnMove = false,
   editMode = false,
   selected = false,
+  onSelect,
   hideUploader = false,
   // Marks the card as a photo when it sits among videos, as on the Home feed.
   showTypeIndicator = false,
@@ -124,12 +125,13 @@ const MasonryImageCard = ({
           style={{ width: '100%', display: imgLoaded ? 'block' : 'none' }}
         />
 
-        {/* Top left on hover: view count and the visibility toggle */}
+        {/* Top left on hover: view count and the visibility toggle, beside the
+            checkbox when the card can be selected */}
         <Box
           sx={{
             position: 'absolute',
             top: 8,
-            left: 8,
+            left: onSelect ? 48 : 8,
             display: 'flex',
             alignItems: 'center',
             gap: 0.5,
@@ -337,29 +339,11 @@ const MasonryImageCard = ({
           </Box>
         </Box>
 
-        {/* Selection checkbox */}
-        {editMode && (
-          <Box
-            sx={{
-              position: 'absolute',
-              top: 8,
-              left: 8,
-              width: 32,
-              height: 32,
-              borderRadius: '8px',
-              bgcolor: selected ? '#1565C0CC' : '#00000055',
-              border: '2px solid',
-              borderColor: selected ? '#90CAF9' : 'rgba(255,255,255,0.5)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              zIndex: 3,
-              pointerEvents: 'none',
-            }}
-          >
-            {selected && <CheckIcon sx={{ fontSize: 20, color: 'white' }} />}
-          </Box>
-        )}
+        <SelectionCheckbox
+          editMode={editMode}
+          selected={selected}
+          onToggle={onSelect && (() => onSelect(image.image_id))}
+        />
       </Box>
 
       <CardMenu

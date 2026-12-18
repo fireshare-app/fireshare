@@ -124,7 +124,9 @@ const GameVideos = ({ cardSize, authenticated, searchText }) => {
     }
   }
 
+  // Selecting from a card's hover checkbox, outside edit mode, starts it.
   const handleVideoSelect = (videoId) => {
+    setEditMode(true)
     const next = new Set(selectedVideos)
     if (next.has(videoId)) next.delete(videoId)
     else next.add(videoId)
@@ -132,6 +134,7 @@ const GameVideos = ({ cardSize, authenticated, searchText }) => {
   }
 
   const handleImageSelect = (imageId) => {
+    setEditMode(true)
     const next = new Set(selectedImages)
     if (next.has(imageId)) next.delete(imageId)
     else next.add(imageId)
@@ -522,7 +525,7 @@ const GameVideos = ({ cardSize, authenticated, searchText }) => {
                     authenticated={authenticated}
                     editMode={editMode}
                     selected={selectedVideos.has(media.item.video_id)}
-                    onSelect={handleVideoSelect}
+                    onSelect={authenticated ? handleVideoSelect : undefined}
                     onRemoveFromView={(id) => {
                       setVideos((vs) => vs.filter((v) => v.video_id !== id))
                       setFilteredVideos((vs) => vs.filter((v) => v.video_id !== id))
@@ -538,7 +541,7 @@ const GameVideos = ({ cardSize, authenticated, searchText }) => {
                     authenticated={authenticated}
                     editMode={editMode}
                     selected={selectedImages.has(media.item.image_id)}
-                    onSelect={handleImageSelect}
+                    onSelect={authenticated ? handleImageSelect : undefined}
                     onRemoveFromView={(id) => {
                       setImages((imgs) => imgs.filter((img) => img.image_id !== id))
                       setFilteredImages((imgs) => imgs.filter((img) => img.image_id !== id))

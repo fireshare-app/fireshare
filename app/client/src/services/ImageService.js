@@ -1,4 +1,7 @@
-import Api from './Api'
+import Api, { postForm } from './Api'
+
+// A file sent whole can take as long as it takes.
+const UPLOAD_TIMEOUT_MS = 999999999
 
 const service = {
   getImages(sort = 'updated_at desc') {
@@ -44,31 +47,11 @@ const service = {
   getOriginalUrl(id) {
     return `/api/image/original?id=${id}`
   },
-  upload(formData, uploadProgress) {
-    return Api().post('/api/upload/image', formData, {
-      timeout: 999999999,
-      headers: { 'Content-Type': 'multipart/form-data' },
-      onUploadProgress: (progressEvent) => {
-        const progress = progressEvent.loaded / progressEvent.total
-        uploadProgress(progress, {
-          loaded: progressEvent.loaded / Math.pow(10, 6),
-          total: progressEvent.total / Math.pow(10, 6),
-        })
-      },
-    })
+  upload(formData, onProgress) {
+    return postForm('/api/upload/image', formData, { timeout: UPLOAD_TIMEOUT_MS, onProgress })
   },
-  publicUpload(formData, uploadProgress) {
-    return Api().post('/api/upload/image/public', formData, {
-      timeout: 999999999,
-      headers: { 'Content-Type': 'multipart/form-data' },
-      onUploadProgress: (progressEvent) => {
-        const progress = progressEvent.loaded / progressEvent.total
-        uploadProgress(progress, {
-          loaded: progressEvent.loaded / Math.pow(10, 6),
-          total: progressEvent.total / Math.pow(10, 6),
-        })
-      },
-    })
+  publicUpload(formData, onProgress) {
+    return postForm('/api/upload/image/public', formData, { timeout: UPLOAD_TIMEOUT_MS, onProgress })
   },
   linkGame(imageId, gameId) {
     return Api().post(`/api/images/${imageId}/game`, { game_id: gameId })

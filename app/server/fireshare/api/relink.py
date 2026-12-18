@@ -26,6 +26,7 @@ from flask import current_app, jsonify, request, Response
 
 from .. import db, logger, util
 from ..constants import SUPPORTED_FILE_EXTENSIONS
+from ..jsonfile import write_json_atomic
 from ..models import Video, Image, MediaFolder
 from .. import permissions as P
 from . import api
@@ -134,10 +135,7 @@ def _read_state():
 
 
 def _write_state(state):
-    tmp = f"{_STATE_PATH}.{os.getpid()}.tmp"
-    with open(tmp, 'w') as f:
-        json.dump(state, f)
-    os.replace(tmp, _STATE_PATH)  # readers never see half a file
+    write_json_atomic(_STATE_PATH, state)
 
 
 def _set(**fields):
