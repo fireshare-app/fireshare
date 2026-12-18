@@ -79,7 +79,8 @@ const Collections = ({ searchText, can = () => false }) => {
           </Button>,
           toolbarTarget,
         )}
-      <Box sx={{ ...pageContainer, p: 3 }}>
+      {/* Padding is for the grid; the empty state brings its own, like the other pages. */}
+      <Box sx={{ ...pageContainer, p: filtered.length === 0 ? 0 : 3 }}>
         {filtered.length === 0 ? (
           collections.length === 0 ? (
             <EmptyState
