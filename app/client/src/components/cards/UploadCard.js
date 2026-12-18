@@ -9,7 +9,6 @@ import {
   Button,
   Autocomplete,
   TextField,
-  Chip,
   CircularProgress,
   InputAdornment,
   Checkbox,
@@ -86,7 +85,9 @@ import { dialogTitleSx, inputSx, labelSx, checkboxSx, helperTextSx } from '../..
 import { useMobileFullScreenDialog } from '../../common/utils'
 import logo from '../../assets/logo.png'
 import LightTooltip from '../ui/LightTooltip'
+import { ACCEPTED_VIDEO_TYPES } from '../../common/constants'
 import SidebarUploadButton from './SidebarUploadButton'
+import UploadTagField, { resolveUploadTags } from './UploadTagField'
 import { VideoIcon } from '../settings/settingsIcons'
 
 const Input = styled('input')({
@@ -95,6 +96,14 @@ const Input = styled('input')({
 
 // A finished file's status and bar. White for done, as the navy theme's accents are.
 const QUEUE_STATUS_COLOR = { done: '#FFFFFF', duplicate: '#FFDC48', error: '#FF99A2' }
+
+const uploadButtonSx = {
+  background: 'linear-gradient(90deg, #BC00E6, #FF3729)',
+  '&:hover': { background: 'linear-gradient(90deg, #CC10F6, #FF4739)' },
+  '&.Mui-disabled': { background: '#FFFFFF1F', color: '#FFFFFF66' },
+  fontWeight: 600,
+  px: 3,
+}
 
 const numberFormat = new Intl.NumberFormat('en-US')
 
@@ -193,11 +202,24 @@ const UploadCard = React.forwardRef(function UploadCard(
   const previewUrlRef = React.useRef(null)
   const inputRef = React.useRef(null)
 
+  // Called once the dialog has closed, by Upload or Cancel; see options.onClosed.
+  const onClosedRef = React.useRef(null)
+  const runOnClosed = () => {
+    const onClosed = onClosedRef.current
+    onClosedRef.current = null
+    onClosed?.()
+  }
+
   // options.collection: the uuid of a collection to preselect, when the upload
-  // was started from that collection's page.
+  // was started from that collection's page. options.onClosed: called when the
+  // dialog closes, or straight away when none of the files can be uploaded.
   const intakeFiles = (files, options = {}) => {
+    onClosedRef.current = options.onClosed || null
     const accepted = (files || []).filter((f) => checkUploadLimit(f, handleAlert))
-    if (accepted.length === 0) return
+    if (accepted.length === 0) {
+      runOnClosed()
+      return
+    }
     openMetadataDialog(accepted, options)
   }
 
@@ -329,34 +351,12 @@ const UploadCard = React.forwardRef(function UploadCard(
     setDialogOpen(true)
   }
 
-  const parseTagInput = (raw) =>
-    raw
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean)
-
   const handleDialogConfirm = async () => {
-    // Flush any pending typed input (user didn't press Enter or comma)
-    let tagsToProcess = [...selectedTags]
-    if (tagInput.trim()) {
-      parseTagInput(tagInput).forEach((p) => {
-        const existing = allTags.find((t) => t.name.toLowerCase() === p.toLowerCase())
-        if (!tagsToProcess.find((t) => t.name.toLowerCase() === p.toLowerCase())) {
-          tagsToProcess.push(existing || { name: p })
-        }
-      })
-      setTagInput('')
-    }
-    // Create any new (freeSolo) tags that don't have an id yet
-    const resolvedTags = await Promise.all(
-      tagsToProcess.map(async (t) => {
-        if (t.id) return t
-        const res = await TagService.createTag({ name: t.name })
-        return res.data
-      }),
-    )
+    // Text still in the Tags field counts, as if Enter had been pressed.
+    const tag_ids = await resolveUploadTags(selectedTags, tagInput, allTags)
+    setTagInput('')
     const metadata = {
-      tag_ids: resolvedTags.length ? resolvedTags.map((t) => t.id).join(',') : null,
+      tag_ids,
       game_id: selectedGame ? selectedGame.id : null,
       folder: (uploadToGameFolder && selectedGame ? selectedGame.name : selectedFolder) || null,
       collection: (authenticated && selectedCollection?.title && selectedCollection.uuid) || null,
@@ -375,6 +375,7 @@ const UploadCard = React.forwardRef(function UploadCard(
     setPendingFiles([])
     setUploadQueue((prev) => [...prev, ...items])
     if (isBatch) clearPreviewUrl()
+    runOnClosed()
   }
 
   const handleDialogCancel = () => {
@@ -392,6 +393,7 @@ const UploadCard = React.forwardRef(function UploadCard(
     setThumbnail(null)
     setThumbnailReady(false)
     clearPreviewUrl()
+    runOnClosed()
   }
 
   const handleGameInputChange = async (_, value) => {
@@ -429,21 +431,17 @@ const UploadCard = React.forwardRef(function UploadCard(
     // New game from SteamGridDB — create it in the DB
     setGameCreating(true)
     try {
-      const assets = (await GameService.getGameAssets(newValue.id)).data
-      const gameData = {
-        steamgriddb_id: newValue.id,
-        name: newValue.name,
-        release_date: newValue.release_date ? new Date(newValue.release_date * 1000).toISOString().split('T')[0] : null,
-        hero_url: assets.hero_url,
-        logo_url: assets.logo_url,
-        icon_url: assets.icon_url,
-      }
-      const created = (await GameService.createGame(gameData)).data
+      const created = (await GameService.addSteamGridGame(newValue.id, newValue.name, newValue.release_date)).data
       setAllGames((prev) => [...prev, created])
       setSelectedGame({ ...created, _source: 'db' })
       setUploadToGameFolder(true)
     } catch {
       setSelectedGame(null)
+      handleAlert({
+        type: 'error',
+        message: `Couldn't add ${newValue.name} to your games. Pick it again, or upload without a game.`,
+        open: true,
+      })
     }
     setGameCreating(false)
   }
@@ -1092,65 +1090,13 @@ const UploadCard = React.forwardRef(function UploadCard(
                   renderInput={(params) => <TextField {...params} size="small" sx={inputSx} />}
                 />
               </Box>
-              <Box>
-                <Typography sx={labelSx}>Tags</Typography>
-                <Autocomplete
-                  multiple
-                  freeSolo
-                  options={allTags.filter((t) => !selectedTags.find((s) => s.id === t.id))}
-                  getOptionLabel={(o) => (typeof o === 'string' ? o : o.name)}
-                  value={selectedTags}
-                  inputValue={tagInput}
-                  onInputChange={(_, v) => setTagInput(v)}
-                  onChange={(_, values) => {
-                    setSelectedTags(values.map((v) => (typeof v === 'string' ? { name: v } : v)))
-                    setTagInput('')
-                  }}
-                  renderTags={(value, getTagProps) =>
-                    value.map((option, index) => (
-                      <Chip
-                        key={index}
-                        label={option.name}
-                        size="small"
-                        {...getTagProps({ index })}
-                        sx={{
-                          bgcolor: option.color ? `${option.color}33` : '#FFFFFF14',
-                          color: 'white',
-                          '& .MuiChip-deleteIcon': { color: '#FFFFFF66', '&:hover': { color: 'white' } },
-                        }}
-                      />
-                    ))
-                  }
-                  renderInput={(params) => (
-                    <TextField
-                      {...params}
-                      size="small"
-                      placeholder="Add tags..."
-                      sx={inputSx}
-                      inputProps={{ ...params.inputProps, maxLength: 12 }}
-                      onKeyDown={(e) => {
-                        if (e.key === ',') {
-                          e.preventDefault()
-                          const parts = parseTagInput(tagInput)
-                          if (parts.length > 0) {
-                            setSelectedTags((prev) => {
-                              const merged = [...prev]
-                              parts.forEach((p) => {
-                                if (!merged.find((t) => t.name.toLowerCase() === p.toLowerCase())) {
-                                  const existing = allTags.find((t) => t.name.toLowerCase() === p.toLowerCase())
-                                  merged.push(existing || { name: p })
-                                }
-                              })
-                              return merged
-                            })
-                            setTagInput('')
-                          }
-                        }
-                      }}
-                    />
-                  )}
-                />
-              </Box>
+              <UploadTagField
+                allTags={allTags}
+                value={selectedTags}
+                onChange={setSelectedTags}
+                input={tagInput}
+                onInputChange={setTagInput}
+              />
               {collectionField}
             </Box>
           </Box>
@@ -1165,14 +1111,11 @@ const UploadCard = React.forwardRef(function UploadCard(
           <Button
             onClick={handleDialogConfirm}
             variant="contained"
-            sx={{
-              background: 'linear-gradient(90deg, #BC00E6, #FF3729)',
-              '&:hover': { background: 'linear-gradient(90deg, #CC10F6, #FF4739)' },
-              fontWeight: 600,
-              px: 3,
-            }}
+            disabled={gameCreating}
+            startIcon={gameCreating ? <CircularProgress size={16} color="inherit" /> : null}
+            sx={uploadButtonSx}
           >
-            Upload
+            {gameCreating ? 'Adding game…' : 'Upload'}
           </Button>
         </DialogActions>
       </Dialog>
@@ -1184,7 +1127,7 @@ const UploadCard = React.forwardRef(function UploadCard(
       <Input
         ref={inputRef}
         id="icon-button-file"
-        accept="video/mp4,video/webm,video/mov"
+        accept={ACCEPTED_VIDEO_TYPES}
         type="file"
         name="file"
         multiple
@@ -1561,67 +1504,13 @@ const UploadCard = React.forwardRef(function UploadCard(
                 />
               </Box>
 
-              {/* Tag selector */}
-              <Box>
-                <Typography sx={labelSx}>Tags</Typography>
-                <Autocomplete
-                  multiple
-                  freeSolo
-                  options={allTags.filter((t) => !selectedTags.find((s) => s.id === t.id))}
-                  getOptionLabel={(o) => (typeof o === 'string' ? o : o.name)}
-                  value={selectedTags}
-                  inputValue={tagInput}
-                  onInputChange={(_, v) => setTagInput(v)}
-                  onChange={(_, values) => {
-                    const resolved = values.map((v) => (typeof v === 'string' ? { name: v } : v))
-                    setSelectedTags(resolved)
-                    setTagInput('')
-                  }}
-                  renderTags={(value, getTagProps) =>
-                    value.map((option, index) => (
-                      <Chip
-                        key={index}
-                        label={option.name}
-                        size="small"
-                        {...getTagProps({ index })}
-                        sx={{
-                          bgcolor: option.color ? `${option.color}33` : '#FFFFFF14',
-                          color: 'white',
-                          '& .MuiChip-deleteIcon': { color: '#FFFFFF66', '&:hover': { color: 'white' } },
-                        }}
-                      />
-                    ))
-                  }
-                  renderInput={(params) => (
-                    <TextField
-                      {...params}
-                      size="small"
-                      placeholder="Add tags..."
-                      sx={inputSx}
-                      inputProps={{ ...params.inputProps, maxLength: 12 }}
-                      onKeyDown={(e) => {
-                        if (e.key === ',') {
-                          e.preventDefault()
-                          const parts = parseTagInput(tagInput)
-                          if (parts.length > 0) {
-                            setSelectedTags((prev) => {
-                              const merged = [...prev]
-                              parts.forEach((p) => {
-                                if (!merged.find((t) => t.name.toLowerCase() === p.toLowerCase())) {
-                                  const existing = allTags.find((t) => t.name.toLowerCase() === p.toLowerCase())
-                                  merged.push(existing || { name: p })
-                                }
-                              })
-                              return merged
-                            })
-                            setTagInput('')
-                          }
-                        }
-                      }}
-                    />
-                  )}
-                />
-              </Box>
+              <UploadTagField
+                allTags={allTags}
+                value={selectedTags}
+                onChange={setSelectedTags}
+                input={tagInput}
+                onInputChange={setTagInput}
+              />
               {collectionField}
             </Box>
           </Box>
@@ -1636,14 +1525,11 @@ const UploadCard = React.forwardRef(function UploadCard(
           <Button
             onClick={handleDialogConfirm}
             variant="contained"
-            sx={{
-              background: 'linear-gradient(90deg, #BC00E6, #FF3729)',
-              '&:hover': { background: 'linear-gradient(90deg, #CC10F6, #FF4739)' },
-              fontWeight: 600,
-              px: 3,
-            }}
+            disabled={gameCreating}
+            startIcon={gameCreating ? <CircularProgress size={16} color="inherit" /> : null}
+            sx={uploadButtonSx}
           >
-            Upload
+            {gameCreating ? 'Adding game…' : 'Upload'}
           </Button>
         </DialogActions>
       </Dialog>

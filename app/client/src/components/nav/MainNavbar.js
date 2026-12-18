@@ -42,7 +42,11 @@ import DiskSpaceIndicator from './DiskSpaceIndicator'
 import { GameService } from '../../services'
 import UploadCard from '../cards/UploadCard'
 import ImageUploadCard from '../cards/ImageUploadCard'
-import { RegisterUploadCardContext, RegisterImageUploadCardContext } from '../utils/GlobalDragDropOverlay'
+import {
+  RegisterUploadCardContext,
+  RegisterImageUploadCardContext,
+  openUploadDialogs,
+} from '../utils/GlobalDragDropOverlay'
 import Select from 'react-select'
 import PersonIcon from '@mui/icons-material/Person'
 import VersionBox from './VersionBox'
@@ -351,12 +355,7 @@ function MainNavbar({
   // Files picked in the wizard's "Upload from this computer" go through the same
   // upload cards a drop onto the page does.
   const handleSetupUpload = React.useCallback(
-    (files) => {
-      const images = files.filter((f) => f.type.startsWith('image/'))
-      const videos = files.filter((f) => !f.type.startsWith('image/'))
-      if (images.length > 0 && registerImageUploadCard?.current) registerImageUploadCard.current.openFiles(images)
-      else if (videos.length > 0 && registerUploadCard?.current) registerUploadCard.current.openFiles(videos)
-    },
+    (files) => openUploadDialogs(files, registerUploadCard?.current, registerImageUploadCard?.current),
     [registerUploadCard, registerImageUploadCard],
   )
 

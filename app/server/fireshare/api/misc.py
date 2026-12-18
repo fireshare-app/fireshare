@@ -14,7 +14,7 @@ from ..models import Image, ImageView, Video, VideoInfo, VideoView
 from ..cli import send_discord_webhook, send_generic_webhook, fill_webhook_placeholders, GENERIC_WEBHOOK_SAMPLE_VALUES
 from . import api
 from .decorators import admin_required, demo_restrict, strict_admin_required, browse_login_required
-from .helpers import get_steamgriddb_api_key, load_config
+from .helpers import get_steamgriddb_api_key, load_config, public_base_url, share_video_source
 
 
 # Cache for local app version and release list (persists until server restart)
@@ -95,7 +95,10 @@ def video_metadata(video_id):
         derived_dir = Path(current_app.config["PROCESSED_DIRECTORY"], "derived", video_id)
         poster_file = "custom_poster.webp" if (derived_dir / "custom_poster.webp").exists() else "poster.jpg"
         password_protected = bool(video.info and video.info.password_hash)
-        return render_template('metadata.html', video=video.json(), domain=domain, poster_file=poster_file, password_protected=password_protected)
+        src, src_type, src_width, src_height = share_video_source(video)
+        return render_template('metadata.html', video=video.json(), domain=public_base_url(), poster_file=poster_file,
+                               password_protected=password_protected, video_src=src, video_type=src_type,
+                               video_width=src_width, video_height=src_height)
     else:
         return redirect('{}/watch/{}'.format(domain, video_id), code=302)
 

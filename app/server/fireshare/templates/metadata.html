@@ -32,8 +32,9 @@
     <meta property="og:url" content="{{ domain }}/w/{{ video.video_id }}" data-react-helmet="true">
     <meta property="og:image" content="{{ domain }}/_content/derived/{{ video.video_id }}/{{ poster_file }}" data-react-helmet="true">
     {% if not password_protected %}
-    <meta property="og:video" content="{{ domain }}/_content/video/{{ video.video_id }}{{ video.extension }}" data-react-helmet="true">
-    <meta property="og:video:secure_url" content="{{ domain }}/_content/video/{{ video.video_id }}{{ video.extension }}" data-react-helmet="true">
+    <meta property="og:video" content="{{ domain }}{{ video_src }}" data-react-helmet="true">
+    <meta property="og:video:secure_url" content="{{ domain }}{{ video_src }}" data-react-helmet="true">
+    <meta property="og:video:type" content="{{ video_type }}" data-react-helmet="true">
     {% endif %}
     <meta property="og:site_name" content="Fireshare" data-react-helmet="true">
     <meta property="og:title" content="{{ video.info.title }}" data-react-helmet="true">
@@ -42,8 +43,10 @@
     <meta property="profile:username" content="{{ video.uploader.username }}" data-react-helmet="true">
     {% endif %}
     {% if not password_protected %}
-    <meta property="og:video:width" content="{{ video.info.width }}" data-react-helmet="true">
-    <meta property="og:video:height" content="{{ video.info.height }}" data-react-helmet="true">
+    {% if video_width and video_height %}
+    <meta property="og:video:width" content="{{ video_width }}" data-react-helmet="true">
+    <meta property="og:video:height" content="{{ video_height }}" data-react-helmet="true">
+    {% endif %}
     {% endif %}
     <link itemprop="thumbnailUrl" href="{{ domain }}/_content/derived/{{ video.video_id }}/{{ poster_file }}">
     <title>{{ video.info.title }}</title>

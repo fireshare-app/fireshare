@@ -8,7 +8,7 @@ from datetime import datetime
 from contextlib import nullcontext
 from flask import current_app, has_app_context, request
 from fireshare import create_app, db, util, logger, permissions, remote_storage, upload_claims
-from fireshare import env_settings
+from fireshare import env_settings, processed_repair
 from fireshare.models import User, Video, VideoInfo, FolderRule, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageFolderRule, MediaFolder, Collection
 from werkzeug.security import generate_password_hash
 from pathlib import Path
@@ -377,6 +377,16 @@ def _unchanged_media_id(rows_at_path, st, id_attr):
     matches = [r for r in rows_at_path or ()
                if r.scan_size == st.st_size and r.scan_mtime_ns == st.st_mtime_ns]
     return getattr(matches[0], id_attr) if len(matches) == 1 else None
+
+
+def _lost_insert_race(model, id_attr, row):
+    """Whether another scan listed the same file before this one did. Each upload
+    runs a scan of its own, so two copies of one file uploaded together each found
+    no row and each added one. The database orders the commits: the scan whose row
+    came second gives way, so the file is listed once."""
+    first = (model.query.filter(getattr(model, id_attr) == getattr(row, id_attr))
+             .order_by(model.id).first())
+    return first is not None and first.id != row.id
 
 
 def _record_scan_stats(model, row, st):
@@ -863,7 +873,7 @@ def scan_videos(root):
 
         # Automatic game detection for new videos (skip already tagged)
         steamgriddb_api_key = config.get("integrations", {}).get("steamgriddb_api_key")
-        if new_videos:
+        if new_videos and util.game_suggestions_enabled(config):
             videos_needing_detection = [nv for nv in new_videos if nv.video_id not in auto_tagged]
             logger.info(f"Running game detection for {len(videos_needing_detection)} new video(s)...")
             pending_suggestions = {}
@@ -874,7 +884,9 @@ def scan_videos(root):
 
                 if detected_game:
                     logger.debug(f"[Game Detection] Result: {detected_game['game_name']} (confidence: {detected_game['confidence']:.2f}, source: {detected_game['source']})")
-                    if detected_game['confidence'] >= 0.65:
+                    if not util.game_suggestion_allowed(detected_game, config):
+                        logger.debug(f"[Game Detection] {detected_game['game_name']} is never suggested, skipping")
+                    elif detected_game['confidence'] >= 0.65:
                         pending_suggestions[nv.video_id] = detected_game
                         logger.debug(f"[Game Detection] Queued suggestion for {nv.video_id}")
                     else:
@@ -1013,6 +1025,12 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, co
                 info = VideoInfo(video_id=v.video_id, title=title or Path(v.path).stem, private=private)
                 db.session.add(info)
                 db.session.commit()
+                if _lost_insert_race(Video, 'video_id', v):
+                    db.session.delete(info)
+                    db.session.delete(v)
+                    db.session.commit()
+                    logger.info(f"Video {video_id} at {path} was listed by another scan at the same moment; keeping that one")
+                    return
 
                 if collection is not None:
                     from fireshare.api.collection import add_video_to_collection
@@ -1046,13 +1064,14 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, co
                         logger.info(f"[Folder Rule] Auto-tagged {v.video_id} to game {folder_rule.game_id} (folder: {folder})")
 
                 # Automatic game detection (skip if already auto-tagged)
-                if not auto_tagged:
+                if not auto_tagged and util.game_suggestions_enabled(config):
                     logger.debug("Attempting automatic game detection...")
                     steamgriddb_api_key = config.get("integrations", {}).get("steamgriddb_api_key")
                     filename = Path(v.path).stem
                     detected_game = util.detect_game_from_filename(filename, steamgriddb_api_key, path=v.path)
 
-                    if detected_game and detected_game['confidence'] >= 0.65:
+                    if (detected_game and detected_game['confidence'] >= 0.65
+                            and util.game_suggestion_allowed(detected_game, config)):
                         save_game_suggestion(v.video_id, detected_game)
                         logger.info(f"Created game suggestion for video {v.video_id}: {detected_game['game_name']} (confidence: {detected_game['confidence']:.2f}, source: {detected_game['source']})")
                     else:
@@ -1743,6 +1762,10 @@ def bulk_import(ctx, root):
             s = time.time()
             ctx.invoke(scan_videos, root=root)
             timing['scan_videos'] = time.time() - s
+            # Put back what an emptied processed directory lost, so the steps below
+            # make the posters, metadata and transcodes again.
+            processed_repair.relink_videos()
+            processed_repair.forget_missing_transcodes()
             s = time.time()
             ctx.invoke(sync_metadata)
             timing['sync_metadata'] = time.time() - s
@@ -1860,6 +1883,8 @@ def scan_images(root):
             rows_by_path.setdefault(ir.path, []).append(ir)
         # Only the images still missing a WebP or thumbnail need their info row,
         # so those are loaded once rather than queried for every image on disk.
+        # Previews deleted from disk are made again below, as missing ones are.
+        processed_repair.forget_missing_image_files()
         incomplete_infos = {ii.image_id: ii for ii in ImageInfo.query.filter(
             db.or_(ImageInfo.has_webp.isnot(True), ImageInfo.has_thumbnail.isnot(True))).all()}
 
@@ -1960,6 +1985,7 @@ def scan_images(root):
                              private=image_config.get("private", True))
             db.session.add(info)
         db.session.commit()
+        processed_repair.relink_images()
 
         # Auto-tag new images based on image folder rules
         if new_images:
@@ -2117,6 +2143,11 @@ def scan_image(ctx, path, game_id, tag_ids, title, uploaded_by, client_mtime):
                         scan_size=st.st_size, scan_mtime_ns=st.st_mtime_ns)
             db.session.add(img)
             db.session.commit()
+            if _lost_insert_race(Image, 'image_id', img):
+                db.session.delete(img)
+                db.session.commit()
+                logger.info(f"Image {iid} at {rel_path} was listed by another scan at the same moment; keeping that one")
+                return
 
             src = images_path / rel_path
             dst = image_links / (iid + img_file.suffix)

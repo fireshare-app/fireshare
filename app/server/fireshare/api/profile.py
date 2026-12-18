@@ -33,6 +33,7 @@ from ..models import (User, Video, VideoInfo, VideoView, VideoTagLink, VideoGame
                       GameMetadata)
 from . import api
 from .decorators import demo_restrict, strict_admin_required, json_body, browse_login_required, browse_requires_login
+from .helpers import public_base_url
 
 # Re-encoded output is always WebP, so one extension covers every upload.
 AVATAR_EXTENSION = 'webp'
@@ -665,7 +666,7 @@ def profile_metadata(username):
 
     return render_template(
         'profile_metadata.html',
-        domain=domain,
+        domain=public_base_url(),
         username=user.username,
         name=user.name,
         bio=user.bio,
