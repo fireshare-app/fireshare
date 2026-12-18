@@ -55,6 +55,7 @@ from pathlib import Path
 from flask import current_app
 
 from . import logger, remote_storage
+from .jsonfile import write_json_atomic
 from .transcode_qualities import enabled_heights
 
 SEGMENT_SECONDS = 4
@@ -524,9 +525,7 @@ def _load(rdir):
 
 
 def _save(rdir, state):
-    tmp = rdir / f'.state.{os.getpid()}.{threading.get_ident()}.tmp'
-    tmp.write_text(json.dumps(state))
-    os.replace(tmp, rdir / 'state.json')
+    write_json_atomic(rdir / 'state.json', state)
 
 
 class Gone(Exception):

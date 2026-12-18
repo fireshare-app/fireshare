@@ -23,16 +23,7 @@ export default function GameDetectionCard({ videoId, suggestion, onComplete, car
 
       // If game doesn't exist in our DB (came from SteamGridDB), create it first
       if (!gameId && suggestion.steamgriddb_id) {
-        // Reuse the same logic as GameSearch.js
-        const assets = (await GameService.getGameAssets(suggestion.steamgriddb_id)).data
-        const gameData = {
-          steamgriddb_id: suggestion.steamgriddb_id,
-          name: suggestion.game_name,
-          hero_url: assets.hero_url,
-          logo_url: assets.logo_url,
-          icon_url: assets.icon_url,
-        }
-        const createdGame = (await GameService.createGame(gameData)).data
+        const createdGame = (await GameService.addSteamGridGame(suggestion.steamgriddb_id, suggestion.game_name)).data
         gameId = createdGame.id
       }
 

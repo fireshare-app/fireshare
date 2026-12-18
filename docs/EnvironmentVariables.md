@@ -107,6 +107,8 @@ Every setting on the Settings pages (the ones Fireshare keeps in `data/config.js
 | `WEBHOOK_ANNOUNCE_PRIVATE` | `integrations.webhook_announce_private` | Integrations → Announce private videos | true / false | `false` | locks |
 | `WEBHOOK_WAIT_FOR_TRANSCODES` | `integrations.webhook_wait_for_transcodes` | Integrations → Wait for transcodes to finish | true / false | `false` | locks |
 | `STEAMGRIDDB_API_KEY` | `integrations.steamgriddb_api_key` | Integrations → SteamGridDB | an API key | *(empty)* | locks |
+| `GAME_SUGGESTIONS` | `app_config.game_suggestions` | Integrations → Suggest games | true / false | `true` | locks |
+| `IGNORED_SUGGESTION_GAMES` | `app_config.ignored_suggestion_games` | Integrations → Games never suggested | comma-separated game names, e.g. `Replay,Clip` | *(empty)* | locks |
 | `RSS_TITLE` | `rss_config.title` | Integrations → Feed title | text | `Fireshare Feed` | locks |
 | `RSS_DESCRIPTION` | `rss_config.description` | Integrations → Feed description | text | `Latest videos from Fireshare` | locks |
 | `AUTOPLAY` | `ui_config.autoplay` | Playback → Autoplay videos | true / false | `false` | locks |

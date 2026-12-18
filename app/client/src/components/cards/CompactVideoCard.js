@@ -1,6 +1,6 @@
 import React from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Box, Typography, IconButton, Skeleton } from '@mui/material'
+import { Box, Typography, IconButton, Skeleton, Tooltip } from '@mui/material'
 import UploaderMention from '../user/UploaderMention'
 import LockIcon from '@mui/icons-material/Lock'
 import LinkIcon from '@mui/icons-material/Link'
@@ -11,7 +11,6 @@ import EditIcon from '@mui/icons-material/Edit'
 import SlowMotionVideoIcon from '@mui/icons-material/SlowMotionVideo'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import FolderIcon from '@mui/icons-material/Folder'
-import CheckIcon from '@mui/icons-material/Check'
 import CloseIcon from '@mui/icons-material/Close'
 import DownloadIcon from '@mui/icons-material/Download'
 import {
@@ -25,6 +24,7 @@ import {
   getSetting,
   getPosterUrl,
   getGameAssetUrl,
+  uploadErrorReason,
 } from '../../common/utils'
 import { GameService, VideoService, ConfigService } from '../../services'
 import UpdateDetailsModal from '../modal/UpdateDetailsModal'
@@ -32,6 +32,9 @@ import DeleteVideoModal from '../modal/DeleteVideoModal'
 import MoveMediaModal from '../modal/MoveMediaModal'
 import PasswordModal from '../modal/PasswordModal'
 import CardMenu from './CardMenu'
+import SelectionCheckbox from './SelectionCheckbox'
+import CheckIcon from '@mui/icons-material/Check'
+import BlockIcon from '@mui/icons-material/Block'
 import _ from 'lodash'
 
 const PURL = getPublicWatchUrl()
@@ -268,15 +271,8 @@ const CompactVideoCard = ({
     try {
       let gameId = gameSuggestion.game_id
       if (!gameId && gameSuggestion.steamgriddb_id) {
-        const assets = (await GameService.getGameAssets(gameSuggestion.steamgriddb_id)).data
         const createdGame = (
-          await GameService.createGame({
-            steamgriddb_id: gameSuggestion.steamgriddb_id,
-            name: gameSuggestion.game_name,
-            hero_url: assets.hero_url,
-            logo_url: assets.logo_url,
-            icon_url: assets.icon_url,
-          })
+          await GameService.addSteamGridGame(gameSuggestion.steamgriddb_id, gameSuggestion.game_name)
         ).data
         gameId = createdGame.id
       }
@@ -301,6 +297,32 @@ const CompactVideoCard = ({
     } catch (err) {
       console.error('Failed to reject game suggestion:', err)
       setSuggestionLoading(false)
+    }
+  }
+
+  // Never suggest this game again, for any video, and drop this one's suggestion.
+  const handleSuggestionIgnore = async () => {
+    setSuggestionLoading(true)
+    try {
+      await GameService.ignoreSuggestedGame(gameSuggestion.game_name)
+      await VideoService.rejectGameSuggestion(video.video_id)
+      setShowSuggestion(false)
+      setTimeout(() => setGameSuggestion(null), 300)
+      alertHandler?.({
+        type: 'info',
+        message: `${gameSuggestion.game_name} won't be suggested again. Settings → Integrations lists the games left out.`,
+        open: true,
+      })
+    } catch (err) {
+      setSuggestionLoading(false)
+      alertHandler?.({
+        type: 'error',
+        message:
+          err.response?.status === 403
+            ? 'Only someone who can manage games can stop a game being suggested.'
+            : uploadErrorReason(err) || `Couldn't stop suggesting ${gameSuggestion.game_name}.`,
+        open: true,
+      })
     }
   }
 
@@ -717,33 +739,17 @@ const CompactVideoCard = ({
             )}
           </motion.div>
 
-          {/* Selection overlay */}
-          {editMode && (
-            <Box
-              sx={{
-                position: 'absolute',
-                top: 8,
-                left: 8,
-                width: 32,
-                height: 32,
-                borderRadius: '8px',
-                bgcolor: selected ? '#1565C0CC' : '#00000055',
-                border: '2px solid',
-                borderColor: selected ? '#90CAF9' : 'rgba(255,255,255,0.5)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                zIndex: 3,
-                pointerEvents: 'none',
-              }}
-            >
-              {selected && <CheckIcon sx={{ fontSize: 20, color: 'white' }} />}
-            </Box>
-          )}
+          <SelectionCheckbox
+            editMode={editMode}
+            selected={selected}
+            onToggle={onSelect && ((shiftKey) => onSelect(video.video_id, shiftKey))}
+          />
 
-          {/* Game detection suggestion bar — overlaid on thumbnail bottom */}
+          {/* Game detection suggestion bar, across the top of the thumbnail. Hidden in
+              edit mode, where a click on the card selects it; when the card can be
+              selected, its left end leaves room for the checkbox. */}
           <AnimatePresence>
-            {canTagGames && gameSuggestion && showSuggestion && (
+            {canTagGames && gameSuggestion && showSuggestion && !editMode && (
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
@@ -756,7 +762,8 @@ const CompactVideoCard = ({
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    px: 2,
+                    pl: onSelect ? 7 : 2,
+                    pr: 2,
                     py: 1.25,
                     bgcolor: '#0b132b99',
                     backdropFilter: 'blur(4px)',
@@ -785,6 +792,7 @@ const CompactVideoCard = ({
                   <Box sx={{ display: 'flex', gap: 0.75, flexShrink: 0 }}>
                     <IconButton
                       size="small"
+                      aria-label={`Set the game to ${gameSuggestion.game_name}`}
                       onClick={(e) => {
                         e.stopPropagation()
                         handleSuggestionAccept()
@@ -802,6 +810,7 @@ const CompactVideoCard = ({
                     </IconButton>
                     <IconButton
                       size="small"
+                      aria-label="Dismiss this suggestion"
                       onClick={(e) => {
                         e.stopPropagation()
                         handleSuggestionReject()
@@ -817,6 +826,28 @@ const CompactVideoCard = ({
                     >
                       <CloseIcon sx={{ fontSize: 20 }} />
                     </IconButton>
+                    {authenticated && (
+                      <Tooltip title={`Never suggest ${gameSuggestion.game_name}`}>
+                        <IconButton
+                          size="small"
+                          aria-label={`Never suggest ${gameSuggestion.game_name}`}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            handleSuggestionIgnore()
+                          }}
+                          disabled={suggestionLoading}
+                          sx={{
+                            color: '#FFFFFFAA',
+                            bgcolor: '#FFFFFF14',
+                            '&:hover': { bgcolor: '#FFFFFF29' },
+                            width: 34,
+                            height: 34,
+                          }}
+                        >
+                          <BlockIcon sx={{ fontSize: 18 }} />
+                        </IconButton>
+                      </Tooltip>
+                    )}
                   </Box>
                 </Box>
               </motion.div>

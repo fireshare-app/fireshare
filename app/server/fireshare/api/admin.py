@@ -26,6 +26,7 @@ from .helpers import (
     ensure_media_folder,
     folder_has_media,
     get_or_create_media_folder as _get_or_create_media_folder,
+    load_config,
     media_folder_names,
     media_path_taken,
     move_image_file,
@@ -51,35 +52,29 @@ def get_or_update_config():
     paths = current_app.config['PATHS']
     demo_mode = current_app.config.get('DEMO_MODE', False)
     if request.method == 'GET':
-        config_path = paths['data'] / 'config.json'
-        file = open(config_path)
-        config = env_settings.apply(json.load(file))
-        file.close()
-        if config_path.exists():
-            # Include transcoding status (from env vars, doesn't change at runtime)
-            config['transcoding_status'] = {
-                'enabled': current_app.config.get('ENABLE_TRANSCODING', False),
-                'gpu_enabled': current_app.config.get('TRANSCODE_GPU', False),
-                # The qualities TRANSCODE_QUALITIES allows; Settings offers only these.
-                'qualities': [f'{h}p' for h in allowed_heights()],
-                'live': live_transcode.status(),
-            }
-            # A quality TRANSCODE_QUALITIES leaves out shows as off, whatever is stored.
-            if isinstance(config.get('transcoding'), dict):
-                config['transcoding'] = effective_transcoding_config(config['transcoding'])
-            # The settings an environment variable locks, and which variable, so Settings
-            # shows them disabled. A save leaves them as they are stored (below).
-            config['locked'] = env_settings.locks()
-            # A key set in the environment is the deployment's, not the admin's: Settings
-            # shows that one is set, never what it is.
-            if 'integrations.steamgriddb_api_key' in config['locked']:
-                config.setdefault('integrations', {})['steamgriddb_api_key'] = STEAMGRIDDB_KEY_MASK
-            # Strip sensitive API keys when the demo account is viewing config
-            if demo_mode and current_user.username == 'demo':
-                config.get('integrations', {}).pop('steamgriddb_api_key', None)
-            return config
-        else:
-            return jsonify({})
+        config = load_config()
+        # Include transcoding status (from env vars, doesn't change at runtime)
+        config['transcoding_status'] = {
+            'enabled': current_app.config.get('ENABLE_TRANSCODING', False),
+            'gpu_enabled': current_app.config.get('TRANSCODE_GPU', False),
+            # The qualities TRANSCODE_QUALITIES allows; Settings offers only these.
+            'qualities': [f'{h}p' for h in allowed_heights()],
+            'live': live_transcode.status(),
+        }
+        # A quality TRANSCODE_QUALITIES leaves out shows as off, whatever is stored.
+        if isinstance(config.get('transcoding'), dict):
+            config['transcoding'] = effective_transcoding_config(config['transcoding'])
+        # The settings an environment variable locks, and which variable, so Settings
+        # shows them disabled. A save leaves them as they are stored (below).
+        config['locked'] = env_settings.locks()
+        # A key set in the environment is the deployment's, not the admin's: Settings
+        # shows that one is set, never what it is.
+        if 'integrations.steamgriddb_api_key' in config['locked']:
+            config.setdefault('integrations', {})['steamgriddb_api_key'] = STEAMGRIDDB_KEY_MASK
+        # Strip sensitive API keys when the demo account is viewing config
+        if demo_mode and current_user.username == 'demo':
+            config.get('integrations', {}).pop('steamgriddb_api_key', None)
+        return config
     if request.method == 'PUT':
         if demo_mode and current_user.username == 'demo':
             return Response(status=403, response='Settings cannot be changed in demo mode.')
@@ -421,12 +416,9 @@ def reset_database():
 
 
 @api.route('/api/admin/files', methods=['GET'])
-@login_required
+@admin_required
 def get_admin_files():
     """Get all videos with file metadata for the bulk file manager (admin only)"""
-    if not current_user.admin and not current_app.config.get('DEMO_MODE'):
-        return Response(status=403, response='Admin access required.')
-
     paths = current_app.config['PATHS']
     video_path = paths['video']
 
@@ -534,13 +526,10 @@ def get_admin_files():
 
 
 @api.route('/api/admin/files/bulk-delete', methods=['POST'])
-@login_required
+@admin_required
 @demo_restrict
 def bulk_delete_files():
     """Delete multiple videos by ID (admin only)"""
-    if not current_user.admin and not current_app.config.get('DEMO_MODE'):
-        return Response(status=403, response='Admin access required.')
-
     data = request.json
     video_ids = data.get('video_ids', [])
     if not video_ids:
@@ -585,13 +574,10 @@ def bulk_delete_files():
 
 
 @api.route('/api/admin/files/bulk-move', methods=['POST'])
-@login_required
+@admin_required
 @demo_restrict
 def bulk_move_files():
     """Move multiple videos to a target folder (admin only)"""
-    if not current_user.admin and not current_app.config.get('DEMO_MODE'):
-        return Response(status=403, response='Admin access required.')
-
     data = request.json
     video_ids = data.get('video_ids', [])
     target_folder = (data.get('folder') or '').strip()
@@ -667,59 +653,55 @@ def bulk_move_files():
     return jsonify(results)
 
 
-@api.route('/api/admin/folders/create', methods=['POST'])
-@login_required
-def create_video_folder():
-    """Create a new folder in the /videos root directory (admin only)"""
-    if not current_user.admin and not current_app.config.get('DEMO_MODE'):
-        return Response(status=403, response='Admin access required.')
+def _invalid_folder_name(name):
+    """A folder name the folder routes refuse: one with a path separator, or hidden."""
+    return '/' in name or '\\' in name or name.startswith('.')
 
+
+def _create_media_folder(media_type, root):
+    """Create the folder the request names in the root of a media directory."""
+    label = 'image folder' if media_type == 'image' else 'folder'
     data = request.json
     folder_name = (data.get('name') or '').strip()
 
     if not folder_name:
         return Response(status=400, response='A folder name must be provided.')
 
-    if '/' in folder_name or '\\' in folder_name or folder_name.startswith('.'):
+    if _invalid_folder_name(folder_name):
         return Response(status=400, response='Invalid folder name.')
 
-    paths = current_app.config['PATHS']
-    video_path = paths['video']
-    new_folder_path = video_path / folder_name
+    new_folder_path = Path(root) / folder_name
 
     if new_folder_path.exists():
         return Response(status=409, response=f"A folder named '{folder_name}' already exists.")
 
     try:
         new_folder_path.mkdir()
-        logger.info(f"Created folder: {new_folder_path}")
+        logger.info(f"Created {label}: {new_folder_path}")
         return Response(status=201)
     except Exception as e:
-        logger.error(f"Error creating folder {folder_name}: {e}")
+        logger.error(f"Error creating {label} {folder_name}: {e}")
         return Response(status=500, response=str(e))
 
 
-@api.route('/api/admin/folders/delete', methods=['POST'])
-@login_required
-def delete_video_folder():
-    """Delete empty folders from the /videos root directory (admin only)"""
-    if not current_user.admin and not current_app.config.get('DEMO_MODE'):
-        return Response(status=403, response='Admin access required.')
+def _delete_empty_media_folders(media_type, root):
+    """Delete the empty folders the request names from the root of a media directory.
 
+    The upload folders are protected, and a folder counts as empty only when no
+    record lives in it either, so one whose files are all in the S3 bucket stays.
+    """
+    label = 'image folder' if media_type == 'image' else 'folder'
     data = request.json
     folder_names = data.get('folders', [])
 
     if not folder_names:
         return Response(status=400, response='No folder names provided.')
 
-    paths = current_app.config['PATHS']
-    video_path = paths['video']
     results = {'deleted': [], 'errors': []}
 
     # Load config to get protected folder names
     try:
-        with open(paths['data'] / 'config.json', 'r') as f:
-            config = env_settings.apply(json.load(f))
+        config = load_config()
     except Exception:
         config = {}
 
@@ -728,7 +710,7 @@ def delete_video_folder():
     public_upload_folder = app_config.get('public_upload_folder_name', 'public uploads').lower()
 
     for folder_name in folder_names:
-        if '/' in folder_name or '\\' in folder_name or folder_name.startswith('.'):
+        if _invalid_folder_name(folder_name):
             results['errors'].append({'folder': folder_name, 'error': 'Invalid folder name'})
             continue
 
@@ -736,19 +718,19 @@ def delete_video_folder():
             results['errors'].append({'folder': folder_name, 'error': 'Cannot delete protected folder'})
             continue
 
-        folder_path = video_path / folder_name
+        folder_path = Path(root) / folder_name
         if not folder_path.exists() or not folder_path.is_dir():
             results['errors'].append({'folder': folder_name, 'error': 'Folder not found'})
             continue
-        # Only delete if empty, counting videos whose files are in the S3 bucket
-        if any(folder_path.iterdir()) or folder_has_media('video', folder_name):
+        # Only delete if empty, counting media whose files are in the S3 bucket
+        if any(folder_path.iterdir()) or folder_has_media(media_type, folder_name):
             results['errors'].append({'folder': folder_name, 'error': 'Folder is not empty'})
             continue
         try:
             folder_path.rmdir()
             results['deleted'].append(folder_name)
-            logger.info(f"Deleted empty folder: {folder_path}")
-            MediaFolder.query.filter_by(path=folder_name, media_type="video").delete()
+            logger.info(f"Deleted empty {label}: {folder_path}")
+            MediaFolder.query.filter_by(path=folder_name, media_type=media_type).delete()
         except Exception as e:
             results['errors'].append({'folder': folder_name, 'error': str(e)})
 
@@ -756,14 +738,25 @@ def delete_video_folder():
     return jsonify(results)
 
 
+@api.route('/api/admin/folders/create', methods=['POST'])
+@admin_required
+def create_video_folder():
+    """Create a new folder in the /videos root directory (admin only)"""
+    return _create_media_folder('video', current_app.config['PATHS']['video'])
+
+
+@api.route('/api/admin/folders/delete', methods=['POST'])
+@admin_required
+def delete_video_folder():
+    """Delete empty folders from the /videos root directory (admin only)"""
+    return _delete_empty_media_folders('video', current_app.config['PATHS']['video'])
+
+
 @api.route('/api/admin/files/bulk-remove-transcodes', methods=['POST'])
-@login_required
+@admin_required
 @demo_restrict
 def bulk_remove_transcodes():
     """Remove transcoded files for multiple videos (admin only)"""
-    if not current_user.admin and not current_app.config.get('DEMO_MODE'):
-        return Response(status=403, response='Admin access required.')
-
     data = request.json
     video_ids = data.get('video_ids', [])
     if not video_ids:
@@ -820,12 +813,9 @@ def _uncrop_tone_mapped_copies(vid_id, video_info, derived_dir):
 
 
 @api.route('/api/admin/files/bulk-remove-crop', methods=['POST'])
-@login_required
+@admin_required
 def bulk_remove_crop():
     """Remove crop settings for multiple videos (admin only)"""
-    if not current_user.admin and not current_app.config.get('DEMO_MODE'):
-        return Response(status=403, response='Admin access required.')
-
     data = request.json
     video_ids = data.get('video_ids', [])
     if not video_ids:
@@ -865,12 +855,9 @@ def bulk_remove_crop():
 
 
 @api.route('/api/admin/files/bulk-set-privacy', methods=['POST'])
-@login_required
+@admin_required
 def bulk_set_privacy():
     """Set privacy for multiple videos (admin only)"""
-    if not current_user.admin and not current_app.config.get('DEMO_MODE'):
-        return Response(status=403, response='Admin access required.')
-
     data = request.json
     video_ids = data.get('video_ids', [])
     private = data.get('private')
@@ -905,12 +892,9 @@ def bulk_set_privacy():
 
 
 @api.route('/api/admin/files/bulk-set-password', methods=['POST'])
-@login_required
+@admin_required
 def bulk_set_password():
     """Set a password on multiple videos (admin only)"""
-    if not current_user.admin and not current_app.config.get('DEMO_MODE'):
-        return Response(status=403, response='Admin access required.')
-
     data = request.json
     video_ids = data.get('video_ids', [])
     password = data.get('password', '').strip()
@@ -939,12 +923,9 @@ def bulk_set_password():
 
 
 @api.route('/api/admin/files/bulk-remove-password', methods=['POST'])
-@login_required
+@admin_required
 def bulk_remove_password():
     """Remove the password from multiple videos (admin only)"""
-    if not current_user.admin and not current_app.config.get('DEMO_MODE'):
-        return Response(status=403, response='Admin access required.')
-
     data = request.json
     video_ids = data.get('video_ids', [])
     if not video_ids:
@@ -969,11 +950,9 @@ def bulk_remove_password():
 
 
 @api.route('/api/admin/files/bulk-rename', methods=['POST'])
-@login_required
+@admin_required
 def bulk_rename_files():
     """Bulk update titles for multiple videos (admin only)"""
-    if not current_user.admin and not current_app.config.get('DEMO_MODE'):
-        return Response(status=403, response='Admin access required.')
     data = request.json
     renames = data.get('renames', [])
     if not renames:
@@ -999,11 +978,9 @@ def bulk_rename_files():
 
 
 @api.route('/api/admin/files/orphaned-derived', methods=['GET'])
-@login_required
+@admin_required
 def get_orphaned_derived():
     """Find derived folders with no matching video or image in the DB (admin only)"""
-    if not current_user.admin and not current_app.config.get('DEMO_MODE'):
-        return Response(status=403, response='Admin access required.')
     paths = current_app.config['PATHS']
     derived_root = paths['processed'] / 'derived'
     known_video_ids = {v[0] for v in db.session.query(Video.video_id).all()}
@@ -1030,12 +1007,10 @@ def get_orphaned_derived():
 
 
 @api.route('/api/admin/files/cleanup-orphaned-derived', methods=['POST'])
-@login_required
+@admin_required
 @demo_restrict
 def cleanup_orphaned_derived():
     """Delete orphaned derived folders (admin only)"""
-    if not current_user.admin and not current_app.config.get('DEMO_MODE'):
-        return Response(status=403, response='Admin access required.')
     paths = current_app.config['PATHS']
     derived_root = paths['processed'] / 'derived'
     known_video_ids = {v[0] for v in db.session.query(Video.video_id).all()}
@@ -1061,12 +1036,9 @@ def cleanup_orphaned_derived():
 # ---------------------------------------------------------------------------
 
 @api.route('/api/admin/image-files', methods=['GET'])
-@login_required
+@admin_required
 def get_admin_image_files():
     """Get all images with file metadata for the image file manager (admin only)"""
-    if not current_user.admin and not current_app.config.get('DEMO_MODE'):
-        return Response(status=403, response='Admin access required.')
-
     image_directory = current_app.config.get('IMAGE_DIRECTORY')
     if not image_directory:
         return jsonify({'files': [], 'folders': []})
@@ -1156,13 +1128,10 @@ def get_admin_image_files():
 
 
 @api.route('/api/admin/image-files/bulk-delete', methods=['POST'])
-@login_required
+@admin_required
 @demo_restrict
 def bulk_delete_images():
     """Delete multiple images by ID (admin only)"""
-    if not current_user.admin and not current_app.config.get('DEMO_MODE'):
-        return Response(status=403, response='Admin access required.')
-
     data = request.json
     image_ids = data.get('image_ids', [])
     if not image_ids:
@@ -1210,13 +1179,10 @@ def bulk_delete_images():
 
 
 @api.route('/api/admin/image-files/bulk-move', methods=['POST'])
-@login_required
+@admin_required
 @demo_restrict
 def bulk_move_images():
     """Move multiple images to a target folder (admin only)"""
-    if not current_user.admin and not current_app.config.get('DEMO_MODE'):
-        return Response(status=403, response='Admin access required.')
-
     data = request.json
     image_ids = data.get('image_ids', [])
     target_folder = (data.get('folder') or '').strip()
@@ -1262,12 +1228,9 @@ def bulk_move_images():
 
 
 @api.route('/api/admin/image-files/bulk-set-privacy', methods=['POST'])
-@login_required
+@admin_required
 def bulk_set_image_privacy():
     """Set privacy for multiple images (admin only)"""
-    if not current_user.admin and not current_app.config.get('DEMO_MODE'):
-        return Response(status=403, response='Admin access required.')
-
     data = request.json
     image_ids = data.get('image_ids', [])
     private = data.get('private')
@@ -1295,11 +1258,9 @@ def bulk_set_image_privacy():
 
 
 @api.route('/api/admin/image-files/bulk-rename', methods=['POST'])
-@login_required
+@admin_required
 def bulk_rename_images():
     """Bulk update titles for multiple images (admin only)"""
-    if not current_user.admin and not current_app.config.get('DEMO_MODE'):
-        return Response(status=403, response='Admin access required.')
     data = request.json
     renames = data.get('renames', [])
     if not renames:
@@ -1325,101 +1286,28 @@ def bulk_rename_images():
 
 
 @api.route('/api/admin/image-folders/create', methods=['POST'])
-@login_required
+@admin_required
 def create_image_folder():
     """Create a new folder in the images root directory (admin only)"""
-    if not current_user.admin and not current_app.config.get('DEMO_MODE'):
-        return Response(status=403, response='Admin access required.')
-
     image_directory = current_app.config.get('IMAGE_DIRECTORY')
     if not image_directory:
         return Response(status=503, response='IMAGE_DIRECTORY is not configured.')
-
-    data = request.json
-    folder_name = (data.get('name') or '').strip()
-
-    if not folder_name:
-        return Response(status=400, response='A folder name must be provided.')
-
-    if '/' in folder_name or '\\' in folder_name or folder_name.startswith('.'):
-        return Response(status=400, response='Invalid folder name.')
-
-    new_folder_path = Path(image_directory) / folder_name
-
-    if new_folder_path.exists():
-        return Response(status=409, response=f"A folder named '{folder_name}' already exists.")
-
-    try:
-        new_folder_path.mkdir()
-        logger.info(f"Created image folder: {new_folder_path}")
-        return Response(status=201)
-    except Exception as e:
-        logger.error(f"Error creating image folder {folder_name}: {e}")
-        return Response(status=500, response=str(e))
+    return _create_media_folder('image', image_directory)
 
 
 @api.route('/api/admin/image-folders/delete', methods=['POST'])
-@login_required
+@admin_required
 def delete_image_folder():
     """Delete empty folders from the images root directory (admin only)"""
-    if not current_user.admin and not current_app.config.get('DEMO_MODE'):
-        return Response(status=403, response='Admin access required.')
-
     image_directory = current_app.config.get('IMAGE_DIRECTORY')
     if not image_directory:
         return Response(status=503, response='IMAGE_DIRECTORY is not configured.')
-
-    data = request.json
-    folder_names = data.get('folders', [])
-
-    if not folder_names:
-        return Response(status=400, response='No folder names provided.')
-
-    results = {'deleted': [], 'errors': []}
-
-    # Load config to get protected folder names
-    paths = current_app.config['PATHS']
-    try:
-        with open(paths['data'] / 'config.json', 'r') as f:
-            config = env_settings.apply(json.load(f))
-    except Exception:
-        config = {}
-
-    app_config = config.get('app_config', {})
-    admin_upload_folder = app_config.get('admin_upload_folder_name', 'uploads').lower()
-    public_upload_folder = app_config.get('public_upload_folder_name', 'public uploads').lower()
-
-    for folder_name in folder_names:
-        if '/' in folder_name or '\\' in folder_name or folder_name.startswith('.'):
-            results['errors'].append({'folder': folder_name, 'error': 'Invalid folder name'})
-            continue
-
-        if folder_name.lower() in [admin_upload_folder, public_upload_folder]:
-            results['errors'].append({'folder': folder_name, 'error': 'Cannot delete protected folder'})
-            continue
-
-        folder_path = Path(image_directory) / folder_name
-        if not folder_path.exists() or not folder_path.is_dir():
-            results['errors'].append({'folder': folder_name, 'error': 'Folder not found'})
-            continue
-        if any(folder_path.iterdir()) or folder_has_media('image', folder_name):
-            results['errors'].append({'folder': folder_name, 'error': 'Folder is not empty'})
-            continue
-        try:
-            folder_path.rmdir()
-            results['deleted'].append(folder_name)
-            logger.info(f"Deleted empty image folder: {folder_path}")
-            MediaFolder.query.filter_by(path=folder_name, media_type="image").delete()
-        except Exception as e:
-            results['errors'].append({'folder': folder_name, 'error': str(e)})
-
-    db.session.commit()
-    return jsonify(results)
+    return _delete_empty_media_folders('image', image_directory)
 
 
 @api.route('/api/admin/files/bulk-set-uploader', methods=['POST'])
 @api.route('/api/admin/image-files/bulk-set-uploader', methods=['POST'])
-@login_required
+@admin_required
 @demo_restrict
 def bulk_set_uploader():
     """Attribute videos and/or images to a user, or clear their uploader.
@@ -1429,9 +1317,6 @@ def bulk_set_uploader():
     the edit_own / delete_own permissions. This is how an administrator adopts
     that back-catalogue.
     """
-    if not current_user.admin and not current_app.config.get('DEMO_MODE'):
-        return Response(status=403, response='Admin access required.')
-
     from ..models import User
 
     data = request.get_json(silent=True)
@@ -1492,12 +1377,9 @@ def bulk_set_uploader():
 
 
 @api.route('/api/admin/uploaders', methods=['GET'])
-@login_required
+@admin_required
 def list_uploader_candidates():
     """Accounts an administrator can attribute media to, for the File Manager picker."""
-    if not current_user.admin and not current_app.config.get('DEMO_MODE'):
-        return Response(status=403, response='Admin access required.')
-
     from ..models import User
 
     users = User.query.filter(User.disabled == False).order_by(User.username).all()

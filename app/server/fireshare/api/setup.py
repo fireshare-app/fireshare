@@ -6,8 +6,6 @@ administrators got, in config.json under "setup_wizard". Setting up is done once
 instance, not once per person, so every administrator shares it.
 """
 import json
-import os
-import tempfile
 
 from flask import current_app, jsonify, request
 from flask_login import current_user
@@ -15,6 +13,7 @@ from flask_login import current_user
 from . import api
 from .decorators import json_body, strict_admin_required
 from ..default_credentials import uses_default_password
+from ..jsonfile import write_json_atomic
 
 # The wizard's steps, in order. The account step is left out by the client when the
 # signed-in administrator has nothing left to do there.
@@ -37,11 +36,7 @@ def _read_config():
 
 
 def _write_config(config):
-    path = _config_path()
-    with tempfile.NamedTemporaryFile('w', dir=path.parent, delete=False, suffix='.tmp') as tmp:
-        tmp.write(json.dumps(config, indent=2))
-        tmp_path = tmp.name
-    os.replace(tmp_path, path)
+    write_json_atomic(_config_path(), config, indent=2)
 
 
 def normalize_setup_state(raw):

@@ -802,7 +802,21 @@ def create_poster(video_path, out_path, second=0):
 # Image utilities
 # ---------------------------------------------------------------------------
 
-SUPPORTED_IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp', '.gif'}
+def _supported_image_extensions():
+    """The image types the scan indexes and the upload routes accept. AVIF only when
+    Pillow can decode it: its wheels bundle libavif, but a Pillow built without it
+    would save the upload and then fail to make the thumbnail and full-size WebP."""
+    extensions = {'.jpg', '.jpeg', '.png', '.webp', '.gif'}
+    try:
+        from PIL import features
+        if features.check('avif'):
+            extensions.add('.avif')
+    except Exception:  # a Pillow too old to know the feature
+        pass
+    return frozenset(extensions)
+
+
+SUPPORTED_IMAGE_EXTENSIONS = _supported_image_extensions()
 
 
 def is_image_file(path: Path) -> bool:
@@ -2237,6 +2251,55 @@ def _pick_steamgrid_result(query, results):
     return results[0]
 
 
+# What recording software puts in a clip's name besides the game: OBS names replay
+# buffer saves "Replay <date> <time>", ShadowPlay ends its names in ".DVR", and
+# many recorders use words like these. None of them says which game it is.
+_RECORDER_WORDS = re.compile(
+    r'\b(screen recording|gameplay|clip|highlights?|match|game|recording|video|replay|capture|dvr)\b',
+    re.IGNORECASE)
+# A date, with any separator or none: 2024-01-14, 2024_01_14, 2024.01.14, 20240114,
+# and the "at" macOS puts between the date and time of a screen recording.
+_DATE_IN_NAME = re.compile(r'(?<!\d)\d{4}[-_.]?\d{2}[-_.]?\d{2}(?!\d)(?:\s+at\b)?')
+# A time of day after a date: 23-42-34, 20.31.22.01 (ShadowPlay adds hundredths),
+# 23_42_34, 234234.
+_TIME_IN_NAME = re.compile(r'(?<!\d)\d{2}[-_.:]?\d{2}[-_.:]?\d{2}(?:[-_.]\d{1,3})?(?!\d)')
+
+
+def clean_filename_for_game_match(filename):
+    """What is left of a clip's name to look a game up by: without the dates, times
+    and words recording software adds. The casing is kept: it is what tells "RUMBLE"
+    from "rumble" when matching. Empty when nothing is left, as for OBS's
+    "Replay_2026-12-16_23-42-34", which names no game at all."""
+    name = filename or ''
+    had_date = bool(_DATE_IN_NAME.search(name))
+    name = _DATE_IN_NAME.sub(' ', name)
+    # Only after a date, so a game whose name has six digits in it keeps them.
+    if had_date:
+        name = _TIME_IN_NAME.sub(' ', name)
+    # Separators become spaces before the words go: "_" counts as part of a word,
+    # so "Replay_" would not match.
+    name = re.sub(r'[_\-.]+', ' ', name)
+    name = _RECORDER_WORDS.sub(' ', name)
+    return re.sub(r'\s+', ' ', name).strip()
+
+
+def game_suggestion_allowed(suggestion, config):
+    """Whether a game suggestion may be made or shown under the library's settings:
+    app_config.game_suggestions turns them all off, and ignored_suggestion_games
+    names games never to suggest, whatever their case."""
+    app_config = (config or {}).get('app_config', {})
+    if app_config.get('game_suggestions', True) is False or not suggestion:
+        return False
+    ignored = {name.strip().lower() for name in app_config.get('ignored_suggestion_games') or []
+               if isinstance(name, str)}
+    return (suggestion.get('game_name') or '').strip().lower() not in ignored
+
+
+def game_suggestions_enabled(config):
+    """Whether scans should look for games to suggest at all."""
+    return (config or {}).get('app_config', {}).get('game_suggestions', True) is not False
+
+
 def detect_game_from_filename(filename: str, steamgriddb_api_key: str = None, path: str = None):
     """
     Fuzzy match a video filename against existing games in database using RapidFuzz.
@@ -2313,17 +2376,7 @@ def detect_game_from_filename(filename: str, steamgriddb_api_key: str = None, pa
             else:
                 logger.debug(f"Skipping folder-based detection for upload folder: '{folder_name}'")
 
-    # Clean filename for better matching. The original casing is kept: it is what
-    # tells "RUMBLE" from "rumble" further down, and the only pattern below that
-    # cares about case already asks for re.IGNORECASE.
-    clean_name = filename
-    # Remove common patterns: dates, numbers, "gameplay", etc.
-    clean_name = re.sub(r'\d{4}-\d{2}-\d{2}', '', clean_name)  # Remove dates like 2024-01-14
-    clean_name = re.sub(r'\d{8}', '', clean_name)  # Remove YYYYMMDD format
-    clean_name = re.sub(r'\b(gameplay|clip|highlights?|match|game|recording|video)\b', '', clean_name, flags=re.IGNORECASE)
-    clean_name = re.sub(r'[_\-]+', ' ', clean_name)  # Replace _ and - with spaces
-    clean_name = re.sub(r'\s+', ' ', clean_name)  # Normalize whitespace
-    clean_name = clean_name.strip()
+    clean_name = clean_filename_for_game_match(filename)
 
     if not clean_name:
         logger.debug("Filename cleaned to empty string, cannot detect game")

@@ -65,6 +65,20 @@ const service = {
   createGame(gameData) {
     return Api().post('/api/games', gameData)
   },
+  // Adds a SteamGridDB game to the library, or returns it when it's already there.
+  // The server downloads the artwork itself. releaseDate is a search result's, in
+  // Unix seconds.
+  addSteamGridGame(steamgriddbId, name, releaseDate = null) {
+    return service.createGame({
+      steamgriddb_id: steamgriddbId,
+      name,
+      release_date: releaseDate ? new Date(releaseDate * 1000).toISOString().split('T')[0] : null,
+    })
+  },
+  // Never suggest this game again, for any video. Settings lists it to undo.
+  ignoreSuggestedGame(name) {
+    return Api().post('/api/games/suggestions/ignored', { name })
+  },
   linkVideoToGame(videoId, gameId) {
     return Api().post(`/api/videos/${videoId}/game`, {
       game_id: gameId,

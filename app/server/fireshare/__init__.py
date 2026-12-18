@@ -1,6 +1,7 @@
 import os, sys, re, copy, tempfile
 import os.path
 from . import chunked_upload, ldap_retired
+from .jsonfile import write_json_atomic
 from flask import Flask
 from flask.logging import default_handler
 from flask_sqlalchemy import SQLAlchemy
@@ -129,40 +130,38 @@ def update_config(path):
                 dict1[key] = dict2[key]
         return dict1
 
-    def atomic_write(target, content):
-        dir = target.parent
-        with tempfile.NamedTemporaryFile('w', dir=dir, delete=False, suffix='.tmp') as tmp:
-            tmp.write(content)
-            tmp_path = tmp.name
-        os.replace(tmp_path, target)
-
     from .constants import default_config
     defaults = default_config()
     fresh_install = not path.exists()
     if fresh_install:
-        atomic_write(path, json.dumps(defaults, indent=2))
+        write_json_atomic(path, defaults, indent=2)
 
+    # Read and closed before anything replaces the file: Windows refuses to replace
+    # a file that is still open.
     with open(path, 'r') as configfile:
         try:
             current = json.load(configfile)
-        except:
-            backup = path.with_suffix('.json.bak')
-            logger.warning(f"Invalid config.json at {str(path)}, backing up to {str(backup)} and resetting to defaults")
-            path.rename(backup)
-            atomic_write(path, json.dumps(defaults, indent=2))
-            current = copy.deepcopy(defaults)
-        # If image_defaults is missing, inherit from video_defaults so privacy stays consistent
-        if 'image_defaults' not in current.get('app_config', {}):
-            video_private = current.get('app_config', {}).get('video_defaults', {}).get('private', True)
-            if os.getenv('IMAGE_DEFAULTS_PRIVATE', '').strip():
-                video_private = defaults['app_config']['image_defaults']['private']
-            current.setdefault('app_config', {})['image_defaults'] = {'private': video_private}
-        if 'setup_wizard' not in current:
-            # The setup wizard opens by itself only on a new instance. One that is
-            # upgrading has been set up already, and can start it from Settings.
-            current['setup_wizard'] = {'status': 'pending' if fresh_install else 'dismissed'}
-        updated = combine(defaults, current)
-        atomic_write(path, json.dumps(updated, indent=2))
+            corrupt = False
+        except ValueError:
+            corrupt = True
+    if corrupt:
+        backup = path.with_suffix('.json.bak')
+        logger.warning(f"Invalid config.json at {str(path)}, backing up to {str(backup)} and resetting to defaults")
+        path.rename(backup)
+        write_json_atomic(path, defaults, indent=2)
+        current = copy.deepcopy(defaults)
+    # If image_defaults is missing, inherit from video_defaults so privacy stays consistent
+    if 'image_defaults' not in current.get('app_config', {}):
+        video_private = current.get('app_config', {}).get('video_defaults', {}).get('private', True)
+        if os.getenv('IMAGE_DEFAULTS_PRIVATE', '').strip():
+            video_private = defaults['app_config']['image_defaults']['private']
+        current.setdefault('app_config', {})['image_defaults'] = {'private': video_private}
+    if 'setup_wizard' not in current:
+        # The setup wizard opens by itself only on a new instance. One that is
+        # upgrading has been set up already, and can start it from Settings.
+        current['setup_wizard'] = {'status': 'pending' if fresh_install else 'dismissed'}
+    updated = combine(defaults, current)
+    write_json_atomic(path, updated, indent=2)
 
 def _upload_roots(paths):
     """Where chunked uploads leave their parts: token uploads of images go under
