@@ -227,7 +227,7 @@ DOMAIN=v.example.com
 - Do **not** include `http://` or `https://` — just the bare domain. Links built from `DOMAIN` always start with `https://`.
 - Without `DOMAIN`, a reverse proxy in front of Fireshare has to pass the original `Host` (most do) and `X-Forwarded-Proto`, or the links may start with `http://` and some apps won't load the preview. Setting `DOMAIN` avoids both.
 - The app fetching the link has to reach your server from the internet. A link to a LAN address gets no preview.
-- Discord can only play MP4 or WebM in H.264 or VP9. An HEVC, HDR, `.mov` or `.mkv` clip is embedded from its transcode, so turn transcoding on for those to play in the embed; without one the preview shows the poster only.
+- Discord can only play MP4 or WebM in H.264 or VP9. An HEVC, HDR or `.mov` clip is embedded from its transcode, so turn transcoding on for those to play in the embed; without one the preview shows the poster only.
 - Password-protected videos show their poster but never the video.
 
 ---

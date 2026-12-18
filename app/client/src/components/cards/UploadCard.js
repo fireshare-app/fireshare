@@ -73,6 +73,14 @@ function renderDuplicateLinks(allItems) {
   )
 }
 
+// Turned away here, before any of it is sent, rather than by the server once it has all arrived.
+function checkVideoType(file, handleAlert) {
+  const reason = unsupportedVideoReason(file.name)
+  if (!reason) return true
+  handleAlert?.({ type: 'error', message: `${file.name}: ${reason}`, open: true })
+  return false
+}
+
 function checkUploadLimit(file, handleAlert) {
   const limitMb = getSetting('upload_limit_mb') || 0
   if (limitMb > 0 && file.size > limitMb * 1024 * 1024) {
@@ -85,7 +93,7 @@ import { dialogTitleSx, inputSx, labelSx, checkboxSx, helperTextSx } from '../..
 import { useMobileFullScreenDialog } from '../../common/utils'
 import logo from '../../assets/logo.png'
 import LightTooltip from '../ui/LightTooltip'
-import { ACCEPTED_VIDEO_TYPES } from '../../common/constants'
+import { ACCEPTED_VIDEO_TYPES, unsupportedVideoReason } from '../../common/constants'
 import SidebarUploadButton from './SidebarUploadButton'
 import UploadTagField, { resolveUploadTags } from './UploadTagField'
 import { VideoIcon } from '../settings/settingsIcons'
@@ -215,7 +223,7 @@ const UploadCard = React.forwardRef(function UploadCard(
   // dialog closes, or straight away when none of the files can be uploaded.
   const intakeFiles = (files, options = {}) => {
     onClosedRef.current = options.onClosed || null
-    const accepted = (files || []).filter((f) => checkUploadLimit(f, handleAlert))
+    const accepted = (files || []).filter((f) => checkVideoType(f, handleAlert) && checkUploadLimit(f, handleAlert))
     if (accepted.length === 0) {
       runOnClosed()
       return
