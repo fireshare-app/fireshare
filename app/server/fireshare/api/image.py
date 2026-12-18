@@ -16,6 +16,7 @@ from .. import permissions as P
 from . import api
 from .helpers import (
     MoveRefused,
+    public_base_url,
     ensure_media_folder,
     home_feed_own_uploads_only,
     image_games,
@@ -36,7 +37,8 @@ from .helpers import (
 from .decorators import demo_restrict, require_perm, browse_login_required
 
 
-SUPPORTED_IMAGE_TYPES = {'jpg', 'jpeg', 'png', 'webp', 'gif'}
+# Without the dot, as a filename's extension is compared below.
+SUPPORTED_IMAGE_TYPES = {ext.lstrip('.') for ext in util.SUPPORTED_IMAGE_EXTENSIONS}
 
 
 def _launch_scan_image(save_path, config, game_id=None, tag_ids=None, title=None, uploaded_by=None,
@@ -78,6 +80,28 @@ def _client_mtimes(files):
 # Upload endpoints
 # ---------------------------------------------------------------------------
 
+def _duplicate_of(save_path, image_directory):
+    """The image already in the library with the same content as the upload just
+    saved at save_path, or None. As for videos (upload._reject_duplicate), a row
+    whose file is gone doesn't count: the upload restores it. Nor does the row whose
+    path is save_path itself."""
+    try:
+        iid = util.image_id(Path(save_path))
+    except OSError as e:
+        logger.warning(f"Could not hash upload {save_path} for duplicate check: {e}")
+        return None
+    existing = Image.query.filter_by(image_id=iid).first()
+    if not existing:
+        return None
+    existing_file = Path(image_directory) / existing.path
+    if existing_file.resolve() == Path(save_path).resolve():
+        return None
+    # An original moved to the S3 bucket is still in the library.
+    if not existing_file.is_file() and not remote_storage.has_original('image', iid):
+        return None
+    return existing
+
+
 def _receive_images(config, image_directory, upload_folder, title=None):
     """Save the images sent in the `file` fields into upload_folder and start their
     scans. title is given to an image only when it is the only one sent. Files
@@ -103,6 +127,7 @@ def _receive_images(config, image_directory, upload_folder, title=None):
     upload_dir.mkdir(parents=True, exist_ok=True)
 
     saved = 0
+    duplicates = 0
     for file, last_modified in zip(files, _client_mtimes(files)):
         if not file.filename:
             continue
@@ -114,6 +139,15 @@ def _receive_images(config, image_directory, upload_folder, title=None):
             continue
         save_path = unique_media_path('image', image_directory, upload_dir, filename)
         file.save(save_path)
+        existing = _duplicate_of(save_path, image_directory)
+        if existing:
+            try:
+                os.remove(save_path)
+            except OSError as e:
+                logger.warning(f"Could not remove duplicate upload {save_path}: {e}")
+            logger.info(f"Rejected duplicate upload {save_path}: identical to image {existing.image_id} at {existing.path}")
+            duplicates += 1
+            continue
         # Attributed to the caller when signed in; the public form may be used either way.
         _launch_scan_image(save_path, config, game_id=game_id, tag_ids=tag_ids,
                            title=title if len(files) == 1 else None,
@@ -121,6 +155,12 @@ def _receive_images(config, image_directory, upload_folder, title=None):
                            client_mtime=last_modified)
         saved += 1
 
+    if duplicates:
+        # Each was counted against the storage limit as it arrived.
+        storage_usage.invalidate()
+    if saved == 0 and duplicates:
+        return Response(status=409, response='This image is already in the library.' if duplicates == 1
+                        else f'These {duplicates} images are already in the library.')
     if saved == 0:
         return Response(status=400, response='No valid image files provided.')
     return Response(status=201)
@@ -573,7 +613,7 @@ def image_metadata(image_id):
         return render_template(
             'image_metadata.html',
             image=img.json(),
-            domain=domain,
+            domain=public_base_url(),
             game=game.json() if game else None,
         )
     return redirect(f'{domain}/images/{image_id}', code=302)

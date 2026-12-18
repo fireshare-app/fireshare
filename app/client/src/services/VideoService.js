@@ -110,6 +110,14 @@ const service = {
   scanFolders() {
     return Api().get('/api/manual/scan-folders')
   },
+  // Put back the processed directory's links, then scan to make previews and transcodes again.
+  rebuildProcessed() {
+    return Api().post('/api/manual/rebuild-processed')
+  },
+  // Keep one entry for each video and image the library lists more than once.
+  mergeDuplicates() {
+    return Api().post('/api/manual/merge-duplicates')
+  },
   getGameSuggestion(videoId) {
     return Api().get(`/api/videos/${videoId}/game/suggestion`)
   },

@@ -12,6 +12,21 @@ export const DragDropDisabledContext = React.createContext(null)
 export const RegisterUploadCardContext = React.createContext(null)
 export const RegisterImageUploadCardContext = React.createContext(null)
 
+// Hands files to the upload dialogs, the videos' first and then the images', so a
+// mix of both uploads in one go. The videos' dialog goes first because it closes
+// as soon as its upload is queued; the images' then opens. Files that aren't
+// images go to the videos' dialog, which tells the uploader about any it can't
+// take. Either card may be missing, when that kind of upload isn't allowed.
+export function openUploadDialogs(files, videoCard, imageCard) {
+  const images = files.filter((f) => f.type.startsWith('image/'))
+  const others = files.filter((f) => !f.type.startsWith('image/'))
+  const openImages = () => {
+    if (images.length > 0) imageCard?.openFiles(images)
+  }
+  if (others.length > 0 && videoCard) videoCard.openFiles(others, { onClosed: openImages })
+  else openImages()
+}
+
 export const DisableDragDrop = ({ children }) => {
   const setDisabled = React.useContext(DragDropDisabledContext)
   React.useEffect(() => {
@@ -71,15 +86,7 @@ export default function GlobalDragDropOverlay({ children }) {
       if (!activeRef.current) return
       const files = Array.from(e.dataTransfer?.files || [])
       if (files.length === 0) return
-      const imageFiles = files.filter((f) => f.type.startsWith('image/'))
-      const videoFiles = files.filter((f) => f.type.startsWith('video/'))
-      if (imageFiles.length > 0 && registeredImageCardRef.current) {
-        registeredImageCardRef.current.openFiles(imageFiles)
-      } else if (videoFiles.length > 0 && registeredCardRef.current) {
-        registeredCardRef.current.openFiles(videoFiles)
-      } else if (files.length > 0 && registeredCardRef.current) {
-        registeredCardRef.current.openFiles(files)
-      }
+      openUploadDialogs(files, registeredCardRef.current, registeredImageCardRef.current)
     }
 
     window.addEventListener('dragenter', onDragEnter)

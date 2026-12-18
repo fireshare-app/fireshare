@@ -18,16 +18,16 @@ import {
 import CloudUploadIcon from '@mui/icons-material/CloudUpload'
 import ImageIcon from '@mui/icons-material/Image'
 import styled from '@emotion/styled'
-import { ImageService, GameService } from '../../services'
+import { ImageService, GameService, TagService } from '../../services'
 import { appendLastModified, getSetting, uploadErrorReason, uploadsAllowed } from '../../common/utils'
 import { dialogTitleSx, inputSx, labelSx } from '../../common/modalStyles'
 import { useMobileFullScreenDialog } from '../../common/utils'
+import { ACCEPTED_IMAGE_TYPES } from '../../common/constants'
 import SidebarUploadButton from './SidebarUploadButton'
+import UploadTagField, { resolveUploadTags } from './UploadTagField'
 import { ImageIcon as ImageStrokeIcon } from '../settings/settingsIcons'
 
 const Input = styled('input')({ display: 'none' })
-
-const ACCEPTED_IMAGE_TYPES = 'image/jpeg,image/png,image/webp,image/gif'
 
 const ImageUploadCard = React.forwardRef(function ImageUploadCard(
   { authenticated, handleAlert, onUploadComplete, mini },
@@ -51,6 +51,9 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
   const [availableFolders, setAvailableFolders] = React.useState([])
   const [selectedFolder, setSelectedFolder] = React.useState('')
   const [uploadToGameFolder, setUploadToGameFolder] = React.useState(false)
+  const [allTags, setAllTags] = React.useState([])
+  const [selectedTags, setSelectedTags] = React.useState([])
+  const [tagInput, setTagInput] = React.useState('')
 
   React.useImperativeHandle(ref, () => ({
     openFiles(files) {
@@ -70,13 +73,16 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
     setGameInput('')
     setGameOptions([])
     setUploadToGameFolder(false)
+    setSelectedTags([])
+    setTagInput('')
     const foldersFetch = authenticated
       ? ImageService.getUploadFolders()
       : uiConfig?.allow_public_folder_selection
         ? ImageService.getPublicUploadFolders()
         : Promise.resolve({ data: { folders: [], default_folder: '' } })
-    Promise.all([GameService.getGames(), foldersFetch])
-      .then(([gRes, fRes]) => {
+    Promise.all([GameService.getGames(), TagService.getTags(), foldersFetch])
+      .then(([gRes, tRes, fRes]) => {
+        setAllTags(tRes.data || [])
         const games = gRes.data || []
         setAllGames(games)
         setGameOptions(games.map((g) => ({ ...g, _source: 'db' })))
@@ -90,6 +96,7 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
         setSelectedFolder(finalFolders.includes(defaultFolder) ? defaultFolder : finalFolders[0] || '')
       })
       .catch(() => {
+        setAllTags([])
         setAllGames([])
         setGameOptions([])
         setAvailableFolders([])
@@ -153,21 +160,17 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
     }
     setGameCreating(true)
     try {
-      const assets = (await GameService.getGameAssets(newValue.id)).data
-      const gameData = {
-        steamgriddb_id: newValue.id,
-        name: newValue.name,
-        release_date: newValue.release_date ? new Date(newValue.release_date * 1000).toISOString().split('T')[0] : null,
-        hero_url: assets.hero_url,
-        logo_url: assets.logo_url,
-        icon_url: assets.icon_url,
-      }
-      const created = (await GameService.createGame(gameData)).data
+      const created = (await GameService.addSteamGridGame(newValue.id, newValue.name, newValue.release_date)).data
       setAllGames((prev) => [...prev, created])
       setSelectedGame({ ...created, _source: 'db' })
       setUploadToGameFolder(true)
     } catch {
       setSelectedGame(null)
+      handleAlert({
+        type: 'error',
+        message: `Couldn't add ${newValue.name} to your games. Pick it again, or upload without a game.`,
+        open: true,
+      })
     }
     setGameCreating(false)
   }
@@ -175,7 +178,16 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
   const handleUpload = async () => {
     setUploading(true)
     const game_id = selectedGame?.id || null
+    let tag_ids = null
+    try {
+      tag_ids = await resolveUploadTags(selectedTags, tagInput, allTags)
+    } catch {
+      handleAlert({ type: 'error', message: "Couldn't create the new tags. Upload again without them.", open: true })
+      setUploading(false)
+      return
+    }
     let successCount = 0
+    let duplicateCount = 0
 
     for (let i = 0; i < pendingFiles.length; i++) {
       setUploadIndex(i)
@@ -185,6 +197,7 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
       formData.append('file', file)
       appendLastModified(formData, file)
       if (game_id) formData.append('game_id', game_id)
+      if (tag_ids) formData.append('tag_ids', tag_ids)
       const folder = (uploadToGameFolder && selectedGame ? selectedGame.name : selectedFolder) || null
       if (folder) formData.append('folder', folder)
       try {
@@ -192,16 +205,37 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
         await uploadFn(formData, (progress) => setUploadProgress(progress))
         successCount++
       } catch (err) {
+        // The server keeps one copy of each image and says so with a 409.
+        if (err.response?.status === 409) {
+          duplicateCount++
+          continue
+        }
         const reason = uploadErrorReason(err)
         const message = reason ? `Failed to upload ${file.name}: ${reason}` : `Failed to upload ${file.name}`
         handleAlert({ type: 'error', message, open: true })
       }
     }
 
+    const duplicateNote =
+      duplicateCount === 0
+        ? ''
+        : duplicateCount === 1
+          ? ' 1 was already in the library, so it was skipped.'
+          : ` ${duplicateCount} were already in the library, so they were skipped.`
+    if (successCount === 0 && duplicateCount > 0) {
+      handleAlert({
+        type: 'info',
+        message:
+          duplicateCount === 1
+            ? 'That image is already in the library.'
+            : `All ${duplicateCount} images are already in the library.`,
+        open: true,
+      })
+    }
     if (successCount > 0) {
       handleAlert({
         type: 'success',
-        message: `${successCount} image${successCount > 1 ? 's' : ''} uploaded — they'll appear shortly.`,
+        message: `${successCount} image${successCount > 1 ? 's' : ''} uploaded — they'll appear shortly.${duplicateNote}`,
         autohideDuration: 3500,
         open: true,
       })
@@ -401,6 +435,15 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
               renderInput={(params) => <TextField {...params} size="small" sx={inputSx} />}
             />
           </Box>
+
+          <UploadTagField
+            allTags={allTags}
+            value={selectedTags}
+            onChange={setSelectedTags}
+            input={tagInput}
+            onInputChange={setTagInput}
+            disabled={uploading}
+          />
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2.5, gap: 1 }}>
           <Button onClick={handleCancel} disabled={uploading} sx={{ color: '#FFFFFF77' }}>
@@ -409,15 +452,20 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
           <Button
             variant="contained"
             onClick={handleUpload}
-            disabled={uploading}
-            startIcon={uploading ? <CircularProgress size={16} color="inherit" /> : <CloudUploadIcon />}
+            disabled={uploading || gameCreating}
+            startIcon={uploading || gameCreating ? <CircularProgress size={16} color="inherit" /> : <CloudUploadIcon />}
             sx={{
               background: 'linear-gradient(90deg, #BC00E6, #FF3729)',
               '&:hover': { background: 'linear-gradient(90deg, #CC10F6, #FF4739)' },
+              '&.Mui-disabled': { background: '#FFFFFF1F', color: '#FFFFFF66' },
               fontWeight: 600,
             }}
           >
-            {uploading ? 'Uploading…' : `Upload ${pendingFiles.length} Image${pendingFiles.length !== 1 ? 's' : ''}`}
+            {uploading
+              ? 'Uploading…'
+              : gameCreating
+                ? 'Adding game…'
+                : `Upload ${pendingFiles.length} Image${pendingFiles.length !== 1 ? 's' : ''}`}
           </Button>
         </DialogActions>
       </Dialog>

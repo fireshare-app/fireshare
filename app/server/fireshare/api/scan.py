@@ -19,7 +19,7 @@ from ..jsonfile import write_json_atomic
 from ..models import Video, VideoInfo, VideoGameLink, GameMetadata, FolderRule, Image, ImageGameLink, ImageFolderRule, MediaFolder
 from .. import permissions as P
 from . import api
-from .helpers import get_steamgriddb_api_key
+from .helpers import get_steamgriddb_api_key, load_config
 from .decorators import demo_restrict, require_perm
 
 
@@ -121,6 +121,27 @@ def manual_scan():
     # transcode is on the list for after.
     remote_storage.wake_after(Popen(["fireshare", "bulk-import"], shell=False, start_new_session=True))
     return Response(status=200)
+
+
+@api.route('/api/manual/rebuild-processed', methods=['POST'])
+@require_perm(P.MANAGE_LIBRARY)
+@demo_restrict
+def manual_rebuild_processed():
+    """Put back the links and forget the files gone from the processed directory,
+    then scan videos and images, which make the posters, previews and transcodes
+    again. For a processed volume that was emptied or replaced."""
+    from .. import processed_repair
+    result = {
+        'video_links': processed_repair.relink_videos(),
+        'image_links': processed_repair.relink_images(),
+        'transcodes': processed_repair.forget_missing_transcodes(),
+        'image_previews': processed_repair.forget_missing_image_files(),
+    }
+    current_app.logger.info(f"Rebuilding processed data: {result}")
+    remote_storage.wake_after(Popen(["fireshare", "bulk-import"], shell=False, start_new_session=True))
+    if current_app.config['PATHS'].get('images'):
+        remote_storage.wake_after(Popen(["fireshare", "scan-images"], shell=False, start_new_session=True))
+    return jsonify(result)
 
 
 @api.route('/api/manual/scan-images')
@@ -233,6 +254,15 @@ def _get_or_create_media_folder(folder_cache, dirname, media_type):
     return folder
 
 
+@api.route('/api/manual/merge-duplicates', methods=['POST'])
+@require_perm(P.MANAGE_LIBRARY)
+@demo_restrict
+def manual_merge_duplicates():
+    """Keep one entry for each video and image the library lists more than once."""
+    from ..duplicates import merge_duplicate_entries
+    return jsonify(merge_duplicate_entries())
+
+
 @api.route('/api/manual/scan-folders')
 @require_perm(P.MANAGE_LIBRARY)
 @demo_restrict
@@ -296,7 +326,9 @@ def get_folder_suggestions():
     from fireshare.cli import _load_suggestions
     suggestions = _load_suggestions()
     logger.info(f"Loaded suggestions file, keys: {len(suggestions.keys())}")
-    folders = suggestions.get('_folders', {})
+    config = load_config()
+    folders = {name: s for name, s in suggestions.get('_folders', {}).items()
+               if util.game_suggestion_allowed(s, config)}
     logger.info(f"Returning {len(folders)} folder suggestions: {list(folders.keys())}")
     return jsonify(folders)
 
@@ -641,6 +673,10 @@ def manual_scan_games():
         with app.app_context():
             try:
                 steamgriddb_api_key = get_steamgriddb_api_key()
+                config = load_config()
+                if not util.game_suggestions_enabled(config):
+                    logger.info("Game suggestions are turned off in the settings; not looking for games")
+                    return
                 logger.info(f"Starting game scan, API key configured: {bool(steamgriddb_api_key)}")
 
                 # Get all videos
@@ -715,7 +751,8 @@ def manual_scan_games():
                         else:
                             logger.info(f"No game detected for folder '{folder}'")
 
-                        if detected_game and detected_game['confidence'] >= 0.65:
+                        if (detected_game and detected_game['confidence'] >= 0.65
+                                and util.game_suggestion_allowed(detected_game, config)):
                             video_ids = [v.video_id for v in folder_vids]
                             folder_suggestions[folder] = {
                                 'game_name': detected_game['game_name'],
@@ -752,7 +789,8 @@ def manual_scan_games():
                     filename = Path(video.path).stem
                     detected_game = util.detect_game_from_filename(filename, steamgriddb_api_key, path=video.path)
 
-                    if detected_game and detected_game['confidence'] >= 0.65:
+                    if (detected_game and detected_game['confidence'] >= 0.65
+                            and util.game_suggestion_allowed(detected_game, config)):
                         pending_suggestions[video.video_id] = detected_game
                         suggestions_created += 1
                         progress['suggestions_created'] = suggestions_created
