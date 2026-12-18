@@ -21,20 +21,14 @@ import re
 
 from .constants import SUPPORTED_FILE_EXTENSIONS, auto_transcode_default
 from .transcode_qualities import enabled_heights
+from .jsonfile import write_json_atomic
 
 def _write_json_file(path, data):
     """Replace a JSON file in the data directory in one step. A reader sees the old
     contents or the new, never a half-written file, which it would take for an empty
     one and then write back with nothing but its own entry."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{os.urandom(4).hex()}.tmp")
-    try:
-        with open(tmp, 'w') as f:
-            json.dump(data, f)
-        os.replace(tmp, path)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
+    write_json_atomic(path, data)
 
 # The game suggestions and corrupt video files are read, changed and written back
 # by every scan-video, and each finished upload runs one of its own. Two that did so
@@ -204,8 +198,7 @@ def get_public_watch_url(video_id, config, host):
         return print("--Unable to post to Discord--\nPlease check that your DOMAIN env variable is set correctly or that you have a shareable link domain set in your Admin settings.")
 
 def _read_config():
-    with open(current_app.config['PATHS']['data'] / 'config.json') as f:
-        return env_settings.apply(json.load(f))
+    return env_settings.read_config(current_app.config['PATHS']['data'] / 'config.json')
 
 def _has_webhook(config):
     integrations = config.get("integrations", {})
@@ -674,10 +667,8 @@ def scan_videos(root):
         videos_path = paths["video"]
         video_links = paths["processed"] / "video_links"
 
-        config_file = open(paths["data"] / "config.json")
-        config = env_settings.apply(json.load(config_file))
+        config = _read_config()
         video_config = config["app_config"]["video_defaults"]
-        config_file.close()
 
         if not video_links.is_dir():
             video_links.mkdir()
@@ -937,11 +928,8 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, co
         video_links = paths["processed"] / "video_links"
         thumbnail_skip = util.thumbnail_skip_fraction(current_app.config['THUMBNAIL_VIDEO_LOCATION'])
         
-        config_file = open(paths["data"] / "config.json")
-        config = env_settings.apply(json.load(config_file))
+        config = _read_config()
         video_config = config["app_config"]["video_defaults"]
-
-        config_file.close()
         
         if not video_links.is_dir():
             video_links.mkdir()
@@ -1369,9 +1357,7 @@ def transcode_videos(regenerate, video, include_corrupt, asked):
             config_path = paths['data'] / 'config.json'
             transcoding_config = {}
             if config_path.exists():
-                with open(config_path, 'r') as f:
-                    config = env_settings.apply(json.load(f))
-                    transcoding_config = config.get('transcoding', {})
+                transcoding_config = env_settings.read_config(config_path).get('transcoding', {})
 
             encoder_preference = transcoding_config.get('encoder_preference', 'auto')
 
@@ -1778,9 +1764,8 @@ def bulk_import(ctx, root):
                 config_path = paths['data'] / 'config.json'
                 auto_transcode = auto_transcode_default()
                 if config_path.exists():
-                    with open(config_path, 'r') as f:
-                        config = env_settings.apply(json.load(f))
-                        auto_transcode = config.get('transcoding', {}).get('auto_transcode', auto_transcode_default())
+                    config = env_settings.read_config(config_path)
+                    auto_transcode = config.get('transcoding', {}).get('auto_transcode', auto_transcode_default())
 
                 if auto_transcode:
                     util.write_transcoding_status(paths['data'], 0, 0, None, os.getpid())
@@ -1848,10 +1833,7 @@ def scan_images(root):
         if not image_links.is_dir():
             image_links.mkdir(parents=True)
 
-        config_file = open(paths["data"] / "config.json")
-        config = env_settings.apply(json.load(config_file))
-        image_config = config["app_config"].get("image_defaults", {"private": True})
-        config_file.close()
+        image_config = _read_config()["app_config"].get("image_defaults", {"private": True})
 
         search_root = images_path / root if root else images_path
         logger.info(f"Scanning {search_root} for image files")
@@ -2073,10 +2055,7 @@ def scan_image(ctx, path, game_id, tag_ids, title, uploaded_by, client_mtime):
         if not image_links.is_dir():
             image_links.mkdir(parents=True)
 
-        config_file = open(paths["data"] / "config.json")
-        config = env_settings.apply(json.load(config_file))
-        image_config = config["app_config"].get("image_defaults", {"private": True})
-        config_file.close()
+        image_config = _read_config()["app_config"].get("image_defaults", {"private": True})
 
         rel_path = str(img_file.relative_to(images_path))
         st = img_file.stat()

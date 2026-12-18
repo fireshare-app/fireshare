@@ -1,4 +1,3 @@
-import json
 import os
 import re
 import secrets
@@ -431,22 +430,32 @@ def add_poster_cache_headers(response, etag):
     return response
 
 
+def config_file_path():
+    """Where the settings are kept: config.json in the data directory."""
+    return current_app.config['PATHS']['data'] / 'config.json'
+
+
+def load_config():
+    """config.json with the values the locking environment variables hold applied
+    (see env_settings.py): the settings as the app runs with them.
+
+    Raises what open() and json.load() raise, so each caller keeps its own answer
+    to a file that is missing or damaged.
+    """
+    return env_settings.read_config(config_file_path())
+
+
 def get_steamgriddb_api_key():
     """
     The SteamGridDB API key: STEAMGRIDDB_API_KEY when it is set (it locks the
     setting, see env_settings.py), otherwise the one saved in Settings.
     """
-    paths = current_app.config['PATHS']
-    config_path = paths['data'] / 'config.json'
-    if config_path.exists():
-        try:
-            with open(config_path, 'r') as configfile:
-                config = env_settings.apply(json.load(configfile))
-                api_key = config.get('integrations', {}).get('steamgriddb_api_key', '')
-                if api_key:
-                    return api_key
-        except:
-            pass
+    try:
+        api_key = load_config().get('integrations', {}).get('steamgriddb_api_key', '')
+        if api_key:
+            return api_key
+    except Exception:
+        pass
 
     # No config.json yet, or one that can't be read.
     return os.environ.get('STEAMGRIDDB_API_KEY', '').strip()
@@ -454,12 +463,8 @@ def get_steamgriddb_api_key():
 
 def public_game_tagging_enabled():
     """Whether "Allow Public Game Tagging" is on in config.json."""
-    config_path = current_app.config['PATHS']['data'] / 'config.json'
-    if not config_path.exists():
-        return False
     try:
-        with open(config_path, 'r') as configfile:
-            config = env_settings.apply(json.load(configfile))
+        config = load_config()
     except (OSError, ValueError):
         return False
     return bool(config.get('app_config', {}).get('allow_public_game_tag', False))
@@ -481,12 +486,8 @@ def home_feed_own_uploads_only(feed):
 
     if feed != 'home' or not current_user.is_authenticated or not current_user.can(P.UPLOAD):
         return False
-    config_path = current_app.config['PATHS']['data'] / 'config.json'
-    if not config_path.exists():
-        return False
     try:
-        with open(config_path, 'r') as configfile:
-            config = env_settings.apply(json.load(configfile))
+        config = load_config()
     except (OSError, ValueError):
         return False
     ui_config = config.get('ui_config') if isinstance(config, dict) else None

@@ -10,12 +10,11 @@ from flask_login import login_required, current_user
 from sqlalchemy import func, text
 
 from .. import db, logger, storage_usage
-from .. import env_settings
 from ..models import Image, ImageView, Video, VideoInfo, VideoView
 from ..cli import send_discord_webhook, send_generic_webhook, fill_webhook_placeholders, GENERIC_WEBHOOK_SAMPLE_VALUES
 from . import api
 from .decorators import admin_required, demo_restrict, strict_admin_required, browse_login_required
-from .helpers import get_steamgriddb_api_key
+from .helpers import get_steamgriddb_api_key, load_config
 
 
 # Cache for local app version and release list (persists until server restart)
@@ -103,37 +102,30 @@ def video_metadata(video_id):
 
 @api.route('/api/config')
 def config():
-    paths = current_app.config['PATHS']
-    config_path = paths['data'] / 'config.json'
-    file = open(config_path)
-    config = env_settings.apply(json.load(file))
-    file.close()
-    if config_path.exists():
-        # Return ui_config plus specific app_config settings that are needed publicly
-        public_config = config["ui_config"].copy()
-        public_config["allow_public_game_tag"] = config.get("app_config", {}).get("allow_public_game_tag", False)
-        public_config["allow_public_upload"] = config.get("app_config", {}).get("allow_public_upload", False)
-        public_config["allow_public_folder_selection"] = config.get("app_config", {}).get("allow_public_folder_selection", False)
-        demo_mode = current_app.config.get('DEMO_MODE', False)
-        public_config["demo_mode"] = demo_mode
-        public_config["is_demo_user"] = (
-            demo_mode and current_user.is_authenticated and current_user.username == 'demo'
-        )
-        public_config["transcoding_enabled"] = current_app.config.get('ENABLE_TRANSCODING', False)
-        # The heights live transcoding offers, for the player to list the ones a video
-        # has no copy of. None when it is off.
-        from .. import live_transcode
-        live_heights = live_transcode.offered_heights(config.get('transcoding') or {})
-        public_config["live_transcode"] = {"heights": live_heights} if live_heights else None
-        # Whether a key is set (config.json or the env var), never the key itself:
-        # the Games page uses it to tell an admin to add one when it has nothing to show.
-        public_config["steamgriddb_configured"] = bool(get_steamgriddb_api_key())
-        limit_mb = current_app.config.get('DEMO_UPLOAD_LIMIT_MB', 0)
-        if limit_mb > 0 and current_app.config.get('DEMO_MODE'):
-            public_config["upload_limit_mb"] = limit_mb
-        return public_config
-    else:
-        return jsonify({})
+    config = load_config()
+    # Return ui_config plus specific app_config settings that are needed publicly
+    public_config = config["ui_config"].copy()
+    public_config["allow_public_game_tag"] = config.get("app_config", {}).get("allow_public_game_tag", False)
+    public_config["allow_public_upload"] = config.get("app_config", {}).get("allow_public_upload", False)
+    public_config["allow_public_folder_selection"] = config.get("app_config", {}).get("allow_public_folder_selection", False)
+    demo_mode = current_app.config.get('DEMO_MODE', False)
+    public_config["demo_mode"] = demo_mode
+    public_config["is_demo_user"] = (
+        demo_mode and current_user.is_authenticated and current_user.username == 'demo'
+    )
+    public_config["transcoding_enabled"] = current_app.config.get('ENABLE_TRANSCODING', False)
+    # The heights live transcoding offers, for the player to list the ones a video
+    # has no copy of. None when it is off.
+    from .. import live_transcode
+    live_heights = live_transcode.offered_heights(config.get('transcoding') or {})
+    public_config["live_transcode"] = {"heights": live_heights} if live_heights else None
+    # Whether a key is set (config.json or the env var), never the key itself:
+    # the Games page uses it to tell an admin to add one when it has nothing to show.
+    public_config["steamgriddb_configured"] = bool(get_steamgriddb_api_key())
+    limit_mb = current_app.config.get('DEMO_UPLOAD_LIMIT_MB', 0)
+    if limit_mb > 0 and current_app.config.get('DEMO_MODE'):
+        public_config["upload_limit_mb"] = limit_mb
+    return public_config
 
 
 @api.route('/api/release-notes')
@@ -214,18 +206,14 @@ def rss_feed():
         frontend_domain = frontend_domain.replace("127.0.0.1:3001", "localhost:3000")
 
     # Load custom RSS config if it exists
-    paths = current_app.config['PATHS']
-    config_path = paths['data'] / 'config.json'
     rss_title = "Fireshare Feed"
     rss_description = "Latest videos from Fireshare"
-    if config_path.exists():
-        try:
-            with config_path.open() as f:
-                config = env_settings.apply(json.load(f))
-                rss_title = config.get("rss_config", {}).get("title", rss_title)
-                rss_description = config.get("rss_config", {}).get("description", rss_description)
-        except:
-            pass
+    try:
+        rss_config = load_config().get("rss_config", {})
+        rss_title = rss_config.get("title", rss_title)
+        rss_description = rss_config.get("description", rss_description)
+    except Exception:
+        pass
 
     # Only show public and available videos
     videos = Video.query.join(VideoInfo).filter(
