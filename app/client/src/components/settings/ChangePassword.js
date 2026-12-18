@@ -3,8 +3,7 @@ import Box from '@mui/material/Box'
 import { UserService } from '../../services'
 import SnackbarAlert from '../alert/SnackbarAlert'
 import { SettingsSection, SettingsCard, Field, TextInput, SButton, SETTINGS_COLORS as C } from './SettingsUI'
-
-const PASSWORD_MIN = 8
+import { PASSWORD_MIN_LENGTH } from '../../common/constants'
 
 const ChangePassword = () => {
   const [current, setCurrent] = React.useState('')
@@ -14,10 +13,10 @@ const ChangePassword = () => {
   const [error, setError] = React.useState(null)
   const [alert, setAlert] = React.useState({ open: false })
 
-  const tooShort = next.length > 0 && next.length < PASSWORD_MIN
+  const tooShort = next.length > 0 && next.length < PASSWORD_MIN_LENGTH
   const mismatch = confirm.length > 0 && next !== confirm
   const sameAsOld = next.length > 0 && next === current
-  const canSubmit = current.length > 0 && next.length >= PASSWORD_MIN && next === confirm && !sameAsOld && !busy
+  const canSubmit = current.length > 0 && next.length >= PASSWORD_MIN_LENGTH && next === confirm && !sameAsOld && !busy
 
   const submit = async (event) => {
     event.preventDefault()
@@ -63,10 +62,10 @@ const ChangePassword = () => {
               sameAsOld
                 ? 'Choose something different from your current password.'
                 : tooShort
-                  ? `At least ${PASSWORD_MIN} characters.`
+                  ? `At least ${PASSWORD_MIN_LENGTH} characters.`
                   : null
             }
-            hint={`At least ${PASSWORD_MIN} characters, and different from your current one.`}
+            hint={`At least ${PASSWORD_MIN_LENGTH} characters, and different from your current one.`}
           >
             <TextInput
               id="pw-new"

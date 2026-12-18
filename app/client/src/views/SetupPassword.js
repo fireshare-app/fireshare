@@ -7,8 +7,7 @@ import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline'
 import { UserService } from '../services'
 import { DisableDragDrop } from '../components/utils/GlobalDragDropOverlay'
 import { inputSx, helperTextSx } from '../common/modalStyles'
-
-const PASSWORD_MIN = 8
+import { PASSWORD_MIN_LENGTH } from '../common/constants'
 
 const SetupPassword = () => {
   const [params] = useSearchParams()
@@ -38,9 +37,9 @@ const SetupPassword = () => {
       .finally(() => setChecking(false))
   }, [token])
 
-  const tooShort = password.length > 0 && password.length < PASSWORD_MIN
+  const tooShort = password.length > 0 && password.length < PASSWORD_MIN_LENGTH
   const mismatch = confirm.length > 0 && password !== confirm
-  const canSubmit = password.length >= PASSWORD_MIN && password === confirm && !submitting
+  const canSubmit = password.length >= PASSWORD_MIN_LENGTH && password === confirm && !submitting
 
   const submit = async (event) => {
     event.preventDefault()
@@ -132,7 +131,7 @@ const SetupPassword = () => {
                   sx={inputSx}
                   error={tooShort}
                   helperText={
-                    tooShort ? `Use at least ${PASSWORD_MIN} characters.` : `At least ${PASSWORD_MIN} characters.`
+                    tooShort ? `Use at least ${PASSWORD_MIN_LENGTH} characters.` : `At least ${PASSWORD_MIN_LENGTH} characters.`
                   }
                   FormHelperTextProps={{ sx: helperTextSx }}
                 />

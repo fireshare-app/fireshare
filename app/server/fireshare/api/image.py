@@ -1,4 +1,3 @@
-import json
 import logging
 import os
 import re
@@ -12,31 +11,34 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.sql import text
 
 from .. import db, logger, remote_storage, storage_usage, util
-from .. import env_settings
 from ..models import Image, ImageInfo, ImageView, ImageGameLink, ImageTagLink, GameMetadata, MediaFolder
 from .. import permissions as P
 from . import api
 from .helpers import (
     MoveRefused,
+    public_base_url,
     ensure_media_folder,
     home_feed_own_uploads_only,
     image_games,
     image_tags,
     image_view_counts,
+    load_config,
     media_folder_names,
     move_image_file,
     unique_media_path,
     parse_client_mtime,
+    requested_upload_folder,
     resolve_media_subfolder,
     resolve_upload_directory,
-    sanitize_upload_folder,
     secure_filename,
     viewer_sees_private,
+    with_default_folder,
 )
 from .decorators import demo_restrict, require_perm, browse_login_required
 
 
-SUPPORTED_IMAGE_TYPES = {'jpg', 'jpeg', 'png', 'webp', 'gif'}
+# Without the dot, as a filename's extension is compared below.
+SUPPORTED_IMAGE_TYPES = {ext.lstrip('.') for ext in util.SUPPORTED_IMAGE_EXTENSIONS}
 
 
 def _launch_scan_image(save_path, config, game_id=None, tag_ids=None, title=None, uploaded_by=None,
@@ -78,25 +80,33 @@ def _client_mtimes(files):
 # Upload endpoints
 # ---------------------------------------------------------------------------
 
-@api.route('/api/upload/image', methods=['POST'])
-@require_perm(P.UPLOAD)
-def upload_image():
-    paths = current_app.config['PATHS']
-    image_directory = current_app.config.get('IMAGE_DIRECTORY')
-    if not image_directory:
-        return Response(status=503, response='IMAGE_DIRECTORY is not configured.')
-
+def _duplicate_of(save_path, image_directory):
+    """The image already in the library with the same content as the upload just
+    saved at save_path, or None. As for videos (upload._reject_duplicate), a row
+    whose file is gone doesn't count: the upload restores it. Nor does the row whose
+    path is save_path itself."""
     try:
-        with open(paths['data'] / 'config.json', 'r') as f:
-            config = env_settings.apply(json.load(f))
-    except Exception:
-        return Response(status=500, response='Invalid config file.')
+        iid = util.image_id(Path(save_path))
+    except OSError as e:
+        logger.warning(f"Could not hash upload {save_path} for duplicate check: {e}")
+        return None
+    existing = Image.query.filter_by(image_id=iid).first()
+    if not existing:
+        return None
+    existing_file = Path(image_directory) / existing.path
+    if existing_file.resolve() == Path(save_path).resolve():
+        return None
+    # An original moved to the S3 bucket is still in the library.
+    if not existing_file.is_file() and not remote_storage.has_original('image', iid):
+        return None
+    return existing
 
-    upload_folder = config['app_config'].get('admin_upload_folder_name', 'uploads')
-    requested_folder = sanitize_upload_folder(request.form.get('folder'))
-    if requested_folder:
-        upload_folder = requested_folder
 
+def _receive_images(config, image_directory, upload_folder, title=None):
+    """Save the images sent in the `file` fields into upload_folder and start their
+    scans. title is given to an image only when it is the only one sent. Files
+    without a usable name or of a type that isn't supported are skipped. Returns the
+    response for the request."""
     if 'file' not in request.files:
         return Response(status=400)
     files = request.files.getlist('file')
@@ -110,7 +120,6 @@ def upload_image():
     tag_ids = [int(t) for t in tag_ids_raw.split(',') if t.strip().isdigit()] or None
     game_id_raw = request.form.get('game_id', '')
     game_id = int(game_id_raw) if game_id_raw.strip().isdigit() else None
-    title = request.form.get('title', '').strip() or None
 
     upload_dir = resolve_upload_directory(image_directory, upload_folder)
     if upload_dir is None:
@@ -118,6 +127,7 @@ def upload_image():
     upload_dir.mkdir(parents=True, exist_ok=True)
 
     saved = 0
+    duplicates = 0
     for file, last_modified in zip(files, _client_mtimes(files)):
         if not file.filename:
             continue
@@ -129,79 +139,68 @@ def upload_image():
             continue
         save_path = unique_media_path('image', image_directory, upload_dir, filename)
         file.save(save_path)
+        existing = _duplicate_of(save_path, image_directory)
+        if existing:
+            try:
+                os.remove(save_path)
+            except OSError as e:
+                logger.warning(f"Could not remove duplicate upload {save_path}: {e}")
+            logger.info(f"Rejected duplicate upload {save_path}: identical to image {existing.image_id} at {existing.path}")
+            duplicates += 1
+            continue
+        # Attributed to the caller when signed in; the public form may be used either way.
         _launch_scan_image(save_path, config, game_id=game_id, tag_ids=tag_ids,
                            title=title if len(files) == 1 else None,
                            uploaded_by=current_user.id if current_user.is_authenticated else None,
                            client_mtime=last_modified)
         saved += 1
 
+    if duplicates:
+        # Each was counted against the storage limit as it arrived.
+        storage_usage.invalidate()
+    if saved == 0 and duplicates:
+        return Response(status=409, response='This image is already in the library.' if duplicates == 1
+                        else f'These {duplicates} images are already in the library.')
     if saved == 0:
         return Response(status=400, response='No valid image files provided.')
     return Response(status=201)
 
 
-@api.route('/api/upload/image/public', methods=['POST'])
-def upload_image_public():
-    paths = current_app.config['PATHS']
+@api.route('/api/upload/image', methods=['POST'])
+@require_perm(P.UPLOAD)
+def upload_image():
     image_directory = current_app.config.get('IMAGE_DIRECTORY')
     if not image_directory:
         return Response(status=503, response='IMAGE_DIRECTORY is not configured.')
 
     try:
-        with open(paths['data'] / 'config.json', 'r') as f:
-            config = env_settings.apply(json.load(f))
+        config = load_config()
     except Exception:
         return Response(status=500, response='Invalid config file.')
 
-    if not config['app_config'].get('allow_public_upload', False):
+    upload_folder = requested_upload_folder(config['app_config'].get('admin_upload_folder_name', 'uploads'))
+    title = request.form.get('title', '').strip() or None
+    return _receive_images(config, image_directory, upload_folder, title=title)
+
+
+@api.route('/api/upload/image/public', methods=['POST'])
+def upload_image_public():
+    image_directory = current_app.config.get('IMAGE_DIRECTORY')
+    if not image_directory:
+        return Response(status=503, response='IMAGE_DIRECTORY is not configured.')
+
+    try:
+        config = load_config()
+    except Exception:
+        return Response(status=500, response='Invalid config file.')
+
+    app_config = config['app_config']
+    if not app_config.get('allow_public_upload', False):
         return Response(status=401)
 
-    upload_folder = config['app_config'].get('public_upload_folder_name', 'public uploads')
-    if config['app_config'].get('allow_public_folder_selection', False):
-        requested_folder = sanitize_upload_folder(request.form.get('folder'))
-        if requested_folder:
-            upload_folder = requested_folder
-
-    if 'file' not in request.files:
-        return Response(status=400)
-    files = request.files.getlist('file')
-    if not files:
-        return Response(status=400)
-    room_err = storage_usage.reserve(request.content_length or 0)
-    if room_err:
-        return room_err
-
-    tag_ids_raw = request.form.get('tag_ids', '')
-    tag_ids = [int(t) for t in tag_ids_raw.split(',') if t.strip().isdigit()] or None
-    game_id_raw = request.form.get('game_id', '')
-    game_id = int(game_id_raw) if game_id_raw.strip().isdigit() else None
-
-    upload_dir = resolve_upload_directory(image_directory, upload_folder)
-    if upload_dir is None:
-        return Response(status=400, response='That upload folder is not inside the image directory.')
-    upload_dir.mkdir(parents=True, exist_ok=True)
-
-    saved = 0
-    for file, last_modified in zip(files, _client_mtimes(files)):
-        if not file.filename:
-            continue
-        filename = secure_filename(file.filename)
-        if not filename:
-            continue
-        filetype = filename.rsplit('.', 1)[-1].lower()
-        if filetype not in SUPPORTED_IMAGE_TYPES:
-            continue
-        save_path = unique_media_path('image', image_directory, upload_dir, filename)
-        file.save(save_path)
-        # Public endpoint: attributed only when the caller happens to be signed in.
-        _launch_scan_image(save_path, config, game_id=game_id, tag_ids=tag_ids,
-                           uploaded_by=current_user.id if current_user.is_authenticated else None,
-                           client_mtime=last_modified)
-        saved += 1
-
-    if saved == 0:
-        return Response(status=400, response='No valid image files provided.')
-    return Response(status=201)
+    upload_folder = requested_upload_folder(app_config.get('public_upload_folder_name', 'public uploads'),
+                                            allowed=app_config.get('allow_public_folder_selection', False))
+    return _receive_images(config, image_directory, upload_folder)
 
 
 # ---------------------------------------------------------------------------
@@ -211,31 +210,23 @@ def upload_image_public():
 @api.route('/api/upload/image/folders', methods=['GET'])
 @login_required
 def get_image_upload_folders():
-    paths = current_app.config['PATHS']
     image_directory = current_app.config.get('IMAGE_DIRECTORY')
     if not image_directory:
         return jsonify({'folders': [], 'default_folder': None})
-    folders = media_folder_names('image', image_directory)
     default_folder = None
     try:
-        with open(paths['data'] / 'config.json', 'r') as f:
-            config = env_settings.apply(json.load(f))
-        default_folder = config['app_config'].get('admin_upload_folder_name', 'uploads')
+        default_folder = load_config()['app_config'].get('admin_upload_folder_name', 'uploads')
     except Exception:
         pass
-    if default_folder and default_folder not in folders:
-        folders.append(default_folder)
-        folders.sort()
+    folders = with_default_folder(media_folder_names('image', image_directory), default_folder)
     return jsonify({'folders': folders, 'default_folder': default_folder})
 
 
 @api.route('/api/upload/image-folders/public', methods=['GET'])
 def get_public_image_upload_folders():
-    paths = current_app.config['PATHS']
     image_directory = current_app.config.get('IMAGE_DIRECTORY')
     try:
-        with open(paths['data'] / 'config.json', 'r') as f:
-            config = env_settings.apply(json.load(f))
+        config = load_config()
     except Exception:
         return jsonify({'folders': [], 'default_folder': None})
 
@@ -243,11 +234,8 @@ def get_public_image_upload_folders():
         return Response(status=403)
 
     folders = media_folder_names('image', image_directory) if image_directory else []
-
     default_folder = config['app_config'].get('public_upload_folder_name', 'public uploads')
-    if default_folder and default_folder not in folders:
-        folders.append(default_folder)
-        folders.sort()
+    folders = with_default_folder(folders, default_folder)
     return jsonify({'folders': folders, 'default_folder': default_folder})
 
 
@@ -625,7 +613,7 @@ def image_metadata(image_id):
         return render_template(
             'image_metadata.html',
             image=img.json(),
-            domain=domain,
+            domain=public_base_url(),
             game=game.json() if game else None,
         )
     return redirect(f'{domain}/images/{image_id}', code=302)

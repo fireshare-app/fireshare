@@ -1,3 +1,4 @@
+import json
 import re
 import shutil
 import tempfile
@@ -8,7 +9,8 @@ from sqlalchemy.orm import joinedload
 from flask import current_app, jsonify, request, Response, send_file
 from flask_login import login_required, current_user
 
-from .. import db, logger
+from .. import db, env_settings, logger, util
+from ..jsonfile import write_json_atomic
 from ..models import Video, VideoInfo, VideoView, GameMetadata, VideoGameLink, Image, ImageInfo, ImageGameLink, ImageView, CUSTOM_GAME_ID_BASE
 from ..steamgrid import SteamGridDBClient
 from .. import permissions as P
@@ -17,8 +19,10 @@ from .decorators import require_perm, browse_login_required
 from .custom_games import search_custom_games, find_custom_game, is_custom_game_id
 from .helpers import (
     cancel_pending_transcode_jobs,
+    config_file_path,
     delete_video_files,
     get_steamgriddb_api_key,
+    load_config,
     login_required_unless_public_game_tag,
     image_view_counts,
     refuse_unless_can_delete_all,
@@ -654,7 +658,8 @@ def get_video_game_suggestion(video_id):
         return jsonify(None)
 
     suggestion = get_game_suggestion(video_id)
-    if not suggestion:
+    # One made before suggestions were turned off, or its game ignored, isn't shown.
+    if not util.game_suggestion_allowed(suggestion, load_config()):
         return jsonify(None)
 
     return jsonify({
@@ -665,6 +670,33 @@ def get_video_game_suggestion(video_id):
         'confidence': suggestion.get('confidence'),
         'source': suggestion.get('source')
     })
+
+
+@api.route('/api/games/suggestions/ignored', methods=["POST"])
+@require_perm(P.MANAGE_GAMES)
+def ignore_suggested_game():
+    """Never suggest this game again: adds its name to the settings'
+    app_config.ignored_suggestion_games, which Settings lists to take it off again.
+    Returns the list."""
+    name = ((request.json or {}).get('name') or '').strip()
+    if not name:
+        return Response(status=400, response='A game name is required.')
+    lock = env_settings.locks().get('app_config.ignored_suggestion_games')
+    if lock:
+        return Response(status=409, response=f"The games never suggested are set by the {lock['variable']} environment variable.")
+    config_path = config_file_path()
+    try:
+        config = json.loads(config_path.read_text())
+    except (OSError, ValueError):
+        return Response(status=500, response='Could not read the settings.')
+    app_config = config.setdefault('app_config', {})
+    ignored = [n for n in app_config.get('ignored_suggestion_games') or [] if isinstance(n, str)]
+    if name.lower() not in {n.lower() for n in ignored}:
+        ignored.append(name)
+    app_config['ignored_suggestion_games'] = ignored
+    write_json_atomic(config_path, config, indent=2)
+    logger.info(f"Game suggestions for {name} turned off")
+    return jsonify(ignored)
 
 
 @api.route('/api/videos/<video_id>/game/suggestion', methods=["DELETE"])

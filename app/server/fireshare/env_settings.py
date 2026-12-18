@@ -61,6 +61,11 @@ def _parse_folder_name(raw):
     return name
 
 
+def _parse_name_list(raw):
+    """A comma-separated list of names, e.g. games: "Replay, Clip"."""
+    return [name.strip() for name in raw.split(',') if name.strip()]
+
+
 def _parse_json_object(raw):
     try:
         value = json.loads(raw)
@@ -152,6 +157,8 @@ SETTINGS = (
     Setting(('integrations', 'webhook_wait_for_transcodes'), 'WEBHOOK_WAIT_FOR_TRANSCODES', parse_bool),
     Setting(('integrations', 'webhook_announce_private'), 'WEBHOOK_ANNOUNCE_PRIVATE', parse_bool),
     Setting(('integrations', 'steamgriddb_api_key'), 'STEAMGRIDDB_API_KEY', _parse_text),
+    Setting(('app_config', 'game_suggestions'), 'GAME_SUGGESTIONS', parse_bool),
+    Setting(('app_config', 'ignored_suggestion_games'), 'IGNORED_SUGGESTION_GAMES', _parse_name_list),
     Setting(('rss_config', 'title'), 'RSS_TITLE', _parse_text),
     Setting(('rss_config', 'description'), 'RSS_DESCRIPTION', _parse_text),
     # Playback

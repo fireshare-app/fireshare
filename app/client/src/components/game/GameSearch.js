@@ -52,18 +52,7 @@ const GameSearch = ({
 
       if (!game) {
         // Create the game
-        const assets = (await GameService.getGameAssets(newValue.id)).data
-        const gameData = {
-          steamgriddb_id: newValue.id,
-          name: newValue.name,
-          release_date: newValue.release_date
-            ? new Date(newValue.release_date * 1000).toISOString().split('T')[0]
-            : null,
-          hero_url: assets.hero_url,
-          logo_url: assets.logo_url,
-          icon_url: assets.icon_url,
-        }
-        const created = (await GameService.createGame(gameData)).data
+        const created = (await GameService.addSteamGridGame(newValue.id, newValue.name, newValue.release_date)).data
         if (created.missing_assets?.length) {
           const labels = { heroes: 'hero art', logos: 'logo', icons: 'icon' }
           const missing = created.missing_assets.map((k) => labels[k] || k)

@@ -34,4 +34,20 @@ const Api = () => {
   return instance
 }
 
+// Posts a multipart form, for uploads. onProgress, when given, is called as the
+// body is sent with the share sent so far (0 to 1) and the sizes in MB:
+// onProgress(share, { loaded, total }).
+export const postForm = (url, formData, { timeout, onProgress } = {}) =>
+  Api().post(url, formData, {
+    timeout,
+    headers: { 'Content-Type': 'multipart/form-data' },
+    onUploadProgress: (progressEvent) => {
+      if (!onProgress || !progressEvent.total) return
+      onProgress(progressEvent.loaded / progressEvent.total, {
+        loaded: progressEvent.loaded / Math.pow(10, 6),
+        total: progressEvent.total / Math.pow(10, 6),
+      })
+    },
+  })
+
 export default Api
