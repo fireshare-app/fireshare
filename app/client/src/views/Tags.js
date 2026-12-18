@@ -302,7 +302,8 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
           </Box>,
           toolbarTarget,
         )}
-      <Box sx={{ p: 3 }}>
+      {/* Padding is for the grid; the empty state brings its own, like the other pages. */}
+      <Box sx={{ p: filteredTags.length === 0 ? 0 : 3 }}>
         {filteredTags.length === 0 ? (
           tags.length === 0 ? (
             <EmptyState
