@@ -70,6 +70,19 @@ class MemberVideoUploadTest(_UploadTest):
         self.assertTrue((self.videos / 'uploads' / 'parts.mp4').is_file())
         self.scan_video.assert_called_once()
 
+    def test_an_mkv_is_refused_with_how_to_fix_it(self):
+        for response in (self.send_whole('/api/upload', filename='clip.mkv'),
+                         self.send_chunked('/api/uploadChunked', filename='parts.mkv')):
+            self.assertEqual(response.status_code, 400)
+            self.assertIn('Remux it to MP4', response.get_data(as_text=True))
+        self.scan_video.assert_not_called()
+
+    def test_another_unsupported_type_names_the_supported_ones(self):
+        response = self.send_whole('/api/upload', filename='clip.avi')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('AVI files aren', response.get_data(as_text=True))
+        self.assertIn('MP4, M4V, MOV, WEBM', response.get_data(as_text=True))
+
     def test_a_chosen_folder_is_used(self):
         self.assertCreated(self.send_whole('/api/upload', folder='Halo'))
         self.assertCreated(self.send_chunked('/api/uploadChunked', filename='b.mp4', folder='Halo'))

@@ -203,6 +203,17 @@ def _requested_collection():
     return collection.id, None
 
 
+def _unsupported_type(filetype):
+    """The 400 for a video type Fireshare doesn't take, saying what it does take. MKV
+    gets its own: browsers can't play it, but it remuxes to MP4 without losing quality."""
+    supported = ', '.join(t.upper() for t in SUPPORTED_FILE_TYPES)
+    if filetype.lower() == 'mkv':
+        message = 'MKV files aren\u2019t supported. Remux it to MP4 first (in OBS: File \u2192 Remux Recordings), which keeps its quality.'
+    else:
+        message = f'{filetype.upper()} files aren\u2019t supported. Upload {supported}.'
+    return Response(status=400, response=message)
+
+
 def _current_uploader_id():
     """The id to attribute an upload to, or None for an anonymous public upload."""
     return current_user.id if current_user.is_authenticated else None
@@ -356,7 +367,7 @@ def _receive_upload(config, upload_folder, collection_id=None):
         return Response(status=400)
     filetype = filename.split('.')[-1]
     if filetype.lower() not in SUPPORTED_FILE_TYPES:
-        return Response(status=400)
+        return _unsupported_type(filetype)
     file.seek(0, 2)
     size_err = _check_upload_size(file.tell())
     file.seek(0)
@@ -413,9 +424,9 @@ def _receive_chunked_upload(config, upload_folder, collection_id=None, name_in_f
     filename = secure_filename(raw_name)
     if not filename:
         return Response(status=400)
-    filetype = filename.split('.')[-1]  # TODO, probe filetype with fmpeg instead and remux to supporrted
+    filetype = filename.split('.')[-1]
     if filetype.lower() not in SUPPORTED_FILE_TYPES:
-        return Response(status=400)
+        return _unsupported_type(filetype)
 
     size_err = _check_upload_size(fileSize, check_quota=False)
     if size_err:
