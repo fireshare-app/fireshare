@@ -5,14 +5,8 @@ import {
   Checkbox,
   Chip,
   CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogContentText,
-  DialogTitle,
   IconButton,
   InputAdornment,
-  Modal,
   Popover,
   Stack,
   TextField,
@@ -47,7 +41,7 @@ import MarqueeSingleValue, { MarqueeOption } from '../ui/MarqueeSingleValue'
 import OutlinedIconButton from '../ui/OutlinedIconButton'
 import FolderPrivacyToggle from './FolderPrivacyToggle'
 import FolderLinkActions from './FolderLinkActions'
-import { dialogPaperSx, dialogTitleSx, inputSx, labelSx, rowBoxSx } from '../../common/modalStyles'
+import { inputSx } from '../../common/modalStyles'
 import Api from '../../services/Api'
 import {
   formatSize,
@@ -58,84 +52,19 @@ import {
   uploaderSortKey,
 } from '../../common/utils'
 import UploaderMention from '../user/UploaderMention'
-import UploaderPicker from '../user/UploaderPicker'
 import PhotoLibraryIcon from '@mui/icons-material/PhotoLibrary'
 import EmptyState, { NoResults } from '../ui/EmptyState'
-
-function sortFiles(files, column, dir) {
-  const sorted = [...files]
-  const mul = dir === 'asc' ? 1 : -1
-  switch (column) {
-    case 'name':
-      return sorted.sort((a, b) => mul * (a.title || a.filename).localeCompare(b.title || b.filename))
-    case 'size':
-      return sorted.sort((a, b) => mul * ((a.size || 0) - (b.size || 0)))
-    case 'total_size':
-      return sorted.sort(
-        (a, b) => mul * ((a.size || 0) + (a.derived_size || 0) - ((b.size || 0) + (b.derived_size || 0))),
-      )
-    case 'uploader':
-      return sorted.sort((a, b) => mul * uploaderSortKey(a.uploader).localeCompare(uploaderSortKey(b.uploader)))
-    case 'date':
-      return sorted.sort((a, b) => mul * (new Date(a.created_at || 0) - new Date(b.created_at || 0)))
-    default:
-      return sorted
-  }
-}
-
-const headCellSx = {
-  color: '#FFFFFF99',
-  fontSize: 11,
-  fontWeight: 700,
-  letterSpacing: '0.05em',
-  textTransform: 'uppercase',
-  borderBottom: '1px solid #FFFFFF18',
-  bgcolor: '#0e233a',
-  py: 1.25,
-  whiteSpace: 'nowrap',
-}
-
-const bodyCellSx = {
-  borderBottom: '1px solid #FFFFFF0D',
-  py: 0.75,
-  fontSize: 13,
-  color: '#FFFFFFCC',
-}
-
-const folderRowSx = {
-  bgcolor: '#FFFFFF06',
-  borderTop: '2px solid #FFFFFF1E',
-  '&:first-of-type': { borderTop: 'none' },
-}
+import { bodyCellSx, countOf, folderRowSx, headCellSx, sortFiles } from './fileManagerUtils'
+import {
+  BulkRenameDialog,
+  ConfirmDialog,
+  CreateFolderDialog,
+  MoveDialog,
+  SetUploaderDialog,
+} from './FileManagerDialogs'
 
 // Columns that can be toggled visible/hidden
 const TOGGLEABLE_COLUMNS = ['Total Size', 'Resolution', 'Privacy', 'Uploader', 'Date']
-
-function smartClean(title) {
-  let result = title || ''
-  result = result.replace(/[^a-zA-Z0-9 ]/g, ' ')
-  result = result.replace(/\s+/g, ' ').trim()
-  let tokens = result.split(' ')
-  while (tokens.length > 0 && /^\d+$/.test(tokens[0])) tokens.shift()
-  while (tokens.length > 0 && /^\d+$/.test(tokens[tokens.length - 1])) tokens.pop()
-  result = tokens.join(' ').trim()
-  result = result.replace(/\b\w/g, (c) => c.toUpperCase())
-  return result
-}
-
-function applyRenameOperation(title, op, find, replace, prefix, suffix) {
-  let result = title || ''
-  if (op === 'find_replace') {
-    if (find) result = result.split(find).join(replace || '')
-  } else if (op === 'strip_prefix') {
-    if (prefix && result.startsWith(prefix)) result = result.slice(prefix.length)
-  } else if (op === 'strip_suffix') {
-    if (suffix && result.endsWith(suffix)) result = result.slice(0, -suffix.length)
-  } else if (op === 'smart_clean') {
-    result = smartClean(result)
-  }
-  return result
-}
 
 const ImageFileRow = React.memo(function ImageFileRow({ file, isSelected, onToggle, hiddenColumns }) {
   const displayName = file.title || file.filename
@@ -337,11 +266,6 @@ export default function ImageFileManager({ setAlert }) {
   const [colVisAnchor, setColVisAnchor] = useState(null)
 
   // Rename form state
-  const [renameOp, setRenameOp] = useState({ value: 'find_replace', label: 'Find & Replace' })
-  const [renameFind, setRenameFind] = useState('')
-  const [renameReplace, setRenameReplace] = useState('')
-  const [renamePrefix, setRenamePrefix] = useState('')
-  const [renameSuffix, setRenameSuffix] = useState('')
 
   // Form state
   const [moveTargetFolder, setMoveTargetFolder] = useState(null)
@@ -726,19 +650,8 @@ export default function ImageFileManager({ setAlert }) {
     }
   }
 
-  const handleBulkRename = async () => {
-    const renames = selectedFiles.map((f) => {
-      const currentTitle = f.title || f.filename || ''
-      const newTitle = applyRenameOperation(
-        currentTitle,
-        renameOp.value,
-        renameFind,
-        renameReplace,
-        renamePrefix,
-        renameSuffix,
-      )
-      return { image_id: f.image_id, title: newTitle }
-    })
+  const handleBulkRename = async (rename) => {
+    const renames = selectedFiles.map((f) => ({ image_id: f.image_id, title: rename(f.title || f.filename || '') }))
     const ok = await runBulkAction('/api/admin/image-files/bulk-rename', { renames }, 'Renamed images')
     if (ok) setRenameDialogOpen(false)
   }
@@ -762,14 +675,6 @@ export default function ImageFileManager({ setAlert }) {
   const visibleDataCols = TOGGLEABLE_COLUMNS.filter((c) => !hiddenColumns.has(c))
   const COL_SPAN = 4 + visibleDataCols.length // checkbox + privacy spacer + name + size + visible toggleable cols (Total Size, Resolution, Privacy, Date)
 
-  const renamePreviewFiles = selectedFiles.slice(0, 3)
-
-  const renameOpOptions = [
-    { value: 'find_replace', label: 'Find & Replace' },
-    { value: 'strip_prefix', label: 'Strip Prefix' },
-    { value: 'strip_suffix', label: 'Strip Suffix' },
-    { value: 'smart_clean', label: 'Smart Clean' },
-  ]
 
   return (
     <Box>
@@ -838,16 +743,7 @@ export default function ImageFileManager({ setAlert }) {
                   <IconButton
                     size="small"
                     disabled={onlyEmptyFoldersSelected}
-                    onClick={() => {
-                      setRenameOp({ value: 'find_replace', label: 'Find & Replace' })
-                      setRenameFind(
-                        selectedFiles.length === 1 ? selectedFiles[0].title || selectedFiles[0].filename || '' : '',
-                      )
-                      setRenameReplace('')
-                      setRenamePrefix('')
-                      setRenameSuffix('')
-                      setRenameDialogOpen(true)
-                    }}
+                    onClick={() => setRenameDialogOpen(true)}
                     sx={{
                       border: '1px solid #3399FF44',
                       borderRadius: 1,
@@ -963,16 +859,7 @@ export default function ImageFileManager({ setAlert }) {
                       variant="outlined"
                       disabled={onlyEmptyFoldersSelected}
                       startIcon={<DriveFileRenameOutlineIcon />}
-                      onClick={() => {
-                        setRenameOp({ value: 'find_replace', label: 'Find & Replace' })
-                        setRenameFind(
-                          selectedFiles.length === 1 ? selectedFiles[0].title || selectedFiles[0].filename || '' : '',
-                        )
-                        setRenameReplace('')
-                        setRenamePrefix('')
-                        setRenameSuffix('')
-                        setRenameDialogOpen(true)
-                      }}
+                      onClick={() => setRenameDialogOpen(true)}
                       sx={{
                         textTransform: 'none',
                         borderColor: '#3399FF44',
@@ -1553,364 +1440,78 @@ export default function ImageFileManager({ setAlert }) {
       </TableContainer>
 
       {/* ── Move modal ── */}
-      <Modal open={moveModalOpen} onClose={() => !actionLoading && setMoveModalOpen(false)}>
-        <Box
-          sx={{
-            position: 'absolute',
-            top: '50%',
-            left: '50%',
-            transform: 'translate(-50%, -50%)',
-            width: 420,
-            p: 4,
-            ...dialogPaperSx,
-          }}
-        >
-          <Typography variant="h6" sx={{ fontWeight: 800, color: 'white', mb: 2.5 }}>
-            Move {selectedCount} image{selectedCount !== 1 ? 's' : ''}...
-          </Typography>
-
-          {uniqueCurrentFolders.size === 1 && (
-            <Box sx={{ mb: 2 }}>
-              <Typography sx={labelSx}>Current location</Typography>
-              <Box sx={{ ...rowBoxSx, fontSize: 14, fontFamily: 'Inter, sans-serif', color: '#FFFFFFCC' }}>
-                {`/images/${[...uniqueCurrentFolders][0]}/`}
-              </Box>
-            </Box>
-          )}
-
-          <Box sx={{ mb: 3.5 }}>
-            <Typography sx={labelSx}>Move to folder</Typography>
-            <Select
-              options={moveFolderOptions}
-              value={moveTargetFolder}
-              onChange={setMoveTargetFolder}
-              placeholder="Select a folder…"
-              styles={selectFolderTheme}
-              isDisabled={actionLoading}
-              noOptionsMessage={() => 'No other folders available'}
-            />
-          </Box>
-
-          <Stack direction="row" spacing={1.5}>
-            <Button
-              fullWidth
-              variant="outlined"
-              onClick={() => setMoveModalOpen(false)}
-              disabled={actionLoading}
-              sx={{
-                color: 'white',
-                borderColor: '#FFFFFF44',
-                '&:hover': { borderColor: 'white', bgcolor: '#FFFFFF12' },
-              }}
-            >
-              Cancel
-            </Button>
-            <Button
-              fullWidth
-              variant="contained"
-              startIcon={actionLoading ? <CircularProgress size={14} color="inherit" /> : <FolderIcon />}
-              onClick={handleMove}
-              disabled={actionLoading || !moveTargetFolder}
-              sx={{
-                bgcolor: '#3399FF',
-                '&:hover': { bgcolor: '#1976D2' },
-                '&.Mui-disabled': { bgcolor: '#3399FF44', color: '#FFFFFF44' },
-              }}
-            >
-              {actionLoading ? 'Moving…' : 'Move'}
-            </Button>
-          </Stack>
-        </Box>
-      </Modal>
+      <MoveDialog
+        open={moveModalOpen}
+        onClose={() => setMoveModalOpen(false)}
+        busy={actionLoading}
+        count={selectedCount}
+        noun="image"
+        root="images"
+        currentFolders={uniqueCurrentFolders}
+        options={moveFolderOptions}
+        value={moveTargetFolder}
+        onChange={setMoveTargetFolder}
+        onConfirm={handleMove}
+      />
 
       {/* ── Delete dialog ── */}
-      <Dialog
+      <ConfirmDialog
         open={deleteDialogOpen}
-        onClose={() => !actionLoading && setDeleteDialogOpen(false)}
-        slotProps={{ paper: { sx: { ...dialogPaperSx, minWidth: 380 } } }}
+        onClose={() => setDeleteDialogOpen(false)}
+        busy={actionLoading}
+        title={`Delete ${[
+          selected.size > 0 && countOf(selected.size, 'image'),
+          selectedFolders.size > 0 && countOf(selectedFolders.size, 'folder'),
+        ]
+          .filter(Boolean)
+          .join(' and ')}?`}
+        confirmLabel={`Delete ${countOf(selectedCount, 'item')}`}
+        busyLabel="Deleting…"
+        icon={<DeleteIcon />}
+        onConfirm={handleDelete}
+        danger
       >
-        <DialogTitle sx={dialogTitleSx}>
-          Delete{' '}
-          {[
-            selected.size > 0 && `${selected.size} image${selected.size !== 1 ? 's' : ''}`,
-            selectedFolders.size > 0 && `${selectedFolders.size} folder${selectedFolders.size !== 1 ? 's' : ''}`,
-          ]
-            .filter(Boolean)
-            .join(' and ')}
-          ?
-        </DialogTitle>
-        <DialogContent>
-          <DialogContentText sx={{ color: '#FFFFFFAA' }}>
-            {selected.size > 0 &&
-              `This will permanently delete ${selected.size} image${selected.size !== 1 ? 's' : ''} and all related data. `}
-            {selectedFolders.size > 0 &&
-              `This will permanently delete ${selectedFolders.size} empty folder${selectedFolders.size !== 1 ? 's' : ''}. `}
-            This cannot be undone.
-          </DialogContentText>
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2, gap: 1 }}>
-          <Button
-            onClick={() => setDeleteDialogOpen(false)}
-            disabled={actionLoading}
-            sx={{ color: '#FFFFFF88', textTransform: 'none' }}
-          >
-            Cancel
-          </Button>
-          <Button
-            variant="contained"
-            color="error"
-            onClick={handleDelete}
-            disabled={actionLoading}
-            startIcon={actionLoading ? <CircularProgress size={14} color="inherit" /> : <DeleteIcon />}
-            sx={{ textTransform: 'none' }}
-          >
-            {actionLoading ? 'Deleting…' : `Delete ${selectedCount} item${selectedCount !== 1 ? 's' : ''}`}
-          </Button>
-        </DialogActions>
-      </Dialog>
+        {selected.size > 0 &&
+          `This will permanently delete ${countOf(selected.size, 'image')} and all related data. `}
+        {selectedFolders.size > 0 &&
+          `This will permanently delete ${countOf(selectedFolders.size, 'empty folder')}. `}
+        This cannot be undone.
+      </ConfirmDialog>
 
       {/* ── Create Folder dialog ── */}
-      <Dialog
+      <CreateFolderDialog
         open={createFolderDialogOpen}
-        onClose={() => !actionLoading && setCreateFolderDialogOpen(false)}
-        slotProps={{ paper: { sx: { ...dialogPaperSx, minWidth: 360 } } }}
-      >
-        <DialogTitle sx={dialogTitleSx}>Create New Folder</DialogTitle>
-        <DialogContent>
-          <DialogContentText sx={{ color: '#FFFFFFAA', mb: 2 }}>
-            Enter a name for the new folder. It will be created in the root of your images directory.
-          </DialogContentText>
-          <TextField
-            autoFocus
-            fullWidth
-            size="small"
-            label="Folder Name"
-            value={newFolderName}
-            onChange={(e) => setNewFolderName(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && newFolderName.trim() && !actionLoading) handleCreateFolder()
-            }}
-            InputLabelProps={{ sx: { color: '#FFFFFF66' } }}
-            sx={inputSx}
-          />
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2, gap: 1 }}>
-          <Button
-            onClick={() => setCreateFolderDialogOpen(false)}
-            disabled={actionLoading}
-            sx={{ color: '#FFFFFF88', textTransform: 'none' }}
-          >
-            Cancel
-          </Button>
-          <Button
-            variant="contained"
-            onClick={handleCreateFolder}
-            disabled={actionLoading || !newFolderName.trim()}
-            startIcon={actionLoading ? <CircularProgress size={14} color="inherit" /> : <CreateNewFolderIcon />}
-            sx={{ textTransform: 'none', '&.Mui-disabled': { bgcolor: 'rgba(255,255,255,0.12)', color: '#FFFFFF44' } }}
-          >
-            {actionLoading ? 'Creating…' : 'Create Folder'}
-          </Button>
-        </DialogActions>
-      </Dialog>
+        onClose={() => setCreateFolderDialogOpen(false)}
+        busy={actionLoading}
+        root="images"
+        name={newFolderName}
+        onNameChange={setNewFolderName}
+        onConfirm={handleCreateFolder}
+      />
 
       {/* ── Bulk Rename dialog ── */}
-      <Dialog
+      <BulkRenameDialog
         open={renameDialogOpen}
-        onClose={() => !actionLoading && setRenameDialogOpen(false)}
-        slotProps={{ paper: { sx: { ...dialogPaperSx, width: 440, minWidth: 440, minHeight: 420 } } }}
-      >
-        <DialogTitle sx={dialogTitleSx}>
-          Rename {selectedCount} image{selectedCount !== 1 ? 's' : ''}
-        </DialogTitle>
-        <DialogContent>
-          <Box sx={{ mb: 2 }}>
-            <Typography sx={{ ...labelSx, mb: 1 }}>Operation</Typography>
-            <Select
-              options={renameOpOptions}
-              value={renameOp}
-              onChange={setRenameOp}
-              styles={selectFolderTheme}
-              isSearchable={false}
-              isDisabled={actionLoading}
-            />
-          </Box>
-
-          {renameOp.value === 'find_replace' && (
-            <Stack spacing={1.5} sx={{ mb: 2 }}>
-              <TextField
-                size="small"
-                label="Find"
-                value={renameFind}
-                onChange={(e) => setRenameFind(e.target.value)}
-                disabled={actionLoading}
-                InputLabelProps={{ sx: { color: '#FFFFFF66' } }}
-                sx={inputSx}
-              />
-              <TextField
-                size="small"
-                label="Replace with"
-                value={renameReplace}
-                onChange={(e) => setRenameReplace(e.target.value)}
-                disabled={actionLoading}
-                InputLabelProps={{ sx: { color: '#FFFFFF66' } }}
-                sx={inputSx}
-              />
-            </Stack>
-          )}
-
-          {renameOp.value === 'strip_prefix' && (
-            <Box sx={{ mb: 2 }}>
-              <TextField
-                fullWidth
-                size="small"
-                label="Prefix to strip"
-                value={renamePrefix}
-                onChange={(e) => setRenamePrefix(e.target.value)}
-                disabled={actionLoading}
-                InputLabelProps={{ sx: { color: '#FFFFFF66' } }}
-                sx={inputSx}
-              />
-            </Box>
-          )}
-
-          {renameOp.value === 'strip_suffix' && (
-            <Box sx={{ mb: 2 }}>
-              <TextField
-                fullWidth
-                size="small"
-                label="Suffix to strip"
-                value={renameSuffix}
-                onChange={(e) => setRenameSuffix(e.target.value)}
-                disabled={actionLoading}
-                InputLabelProps={{ sx: { color: '#FFFFFF66' } }}
-                sx={inputSx}
-              />
-            </Box>
-          )}
-
-          {renameOp.value === 'smart_clean' && (
-            <Box sx={{ mb: 2, bgcolor: '#FFFFFF06', borderRadius: '6px', p: 1.5, border: '1px solid #FFFFFF12' }}>
-              <Typography sx={{ fontSize: 12, color: '#FFFFFF88', lineHeight: 1.6 }}>
-                Removes non-alphanumeric characters, strips standalone leading/trailing numbers, and capitalizes the
-                first letter of each word.
-              </Typography>
-            </Box>
-          )}
-
-          {renamePreviewFiles.length > 0 && (
-            <Box sx={{ bgcolor: '#FFFFFF06', borderRadius: '6px', p: 1.5, border: '1px solid #FFFFFF12' }}>
-              <Typography
-                sx={{
-                  fontSize: 11,
-                  fontWeight: 700,
-                  color: '#FFFFFF55',
-                  mb: 1,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.05em',
-                }}
-              >
-                Preview
-              </Typography>
-              {renamePreviewFiles.map((f) => {
-                const before = f.title || f.filename || ''
-                const after = applyRenameOperation(
-                  before,
-                  renameOp.value,
-                  renameFind,
-                  renameReplace,
-                  renamePrefix,
-                  renameSuffix,
-                )
-                return (
-                  <Box key={f.image_id} sx={{ mb: 0.75 }}>
-                    <Typography
-                      sx={{
-                        fontSize: 11,
-                        color: '#FFFFFF55',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {before}
-                    </Typography>
-                    <Typography
-                      sx={{
-                        fontSize: 11,
-                        color: '#3399FF',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      → {after || '(empty)'}
-                    </Typography>
-                  </Box>
-                )
-              })}
-            </Box>
-          )}
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2, gap: 1 }}>
-          <Button
-            onClick={() => setRenameDialogOpen(false)}
-            disabled={actionLoading}
-            sx={{ color: '#FFFFFF88', textTransform: 'none' }}
-          >
-            Cancel
-          </Button>
-          <Button
-            variant="contained"
-            onClick={handleBulkRename}
-            disabled={
-              actionLoading ||
-              selectedFiles.some(
-                (f) =>
-                  !applyRenameOperation(
-                    f.title || f.filename || '',
-                    renameOp.value,
-                    renameFind,
-                    renameReplace,
-                    renamePrefix,
-                    renameSuffix,
-                  ).trim(),
-              )
-            }
-            startIcon={actionLoading ? <CircularProgress size={14} color="inherit" /> : <DriveFileRenameOutlineIcon />}
-            sx={{ textTransform: 'none' }}
-          >
-            {actionLoading ? 'Applying…' : 'Apply'}
-          </Button>
-        </DialogActions>
-      </Dialog>
+        onClose={() => setRenameDialogOpen(false)}
+        busy={actionLoading}
+        count={selectedCount}
+        noun="image"
+        files={selectedFiles}
+        fileKey={(f) => f.image_id}
+        onApply={handleBulkRename}
+      />
 
       {/* ── Set Uploader modal ── */}
-      <Dialog
+      <SetUploaderDialog
         open={uploaderDialogOpen}
-        onClose={() => !actionLoading && setUploaderDialogOpen(false)}
-        fullWidth
-        maxWidth="xs"
-        PaperProps={{ sx: dialogPaperSx }}
-      >
-        <DialogTitle sx={dialogTitleSx}>Set uploader</DialogTitle>
-        <DialogContent>
-          <DialogContentText sx={{ color: '#FFFFFFAA', fontSize: 13.5, mb: 2 }}>
-            Attribute {selected.size} selected image{selected.size === 1 ? '' : 's'} to an account.
-            This is how library content indexed from disk gets an owner, so it appears on their
-            profile and comes under their edit and delete permissions.
-          </DialogContentText>
-          <UploaderPicker value={uploaderChoice} onChange={setUploaderChoice} disabled={actionLoading} />
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2, gap: 1 }}>
-          <Button onClick={() => setUploaderDialogOpen(false)} disabled={actionLoading} sx={{ color: '#B2BAC2' }}>
-            Cancel
-          </Button>
-          <Button onClick={handleSetUploader} variant="contained" disabled={actionLoading}>
-            {actionLoading ? 'Applying...' : 'Apply'}
-          </Button>
-        </DialogActions>
-      </Dialog>
+        onClose={() => setUploaderDialogOpen(false)}
+        busy={actionLoading}
+        count={selected.size}
+        noun="image"
+        value={uploaderChoice}
+        onChange={setUploaderChoice}
+        onConfirm={handleSetUploader}
+      />
     </Box>
   )
 }
