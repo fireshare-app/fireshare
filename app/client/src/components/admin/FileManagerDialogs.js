@@ -37,7 +37,7 @@ export function ConfirmDialog({ open, onClose, busy, title, children, confirmLab
     <Dialog
       open={open}
       onClose={() => !busy && onClose()}
-      slotProps={{ paper: { sx: { ...dialogPaperSx, minWidth: 380 } } }}
+      PaperProps={{ sx: { ...dialogPaperSx, minWidth: { sm: 380 } } }}
     >
       <DialogTitle sx={dialogTitleSx}>{title}</DialogTitle>
       <DialogContent>
@@ -144,7 +144,7 @@ export function CreateFolderDialog({ open, onClose, busy, root, name, onNameChan
     <Dialog
       open={open}
       onClose={() => !busy && onClose()}
-      slotProps={{ paper: { sx: { ...dialogPaperSx, minWidth: 360 } } }}
+      PaperProps={{ sx: { ...dialogPaperSx, minWidth: { sm: 360 } } }}
     >
       <DialogTitle sx={dialogTitleSx}>Create New Folder</DialogTitle>
       <DialogContent>
@@ -239,7 +239,7 @@ export function BulkRenameDialog({ open, onClose, busy, count, noun, files, file
     <Dialog
       open={open}
       onClose={() => !busy && onClose()}
-      slotProps={{ paper: { sx: { ...dialogPaperSx, width: 440, minWidth: 440, minHeight: 420 } } }}
+      PaperProps={{ sx: { ...dialogPaperSx, width: 440, minHeight: 420 } }}
     >
       <DialogTitle sx={dialogTitleSx}>Rename {countOf(count, noun)}</DialogTitle>
       <DialogContent>
