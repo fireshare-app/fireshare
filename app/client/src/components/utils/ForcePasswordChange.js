@@ -4,8 +4,7 @@ import LockResetIcon from '@mui/icons-material/LockReset'
 import { AuthService, UserService } from '../../services'
 import { DisableDragDrop } from './GlobalDragDropOverlay'
 import { inputSx, helperTextSx } from '../../common/modalStyles'
-
-const PASSWORD_MIN = 8
+import { PASSWORD_MIN_LENGTH } from '../../common/constants'
 
 /**
  * Shown in place of the app when an account was created with a password someone
@@ -20,11 +19,11 @@ const ForcePasswordChange = ({ currentUser, onChanged }) => {
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState(null)
 
-  const tooShort = next.length > 0 && next.length < PASSWORD_MIN
+  const tooShort = next.length > 0 && next.length < PASSWORD_MIN_LENGTH
   const mismatch = confirm.length > 0 && next !== confirm
   const sameAsOld = next.length > 0 && next === current
   const canSubmit =
-    current.length > 0 && next.length >= PASSWORD_MIN && next === confirm && !sameAsOld && !busy
+    current.length > 0 && next.length >= PASSWORD_MIN_LENGTH && next === confirm && !sameAsOld && !busy
 
   const submit = async (event) => {
     event.preventDefault()
@@ -106,7 +105,7 @@ const ForcePasswordChange = ({ currentUser, onChanged }) => {
                 helperText={
                   sameAsOld
                     ? 'Choose something different from the one you were given.'
-                    : `At least ${PASSWORD_MIN} characters.`
+                    : `At least ${PASSWORD_MIN_LENGTH} characters.`
                 }
                 FormHelperTextProps={{ sx: helperTextSx }}
               />

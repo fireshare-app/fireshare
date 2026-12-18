@@ -63,8 +63,7 @@ import {
   UploadIcon,
   UserPlusIcon,
 } from './settingsIcons'
-
-const PASSWORD_MIN = 8
+import { PASSWORD_MIN_LENGTH } from '../../common/constants'
 
 /**
  * Setup links come back relative when DOMAIN is not configured on the server.
@@ -955,7 +954,7 @@ const UserManagement = () => {
                       onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
                       fullWidth
                       sx={inputSx}
-                      helperText={`At least ${PASSWORD_MIN} characters.`}
+                      helperText={`At least ${PASSWORD_MIN_LENGTH} characters.`}
                       FormHelperTextProps={{ sx: helperTextSx }}
                     />
                     <FormControlLabel
@@ -997,7 +996,7 @@ const UserManagement = () => {
                 onClick={createUser}
                 variant="contained"
                 disabled={
-                  busy || !form.username.trim() || (form.mode === 'password' && form.password.length < PASSWORD_MIN)
+                  busy || !form.username.trim() || (form.mode === 'password' && form.password.length < PASSWORD_MIN_LENGTH)
                 }
               >
                 {busy ? 'Creating…' : 'Create user'}
@@ -1099,7 +1098,7 @@ const UserManagement = () => {
               autoFocus
               fullWidth
               sx={inputSx}
-              helperText={`At least ${PASSWORD_MIN} characters.`}
+              helperText={`At least ${PASSWORD_MIN_LENGTH} characters.`}
               FormHelperTextProps={{ sx: helperTextSx }}
             />
             <FormControlLabel
@@ -1116,7 +1115,7 @@ const UserManagement = () => {
           <Button onClick={() => setPasswordUser(null)} sx={{ color: '#B2BAC2' }}>
             Cancel
           </Button>
-          <Button onClick={submitPassword} variant="contained" disabled={busy || newPassword.length < PASSWORD_MIN}>
+          <Button onClick={submitPassword} variant="contained" disabled={busy || newPassword.length < PASSWORD_MIN_LENGTH}>
             {busy ? 'Saving…' : 'Set password'}
           </Button>
         </DialogActions>
