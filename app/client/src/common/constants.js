@@ -32,6 +32,18 @@ export const PASSWORD_MIN_LENGTH = 8
 // What the upload file pickers offer, matching what the server accepts
 // (SUPPORTED_FILE_EXTENSIONS and util.SUPPORTED_IMAGE_EXTENSIONS). Extensions are
 // listed because .mov and .m4v have no MIME type every browser agrees on.
+// The video types the server takes (constants.SUPPORTED_FILE_TYPES on the server).
+export const VIDEO_EXTENSIONS = ['.mp4', '.m4v', '.mov', '.webm']
 export const ACCEPTED_VIDEO_TYPES = '.mp4,.m4v,.mov,.webm,video/mp4,video/webm,video/quicktime,video/x-m4v'
+
+/** Why the server would refuse a video file of this name, or null when it takes it. */
+export const unsupportedVideoReason = (name) => {
+  const ext = (name || '').toLowerCase().match(/\.[^.]+$/)?.[0] || ''
+  if (VIDEO_EXTENSIONS.includes(ext)) return null
+  if (ext === '.mkv') {
+    return 'MKV files aren’t supported. Remux it to MP4 first (in OBS: File → Remux Recordings), which keeps its quality.'
+  }
+  return `${ext ? `${ext.slice(1).toUpperCase()} files aren’t` : 'That file isn’t'} supported. Upload MP4, M4V, MOV or WebM.`
+}
 export const ACCEPTED_IMAGE_TYPES =
   '.jpg,.jpeg,.png,.webp,.gif,.avif,image/jpeg,image/png,image/webp,image/gif,image/avif'
