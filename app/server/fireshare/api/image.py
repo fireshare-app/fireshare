@@ -26,11 +26,12 @@ from .helpers import (
     move_image_file,
     unique_media_path,
     parse_client_mtime,
+    requested_upload_folder,
     resolve_media_subfolder,
     resolve_upload_directory,
-    sanitize_upload_folder,
     secure_filename,
     viewer_sees_private,
+    with_default_folder,
 )
 from .decorators import demo_restrict, require_perm, browse_login_required
 
@@ -77,23 +78,11 @@ def _client_mtimes(files):
 # Upload endpoints
 # ---------------------------------------------------------------------------
 
-@api.route('/api/upload/image', methods=['POST'])
-@require_perm(P.UPLOAD)
-def upload_image():
-    image_directory = current_app.config.get('IMAGE_DIRECTORY')
-    if not image_directory:
-        return Response(status=503, response='IMAGE_DIRECTORY is not configured.')
-
-    try:
-        config = load_config()
-    except Exception:
-        return Response(status=500, response='Invalid config file.')
-
-    upload_folder = config['app_config'].get('admin_upload_folder_name', 'uploads')
-    requested_folder = sanitize_upload_folder(request.form.get('folder'))
-    if requested_folder:
-        upload_folder = requested_folder
-
+def _receive_images(config, image_directory, upload_folder, title=None):
+    """Save the images sent in the `file` fields into upload_folder and start their
+    scans. title is given to an image only when it is the only one sent. Files
+    without a usable name or of a type that isn't supported are skipped. Returns the
+    response for the request."""
     if 'file' not in request.files:
         return Response(status=400)
     files = request.files.getlist('file')
@@ -107,7 +96,6 @@ def upload_image():
     tag_ids = [int(t) for t in tag_ids_raw.split(',') if t.strip().isdigit()] or None
     game_id_raw = request.form.get('game_id', '')
     game_id = int(game_id_raw) if game_id_raw.strip().isdigit() else None
-    title = request.form.get('title', '').strip() or None
 
     upload_dir = resolve_upload_directory(image_directory, upload_folder)
     if upload_dir is None:
@@ -126,6 +114,7 @@ def upload_image():
             continue
         save_path = unique_media_path('image', image_directory, upload_dir, filename)
         file.save(save_path)
+        # Attributed to the caller when signed in; the public form may be used either way.
         _launch_scan_image(save_path, config, game_id=game_id, tag_ids=tag_ids,
                            title=title if len(files) == 1 else None,
                            uploaded_by=current_user.id if current_user.is_authenticated else None,
@@ -135,6 +124,23 @@ def upload_image():
     if saved == 0:
         return Response(status=400, response='No valid image files provided.')
     return Response(status=201)
+
+
+@api.route('/api/upload/image', methods=['POST'])
+@require_perm(P.UPLOAD)
+def upload_image():
+    image_directory = current_app.config.get('IMAGE_DIRECTORY')
+    if not image_directory:
+        return Response(status=503, response='IMAGE_DIRECTORY is not configured.')
+
+    try:
+        config = load_config()
+    except Exception:
+        return Response(status=500, response='Invalid config file.')
+
+    upload_folder = requested_upload_folder(config['app_config'].get('admin_upload_folder_name', 'uploads'))
+    title = request.form.get('title', '').strip() or None
+    return _receive_images(config, image_directory, upload_folder, title=title)
 
 
 @api.route('/api/upload/image/public', methods=['POST'])
@@ -148,55 +154,13 @@ def upload_image_public():
     except Exception:
         return Response(status=500, response='Invalid config file.')
 
-    if not config['app_config'].get('allow_public_upload', False):
+    app_config = config['app_config']
+    if not app_config.get('allow_public_upload', False):
         return Response(status=401)
 
-    upload_folder = config['app_config'].get('public_upload_folder_name', 'public uploads')
-    if config['app_config'].get('allow_public_folder_selection', False):
-        requested_folder = sanitize_upload_folder(request.form.get('folder'))
-        if requested_folder:
-            upload_folder = requested_folder
-
-    if 'file' not in request.files:
-        return Response(status=400)
-    files = request.files.getlist('file')
-    if not files:
-        return Response(status=400)
-    room_err = storage_usage.reserve(request.content_length or 0)
-    if room_err:
-        return room_err
-
-    tag_ids_raw = request.form.get('tag_ids', '')
-    tag_ids = [int(t) for t in tag_ids_raw.split(',') if t.strip().isdigit()] or None
-    game_id_raw = request.form.get('game_id', '')
-    game_id = int(game_id_raw) if game_id_raw.strip().isdigit() else None
-
-    upload_dir = resolve_upload_directory(image_directory, upload_folder)
-    if upload_dir is None:
-        return Response(status=400, response='That upload folder is not inside the image directory.')
-    upload_dir.mkdir(parents=True, exist_ok=True)
-
-    saved = 0
-    for file, last_modified in zip(files, _client_mtimes(files)):
-        if not file.filename:
-            continue
-        filename = secure_filename(file.filename)
-        if not filename:
-            continue
-        filetype = filename.rsplit('.', 1)[-1].lower()
-        if filetype not in SUPPORTED_IMAGE_TYPES:
-            continue
-        save_path = unique_media_path('image', image_directory, upload_dir, filename)
-        file.save(save_path)
-        # Public endpoint: attributed only when the caller happens to be signed in.
-        _launch_scan_image(save_path, config, game_id=game_id, tag_ids=tag_ids,
-                           uploaded_by=current_user.id if current_user.is_authenticated else None,
-                           client_mtime=last_modified)
-        saved += 1
-
-    if saved == 0:
-        return Response(status=400, response='No valid image files provided.')
-    return Response(status=201)
+    upload_folder = requested_upload_folder(app_config.get('public_upload_folder_name', 'public uploads'),
+                                            allowed=app_config.get('allow_public_folder_selection', False))
+    return _receive_images(config, image_directory, upload_folder)
 
 
 # ---------------------------------------------------------------------------
@@ -209,15 +173,12 @@ def get_image_upload_folders():
     image_directory = current_app.config.get('IMAGE_DIRECTORY')
     if not image_directory:
         return jsonify({'folders': [], 'default_folder': None})
-    folders = media_folder_names('image', image_directory)
     default_folder = None
     try:
         default_folder = load_config()['app_config'].get('admin_upload_folder_name', 'uploads')
     except Exception:
         pass
-    if default_folder and default_folder not in folders:
-        folders.append(default_folder)
-        folders.sort()
+    folders = with_default_folder(media_folder_names('image', image_directory), default_folder)
     return jsonify({'folders': folders, 'default_folder': default_folder})
 
 
@@ -233,11 +194,8 @@ def get_public_image_upload_folders():
         return Response(status=403)
 
     folders = media_folder_names('image', image_directory) if image_directory else []
-
     default_folder = config['app_config'].get('public_upload_folder_name', 'public uploads')
-    if default_folder and default_folder not in folders:
-        folders.append(default_folder)
-        folders.sort()
+    folders = with_default_folder(folders, default_folder)
     return jsonify({'folders': folders, 'default_folder': default_folder})
 
 
