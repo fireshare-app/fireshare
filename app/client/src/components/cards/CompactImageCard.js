@@ -5,10 +5,10 @@ import VisibilityIcon from '@mui/icons-material/Visibility'
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
 import PhotoIcon from '@mui/icons-material/Photo'
-import CheckIcon from '@mui/icons-material/Check'
 import { getImageThumbnailUrl } from '../../common/utils'
 import UploaderMention from '../user/UploaderMention'
 import CardMenu from './CardMenu'
+import SelectionCheckbox from './SelectionCheckbox'
 import useImageCardActions from './useImageCardActions'
 
 const IMAGE_VERSION = Date.now()
@@ -255,29 +255,11 @@ const CompactImageCard = ({
             </Box>
           )}
 
-          {/* Selection overlay */}
-          {editMode && (
-            <Box
-              sx={{
-                position: 'absolute',
-                top: 8,
-                left: 8,
-                width: 32,
-                height: 32,
-                borderRadius: '8px',
-                bgcolor: selected ? '#1565C0CC' : '#00000055',
-                border: '2px solid',
-                borderColor: selected ? '#90CAF9' : 'rgba(255,255,255,0.5)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                zIndex: 3,
-                pointerEvents: 'none',
-              }}
-            >
-              {selected && <CheckIcon sx={{ fontSize: 20, color: 'white' }} />}
-            </Box>
-          )}
+          <SelectionCheckbox
+            editMode={editMode}
+            selected={selected}
+            onToggle={onSelect && (() => onSelect(image.image_id))}
+          />
         </Box>
 
         {/* Info section below thumbnail */}

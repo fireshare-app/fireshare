@@ -652,7 +652,7 @@ const VideoModal = ({
       <Dialog
         open={Boolean(cropTonemapOffer)}
         onClose={() => setCropTonemapOffer(null)}
-        slotProps={{ paper: { sx: { ...dialogPaperSx, maxWidth: 440 } } }}
+        PaperProps={{ sx: { ...dialogPaperSx, maxWidth: 440 } }}
       >
         <DialogTitle sx={dialogTitleSx}>
           {cropTonemapOffer?.cleared ? 'Tone map the whole video?' : 'Tone map the cropped video?'}

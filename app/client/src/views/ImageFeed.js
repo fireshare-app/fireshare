@@ -293,7 +293,9 @@ const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFold
     if (editMode) setSelectedImages(new Set())
   }
 
+  // Selecting from a card's hover checkbox, outside edit mode, starts it.
   const handleImageSelect = React.useCallback((imageId) => {
+    setEditMode(true)
     setSelectedImages((prev) => {
       const next = new Set(prev)
       if (next.has(imageId)) next.delete(imageId)
@@ -515,7 +517,7 @@ const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFold
                     onImageOpen={handleImageOpen}
                     editMode={editMode}
                     selectedImages={selectedImages}
-                    onImageSelect={handleImageSelect}
+                    onImageSelect={authenticated ? handleImageSelect : undefined}
                     emptyState={
                       images.length === 0 ? (
                         <LibraryEmptyState kind="image" authenticated={authenticated} can={can} />

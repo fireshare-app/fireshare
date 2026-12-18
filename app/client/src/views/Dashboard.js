@@ -265,7 +265,9 @@ const Dashboard = ({
     }
   }
 
+  // Selecting from a card's hover checkbox, outside edit mode, starts it.
   const handleVideoSelect = (videoId, shiftKey = false) => {
+    setEditMode(true)
     const newSelected = new Set(selectedVideos)
     const anchorId = lastSelectedIdRef.current
     if (shiftKey && anchorId !== null && anchorId !== videoId) {
@@ -384,16 +386,7 @@ const Dashboard = ({
     // New game from SteamGridDB — create it in the DB
     setGameCreating(true)
     try {
-      const assets = (await GameService.getGameAssets(newValue.id)).data
-      const gameData = {
-        steamgriddb_id: newValue.id,
-        name: newValue.name,
-        release_date: newValue.release_date ? new Date(newValue.release_date * 1000).toISOString().split('T')[0] : null,
-        hero_url: assets.hero_url,
-        logo_url: assets.logo_url,
-        icon_url: assets.icon_url,
-      }
-      const created = (await GameService.createGame(gameData)).data
+      const created = (await GameService.addSteamGridGame(newValue.id, newValue.name, newValue.release_date)).data
       setAllGames((prev) => [...prev, created])
       setSelectedGame({ ...created, _source: 'db' })
     } catch {
@@ -654,7 +647,7 @@ const Dashboard = ({
                     size={cardSize}
                     editMode={editMode}
                     selectedVideos={selectedVideos}
-                    onVideoSelect={handleVideoSelect}
+                    onVideoSelect={authenticated ? handleVideoSelect : undefined}
                     emptyState={
                       videos.length === 0 ? (
                         <LibraryEmptyState kind="video" authenticated={authenticated} can={can} />

@@ -8,7 +8,7 @@ import time
 from functools import wraps
 from pathlib import Path
 from datetime import datetime
-from flask import current_app, Response
+from flask import current_app, request, Response
 from .. import db, logger
 from .. import env_settings
 from ..models import TranscodeJob, Video, VideoInfo, Image, MediaFolder, ImageFolderRule, ImageGameLink, CollectionVideo
@@ -116,6 +116,25 @@ def resolve_upload_directory(root, folder):
     """
     resolved = resolve_media_subfolder(root, folder)
     return resolved[0] if resolved else None
+
+
+def requested_upload_folder(default, allowed=True):
+    """The folder an upload goes in: the one its form names when choosing is
+    allowed and the name is usable (see sanitize_upload_folder), otherwise default."""
+    if allowed:
+        requested = sanitize_upload_folder(request.form.get('folder'))
+        if requested:
+            return requested
+    return default
+
+
+def with_default_folder(folders, default_folder):
+    """folders, for an upload form's folder picker, with the default upload folder
+    among them in order: it is offered before anything has been put in it."""
+    if default_folder and default_folder not in folders:
+        folders.append(default_folder)
+        folders.sort()
+    return folders
 
 
 def resolve_media_subfolder(root, folder):
@@ -431,22 +450,32 @@ def add_poster_cache_headers(response, etag):
     return response
 
 
+def config_file_path():
+    """Where the settings are kept: config.json in the data directory."""
+    return current_app.config['PATHS']['data'] / 'config.json'
+
+
+def load_config():
+    """config.json with the values the locking environment variables hold applied
+    (see env_settings.py): the settings as the app runs with them.
+
+    Raises what open() and json.load() raise, so each caller keeps its own answer
+    to a file that is missing or damaged.
+    """
+    return env_settings.read_config(config_file_path())
+
+
 def get_steamgriddb_api_key():
     """
     The SteamGridDB API key: STEAMGRIDDB_API_KEY when it is set (it locks the
     setting, see env_settings.py), otherwise the one saved in Settings.
     """
-    paths = current_app.config['PATHS']
-    config_path = paths['data'] / 'config.json'
-    if config_path.exists():
-        try:
-            with open(config_path, 'r') as configfile:
-                config = env_settings.apply(json.load(configfile))
-                api_key = config.get('integrations', {}).get('steamgriddb_api_key', '')
-                if api_key:
-                    return api_key
-        except:
-            pass
+    try:
+        api_key = load_config().get('integrations', {}).get('steamgriddb_api_key', '')
+        if api_key:
+            return api_key
+    except Exception:
+        pass
 
     # No config.json yet, or one that can't be read.
     return os.environ.get('STEAMGRIDDB_API_KEY', '').strip()
@@ -454,12 +483,8 @@ def get_steamgriddb_api_key():
 
 def public_game_tagging_enabled():
     """Whether "Allow Public Game Tagging" is on in config.json."""
-    config_path = current_app.config['PATHS']['data'] / 'config.json'
-    if not config_path.exists():
-        return False
     try:
-        with open(config_path, 'r') as configfile:
-            config = env_settings.apply(json.load(configfile))
+        config = load_config()
     except (OSError, ValueError):
         return False
     return bool(config.get('app_config', {}).get('allow_public_game_tag', False))
@@ -481,12 +506,8 @@ def home_feed_own_uploads_only(feed):
 
     if feed != 'home' or not current_user.is_authenticated or not current_user.can(P.UPLOAD):
         return False
-    config_path = current_app.config['PATHS']['data'] / 'config.json'
-    if not config_path.exists():
-        return False
     try:
-        with open(config_path, 'r') as configfile:
-            config = env_settings.apply(json.load(configfile))
+        config = load_config()
     except (OSError, ValueError):
         return False
     ui_config = config.get('ui_config') if isinstance(config, dict) else None
@@ -664,3 +685,66 @@ def image_games(image_ids):
             if image_id not in games:
                 games[image_id] = game.json() if game else None
     return games
+
+
+def public_base_url():
+    """The scheme and host a share page's links start with, for the Open Graph tags
+    Discord and other apps read to build a preview. They have to be absolute: an app
+    fetching the page can't resolve /_content/... against it. DOMAIN when it is set;
+    otherwise the address the page was asked for, which is the one being shared,
+    with the scheme a reverse proxy in front reports (it ends TLS, so the request
+    reaching Fireshare itself is plain http)."""
+    domain = current_app.config.get('DOMAIN')
+    if domain:
+        return f"https://{domain}"
+    proto = (request.headers.get('X-Forwarded-Proto') or request.scheme).split(',')[0].strip().lower()
+    if proto not in ('http', 'https'):
+        proto = 'https'
+    host = (request.headers.get('X-Forwarded-Host') or request.host).split(',')[0].strip()
+    return f"{proto}://{host}"
+
+
+# The type of a file as an app previewing a share link is told it, by extension.
+VIDEO_MIME_TYPES = {'.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm',
+                    '.mov': 'video/quicktime', '.mkv': 'video/x-matroska'}
+
+
+# What a Discord embed plays. Anything else (HEVC above all) shows the poster only.
+EMBEDDABLE_CODECS = ('h264', 'vp8', 'vp9')
+
+
+def _video_codec(vi):
+    """The codec of a video's first video stream, from the probe sync-metadata keeps,
+    or None when it hasn't been probed."""
+    if not vi or not vi.info:
+        return None
+    try:
+        streams = json.loads(vi.info)
+    except (TypeError, ValueError):
+        return None
+    for stream in streams if isinstance(streams, list) else []:
+        if isinstance(stream, dict) and stream.get('codec_type') == 'video':
+            return (stream.get('codec_name') or '').lower() or None
+    return None
+
+
+def share_video_source(video):
+    """(path, MIME type, width, height) of the file a video's share card points to.
+
+    The file the page plays (the crop, else the original) when an embed can play it:
+    an H.264 or VP8/9 MP4 or WebM that isn't HDR. Discord can't play an HEVC or HDR
+    original, nor a QuickTime or Matroska one, so for those it is the largest H.264 transcode made, if
+    any. Width and height are None when they aren't known."""
+    vi = video.info
+    vid = video.video_id
+    width, height = (vi.width, vi.height) if vi else (None, None)
+    container = '.mp4' if vi and vi.has_crop else video.extension.lower()
+    # The crop is re-encoded as H.264; the original keeps the codec it was recorded in.
+    codec = 'h264' if vi and vi.has_crop else _video_codec(vi)
+    if vi and (vi.is_hdr or container not in ('.mp4', '.m4v', '.webm') or codec not in (None, *EMBEDDABLE_CODECS)):
+        for h in (1080, 720, 480):
+            if getattr(vi, f'has_{h}p', False):
+                scaled_w = round(width * h / height / 2) * 2 if width and height else None
+                return f"/_content/derived/{vid}/{vid}-{h}p.mp4", 'video/mp4', scaled_w, h
+    mime = 'video/mp4' if vi and vi.has_crop else VIDEO_MIME_TYPES.get(video.extension.lower(), 'video/mp4')
+    return f"/_content/video/{vid}{video.extension}", mime, width, height

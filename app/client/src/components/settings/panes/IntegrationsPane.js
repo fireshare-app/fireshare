@@ -1,10 +1,12 @@
 import React from 'react'
 import Box from '@mui/material/Box'
+import Chip from '@mui/material/Chip'
 import {
   SettingsPage,
   SettingsSection,
   SettingsCard,
   SwitchRow,
+  SettingRow,
   Field,
   TextInput,
   IconTile,
@@ -95,6 +97,10 @@ export default function IntegrationsPane({
 
   const setIntegration = (key, value) =>
     setDraft((prev) => ({ ...prev, integrations: { ...prev.integrations, [key]: value } }))
+  const app = draft.app_config || {}
+  const setApp = (key, value) => setDraft((prev) => ({ ...prev, app_config: { ...prev.app_config, [key]: value } }))
+  const ignoredGames = app.ignored_suggestion_games || []
+  const ignoredLocked = Boolean(useSettingLock('app_config.ignored_suggestion_games'))
   const setRss = (key, value) =>
     setDraft((prev) => ({ ...prev, rss_config: { ...(prev.rss_config || {}), [key]: value } }))
 
@@ -338,6 +344,53 @@ export default function IntegrationsPane({
         </ServiceCard>
       </SettingsSection>
 
+      <SettingsSection
+        title="Game suggestions"
+        description="Fireshare guesses the game of a video from its folder or file name, and offers it on the video's card."
+      >
+        <SettingsCard>
+          <SwitchRow
+            id="game-suggestions"
+            setting="app_config.game_suggestions"
+            title="Suggest games"
+            description="When off, scans and uploads suggest no games and the suggestions already made are hidden. You can still pick a game for any video yourself."
+            checked={app.game_suggestions !== false}
+            onChange={(value) => setApp('game_suggestions', value)}
+          />
+          <SettingRow
+            title="Games never suggested"
+            setting="app_config.ignored_suggestion_games"
+            description={
+              ignoredGames.length
+                ? 'Remove one to have it suggested again.'
+                : 'None yet. Choose ⊘ on a suggestion to stop that game being suggested.'
+            }
+          >
+            {ignoredGames.length > 0 && (
+              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, justifyContent: 'flex-end', maxWidth: 360 }}>
+                {ignoredGames.map((name) => (
+                  <Chip
+                    key={name}
+                    label={name}
+                    size="small"
+                    onDelete={
+                      ignoredLocked
+                        ? undefined
+                        : () =>
+                            setApp(
+                              'ignored_suggestion_games',
+                              ignoredGames.filter((n) => n !== name),
+                            )
+                    }
+                    sx={{ bgcolor: C.raised, color: C.soft, '& .MuiChip-deleteIcon': { color: C.muted } }}
+                  />
+                ))}
+              </Box>
+            )}
+          </SettingRow>
+        </SettingsCard>
+      </SettingsSection>
+
       <SettingsSection title="RSS feed" description="Lists public videos for feed readers and automations.">
         <SettingsCard sx={{ display: 'flex', flexDirection: 'column', gap: 2, p: { xs: '16px', sm: '20px' } }}>
           <Field label="Feed address" htmlFor="rss-url">
@@ -364,7 +417,12 @@ export default function IntegrationsPane({
                 onChange={(e) => setRss('title', e.target.value)}
               />
             </Field>
-            <Field label="Feed description" htmlFor="rss-desc" setting="rss_config.description" sx={{ flex: '2 1 300px' }}>
+            <Field
+              label="Feed description"
+              htmlFor="rss-desc"
+              setting="rss_config.description"
+              sx={{ flex: '2 1 300px' }}
+            >
               <TextInput
                 id="rss-desc"
                 disabled={locked.rssDesc}

@@ -249,8 +249,7 @@ def _transcoding_settings(paths):
     config_path = paths['data'] / 'config.json'
     if not config_path.exists():
         return {}
-    with open(config_path) as f:
-        return env_settings.apply(json.load(f)).get('transcoding', {})
+    return env_settings.read_config(config_path).get('transcoding', {})
 
 
 def _wanted_heights(video_info, paths, had_480p, had_720p, had_1080p):
