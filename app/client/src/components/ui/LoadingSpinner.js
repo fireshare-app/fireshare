@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { keyframes } from '@emotion/react'
 import Box from '@mui/material/Box'
 import CircularProgress, { circularProgressClasses } from '@mui/material/CircularProgress'
 
@@ -35,6 +36,15 @@ function LoadingProgress({ size, ...rest }) {
   )
 }
 
+// Most loads finish in a few hundred ms; showing the spinner for those just
+// flashes it before the content (or empty state) appears. Keep it invisible
+// for SHOW_DELAY_MS and fade it in only when the wait is actually noticeable.
+const SHOW_DELAY_MS = 400
+const fadeIn = keyframes`
+  from { opacity: 0; }
+  to { opacity: 1; }
+`
+
 export default function LoadingSpinner({ size }) {
   return (
     <Box
@@ -44,6 +54,7 @@ export default function LoadingSpinner({ size }) {
         alignItems: 'center',
         width: '100%',
         minHeight: 'calc(100vh - 64px)',
+        animation: `${fadeIn} 200ms ease-out ${SHOW_DELAY_MS}ms both`,
       }}
     >
       <LoadingProgress size={size} />
