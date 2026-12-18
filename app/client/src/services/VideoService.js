@@ -1,5 +1,7 @@
-import Api from './Api'
+import Api, { postForm } from './Api'
 
+// A file sent whole can take as long as it takes.
+const WHOLE_UPLOAD_TIMEOUT_MS = 999999999
 // One hour: a part sent alongside others shares the connection's speed with
 // them, so it takes several times longer than it would alone.
 const CHUNK_TIMEOUT_MS = 60 * 60 * 1000
@@ -78,61 +80,20 @@ const service = {
   move(id, folder) {
     return Api().post(`/api/video/move/${id}`, { folder })
   },
-  upload(formData, uploadProgress) {
-    return Api().post('/api/upload', formData, {
-      timeout: 999999999,
-      headers: {
-        'Content-Type': 'multipart/form-data',
-      },
-      onUploadProgress: (progressEvent) => {
-        const progress = progressEvent.loaded / progressEvent.total
-        uploadProgress(progress, {
-          loaded: progressEvent.loaded / Math.pow(10, 6),
-          total: progressEvent.total / Math.pow(10, 6),
-        })
-      },
-    })
+  upload(formData, onProgress) {
+    return postForm('/api/upload', formData, { timeout: WHOLE_UPLOAD_TIMEOUT_MS, onProgress })
   },
-  publicUpload(formData, uploadProgress) {
-    return Api().post('/api/upload/public', formData, {
-      timeout: 999999999,
-      headers: {
-        'Content-Type': 'multipart/form-data',
-      },
-      onUploadProgress: (progressEvent) => {
-        const progress = progressEvent.loaded / progressEvent.total
-        console.log(progressEvent)
-        uploadProgress(progress, {
-          loaded: progressEvent.loaded / Math.pow(10, 6),
-          total: progressEvent.total / Math.pow(10, 6),
-        })
-      },
-    })
+  publicUpload(formData, onProgress) {
+    return postForm('/api/upload/public', formData, { timeout: WHOLE_UPLOAD_TIMEOUT_MS, onProgress })
   },
   // One part of a chunked upload. onProgress gets the share of this part sent so
   // far, from 0 to 1. The upload card sends several parts at once, and each can
   // wait in the browser's queue behind the others, so the timeout is generous.
   uploadChunked(formData, onProgress) {
-    return Api().post('/api/uploadChunked', formData, {
-      timeout: CHUNK_TIMEOUT_MS,
-      headers: {
-        'Content-Type': 'multipart/form-data',
-      },
-      onUploadProgress: (progressEvent) => {
-        if (progressEvent.total) onProgress(progressEvent.loaded / progressEvent.total)
-      },
-    })
+    return postForm('/api/uploadChunked', formData, { timeout: CHUNK_TIMEOUT_MS, onProgress })
   },
   publicUploadChunked(formData, onProgress) {
-    return Api().post('/api/uploadChunked/public', formData, {
-      timeout: CHUNK_TIMEOUT_MS,
-      headers: {
-        'Content-Type': 'multipart/form-data',
-      },
-      onUploadProgress: (progressEvent) => {
-        if (progressEvent.total) onProgress(progressEvent.loaded / progressEvent.total)
-      },
-    })
+    return postForm('/api/uploadChunked/public', formData, { timeout: CHUNK_TIMEOUT_MS, onProgress })
   },
   scan() {
     return Api().get('/api/manual/scan')
