@@ -34,6 +34,7 @@ import LoadingSpinner from '../components/ui/LoadingSpinner'
 import EmptyState, { NoResults } from '../components/ui/EmptyState'
 import EditGameAssetsModal from '../components/modal/EditGameAssetsModal'
 import CustomGameModal from '../components/modal/CustomGameModal'
+import AddGameModal from '../components/modal/AddGameModal'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
 
 const Games = ({ authenticated, searchText, isAdmin, can }) => {
@@ -45,7 +46,9 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
   const [deleteAssociatedVideos, setDeleteAssociatedVideos] = React.useState(false)
   const [toolbarTarget, setToolbarTarget] = React.useState(null)
   const [editingGame, setEditingGame] = React.useState(null)
+  // Add game opens the SteamGridDB search; the manual form is its fallback.
   const [addingGame, setAddingGame] = React.useState(false)
+  const [addingCustomGame, setAddingCustomGame] = React.useState(false)
   const [alert, setAlert] = React.useState({ open: false })
   const [loadedHeroes, setLoadedHeroes] = React.useState(new Set())
   // null until known. Only an admin can add the key, so only an admin is asked to.
@@ -212,6 +215,31 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
     }
     setEditingGame(null)
     setAddingGame(false)
+    setAddingCustomGame(false)
+  }
+
+  const isInLibrary = (game) => games.some((g) => g.steamgriddb_id === game.steamgriddb_id)
+
+  const handleSteamGridGameAdded = (game, { existed, warning }) => {
+    setAddingGame(false)
+    if (existed) {
+      setAlert({ open: true, type: 'info', message: `${game.name} is already in your games` })
+      return
+    }
+    // Reload so the new card gets the same asset URLs as the rest of the list.
+    GameService.getGames()
+      .then((res) => setGames(applyAssetBusts(res.data)))
+      .catch(() => setGames((prev) => [...prev, game]))
+    setAlert({
+      open: true,
+      type: warning ? 'warning' : 'success',
+      message: warning ? `Added ${game.name}. ${warning}` : `Added ${game.name}`,
+    })
+  }
+
+  const openManualAdd = () => {
+    setAddingGame(false)
+    setAddingCustomGame(true)
   }
 
   // With no games, wait for the key check too, so an admin without a key does not
@@ -461,11 +489,19 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
         onClose={() => setEditingGame(null)}
         onSaved={handleAssetSaved}
       />
+      <AddGameModal
+        open={addingGame}
+        onClose={() => setAddingGame(false)}
+        onAdded={handleSteamGridGameAdded}
+        onManual={openManualAdd}
+        isInLibrary={isInLibrary}
+        steamGridConfigured={steamGridConfigured}
+      />
       <CustomGameModal
         game={editingGame?.custom ? editingGame : null}
-        open={addingGame || Boolean(editingGame?.custom)}
+        open={addingCustomGame || Boolean(editingGame?.custom)}
         onClose={() => {
-          setAddingGame(false)
+          setAddingCustomGame(false)
           setEditingGame(null)
         }}
         onSaved={handleCustomGameSaved}
