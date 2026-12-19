@@ -51,6 +51,10 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
   const [addingCustomGame, setAddingCustomGame] = React.useState(false)
   const [alert, setAlert] = React.useState({ open: false })
   const [loadedHeroes, setLoadedHeroes] = React.useState(new Set())
+  // Art that failed to load ('<game id>-hero' / '<game id>-logo'), so a game whose
+  // artwork is missing shows its name instead of an empty card.
+  const [failedArt, setFailedArt] = React.useState(new Set())
+  const markArtFailed = (key) => setFailedArt((prev) => new Set([...prev, key]))
   // null until known. Only an admin can add the key, so only an admin is asked to.
   const [steamGridConfigured, setSteamGridConfigured] = React.useState(null)
   const navigate = useNavigate()
@@ -432,7 +436,7 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
                               inset: 0,
                               width: '100%',
                               height: '100%',
-                              opacity: loadedHeroes.has(game.id) ? 0 : 1,
+                              opacity: loadedHeroes.has(game.id) || failedArt.has(`${game.id}-hero`) ? 0 : 1,
                               transition: 'opacity 0.3s ease',
                             }}
                           />
@@ -442,6 +446,7 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
                             onLoad={() => setLoadedHeroes((prev) => new Set([...prev, game.id]))}
                             onError={(e) => {
                               e.currentTarget.style.display = 'none'
+                              markArtFailed(`${game.id}-hero`)
                             }}
                             sx={{
                               width: '100%',
@@ -461,6 +466,7 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
                           src={game.logo_url}
                           onError={(e) => {
                             e.currentTarget.style.display = 'none'
+                            markArtFailed(`${game.id}-logo`)
                           }}
                           sx={{
                             position: 'absolute',
@@ -474,6 +480,26 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
                           }}
                         />
                       )}
+                      {!game.logo_url || failedArt.has(`${game.id}-logo`) ? (
+                        <Typography
+                          sx={{
+                            position: 'absolute',
+                            inset: 0,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            textAlign: 'center',
+                            px: 3,
+                            zIndex: 1,
+                            color: 'white',
+                            fontWeight: 700,
+                            fontSize: 22,
+                            textShadow: '0 2px 8px #000000CC',
+                          }}
+                        >
+                          {game.name}
+                        </Typography>
+                      ) : null}
                     </Box>
                   </motion.div>
                 </Grid>
