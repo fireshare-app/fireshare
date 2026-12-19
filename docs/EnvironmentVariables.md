@@ -109,6 +109,7 @@ Every setting on the Settings pages (the ones Fireshare keeps in `data/config.js
 | `STEAMGRIDDB_API_KEY` | `integrations.steamgriddb_api_key` | Integrations → SteamGridDB | an API key | *(empty)* | locks |
 | `GAME_SUGGESTIONS` | `app_config.game_suggestions` | Integrations → Suggest games | true / false | `true` | locks |
 | `IGNORED_SUGGESTION_GAMES` | `app_config.ignored_suggestion_games` | Integrations → Games never suggested | comma-separated game names, e.g. `Replay,Clip` | *(empty)* | locks |
+| `AUTO_CREATE_GAMES` | `app_config.auto_create_games` | Integrations → Create and tag exact matches | true / false | `false` | locks |
 | `RSS_TITLE` | `rss_config.title` | Integrations → Feed title | text | `Fireshare Feed` | locks |
 | `RSS_DESCRIPTION` | `rss_config.description` | Integrations → Feed description | text | `Latest videos from Fireshare` | locks |
 | `AUTOPLAY` | `ui_config.autoplay` | Playback → Autoplay videos | true / false | `false` | locks |

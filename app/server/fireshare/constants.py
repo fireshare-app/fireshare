@@ -23,7 +23,11 @@ DEFAULT_CONFIG = {
     # make no suggestions and the ones already made aren't shown.
     "game_suggestions": True,
     # Games never to suggest, by name, whatever their case.
-    "ignored_suggestion_games": []
+    "ignored_suggestion_games": [],
+    # When a suggestion's folder or file name is exactly the game's name (ignoring
+    # case, spacing and punctuation), create the game if needed and tag the video
+    # instead of only suggesting it. Needs game_suggestions on.
+    "auto_create_games": False
   },
   "ui_config": {
     "shareable_link_domain": "",

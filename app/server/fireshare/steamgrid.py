@@ -55,6 +55,26 @@ class SteamGridDBClient:
             logger.error(f"Error searching SteamGridDB for '{query}': {e}")
             return []
 
+    def get_game_by_steam_appid(self, appid: int) -> Optional[Dict]:
+        """The SteamGridDB game for a Steam app id, or None if it has none.
+
+        Steam names a game the way its store page does ("Crimson Desert Enhanced");
+        looking it up by app id finds SteamGridDB's entry whatever either calls it.
+        """
+        try:
+            url = f"{self.BASE_URL}/games/steam/{int(appid)}"
+            response = requests.get(url, headers=self.headers, timeout=10)
+            if response.status_code == 404:
+                return None
+            response.raise_for_status()
+            data = response.json()
+            if data.get("success") and data.get("data"):
+                return data["data"]
+            return None
+        except Exception as e:
+            logger.error(f"Error looking up Steam app {appid} on SteamGridDB: {e}")
+            return None
+
     def get_game_by_id(self, game_id: int) -> Optional[Dict]:
         """
         Get game details by SteamGridDB game ID

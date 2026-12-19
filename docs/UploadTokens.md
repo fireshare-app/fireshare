@@ -42,7 +42,8 @@ extension — `mp4`, `m4v`, `mov`, `webm` for video; `jpg`, `jpeg`, `png`, `webp
 | `title` | no | Title for the item. Without it, Fireshare uses the filename. |
 | `folder` | no | Destination folder under the media root. Defaults to the configured upload folder. |
 | `game_id` | no | Fireshare game id to link the upload to. |
-| `game` | no | Game *name*, matched case-insensitively against games already in the library. Ignored when `game_id` is given; a name that matches nothing is a 400. |
+| `game` | no | Game *name*, matched case-insensitively against games already in the library. Ignored when `game_id` or a resolvable `steam_appid` is given; a name that matches nothing is a 400. |
+| `steam_appid` | no | Steam app id of the game, e.g. `3321460`. Looked up on SteamGridDB by id, so it finds the game whatever Steam's store page calls it, and adds the game (with its artwork) if the library doesn't have it yet. Needs a SteamGridDB API key. Ignored when `game_id` is given; when it can't be resolved, `game` is used instead if given, otherwise it's a 400. |
 | `tag_ids` | no | Comma-separated tag ids. |
 | `collection` | no | A collection's `uuid` (see [Collections](#collections)) to add the video to. Videos only. The token's account needs the **Manage collections** permission. |
 | `lastModified` | no | The file's original modified time, in milliseconds since the epoch. When the file carries no date in its metadata or its name, the item is dated by this instead of the moment the upload finished. Missing or future values are ignored. |
@@ -85,7 +86,7 @@ feeds the collection itself stays out of.
 | Status | Meaning |
 | --- | --- |
 | `201` | Stored; scanning has started. |
-| `400` | No file, unsupported extension, an unknown game name, or a `collection` named for an image. |
+| `400` | No file, unsupported extension, an unknown game name or Steam app id, or a `collection` named for an image. |
 | `401` | Missing, unknown, or revoked token. |
 | `403` | A `collection` was named, but the token's account can't manage collections. Nothing was stored. |
 | `404` | The `collection` doesn't exist. Nothing was stored. |

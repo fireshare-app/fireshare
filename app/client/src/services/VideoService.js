@@ -118,6 +118,10 @@ const service = {
   mergeDuplicates() {
     return Api().post('/api/manual/merge-duplicates')
   },
+  // Ids of the videos that have a game, and of those with none but a suggestion
+  getGameStatus() {
+    return Api().get('/api/videos/game-status')
+  },
   getGameSuggestion(videoId) {
     return Api().get(`/api/videos/${videoId}/game/suggestion`)
   },
