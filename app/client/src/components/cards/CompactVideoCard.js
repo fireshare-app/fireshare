@@ -791,9 +791,10 @@ const CompactVideoCard = ({
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    pl: onSelect ? 7 : 2,
-                    pr: 2,
-                    py: 1.25,
+                    gap: 1,
+                    pl: onSelect ? 7 : 1.5,
+                    pr: 1.5,
+                    py: 1,
                     bgcolor: '#0b132b99',
                     backdropFilter: 'blur(4px)',
                   }}
@@ -838,17 +839,39 @@ const CompactVideoCard = ({
                           style={{ width: 30, height: 30, borderRadius: '4px', flexShrink: 0, objectFit: 'cover' }}
                         />
                       )}
-                      <Typography
-                        sx={{
-                          fontSize: 15,
-                          color: '#FFFFFFD9',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        Game Detected: <strong>{gameSuggestion.game_name}</strong>
-                      </Typography>
+                      {/* The game's name gets its own line, and two lines before it is cut, so
+                          it stays readable on a narrow card beside four buttons. */}
+                      <Tooltip title={gameSuggestion.game_name}>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography
+                            sx={{
+                              fontSize: 11,
+                              lineHeight: 1.3,
+                              color: '#FFFFFF99',
+                              textTransform: 'uppercase',
+                              letterSpacing: '0.06em',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            Game detected
+                          </Typography>
+                          <Typography
+                            sx={{
+                              fontSize: 14,
+                              fontWeight: 700,
+                              lineHeight: 1.25,
+                              color: 'white',
+                              overflow: 'hidden',
+                              display: '-webkit-box',
+                              WebkitLineClamp: 2,
+                              WebkitBoxOrient: 'vertical',
+                              wordBreak: 'break-word',
+                            }}
+                          >
+                            {gameSuggestion.game_name}
+                          </Typography>
+                        </Box>
+                      </Tooltip>
                     </Box>
                   )}
                   {suggestionSearching ? null : (
@@ -866,8 +889,8 @@ const CompactVideoCard = ({
                             color: '#3399FF',
                             bgcolor: '#3399FF1A',
                             '&:hover': { bgcolor: '#3399FF33' },
-                            width: 34,
-                            height: 34,
+                            width: 30,
+                            height: 30,
                           }}
                         >
                           <SearchIcon sx={{ fontSize: 20 }} />
@@ -885,8 +908,8 @@ const CompactVideoCard = ({
                           color: '#4caf50',
                           bgcolor: '#4CAF501A',
                           '&:hover': { bgcolor: '#4CAF5033' },
-                          width: 34,
-                          height: 34,
+                          width: 30,
+                          height: 30,
                         }}
                       >
                         <CheckIcon sx={{ fontSize: 20 }} />
@@ -903,8 +926,8 @@ const CompactVideoCard = ({
                           color: '#f44336',
                           bgcolor: '#F443361A',
                           '&:hover': { bgcolor: '#F4433633' },
-                          width: 34,
-                          height: 34,
+                          width: 30,
+                          height: 30,
                         }}
                       >
                         <CloseIcon sx={{ fontSize: 20 }} />
@@ -923,8 +946,8 @@ const CompactVideoCard = ({
                               color: '#FFFFFFAA',
                               bgcolor: '#FFFFFF14',
                               '&:hover': { bgcolor: '#FFFFFF29' },
-                              width: 34,
-                              height: 34,
+                              width: 30,
+                              height: 30,
                             }}
                           >
                             <BlockIcon sx={{ fontSize: 18 }} />
