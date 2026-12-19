@@ -35,7 +35,8 @@ from pathlib import Path
 from flask import current_app, jsonify, request, Response
 from flask_login import current_user
 
-from .. import chunked_upload, db, logger, remote_storage, storage_usage, upload_claims
+from .. import chunked_upload, db, logger, remote_storage, storage_usage, upload_claims, util
+from ..steamgrid import SteamGridDBClient
 from .. import permissions as P
 from ..constants import SUPPORTED_FILE_TYPES
 from ..ip_whitelist import get_client_ip
@@ -44,6 +45,7 @@ from ..models import (Collection, CustomTag, FolderRule, GameMetadata, Image, Im
 from . import api
 from .decorators import json_body, require_perm
 from .helpers import (
+    get_steamgriddb_api_key,
     load_config,
     media_folder_names,
     parse_client_mtime,
@@ -360,15 +362,55 @@ def delete_upload_token(token_id):
 # they file it, or how they attribute it.
 # ---------------------------------------------------------------------------
 
+def _game_for_steam_appid(raw):
+    """(game id, error response) for a `steam_appid` form field; (None, None) when
+    it is absent.
+
+    Unlike a name, an app id cannot be a typo: it either names a game SteamGridDB
+    knows or nothing at all. So this may add the game to the library (with its
+    artwork), as picking it at upload time in the web uploader would.
+    """
+    raw = (raw or '').strip()
+    if not raw:
+        return None, None
+    if not raw.isdigit():
+        return None, jsonify({'error': 'invalid_steam_appid', 'message': 'steam_appid must be a number.'})
+    api_key = get_steamgriddb_api_key()
+    if not api_key:
+        return None, jsonify({
+            'error': 'steamgriddb_not_configured',
+            'message': 'steam_appid needs a SteamGridDB API key in Settings > Integrations.',
+        })
+    found = SteamGridDBClient(api_key).get_game_by_steam_appid(int(raw))
+    if not found or not found.get('id'):
+        return None, jsonify({
+            'error': 'unknown_steam_app',
+            'message': f'SteamGridDB has no game for Steam app {raw}. Pass game or game_id instead.',
+        })
+    try:
+        game, _, _ = util.ensure_steamgrid_game(found['id'], found.get('name') or f'Steam app {raw}',
+                                                found.get('release_date'), api_key)
+    except util.GameCreateError as ex:
+        return None, jsonify({'error': 'game_create_failed', 'message': str(ex)})
+    return game.id, None
+
+
 def _resolve_game_id(game_id):
-    """The game to link the upload to, from `game_id` or a `game` name.
+    """The game to link the upload to, from `game_id`, a `steam_appid`, or a
+    `game` name, in that order.
 
     A machine usually knows the game as a name, not as a Fireshare row id, so the
-    name is accepted as well. It only ever resolves an existing game — creating
-    one from an upload would let a token fill the library with typos.
+    name is accepted as well. A name only ever resolves an existing game — creating
+    one from it would let a token fill the library with typos. A Steam app id
+    names exactly one game, so that one may be added (see _game_for_steam_appid).
     """
     if game_id is not None:
         return game_id, None
+    appid_game, appid_err = _game_for_steam_appid(request.form.get('steam_appid'))
+    if appid_game is not None:
+        return appid_game, None
+    if appid_err is not None and not (request.form.get('game') or '').strip():
+        return None, appid_err
     name = (request.form.get('game') or '').strip()
     if not name:
         return None, None
