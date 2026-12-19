@@ -244,3 +244,71 @@ class AcronymLookupTest(AppTestCase):
         from fireshare.util import _pick_steamgrid_result
         results = [{'id': 1, 'name': 'Repo Man'}, {'id': 2, 'name': 'R.E.P.O.'}]
         self.assertEqual(_pick_steamgrid_result('R E P O', results)['id'], 2)
+
+
+class ScanGamesJobTest(AppTestCase):
+    """The manual Scan games job (Settings > Library tools)."""
+
+    def setUp(self):
+        super().setUp()
+        self.login()
+        from fireshare.api import scan
+        # Run the job's thread inline, without its closing pause.
+        class Inline:
+            def __init__(self, target, **_):
+                self.target = target
+                self.daemon = True
+
+            def start(self):
+                self.target()
+        self._patch(mock.patch.object(scan.threading, 'Thread', Inline))
+        self._patch(mock.patch.object(scan.time, 'sleep', lambda _: None))
+
+    def set_app_config(self, **values):
+        import json
+        path = self.data / 'config.json'
+        config = json.loads(path.read_text())
+        config['app_config'].update(values)
+        path.write_text(json.dumps(config))
+
+    def suggestions(self):
+        import json
+        path = self.data / 'game_suggestions.json'
+        return json.loads(path.read_text()) if path.exists() else {}
+
+    def test_an_already_suggested_clip_is_tagged_when_it_is_an_exact_match(self):
+        import json
+        from fireshare import db
+        from fireshare.models import GameMetadata, VideoGameLink
+        with self.app.app_context():
+            game = GameMetadata(name='Satisfactory', steamgriddb_id=101)
+            db.session.add(game)
+            db.session.commit()
+            game_id = game.id
+        video = self.add_video(os.urandom(300), path='uploads/Satisfactory 2026-06-06 04-22-41.mp4')
+        # Suggested before auto-create was on.
+        (self.data / 'game_suggestions.json').write_text(json.dumps(
+            {video: {'game_id': game_id, 'game_name': 'Satisfactory', 'steamgriddb_id': 101,
+                     'confidence': 0.9, 'source': 'local'}}))
+        self.set_app_config(auto_create_games=True)
+
+        response = self.client.get('/api/manual/scan-games')
+        self.assertEqual(response.status_code, 202, response.get_data(as_text=True))
+
+        with self.app.app_context():
+            link = VideoGameLink.query.filter_by(video_id=video).first()
+        self.assertIsNotNone(link)
+        self.assertEqual(link.game_id, game_id)
+        self.assertNotIn(video, self.suggestions())
+
+    def test_with_auto_create_off_an_already_suggested_clip_is_left_alone(self):
+        import json
+        from fireshare.models import VideoGameLink
+        video = self.add_video(os.urandom(300), path='uploads/Satisfactory 2026-06-06 04-22-41.mp4')
+        (self.data / 'game_suggestions.json').write_text(json.dumps(
+            {video: {'game_id': None, 'game_name': 'Satisfactory', 'steamgriddb_id': 101,
+                     'confidence': 0.75, 'source': 'steamgriddb'}}))
+        self.client.get('/api/manual/scan-games')
+        with self.app.app_context():
+            self.assertIsNone(VideoGameLink.query.filter_by(video_id=video).first())
+        self.assertIn(video, self.suggestions())
