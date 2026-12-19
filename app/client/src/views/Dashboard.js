@@ -41,6 +41,8 @@ import {
   SORT_SELECT_WIDTH,
   PRIVACY_SELECT_WIDTH,
   TAG_SELECT_WIDTH,
+  GAME_FILTER_OPTIONS,
+  GAME_SELECT_WIDTH,
 } from '../common/constants'
 import TagFilter, { hasAllTags, useTagFilter } from '../components/nav/TagFilter'
 import { inputSx, dialogPaperSx, dialogTitleSx } from '../common/modalStyles'
@@ -63,6 +65,9 @@ const Dashboard = ({
   const [loading, setLoading] = React.useState(true)
   const [dateSortOrder, setDateSortOrder] = React.useState(SORT_OPTIONS?.[0] || { value: 'newest', label: 'Newest' })
   const [privacyFilter, setPrivacyFilter] = React.useState(PRIVACY_OPTIONS[0])
+  const [gameFilter, setGameFilter] = React.useState(GAME_FILTER_OPTIONS[0])
+  // { tagged: Set, suggested: Set } of video ids, fetched while the Game filter is in use
+  const [gameStatus, setGameStatus] = React.useState(null)
 
   const [alert, setAlert] = React.useState({ open: false })
 
@@ -200,6 +205,32 @@ const Dashboard = ({
   }, [editMode, isMdDown])
 
 
+  React.useEffect(() => {
+    if (!authenticated || gameFilter.value === 'all') return
+    let cancelled = false
+    VideoService.getGameStatus()
+      .then((res) => {
+        if (cancelled) return
+        setGameStatus({ tagged: new Set(res.data.tagged), suggested: new Set(res.data.suggested) })
+      })
+      .catch(() => {
+        if (!cancelled) setGameStatus(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [authenticated, gameFilter, videos])
+
+  // Until the game status has loaded, the Game filter lets everything through.
+  const matchesGameFilter = (v) => {
+    if (gameFilter.value === 'all' || !gameStatus) return true
+    const tagged = gameStatus.tagged.has(v.video_id)
+    const suggested = gameStatus.suggested.has(v.video_id)
+    if (gameFilter.value === 'suggested') return suggested
+    if (gameFilter.value === 'no_game') return !tagged
+    return !tagged && !suggested // unmatched
+  }
+
   // Use folder from Navbar props (falls back to All Videos)
   const folder = selectedFolder || { value: 'All Videos', label: 'All Videos' }
 
@@ -221,9 +252,10 @@ const Dashboard = ({
     return folderFiltered.filter(
       (v) =>
         (privacyFilter.value === 'all' || v.info?.private === (privacyFilter.value === 'private')) &&
-        hasAllTags(v, tagFilter),
+        hasAllTags(v, tagFilter) &&
+        matchesGameFilter(v),
     )
-  }, [filteredVideos, folder, privacyFilter, tagFilter])
+  }, [filteredVideos, folder, privacyFilter, tagFilter, gameFilter, gameStatus])
 
   // Sort videos by recorded date or views
   const sortedVideos = React.useMemo(() => {
@@ -510,6 +542,14 @@ const Dashboard = ({
       defaultValue: SORT_OPTIONS[0].value,
     },
     authenticated && {
+      key: 'game',
+      label: 'Game',
+      value: gameFilter,
+      options: GAME_FILTER_OPTIONS,
+      onChange: setGameFilter,
+      defaultValue: GAME_FILTER_OPTIONS[0].value,
+    },
+    authenticated && {
       key: 'privacy',
       label: 'Visibility',
       value: privacyFilter,
@@ -564,6 +604,21 @@ const Dashboard = ({
                       isSearchable={false}
                     />
                   </Box>
+                  {authenticated && (
+                    <Box sx={{ minWidth: GAME_SELECT_WIDTH }}>
+                      <Select
+                        value={gameFilter}
+                        options={GAME_FILTER_OPTIONS}
+                        onChange={setGameFilter}
+                        styles={selectFolderTheme}
+                        menuPortalTarget={document.body}
+                        menuPosition="fixed"
+                        blurInputOnSelect
+                        isSearchable={false}
+                        aria-label="Filter by game"
+                      />
+                    </Box>
+                  )}
                   {authenticated && (
                     <Box sx={{ minWidth: PRIVACY_SELECT_WIDTH }}>
                       <Select

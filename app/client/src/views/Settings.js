@@ -92,7 +92,11 @@ const UI_TAB = {
   ...Object.fromEntries(SIDEBAR_PAGES.map((p) => [p.legacyFlag, 'sidebar'])),
 }
 const SECTION_TAB = { integrations: 'integrations', rss_config: 'integrations', transcoding: 'transcoding' }
-const APP_TAB = { game_suggestions: 'integrations', ignored_suggestion_games: 'integrations' }
+const APP_TAB = {
+  game_suggestions: 'integrations',
+  ignored_suggestion_games: 'integrations',
+  auto_create_games: 'integrations',
+}
 const LEGACY_SIDEBAR_FLAGS = new Set(SIDEBAR_PAGES.map((p) => p.legacyFlag))
 const NO_LOCKS = {}
 

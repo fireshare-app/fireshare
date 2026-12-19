@@ -35,6 +35,8 @@ import CardMenu from './CardMenu'
 import SelectionCheckbox from './SelectionCheckbox'
 import CheckIcon from '@mui/icons-material/Check'
 import BlockIcon from '@mui/icons-material/Block'
+import SearchIcon from '@mui/icons-material/Search'
+import GameSearch from '../game/GameSearch'
 import _ from 'lodash'
 
 const PURL = getPublicWatchUrl()
@@ -78,6 +80,8 @@ const CompactVideoCard = ({
   const [gameSuggestion, setGameSuggestion] = React.useState(null)
   const [showSuggestion, setShowSuggestion] = React.useState(true)
   const [suggestionLoading, setSuggestionLoading] = React.useState(false)
+  // Searching for the right game in place of a wrong suggestion
+  const [suggestionSearching, setSuggestionSearching] = React.useState(false)
   const [suggestionIcon, setSuggestionIcon] = React.useState(null)
   const [editingTitle, setEditingTitle] = React.useState(false)
   const [titleDraft, setTitleDraft] = React.useState(title)
@@ -285,6 +289,31 @@ const CompactVideoCard = ({
     } catch (err) {
       console.error('Failed to accept game suggestion:', err)
       setSuggestionLoading(false)
+    }
+  }
+
+  // A game picked from the search (created from SteamGridDB if needed) replaces the suggestion.
+  const handleSuggestionPicked = async (picked) => {
+    setSuggestionLoading(true)
+    try {
+      await GameService.linkVideoToGame(video.video_id, picked.id)
+      await VideoService.rejectGameSuggestion(video.video_id)
+      const gameResponse = await GameService.getVideoGame(video.video_id)
+      if (gameResponse.data) setGame(gameResponse.data)
+      setShowSuggestion(false)
+      setSuggestionSearching(false)
+      setGameSuggestion(null)
+    } catch (err) {
+      console.error('Failed to set the picked game:', err)
+      setSuggestionLoading(false)
+      alertHandler?.({
+        type: 'error',
+        message:
+          err.response?.status === 403
+            ? 'You can only change the game on your own videos.'
+            : `Couldn't set ${picked.name} as the game. Try again.`,
+        open: true,
+      })
     }
   }
 
@@ -747,7 +776,9 @@ const CompactVideoCard = ({
 
           {/* Game detection suggestion bar, across the top of the thumbnail. Hidden in
               edit mode, where a click on the card selects it; when the card can be
-              selected, its left end leaves room for the checkbox. */}
+              selected, its top row leaves room for the checkbox. Two rows: a caption
+              and the buttons, then the game's icon and name across the full width,
+              so a long name is not squeezed between the icon and four buttons. */}
           <AnimatePresence>
             {canTagGames && gameSuggestion && showSuggestion && !editMode && (
               <motion.div
@@ -758,97 +789,170 @@ const CompactVideoCard = ({
                 style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 2 }}
               >
                 <Box
+                  onClick={suggestionSearching ? (e) => e.stopPropagation() : undefined}
                   sx={{
                     display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    pl: onSelect ? 7 : 2,
-                    pr: 2,
-                    py: 1.25,
-                    bgcolor: '#0b132b99',
+                    flexDirection: 'column',
+                    gap: 0.5,
+                    px: 1.5,
+                    py: 1,
+                    bgcolor: '#0b132bB3',
                     backdropFilter: 'blur(4px)',
                   }}
                 >
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
-                    {suggestionIcon && (
-                      <img
-                        src={suggestionIcon}
-                        alt=""
-                        style={{ width: 30, height: 30, borderRadius: '4px', flexShrink: 0, objectFit: 'cover' }}
-                      />
-                    )}
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, pl: onSelect ? 5.5 : 0, minWidth: 0 }}>
                     <Typography
                       sx={{
-                        fontSize: 15,
-                        color: '#FFFFFFD9',
+                        flex: 1,
+                        minWidth: 0,
+                        fontSize: 11,
+                        color: '#FFFFFF99',
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.06em',
+                        whiteSpace: 'nowrap',
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
                       }}
                     >
-                      Game Detected: <strong>{gameSuggestion.game_name}</strong>
+                      {suggestionSearching ? 'Pick the game' : 'Game detected'}
                     </Typography>
-                  </Box>
-                  <Box sx={{ display: 'flex', gap: 0.75, flexShrink: 0 }}>
-                    <IconButton
-                      size="small"
-                      aria-label={`Set the game to ${gameSuggestion.game_name}`}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        handleSuggestionAccept()
-                      }}
-                      disabled={suggestionLoading}
-                      sx={{
-                        color: '#4caf50',
-                        bgcolor: '#4CAF501A',
-                        '&:hover': { bgcolor: '#4CAF5033' },
-                        width: 34,
-                        height: 34,
-                      }}
-                    >
-                      <CheckIcon sx={{ fontSize: 20 }} />
-                    </IconButton>
-                    <IconButton
-                      size="small"
-                      aria-label="Dismiss this suggestion"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        handleSuggestionReject()
-                      }}
-                      disabled={suggestionLoading}
-                      sx={{
-                        color: '#f44336',
-                        bgcolor: '#F443361A',
-                        '&:hover': { bgcolor: '#F4433633' },
-                        width: 34,
-                        height: 34,
-                      }}
-                    >
-                      <CloseIcon sx={{ fontSize: 20 }} />
-                    </IconButton>
-                    {authenticated && (
-                      <Tooltip title={`Never suggest ${gameSuggestion.game_name}`}>
+                    {suggestionSearching ? (
+                      <IconButton
+                        size="small"
+                        aria-label="Cancel search"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setSuggestionSearching(false)
+                        }}
+                        disabled={suggestionLoading}
+                        sx={{ color: '#FFFFFFAA', width: 30, height: 30, flexShrink: 0 }}
+                      >
+                        <CloseIcon sx={{ fontSize: 18 }} />
+                      </IconButton>
+                    ) : (
+                      <Box sx={{ display: 'flex', gap: 0.5, flexShrink: 0 }}>
+                        <Tooltip title="Not this game? Search for it">
+                          <IconButton
+                            size="small"
+                            aria-label="Search for a different game"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setSuggestionSearching(true)
+                            }}
+                            disabled={suggestionLoading}
+                            sx={{
+                              color: '#3399FF',
+                              bgcolor: '#3399FF1A',
+                              '&:hover': { bgcolor: '#3399FF33' },
+                              width: 30,
+                              height: 30,
+                            }}
+                          >
+                            <SearchIcon sx={{ fontSize: 18 }} />
+                          </IconButton>
+                        </Tooltip>
                         <IconButton
                           size="small"
-                          aria-label={`Never suggest ${gameSuggestion.game_name}`}
+                          aria-label={`Set the game to ${gameSuggestion.game_name}`}
                           onClick={(e) => {
                             e.stopPropagation()
-                            handleSuggestionIgnore()
+                            handleSuggestionAccept()
                           }}
                           disabled={suggestionLoading}
                           sx={{
-                            color: '#FFFFFFAA',
-                            bgcolor: '#FFFFFF14',
-                            '&:hover': { bgcolor: '#FFFFFF29' },
-                            width: 34,
-                            height: 34,
+                            color: '#4caf50',
+                            bgcolor: '#4CAF501A',
+                            '&:hover': { bgcolor: '#4CAF5033' },
+                            width: 30,
+                            height: 30,
                           }}
                         >
-                          <BlockIcon sx={{ fontSize: 18 }} />
+                          <CheckIcon sx={{ fontSize: 18 }} />
                         </IconButton>
-                      </Tooltip>
+                        <IconButton
+                          size="small"
+                          aria-label="Dismiss this suggestion"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            handleSuggestionReject()
+                          }}
+                          disabled={suggestionLoading}
+                          sx={{
+                            color: '#f44336',
+                            bgcolor: '#F443361A',
+                            '&:hover': { bgcolor: '#F4433633' },
+                            width: 30,
+                            height: 30,
+                          }}
+                        >
+                          <CloseIcon sx={{ fontSize: 18 }} />
+                        </IconButton>
+                        {authenticated && (
+                          <Tooltip title={`Never suggest ${gameSuggestion.game_name}`}>
+                            <IconButton
+                              size="small"
+                              aria-label={`Never suggest ${gameSuggestion.game_name}`}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                handleSuggestionIgnore()
+                              }}
+                              disabled={suggestionLoading}
+                              sx={{
+                                color: '#FFFFFFAA',
+                                bgcolor: '#FFFFFF14',
+                                '&:hover': { bgcolor: '#FFFFFF29' },
+                                width: 30,
+                                height: 30,
+                              }}
+                            >
+                              <BlockIcon sx={{ fontSize: 16 }} />
+                            </IconButton>
+                          </Tooltip>
+                        )}
+                      </Box>
                     )}
                   </Box>
+                  {suggestionSearching ? (
+                    <GameSearch
+                      autoFocus
+                      disabled={suggestionLoading}
+                      placeholder="Search for the right game..."
+                      onGameLinked={handleSuggestionPicked}
+                      sx={{
+                        bgcolor: '#FFFFFF14',
+                        borderRadius: '6px',
+                        '& .MuiInputBase-input': { color: 'white', fontSize: 14 },
+                      }}
+                    />
+                  ) : (
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+                      {suggestionIcon && (
+                        <img
+                          src={suggestionIcon}
+                          alt=""
+                          style={{ width: 26, height: 26, borderRadius: '4px', flexShrink: 0, objectFit: 'cover' }}
+                        />
+                      )}
+                      <Tooltip title={gameSuggestion.game_name}>
+                        <Typography
+                          sx={{
+                            minWidth: 0,
+                            fontSize: 15,
+                            fontWeight: 700,
+                            lineHeight: 1.25,
+                            color: 'white',
+                            overflow: 'hidden',
+                            display: '-webkit-box',
+                            WebkitLineClamp: 2,
+                            WebkitBoxOrient: 'vertical',
+                            wordBreak: 'break-word',
+                          }}
+                        >
+                          {gameSuggestion.game_name}
+                        </Typography>
+                      </Tooltip>
+                    </Box>
+                  )}
                 </Box>
               </motion.div>
             )}

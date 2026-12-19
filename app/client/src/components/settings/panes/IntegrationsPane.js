@@ -357,6 +357,16 @@ export default function IntegrationsPane({
             checked={app.game_suggestions !== false}
             onChange={(value) => setApp('game_suggestions', value)}
           />
+          <SwitchRow
+            id="auto-create-games"
+            setting="app_config.auto_create_games"
+            nested
+            title="Create and tag exact matches"
+            description="When a folder or file name is exactly a game's name (ignoring case, spaces and punctuation), tag the video with it, adding the game from SteamGridDB if needed. Anything less certain is still only suggested."
+            checked={app.game_suggestions !== false && app.auto_create_games === true}
+            disabled={app.game_suggestions === false}
+            onChange={(value) => setApp('auto_create_games', value)}
+          />
           <SettingRow
             title="Games never suggested"
             setting="app_config.ignored_suggestion_games"

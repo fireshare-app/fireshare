@@ -886,6 +886,8 @@ def scan_videos(root):
                     logger.debug(f"[Game Detection] Result: {detected_game['game_name']} (confidence: {detected_game['confidence']:.2f}, source: {detected_game['source']})")
                     if not util.game_suggestion_allowed(detected_game, config):
                         logger.debug(f"[Game Detection] {detected_game['game_name']} is never suggested, skipping")
+                    elif util.auto_apply_game(nv.video_id, detected_game, config, steamgriddb_api_key):
+                        pass  # exact name match: tagged, nothing left to suggest
                     elif detected_game['confidence'] >= 0.65:
                         pending_suggestions[nv.video_id] = detected_game
                         logger.debug(f"[Game Detection] Queued suggestion for {nv.video_id}")
@@ -1070,7 +1072,9 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, co
                     filename = Path(v.path).stem
                     detected_game = util.detect_game_from_filename(filename, steamgriddb_api_key, path=v.path)
 
-                    if (detected_game and detected_game['confidence'] >= 0.65
+                    if util.auto_apply_game(v.video_id, detected_game, config, steamgriddb_api_key):
+                        pass  # exact name match: tagged, nothing left to suggest
+                    elif (detected_game and detected_game['confidence'] >= 0.65
                             and util.game_suggestion_allowed(detected_game, config)):
                         save_game_suggestion(v.video_id, detected_game)
                         logger.info(f"Created game suggestion for video {v.video_id}: {detected_game['game_name']} (confidence: {detected_game['confidence']:.2f}, source: {detected_game['source']})")
