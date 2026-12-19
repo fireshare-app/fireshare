@@ -312,3 +312,77 @@ class ScanGamesJobTest(AppTestCase):
         with self.app.app_context():
             self.assertIsNone(VideoGameLink.query.filter_by(video_id=video).first())
         self.assertIn(video, self.suggestions())
+
+
+class GameStatusRouteTest(AppTestCase):
+    """GET /api/videos/game-status, for the Videos page's Game filter."""
+
+    def setUp(self):
+        super().setUp()
+        self.login()
+
+    def status(self, client=None):
+        response = (client or self.client).get('/api/videos/game-status')
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        return response.get_json()
+
+    def suggest(self, suggestions):
+        import json
+        (self.data / 'game_suggestions.json').write_text(json.dumps(suggestions))
+
+    def test_tagged_and_suggested_videos_are_listed_apart(self):
+        from fireshare import db
+        from fireshare.models import GameMetadata, VideoGameLink
+        tagged = self.add_video(os.urandom(300), path='a.mp4')
+        suggested = self.add_video(os.urandom(300), path='b.mp4')
+        neither = self.add_video(os.urandom(300), path='c.mp4')
+        with self.app.app_context():
+            game = GameMetadata(name='Fall Guys', steamgriddb_id=5)
+            db.session.add(game)
+            db.session.flush()
+            db.session.add(VideoGameLink(video_id=tagged, game_id=game.id))
+            db.session.commit()
+        self.suggest({
+            suggested: {'game_name': 'Satisfactory', 'steamgriddb_id': 101},
+            tagged: {'game_name': 'Fall Guys', 'steamgriddb_id': 5},  # tagged since: not listed
+            '_folders': {},
+        })
+        body = self.status()
+        self.assertEqual(body['tagged'], [tagged])
+        self.assertEqual(body['suggested'], [suggested])
+        self.assertNotIn(neither, body['tagged'] + body['suggested'])
+
+    def test_ignored_games_and_suggestions_turned_off_are_not_listed(self):
+        import json
+        video = self.add_video(os.urandom(300), path='a.mp4')
+        self.suggest({video: {'game_name': 'Replay', 'steamgriddb_id': 9}})
+        path = self.data / 'config.json'
+        config = json.loads(path.read_text())
+        config['app_config']['ignored_suggestion_games'] = ['replay']
+        path.write_text(json.dumps(config))
+        self.assertEqual(self.status()['suggested'], [])
+        config['app_config'].update({'ignored_suggestion_games': [], 'game_suggestions': False})
+        path.write_text(json.dumps(config))
+        self.assertEqual(self.status()['suggested'], [])
+
+    def test_private_videos_are_left_out_for_an_account_that_cannot_see_them(self):
+        from fireshare import db, permissions as P
+        from fireshare.models import User
+        from werkzeug.security import generate_password_hash
+        private = self.add_video(os.urandom(300), path='a.mp4', private=True)
+        public = self.add_video(os.urandom(300), path='b.mp4', private=False)
+        self.suggest({private: {'game_name': 'Halo', 'steamgriddb_id': 1},
+                      public: {'game_name': 'Halo', 'steamgriddb_id': 1}})
+        with self.app.app_context():
+            db.session.add(User(username='member', admin=False,
+                                password=generate_password_hash('secret', method='pbkdf2:sha256'),
+                                permissions=P.serialize_permissions([P.UPLOAD])))
+            db.session.commit()
+        member = self.app.test_client()
+        member.post('/api/login', json={'username': 'member', 'password': 'secret'})
+        self.assertEqual(self.status(member)['suggested'], [public])
+        self.assertEqual(sorted(self.status()['suggested']), sorted([private, public]))
+
+    def test_needs_a_signed_in_account(self):
+        visitor = self.app.test_client()
+        self.assertIn(visitor.get('/api/videos/game-status').status_code, (401, 302))

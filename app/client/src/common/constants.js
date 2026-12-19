@@ -11,6 +11,14 @@ export const PRIVACY_OPTIONS = [
   { value: 'public', label: 'Public' },
   { value: 'private', label: 'Private' },
 ]
+// The Videos page's Game filter: videos by whether they have a game, and whether
+// one is suggested for them.
+export const GAME_FILTER_OPTIONS = [
+  { value: 'all', label: 'Any game' },
+  { value: 'suggested', label: 'Suggested' },
+  { value: 'no_game', label: 'No game' },
+  { value: 'unmatched', label: 'No suggestion' },
+]
 
 export const AUTH_REQUIRED_PAGES = ['/', '/settings']
 
@@ -22,6 +30,8 @@ export const AUTH_REQUIRED_PAGES = ['/', '/settings']
 // labels for a narrower control on small screens.
 export const SORT_SELECT_WIDTH = { xs: 112, sm: 124 }
 export const PRIVACY_SELECT_WIDTH = { xs: 92, sm: 96 }
+// The longest game filter label, "No suggestion", needs ~135px.
+export const GAME_SELECT_WIDTH = { xs: 128, sm: 140 }
 // The tag filter shows "Tags", one tag's name or "3 tags", plus a clear button.
 export const TAG_SELECT_WIDTH = { xs: 112, sm: 152 }
 

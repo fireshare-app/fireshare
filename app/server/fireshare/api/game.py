@@ -642,6 +642,38 @@ def get_video_game_suggestion(video_id):
     })
 
 
+@api.route('/api/videos/game-status', methods=["GET"])
+@login_required
+def get_videos_game_status():
+    """Which videos have a game, and which have no game but a suggestion shown,
+    for the Videos page's Game filter. Ids only: the page already has the videos,
+    and a suggestion is otherwise fetched card by card as it scrolls into view."""
+    from fireshare.cli import _load_suggestions
+
+    from sqlalchemy import or_
+
+    # Only videos this account could list anyway, so the ids say nothing about
+    # private videos it can't see.
+    visible = db.session.query(Video.video_id).join(VideoInfo)
+    if not viewer_sees_private():
+        visible = visible.filter(or_(VideoInfo.private.is_(False), Video.uploaded_by == current_user.id))
+    visible_ids = {row.video_id for row in visible.all()}
+
+    tagged = {
+        link.video_id for link in VideoGameLink.query.with_entities(VideoGameLink.video_id).all()
+        if link.video_id in visible_ids
+    }
+    config = load_config()
+    suggested = []
+    if util.game_suggestions_enabled(config):
+        suggested = [
+            video_id for video_id, suggestion in _load_suggestions().items()
+            if video_id in visible_ids and video_id not in tagged and isinstance(suggestion, dict)
+            and util.game_suggestion_allowed(suggestion, config)
+        ]
+    return jsonify({'tagged': sorted(tagged), 'suggested': sorted(suggested)})
+
+
 @api.route('/api/games/suggestions/ignored', methods=["POST"])
 @require_perm(P.MANAGE_GAMES)
 def ignore_suggested_game():
