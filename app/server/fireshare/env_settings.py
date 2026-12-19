@@ -159,6 +159,7 @@ SETTINGS = (
     Setting(('integrations', 'steamgriddb_api_key'), 'STEAMGRIDDB_API_KEY', _parse_text),
     Setting(('app_config', 'game_suggestions'), 'GAME_SUGGESTIONS', parse_bool),
     Setting(('app_config', 'ignored_suggestion_games'), 'IGNORED_SUGGESTION_GAMES', _parse_name_list),
+    Setting(('app_config', 'auto_create_games'), 'AUTO_CREATE_GAMES', parse_bool),
     Setting(('rss_config', 'title'), 'RSS_TITLE', _parse_text),
     Setting(('rss_config', 'description'), 'RSS_DESCRIPTION', _parse_text),
     # Playback

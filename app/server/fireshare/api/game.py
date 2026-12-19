@@ -281,47 +281,17 @@ def create_game():
         # is nothing upstream to fetch it from.
         return Response(status=404, response='Custom game not found.')
 
-    # Get API key and initialize client
-    api_key = get_steamgriddb_api_key()
-    if not api_key:
-        return Response(status=503, response='SteamGridDB API key not configured.')
-
-    client = SteamGridDBClient(api_key)
-
-    # Download and save assets
-    paths = current_app.config['PATHS']
-    game_assets_dir = paths['data'] / 'game_assets'
-
-    result = client.download_and_save_assets(data['steamgriddb_id'], game_assets_dir)
-
-    if not result['success']:
-        current_app.logger.error(f"Failed to download assets for game {data['name']}: {result['error']}")
-        return Response(
-            status=500,
-            response=f"Failed to download game assets: {result['error']}"
+    try:
+        game, created, missing = util.ensure_steamgrid_game(
+            data['steamgriddb_id'], data['name'], data.get('release_date'), get_steamgriddb_api_key()
         )
+    except util.GameCreateError as ex:
+        return Response(status=ex.status, response=str(ex))
 
-    # Re-check for existing game after asset download (handles race condition)
-    existing_game = GameMetadata.query.filter_by(steamgriddb_id=data['steamgriddb_id']).first()
-    if existing_game:
-        current_app.logger.info(f"Game {data['name']} was created by another request, returning existing")
-        return jsonify(existing_game.json()), 200
-
-    game = GameMetadata(
-        steamgriddb_id=data['steamgriddb_id'],
-        name=data['name'],
-        release_date=data.get('release_date'),
-        created_at=datetime.utcnow(),
-        updated_at=datetime.utcnow()
-    )
-
-    db.session.add(game)
-    db.session.commit()
-
-    current_app.logger.info(f"Created game {data['name']} with assets: {result['assets']}")
+    if not created:
+        return jsonify(game.json()), 200
 
     response_data = game.json()
-    missing = [k for k, v in result['assets'].items() if v == 0]
     if missing:
         response_data['missing_assets'] = missing
 

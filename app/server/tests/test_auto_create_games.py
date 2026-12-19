@@ -1,0 +1,206 @@
+"""Tests for creating and tagging games automatically when a clip's folder or file
+name is exactly a game's name (app_config.auto_create_games).
+
+Run from app/server, with the server's requirements installed:
+
+    python -m unittest discover -s tests
+"""
+import os
+import unittest
+from unittest import mock
+
+from apptest import AppTestCase
+
+ON = {'app_config': {'game_suggestions': True, 'auto_create_games': True}}
+
+
+class ExactMatchTest(unittest.TestCase):
+    def exact(self, query, game_name):
+        from fireshare.util import is_exact_game_match
+        return is_exact_game_match({'query': query, 'game_name': game_name})
+
+    def test_case_spacing_and_punctuation_do_not_matter(self):
+        self.assertTrue(self.exact('Satisfactory', 'Satisfactory'))
+        self.assertTrue(self.exact('counter strike 2', 'Counter-Strike 2'))
+        self.assertTrue(self.exact("Assassins Creed", "Assassin's Creed"))
+
+    def test_trademark_signs_do_not_matter(self):
+        self.assertTrue(self.exact('EA SPORTS Madden NFL 27', 'EA SPORTS\u2122 Madden NFL 27'))
+
+    def test_extra_or_missing_words_are_not_exact(self):
+        self.assertFalse(self.exact('Grand Theft Auto V Legacy', 'Grand Theft Auto V'))
+        self.assertFalse(self.exact('Crimson Desert', 'Crimson Desert Enhanced'))
+
+    def test_nothing_to_compare_is_not_exact(self):
+        from fireshare.util import is_exact_game_match
+        self.assertFalse(self.exact('', ''))
+        self.assertFalse(is_exact_game_match(None))
+        self.assertFalse(is_exact_game_match({'game_name': 'Halo'}))
+
+
+class EnabledTest(unittest.TestCase):
+    def enabled(self, **app_config):
+        from fireshare.util import auto_create_games_enabled
+        return auto_create_games_enabled({'app_config': app_config})
+
+    def test_off_by_default(self):
+        self.assertFalse(self.enabled())
+
+    def test_on_when_set(self):
+        self.assertTrue(self.enabled(auto_create_games=True))
+
+    def test_off_when_suggestions_are_off(self):
+        self.assertFalse(self.enabled(auto_create_games=True, game_suggestions=False))
+
+
+class AutoApplyTest(AppTestCase):
+    def add_game(self, name, steamgriddb_id):
+        from fireshare import db
+        from fireshare.models import GameMetadata
+        with self.app.app_context():
+            game = GameMetadata(name=name, steamgriddb_id=steamgriddb_id)
+            db.session.add(game)
+            db.session.commit()
+            return game.id
+
+    def linked_game(self, video_id):
+        from fireshare.models import VideoGameLink
+        with self.app.app_context():
+            link = VideoGameLink.query.filter_by(video_id=video_id).first()
+            return link.game_id if link else None
+
+    def apply(self, video_id, detected, config=ON):
+        from fireshare import util
+        with self.app.app_context():
+            game = util.auto_apply_game(video_id, detected, config, api_key='key')
+            return game.id if game else None
+
+    def test_an_exact_match_to_a_game_in_the_library_tags_the_video(self):
+        game_id = self.add_game('Satisfactory', 101)
+        video = self.add_video(os.urandom(300), path='a.mp4')
+        detected = {'game_id': game_id, 'game_name': 'Satisfactory', 'steamgriddb_id': 101,
+                    'query': 'Satisfactory', 'source': 'local', 'confidence': 1.0}
+        self.assertEqual(self.apply(video, detected), game_id)
+        self.assertEqual(self.linked_game(video), game_id)
+
+    def test_an_exact_steamgriddb_match_creates_the_game(self):
+        from fireshare import util
+        video = self.add_video(os.urandom(300), path='b.mp4')
+        detected = {'game_id': None, 'game_name': 'Fall Guys', 'steamgriddb_id': 202,
+                    'query': 'Fall Guys', 'source': 'steamgriddb', 'confidence': 0.75}
+
+        def fake_ensure(steamgriddb_id, name, release_date=None, api_key=None):
+            from fireshare import db
+            from fireshare.models import GameMetadata
+            game = GameMetadata(name=name, steamgriddb_id=steamgriddb_id)
+            db.session.add(game)
+            db.session.commit()
+            return game, True, []
+
+        with mock.patch.object(util, 'ensure_steamgrid_game', side_effect=fake_ensure) as ensure:
+            game_id = self.apply(video, detected)
+        ensure.assert_called_once()
+        self.assertIsNotNone(game_id)
+        self.assertEqual(self.linked_game(video), game_id)
+
+    def test_a_partial_match_stays_a_suggestion(self):
+        game_id = self.add_game('Grand Theft Auto V', 303)
+        video = self.add_video(os.urandom(300), path='c.mp4')
+        detected = {'game_id': game_id, 'game_name': 'Grand Theft Auto V', 'steamgriddb_id': 303,
+                    'query': 'Grand Theft Auto V Legacy', 'source': 'local', 'confidence': 0.9}
+        self.assertIsNone(self.apply(video, detected))
+        self.assertIsNone(self.linked_game(video))
+
+    def test_nothing_happens_with_the_setting_off(self):
+        game_id = self.add_game('Satisfactory', 101)
+        video = self.add_video(os.urandom(300), path='d.mp4')
+        detected = {'game_id': game_id, 'game_name': 'Satisfactory', 'steamgriddb_id': 101,
+                    'query': 'Satisfactory', 'source': 'local', 'confidence': 1.0}
+        self.assertIsNone(self.apply(video, detected, config={'app_config': {}}))
+        self.assertIsNone(self.linked_game(video))
+
+    def test_an_ignored_game_is_never_applied(self):
+        game_id = self.add_game('Replay', 404)
+        video = self.add_video(os.urandom(300), path='e.mp4')
+        detected = {'game_id': game_id, 'game_name': 'Replay', 'steamgriddb_id': 404,
+                    'query': 'Replay', 'source': 'local', 'confidence': 1.0}
+        config = {'app_config': {'auto_create_games': True, 'ignored_suggestion_games': ['replay']}}
+        self.assertIsNone(self.apply(video, detected, config=config))
+
+    def test_a_video_that_already_has_a_game_keeps_it(self):
+        from fireshare import db
+        from fireshare.models import VideoGameLink
+        first = self.add_game('Rocket League', 505)
+        other = self.add_game('Satisfactory', 101)
+        video = self.add_video(os.urandom(300), path='f.mp4')
+        with self.app.app_context():
+            db.session.add(VideoGameLink(video_id=video, game_id=first))
+            db.session.commit()
+        detected = {'game_id': other, 'game_name': 'Satisfactory', 'steamgriddb_id': 101,
+                    'query': 'Satisfactory', 'source': 'local', 'confidence': 1.0}
+        self.assertIsNone(self.apply(video, detected))
+        self.assertEqual(self.linked_game(video), first)
+
+    def test_a_failed_download_leaves_a_suggestion(self):
+        from fireshare import util
+        video = self.add_video(os.urandom(300), path='g.mp4')
+        detected = {'game_id': None, 'game_name': 'Fall Guys', 'steamgriddb_id': 202,
+                    'query': 'Fall Guys', 'source': 'steamgriddb', 'confidence': 0.75}
+        with mock.patch.object(util, 'ensure_steamgrid_game', side_effect=util.GameCreateError('down')):
+            self.assertIsNone(self.apply(video, detected))
+        self.assertIsNone(self.linked_game(video))
+
+
+class DetectionRecordsQueryTest(AppTestCase):
+    def test_a_local_match_records_the_name_it_was_looked_up_by(self):
+        from fireshare import db, util
+        from fireshare.models import GameMetadata
+        with self.app.app_context():
+            db.session.add(GameMetadata(name='Satisfactory', steamgriddb_id=101))
+            db.session.commit()
+            detected = util.detect_game_from_filename('Satisfactory 2026-06-06 04-22-41')
+        self.assertEqual(detected['query'], 'Satisfactory')
+        self.assertTrue(util.is_exact_game_match(detected))
+
+    def test_a_folder_match_records_the_folder(self):
+        from fireshare import db, util
+        from fireshare.models import GameMetadata
+        with self.app.app_context():
+            db.session.add(GameMetadata(name='Fall Guys', steamgriddb_id=202))
+            db.session.commit()
+            detected = util.detect_game_from_filename('clip 2026-01-15 00-15-09', path='Fall Guys/clip.mp4')
+        self.assertEqual(detected['query'], 'Fall Guys')
+        self.assertEqual(detected['source'], 'folder_local')
+
+
+class CreateGameRouteTest(AppTestCase):
+    """POST /api/games now goes through util.ensure_steamgrid_game; it answers as before."""
+
+    def setUp(self):
+        super().setUp()
+        self.login()
+
+    def post(self, key='key', success=True):
+        from fireshare.api import game as game_api
+        from fireshare.steamgrid import SteamGridDBClient
+        result = ({'success': True, 'assets': {'heroes': 1, 'logos': 0, 'icons': 1}} if success
+                  else {'success': False, 'error': 'boom'})
+        with mock.patch.object(game_api, 'get_steamgriddb_api_key', return_value=key), \
+                mock.patch.object(SteamGridDBClient, 'download_and_save_assets', return_value=result):
+            return self.client.post('/api/games', json={'name': 'Satisfactory', 'steamgriddb_id': 101})
+
+    def test_creates_then_returns_the_existing_game(self):
+        first = self.post()
+        self.assertEqual(first.status_code, 201, first.get_data(as_text=True))
+        self.assertEqual(first.get_json()['missing_assets'], ['logos'])
+        again = self.post()
+        self.assertEqual(again.status_code, 200)
+        self.assertEqual(again.get_json()['id'], first.get_json()['id'])
+
+    def test_no_api_key_is_503(self):
+        self.assertEqual(self.post(key=None).status_code, 503)
+
+    def test_a_failed_download_is_500(self):
+        response = self.post(success=False)
+        self.assertEqual(response.status_code, 500)
+        self.assertIn('boom', response.get_data(as_text=True))

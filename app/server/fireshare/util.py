@@ -2300,6 +2300,110 @@ def game_suggestions_enabled(config):
     return (config or {}).get('app_config', {}).get('game_suggestions', True) is not False
 
 
+def auto_create_games_enabled(config):
+    """Whether scans should create and tag exact game matches instead of only
+    suggesting them. Off whenever suggestions are off."""
+    return game_suggestions_enabled(config) and (config or {}).get('app_config', {}).get('auto_create_games') is True
+
+
+def normalize_game_name(name):
+    """A game name for comparing: case folded, with spaces, punctuation and symbols
+    such as the trademark sign removed. "Counter-Strike 2" and "counter strike 2"
+    compare equal; "Grand Theft Auto V Legacy" and "Grand Theft Auto V" do not."""
+    return re.sub(r'[\W_]+', '', (name or '').casefold())
+
+
+def is_exact_game_match(detected):
+    """Whether a detection's folder or file name is the game's own name, not a
+    fuzzy or partial match, so it is safe to apply without asking."""
+    if not detected:
+        return False
+    query = normalize_game_name(detected.get('query'))
+    return bool(query) and query == normalize_game_name(detected.get('game_name'))
+
+
+class GameCreateError(Exception):
+    """A game could not be created from SteamGridDB. `status` is the HTTP status
+    the API answers with."""
+    def __init__(self, message, status=500):
+        super().__init__(message)
+        self.status = status
+
+
+def ensure_steamgrid_game(steamgriddb_id, name, release_date=None, api_key=None):
+    """The library's game for a SteamGridDB id, created with its artwork if it is
+    not there yet. Returns (game, created, missing_assets). Raises GameCreateError."""
+    from flask import current_app
+    from fireshare import db
+    from fireshare.models import GameMetadata
+    from fireshare.steamgrid import SteamGridDBClient
+
+    existing = GameMetadata.query.filter_by(steamgriddb_id=steamgriddb_id).first()
+    if existing:
+        return existing, False, []
+    if not api_key:
+        raise GameCreateError('SteamGridDB API key not configured.', status=503)
+
+    game_assets_dir = current_app.config['PATHS']['data'] / 'game_assets'
+    result = SteamGridDBClient(api_key).download_and_save_assets(steamgriddb_id, game_assets_dir)
+    if not result['success']:
+        logger.error(f"Failed to download assets for game {name}: {result['error']}")
+        raise GameCreateError(f"Failed to download game assets: {result['error']}")
+
+    # Another request may have created it while the assets downloaded.
+    existing = GameMetadata.query.filter_by(steamgriddb_id=steamgriddb_id).first()
+    if existing:
+        logger.info(f"Game {name} was created by another request, returning existing")
+        return existing, False, []
+
+    game = GameMetadata(
+        steamgriddb_id=steamgriddb_id,
+        name=name,
+        release_date=release_date,
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db.session.add(game)
+    db.session.commit()
+    logger.info(f"Created game {name} with assets: {result['assets']}")
+    missing = [k for k, v in result['assets'].items() if v == 0]
+    return game, True, missing
+
+
+def auto_apply_game(video_id, detected, config, api_key=None):
+    """Tag a video with the game it was detected as, creating the game from
+    SteamGridDB if needed, when auto_create_games is on and the detection is an
+    exact name match. Returns the game, or None when the detection should stay a
+    suggestion (setting off, not exact, an ignored game, or creation failed)."""
+    from fireshare import db
+    from fireshare.models import GameMetadata, VideoGameLink
+
+    if not (auto_create_games_enabled(config) and is_exact_game_match(detected)
+            and game_suggestion_allowed(detected, config)):
+        return None
+    if VideoGameLink.query.filter_by(video_id=video_id).first():
+        return None  # already has a game; never change it
+
+    try:
+        if detected.get('game_id'):
+            game = db.session.get(GameMetadata, detected['game_id'])
+        elif detected.get('steamgriddb_id'):
+            game, _, _ = ensure_steamgrid_game(detected['steamgriddb_id'], detected['game_name'],
+                                               detected.get('release_date'), api_key)
+        else:
+            game = None
+    except GameCreateError as ex:
+        logger.warning(f"[Game Detection] Could not create {detected.get('game_name')}: {ex}")
+        return None
+    if not game:
+        return None
+
+    db.session.add(VideoGameLink(video_id=video_id, game_id=game.id, created_at=datetime.utcnow()))
+    db.session.commit()
+    logger.info(f"[Game Detection] Auto-tagged {video_id} as {game.name} (exact match on '{detected.get('query')}')")
+    return game
+
+
 def detect_game_from_filename(filename: str, steamgriddb_api_key: str = None, path: str = None):
     """
     Fuzzy match a video filename against existing games in database using RapidFuzz.
@@ -2345,7 +2449,8 @@ def detect_game_from_filename(filename: str, steamgriddb_api_key: str = None, pa
                             'game_name': matched_game.name,
                             'steamgriddb_id': matched_game.steamgriddb_id,
                             'confidence': score / 100,
-                            'source': 'folder_local'
+                            'source': 'folder_local',
+                            'query': folder_name,
                         }
                         logger.info(f"Folder-based game match: {best_match['game_name']} (confidence: {score:.0f}%)")
                         return best_match
@@ -2367,7 +2472,8 @@ def detect_game_from_filename(filename: str, steamgriddb_api_key: str = None, pa
                                 'steamgriddb_id': top_result.get('id'),
                                 'confidence': 0.85,  # Higher than filename-based
                                 'source': 'folder_steamgriddb',
-                                'release_date': top_result.get('release_date')
+                                'release_date': top_result.get('release_date'),
+                                'query': folder_name,
                             }
                             logger.info(f"Folder-based SteamGridDB match: {detected['game_name']} (id: {detected['steamgriddb_id']})")
                             return detected
@@ -2399,7 +2505,8 @@ def detect_game_from_filename(filename: str, steamgriddb_api_key: str = None, pa
                 'game_name': matched_game.name,
                 'steamgriddb_id': matched_game.steamgriddb_id,
                 'confidence': score / 100,  # Convert to 0-1 scale
-                'source': 'local'
+                'source': 'local',
+                'query': clean_name,
             }
             logger.info(f"Local game match: {best_match['game_name']} (confidence: {score:.0f}%)")
             return best_match
@@ -2422,7 +2529,8 @@ def detect_game_from_filename(filename: str, steamgriddb_api_key: str = None, pa
                     'steamgriddb_id': top_result.get('id'),
                     'confidence': 0.75,  # Assume SteamGridDB results are good
                     'source': 'steamgriddb',
-                    'release_date': top_result.get('release_date')
+                    'release_date': top_result.get('release_date'),
+                    'query': clean_name,
                 }
                 logger.info(f"SteamGridDB match: {detected['game_name']} (id: {detected['steamgriddb_id']})")
                 return detected
