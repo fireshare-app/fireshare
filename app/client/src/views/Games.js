@@ -34,6 +34,7 @@ import LoadingSpinner from '../components/ui/LoadingSpinner'
 import EmptyState, { NoResults } from '../components/ui/EmptyState'
 import EditGameAssetsModal from '../components/modal/EditGameAssetsModal'
 import CustomGameModal from '../components/modal/CustomGameModal'
+import AddGameModal from '../components/modal/AddGameModal'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
 
 const Games = ({ authenticated, searchText, isAdmin, can }) => {
@@ -45,9 +46,15 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
   const [deleteAssociatedVideos, setDeleteAssociatedVideos] = React.useState(false)
   const [toolbarTarget, setToolbarTarget] = React.useState(null)
   const [editingGame, setEditingGame] = React.useState(null)
+  // Add game opens the SteamGridDB search; the manual form is its fallback.
   const [addingGame, setAddingGame] = React.useState(false)
+  const [addingCustomGame, setAddingCustomGame] = React.useState(false)
   const [alert, setAlert] = React.useState({ open: false })
   const [loadedHeroes, setLoadedHeroes] = React.useState(new Set())
+  // Art that failed to load ('<game id>-hero' / '<game id>-logo'), so a game whose
+  // artwork is missing shows its name instead of an empty card.
+  const [failedArt, setFailedArt] = React.useState(new Set())
+  const markArtFailed = (key) => setFailedArt((prev) => new Set([...prev, key]))
   // null until known. Only an admin can add the key, so only an admin is asked to.
   const [steamGridConfigured, setSteamGridConfigured] = React.useState(null)
   const navigate = useNavigate()
@@ -212,6 +219,31 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
     }
     setEditingGame(null)
     setAddingGame(false)
+    setAddingCustomGame(false)
+  }
+
+  const isInLibrary = (game) => games.some((g) => g.steamgriddb_id === game.steamgriddb_id)
+
+  const handleSteamGridGameAdded = (game, { existed, warning }) => {
+    setAddingGame(false)
+    if (existed) {
+      setAlert({ open: true, type: 'info', message: `${game.name} is already in your games` })
+      return
+    }
+    // Reload so the new card gets the same asset URLs as the rest of the list.
+    GameService.getGames()
+      .then((res) => setGames(applyAssetBusts(res.data)))
+      .catch(() => setGames((prev) => [...prev, game]))
+    setAlert({
+      open: true,
+      type: warning ? 'warning' : 'success',
+      message: warning ? `Added ${game.name}. ${warning}` : `Added ${game.name}`,
+    })
+  }
+
+  const openManualAdd = () => {
+    setAddingGame(false)
+    setAddingCustomGame(true)
   }
 
   // With no games, wait for the key check too, so an admin without a key does not
@@ -404,7 +436,7 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
                               inset: 0,
                               width: '100%',
                               height: '100%',
-                              opacity: loadedHeroes.has(game.id) ? 0 : 1,
+                              opacity: loadedHeroes.has(game.id) || failedArt.has(`${game.id}-hero`) ? 0 : 1,
                               transition: 'opacity 0.3s ease',
                             }}
                           />
@@ -414,6 +446,7 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
                             onLoad={() => setLoadedHeroes((prev) => new Set([...prev, game.id]))}
                             onError={(e) => {
                               e.currentTarget.style.display = 'none'
+                              markArtFailed(`${game.id}-hero`)
                             }}
                             sx={{
                               width: '100%',
@@ -433,6 +466,7 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
                           src={game.logo_url}
                           onError={(e) => {
                             e.currentTarget.style.display = 'none'
+                            markArtFailed(`${game.id}-logo`)
                           }}
                           sx={{
                             position: 'absolute',
@@ -446,6 +480,26 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
                           }}
                         />
                       )}
+                      {!game.logo_url || failedArt.has(`${game.id}-logo`) ? (
+                        <Typography
+                          sx={{
+                            position: 'absolute',
+                            inset: 0,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            textAlign: 'center',
+                            px: 3,
+                            zIndex: 1,
+                            color: 'white',
+                            fontWeight: 700,
+                            fontSize: 22,
+                            textShadow: '0 2px 8px #000000CC',
+                          }}
+                        >
+                          {game.name}
+                        </Typography>
+                      ) : null}
                     </Box>
                   </motion.div>
                 </Grid>
@@ -461,11 +515,19 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
         onClose={() => setEditingGame(null)}
         onSaved={handleAssetSaved}
       />
+      <AddGameModal
+        open={addingGame}
+        onClose={() => setAddingGame(false)}
+        onAdded={handleSteamGridGameAdded}
+        onManual={openManualAdd}
+        isInLibrary={isInLibrary}
+        steamGridConfigured={steamGridConfigured}
+      />
       <CustomGameModal
         game={editingGame?.custom ? editingGame : null}
-        open={addingGame || Boolean(editingGame?.custom)}
+        open={addingCustomGame || Boolean(editingGame?.custom)}
         onClose={() => {
-          setAddingGame(false)
+          setAddingCustomGame(false)
           setEditingGame(null)
         }}
         onSaved={handleCustomGameSaved}

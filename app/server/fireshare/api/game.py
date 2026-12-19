@@ -212,13 +212,22 @@ def get_games():
         ImageGameLink.image_id == Image.image_id
     )
 
+    # A game with no media at all yet: just added from the Games page, or left
+    # behind when its media was deleted. It reveals nothing about private media,
+    # so anyone who can manage games sees it, to tag media with, edit or delete.
+    no_media = ~has_video & ~has_image
+    sees_unlinked = current_user.is_authenticated and current_user.can(P.MANAGE_GAMES)
+
     if viewer_sees_private():
         # Show games that have at least one linked video OR image. Custom games
         # are always listed: someone just added one by hand, and it has to be
         # visible to link media to, and to edit or delete.
+        conditions = [has_video, has_image, GameMetadata.is_custom.is_(True)]
+        if sees_unlinked:
+            conditions.append(no_media)
         games = (
             db.session.query(GameMetadata)
-            .filter(or_(has_video, has_image, GameMetadata.is_custom.is_(True)))
+            .filter(or_(*conditions))
             .distinct()
             .order_by(GameMetadata.name)
             .all()
@@ -241,9 +250,12 @@ def get_games():
             .where(Image.available.is_(True))
             .where(ImageInfo.private.is_(False))
         )
+        conditions = [has_public_video, has_public_image]
+        if sees_unlinked:
+            conditions.append(no_media)
         games = (
             db.session.query(GameMetadata)
-            .filter(or_(has_public_video, has_public_image))
+            .filter(or_(*conditions))
             .distinct()
             .order_by(GameMetadata.name)
             .all()
