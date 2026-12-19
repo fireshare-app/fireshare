@@ -2248,7 +2248,48 @@ def _pick_steamgrid_result(query, results):
             case_variants,
             key=lambda r: (_case_affinity(r.get('name') or '', stripped), r.get('name') or ''),
         )
+    # Same name but for punctuation and spacing: "R E P O" (a cleaned file name) is "R.E.P.O.".
+    wanted = normalize_game_name(stripped)
+    if wanted:
+        for result in results:
+            if normalize_game_name(result.get('name')) == wanted:
+                return result
     return results[0]
+
+
+def _steamgrid_search_queries(clean_name):
+    """What to search SteamGridDB for, best first. Cleaning a file name turns dots
+    into spaces, so "R.E.P.O.-2026-11-17" becomes "R E P O", which SteamGridDB does
+    not find. A run of single letters is also tried as a dotted acronym and joined
+    up: "R.E.P.O." and "REPO"."""
+    queries = [clean_name]
+    tokens = clean_name.split()
+    runs, current = [], []
+    for i, token in enumerate(tokens):
+        if len(token) == 1 and token.isalnum():
+            current.append(i)
+        else:
+            if len(current) >= 2:
+                runs.append(current)
+            current = []
+    if len(current) >= 2:
+        runs.append(current)
+    if runs:
+        for joiner in ('dotted', 'joined'):
+            out, i = [], 0
+            while i < len(tokens):
+                run = next((r for r in runs if r[0] == i), None)
+                if run:
+                    letters = [tokens[j] for j in run]
+                    out.append(''.join(l + '.' for l in letters) if joiner == 'dotted' else ''.join(letters))
+                    i = run[-1] + 1
+                else:
+                    out.append(tokens[i])
+                    i += 1
+            variant = ' '.join(out)
+            if variant not in queries:
+                queries.append(variant)
+    return queries
 
 
 # What recording software puts in a clip's name besides the game: OBS names replay
@@ -2518,11 +2559,20 @@ def detect_game_from_filename(filename: str, steamgriddb_api_key: str = None, pa
         client = SteamGridDBClient(steamgriddb_api_key)
 
         try:
-            results = client.search_games(clean_name)
-            if results and len(results) > 0:
+            top_result = None
+            for query in _steamgrid_search_queries(clean_name):
+                results = client.search_games(query)
+                if not results:
+                    continue
                 # SteamGridDB returns best matches first, but cannot tell two names
                 # apart that differ only in case, so prefer an exact hit if there is one.
-                top_result = _pick_steamgrid_result(clean_name, results)
+                picked = _pick_steamgrid_result(query, results)
+                if top_result is None:
+                    top_result = picked
+                if normalize_game_name(picked.get('name')) == normalize_game_name(clean_name):
+                    top_result = picked
+                    break
+            if top_result:
                 detected = {
                     'game_id': None,  # Not in our DB yet
                     'game_name': top_result.get('name'),

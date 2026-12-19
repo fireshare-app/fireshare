@@ -751,9 +751,17 @@ def manual_scan_games():
                         else:
                             logger.info(f"No game detected for folder '{folder}'")
 
+                        if util.auto_create_games_enabled(config) and util.is_exact_game_match(detected_game):
+                            # The folder is the game's name: tag its videos rather than suggest.
+                            tagged = [v.video_id for v in folder_vids
+                                      if util.auto_apply_game(v.video_id, detected_game, config, steamgriddb_api_key)]
+                            processed_video_ids.update(tagged)
+                            logger.info(f"Auto-tagged {len(tagged)} video(s) in folder '{folder}' as {detected_game['game_name']}")
+                            if len(tagged) == len(folder_vids):
+                                continue
                         if (detected_game and detected_game['confidence'] >= 0.65
                                 and util.game_suggestion_allowed(detected_game, config)):
-                            video_ids = [v.video_id for v in folder_vids]
+                            video_ids = [v.video_id for v in folder_vids if v.video_id not in processed_video_ids]
                             folder_suggestions[folder] = {
                                 'game_name': detected_game['game_name'],
                                 'steamgriddb_id': detected_game.get('steamgriddb_id'),
@@ -789,6 +797,8 @@ def manual_scan_games():
                     filename = Path(video.path).stem
                     detected_game = util.detect_game_from_filename(filename, steamgriddb_api_key, path=video.path)
 
+                    if util.auto_apply_game(video.video_id, detected_game, config, steamgriddb_api_key):
+                        continue  # exact name match: tagged, nothing left to suggest
                     if (detected_game and detected_game['confidence'] >= 0.65
                             and util.game_suggestion_allowed(detected_game, config)):
                         pending_suggestions[video.video_id] = detected_game

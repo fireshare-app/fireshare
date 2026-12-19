@@ -204,3 +204,43 @@ class CreateGameRouteTest(AppTestCase):
         response = self.post(success=False)
         self.assertEqual(response.status_code, 500)
         self.assertIn('boom', response.get_data(as_text=True))
+
+
+class AcronymLookupTest(AppTestCase):
+    """A name like R.E.P.O. is cleaned to "R E P O", which SteamGridDB doesn't find."""
+
+    def test_search_queries_rejoin_single_letters(self):
+        from fireshare.util import _steamgrid_search_queries
+        self.assertEqual(_steamgrid_search_queries('R E P O'), ['R E P O', 'R.E.P.O.', 'REPO'])
+        self.assertEqual(_steamgrid_search_queries('Fall Guys'), ['Fall Guys'])
+        self.assertEqual(_steamgrid_search_queries('F E A R 2'), ['F E A R 2', 'F.E.A.R.2.', 'FEAR2'])
+
+    def test_a_dotted_name_is_found_and_is_an_exact_match(self):
+        from fireshare import util
+        from fireshare.steamgrid import SteamGridDBClient
+        answers = {'R E P O': [], 'R.E.P.O.': [{'id': 9, 'name': 'R.E.P.O.'}], 'REPO': []}
+        with mock.patch.object(SteamGridDBClient, 'search_games', side_effect=lambda q: answers.get(q, [])):
+            with self.app.app_context():
+                detected = util.detect_game_from_filename('R.E.P.O.-2026-11-17-02-51-48', steamgriddb_api_key='key')
+        self.assertEqual(detected['game_name'], 'R.E.P.O.')
+        self.assertEqual(detected['steamgriddb_id'], 9)
+        self.assertTrue(util.is_exact_game_match(detected))
+
+    def test_the_first_query_wins_when_it_is_exact(self):
+        from fireshare import util
+        from fireshare.steamgrid import SteamGridDBClient
+        calls = []
+
+        def search(q):
+            calls.append(q)
+            return [{'id': 5, 'name': 'Fall Guys'}]
+        with mock.patch.object(SteamGridDBClient, 'search_games', side_effect=search):
+            with self.app.app_context():
+                detected = util.detect_game_from_filename('Fall Guys 2026-01-15 00-15-09', steamgriddb_api_key='key')
+        self.assertEqual(detected['game_name'], 'Fall Guys')
+        self.assertEqual(calls, ['Fall Guys'])
+
+    def test_pick_prefers_a_punctuation_only_difference_to_the_top_hit(self):
+        from fireshare.util import _pick_steamgrid_result
+        results = [{'id': 1, 'name': 'Repo Man'}, {'id': 2, 'name': 'R.E.P.O.'}]
+        self.assertEqual(_pick_steamgrid_result('R E P O', results)['id'], 2)
