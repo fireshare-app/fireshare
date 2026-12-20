@@ -316,8 +316,9 @@ class LiveService:
 
         if time.time() - self.last_prune > 3600:
             self.last_prune = time.time()
-            if conf['vod_retention_days']:
-                live.prune_vods(conf['vod_retention_days'])
+            # Every hour, even with no retention set: it also clears failed VODs'
+            # recordings, unsaved streams' chat and timeouts that are over.
+            live.prune_vods(conf['vod_retention_days'])
 
         counts = {'viewers': viewers, 'chatters': sum(1 for c in self.conns if not c.read_only)}
         if counts != self.last_counts:

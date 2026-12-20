@@ -594,6 +594,9 @@ def finalize(broadcast_id):
         for p in segments:
             p.unlink(missing_ok=True)
         b.status = 'discarded'
+        # Nothing will replay it, so its chat (names, and guests' IP addresses) goes too.
+        from .models import LiveChatMessage
+        LiveChatMessage.query.filter_by(broadcast_id=b.id).delete()
         db.session.commit()
         logger.info(f"Live: broadcast {b.id} ended and was not kept"
                     + (" (VODs are off: ENABLE_LIVE_VODS)" if not allowed
@@ -667,9 +670,17 @@ def delete_broadcast(b):
 
 def prune_vods(days):
     """Delete VODs that ended more than `days` days ago (0 keeps them all), and
-    failed ones, with the recording they kept, after FAILED_KEEP_DAYS."""
-    from .models import LiveBroadcast
+    failed ones, with the recording they kept, after FAILED_KEEP_DAYS. Also clears
+    what nothing needs any more: the chat of streams that weren't kept (left by
+    versions that didn't delete it when the stream ended), and timeouts that are over."""
+    from .models import LiveBroadcast, LiveChatMessage, LiveChatRestriction
     now = datetime.utcnow()
+    discarded = db.session.query(LiveBroadcast.id).filter(LiveBroadcast.status == 'discarded')
+    LiveChatMessage.query.filter(LiveChatMessage.broadcast_id.in_(discarded)).delete(synchronize_session=False)
+    LiveChatRestriction.query.filter(LiveChatRestriction.kind == 'timeout',
+                                     LiveChatRestriction.until.isnot(None),
+                                     LiveChatRestriction.until <= now).delete(synchronize_session=False)
+    db.session.commit()
     old = LiveBroadcast.query.filter(LiveBroadcast.status == 'failed',
                                      LiveBroadcast.ended_at < now - timedelta(days=FAILED_KEEP_DAYS)).all()
     if days:

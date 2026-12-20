@@ -925,3 +925,48 @@ class VodStorageUsageTest(LiveTestCase):
         self.assertEqual(usage['used_bytes'], before + 5_000_000)
         self.login()
         self.assertEqual(self.client.get('/api/usage').get_json()['storage']['vods_bytes'], 5_000_000)
+
+
+class ChatCleanupTest(LiveTestCase):
+    record = FinalizeTest.record
+    broadcast = FinalizeTest.broadcast
+
+    def add_chat(self, bid, ip='203.0.113.9'):
+        from fireshare import db
+        from fireshare.models import LiveChatMessage
+        with self.app.app_context():
+            db.session.add(LiveChatMessage(broadcast_id=bid, name='guest', role='guest', ip=ip, text='gg'))
+            db.session.commit()
+
+    def chat_count(self, bid):
+        from fireshare.models import LiveChatMessage
+        with self.app.app_context():
+            return LiveChatMessage.query.filter_by(broadcast_id=bid).count()
+
+    def test_a_stream_that_is_not_kept_loses_its_chat(self):
+        self.record()
+        bid = self.broadcast(save=False)
+        self.add_chat(bid)
+        from fireshare import live_streaming
+        with self.app.app_context():
+            live_streaming.finalize(bid)
+        self.assertEqual(self.chat_count(bid), 0)
+
+    def test_pruning_clears_leftover_chat_and_finished_timeouts_but_keeps_bans(self):
+        from fireshare import db, live_streaming
+        from fireshare.models import LiveBroadcast, LiveChatRestriction
+        now = datetime.utcnow()
+        with self.app.app_context():
+            db.session.add(LiveBroadcast(id='d' * 32, status='discarded', started_at=now, ended_at=now, save=False))
+            db.session.add_all([
+                LiveChatRestriction(kind='timeout', ip='203.0.113.1', name='a', until=now - timedelta(minutes=1)),
+                LiveChatRestriction(kind='timeout', ip='203.0.113.2', name='b', until=now + timedelta(minutes=5)),
+                LiveChatRestriction(kind='ban', ip='203.0.113.3', name='c', until=None),
+            ])
+            db.session.commit()
+        self.add_chat('d' * 32)
+        with self.app.app_context():
+            live_streaming.prune_vods(0)
+            left = sorted(r.name for r in LiveChatRestriction.query.all())
+        self.assertEqual(self.chat_count('d' * 32), 0)
+        self.assertEqual(left, ['b', 'c'])
