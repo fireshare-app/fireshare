@@ -183,6 +183,34 @@ function useElapsed(since) {
   return since ? (Date.now() - new Date(since).getTime()) / 1000 : 0
 }
 
+/** In place of the player while the room is at its viewer limit (Settings > Live streaming). The page
+ * keeps polling, so the stream starts as soon as someone leaves. Chat still works. */
+function RoomFull({ max }) {
+  return (
+    <Box
+      sx={{
+        width: '100%',
+        aspectRatio: { xs: '4 / 3', sm: '16 / 9' },
+        maxHeight: 'calc(100vh - 170px)',
+        background: 'radial-gradient(ellipse at 50% 35%, #0E2A4A 0%, #050E1A 55%, #000 100%)',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        textAlign: 'center',
+        px: 2,
+        gap: '10px',
+      }}
+    >
+      <Box sx={{ fontSize: { xs: 20, sm: 26 }, fontWeight: 900 }}>The room is full</Box>
+      <Box sx={{ fontSize: 14, color: C.muted, maxWidth: 420 }}>
+        {max ? `This stream allows ${max} viewers at once. ` : ''}You’ll get in automatically when a spot opens.
+        The chat is open in the meantime.
+      </Box>
+    </Box>
+  )
+}
+
 function OfflineHero({ streamer, lastVod, onWatchLast, token }) {
   const [copied, setCopied] = React.useState(false)
   const name = streamer?.name || 'The streamer'
@@ -389,7 +417,9 @@ export default function LiveStream() {
 
   const main = (
     <Box sx={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
-      {live ? (
+      {live && status.full ? (
+        <RoomFull max={status.max_viewers} />
+      ) : live ? (
         <LivePlayer
           playlist={status.playlist}
           viewers={status.viewers}

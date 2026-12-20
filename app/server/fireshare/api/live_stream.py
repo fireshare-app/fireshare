@@ -180,7 +180,13 @@ def live_stream_status():
             'views': b.views,
             'tracks': mtx.get('tracks') or [],
         }
-        out['playlist'] = f'/_stream/{live.STREAM_PATH}/index.m3u8?ticket={quote(live.viewer_ticket())}'
+        if live.room_full(len(sessions), role, conf):
+            # No playlist, so no way in: the page says the room is full and keeps
+            # asking, so the viewer gets in when someone leaves.
+            out['full'] = True
+            out['max_viewers'] = conf['max_viewers']
+        else:
+            out['playlist'] = f'/_stream/{live.STREAM_PATH}/index.m3u8?ticket={quote(live.viewer_ticket())}'
     else:
         saved = live.save_next()
         out['next'] = {

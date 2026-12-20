@@ -315,6 +315,26 @@ export default function LiveStreamingPane({ draft, patch, onAlert, onOpenUsers }
             </SelectInput>
           </SettingRow>
           <SettingRow
+            title="Viewer limit"
+            description="The most people who can watch at once. Others see that the room is full, and get in when a spot opens. The streamer, administrators and moderators always get in."
+            stack
+            setting="live_streaming.max_viewers"
+          >
+            <TextInput
+              type="number"
+              min={0}
+              step={1}
+              aria-label="Viewer limit"
+              placeholder="No limit"
+              value={live.max_viewers ? String(live.max_viewers) : ''}
+              onChange={(e) => {
+                const n = parseInt(e.target.value, 10)
+                set('max_viewers', Number.isFinite(n) && n > 0 ? n : 0)
+              }}
+              sx={{ width: { xs: '100%', sm: 160 } }}
+            />
+          </SettingRow>
+          <SettingRow
             title="Who can watch"
             description={
               isPrivate

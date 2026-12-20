@@ -71,11 +71,22 @@ DEFAULTS = {
     'guests_can_chat': True,
     'emoji_only': False,
     'slow_mode': 0,
+    'max_viewers': 0,
 }
 
 
 def enabled():
     return os.getenv('ENABLE_LIVE_STREAMING', '').lower() in ('true', '1', 'yes')
+
+
+def room_full(viewers, role, conf):
+    """Whether someone in `role` is kept out because `viewers` already watch and the
+    room's limit (max_viewers) is reached. The streamer, administrators and
+    moderators always get in. Checked when the room hands out the playlist, the
+    one way in for every kind of delivery, so a viewer already watching is never
+    cut off; a few may slip past the limit when they arrive at the same moment."""
+    cap = conf.get('max_viewers') or 0
+    return bool(cap) and role not in MODERATOR_ROLES and viewers >= cap
 
 
 def vods_allowed():
@@ -120,6 +131,10 @@ def settings(config=None):
         out['vod_retention_days'] = max(0, int(out.get('vod_retention_days') or 0))
     except (TypeError, ValueError):
         out['vod_retention_days'] = 0
+    try:
+        out['max_viewers'] = max(0, int(out.get('max_viewers') or 0))
+    except (TypeError, ValueError):
+        out['max_viewers'] = 0
     for k in ('save_vods', 'keep_chat', 'chat_enabled', 'guests_can_chat', 'emoji_only'):
         out[k] = bool(out.get(k))
     if not vods_allowed():

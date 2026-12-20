@@ -970,3 +970,74 @@ class ChatCleanupTest(LiveTestCase):
             left = sorted(r.name for r in LiveChatRestriction.query.all())
         self.assertEqual(self.chat_count('d' * 32), 0)
         self.assertEqual(left, ['b', 'c'])
+
+
+class ViewerLimitTest(LiveTestCase):
+    """LIVE_MAX_VIEWERS / Settings > Live streaming > Viewer limit."""
+
+    def test_no_limit_by_default(self):
+        from fireshare import live_streaming as live
+        conf = live.settings({})
+        self.assertEqual(conf['max_viewers'], 0)
+        self.assertFalse(live.room_full(10_000, 'guest', conf))
+
+    def test_full_at_the_limit(self):
+        from fireshare import live_streaming as live
+        conf = live.settings({'live_streaming': {'max_viewers': 3}})
+        self.assertFalse(live.room_full(2, 'guest', conf))
+        self.assertTrue(live.room_full(3, 'guest', conf))
+        self.assertTrue(live.room_full(4, 'user', conf))
+
+    def test_streamer_admins_and_moderators_always_get_in(self):
+        from fireshare import live_streaming as live
+        conf = live.settings({'live_streaming': {'max_viewers': 1}})
+        for role in live.MODERATOR_ROLES:
+            self.assertFalse(live.room_full(50, role, conf))
+
+    def test_bad_values_mean_no_limit(self):
+        from fireshare import live_streaming as live
+        for raw in (-5, 'lots', None):
+            self.assertEqual(live.settings({'live_streaming': {'max_viewers': raw}})['max_viewers'], 0)
+
+    def test_the_variable_parses(self):
+        from fireshare.env_settings import _parse_viewers
+        self.assertEqual(_parse_viewers(' 25 '), 25)
+        self.assertEqual(_parse_viewers('0'), 0)
+        for bad in ('-1', 'ten', '2.5'):
+            with self.assertRaises(ValueError):
+                _parse_viewers(bad)
+
+    def _status_with_viewers(self, count):
+        from fireshare import db, live_streaming
+        from fireshare.models import LiveBroadcast
+        with self.app.app_context():
+            if not LiveBroadcast.query.get('c' * 32):
+                db.session.add(LiveBroadcast(id='c' * 32, status='live', started_at=datetime.utcnow()))
+                db.session.commit()
+        with mock.patch.object(live_streaming, 'path_state',
+                               lambda: {'ready': True, 'ready_time': None, 'tracks': [], 'inbound_bytes': 1}), \
+                mock.patch.object(live_streaming, 'hls_sessions', lambda: [{'id': str(i)} for i in range(count)]):
+            return self.client.get('/api/live-stream/status').get_json()
+
+    def test_a_full_room_hands_out_no_playlist(self):
+        self.set_live_config(max_viewers=2)
+        status = self._status_with_viewers(1)
+        self.assertIn('playlist', status)
+        self.assertNotIn('full', status)
+        status = self._status_with_viewers(2)
+        self.assertTrue(status['full'])
+        self.assertEqual(status['max_viewers'], 2)
+        self.assertNotIn('playlist', status)
+
+    def test_an_administrator_gets_in_when_full(self):
+        self.set_live_config(max_viewers=1)
+        self.login()
+        status = self._status_with_viewers(5)
+        self.assertIn('playlist', status)
+
+    def test_the_variable_locks_the_setting(self):
+        from fireshare import live_streaming as live
+        self.set_live_config(max_viewers=0)
+        with mock.patch.dict(os.environ, {'LIVE_MAX_VIEWERS': '1'}):
+            status = self._status_with_viewers(1)
+        self.assertTrue(status.get('full'), status)
