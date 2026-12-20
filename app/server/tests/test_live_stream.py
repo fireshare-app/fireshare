@@ -904,3 +904,24 @@ class IngestUrlTest(LiveTestCase):
             key = self.client.get('/api/live-stream/key').get_json()
         self.assertEqual(key['obs_server'], 'rtmps://clips.example.com:1936/live')
         self.assertTrue(key['custom_server'])
+
+
+class VodStorageUsageTest(LiveTestCase):
+    def test_saved_streams_count_toward_the_storage_used(self):
+        from fireshare import db, storage_usage
+        from fireshare.models import LiveBroadcast
+        with self.app.app_context():
+            before = storage_usage.library_usage(refresh=True)['used_bytes']
+            now = datetime.utcnow()
+            db.session.add(LiveBroadcast(id='a' * 32, status='ready', started_at=now, ended_at=now,
+                                         save=True, file_size=5_000_000))
+            # Not kept: not counted.
+            db.session.add(LiveBroadcast(id='b' * 32, status='discarded', started_at=now, ended_at=now,
+                                         save=False, file_size=7_000_000))
+            db.session.commit()
+            storage_usage.invalidate()
+            usage = storage_usage.library_usage(refresh=True)
+        self.assertEqual(usage['vods_bytes'], 5_000_000)
+        self.assertEqual(usage['used_bytes'], before + 5_000_000)
+        self.login()
+        self.assertEqual(self.client.get('/api/usage').get_json()['storage']['vods_bytes'], 5_000_000)
