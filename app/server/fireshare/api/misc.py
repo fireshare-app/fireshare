@@ -129,6 +129,9 @@ def config():
     # only then. Whether someone is streaming comes from /api/live-stream/status.
     from .. import live_streaming
     public_config["live_streaming_enabled"] = live_streaming.enabled()
+    # Whether streams may be kept as VODs (ENABLE_LIVE_VODS): Settings hides the
+    # VOD options when they may not.
+    public_config["live_vods_allowed"] = live_streaming.vods_allowed()
     limit_mb = current_app.config.get('DEMO_UPLOAD_LIMIT_MB', 0)
     if limit_mb > 0 and current_app.config.get('DEMO_MODE'):
         public_config["upload_limit_mb"] = limit_mb
@@ -351,7 +354,7 @@ def usage():
     return jsonify({
         'storage': {k: storage[k] for k in (
             'used_bytes', 'limit_bytes', 'videos_bytes', 'derived_bytes', 'images_bytes',
-            'remote_bytes', 'used_percent')},
+            'vods_bytes', 'remote_bytes', 'used_percent')},
         'library': {
             'videos': Video.query.filter_by(available=True).count(),
             'images': Image.query.filter_by(available=True).count(),

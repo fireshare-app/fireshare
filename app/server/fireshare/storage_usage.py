@@ -1,8 +1,8 @@
 """How much space the library takes up, and the optional limit on it.
 
 STORAGE_LIMIT_GB caps what the library may use: videos, their derived files
-(posters, transcodes, crops) and images, on local disk and in the S3 bucket
-together when the S3 tier is on. Uploads that would take it past the
+(posters, transcodes, crops), images and saved live streams (VODs), on local
+disk and in the S3 bucket together when the S3 tier is on. Uploads that would take it past the
 limit are refused with 507. The limit is in GiB (1024**3 bytes), the same unit
 the disk indicator in the sidebar shows, so a limit of 1024 reads as "1.0 TB".
 
@@ -141,14 +141,40 @@ def _measure():
         r_videos, r_derived, r_images = _remote_sizes()
         videos, derived, images = videos + r_videos, derived + r_derived, images + r_images
         remote = r_videos + r_derived + r_images
+    vods, remote_vods = _vod_bytes()
+    remote += remote_vods
     return {
         'videos_bytes': videos,
         'derived_bytes': derived,
         'images_bytes': images,
+        # Saved live streams, wherever their video is (live_streaming.py).
+        'vods_bytes': vods,
         # Of the total, how much is in the S3 bucket rather than on local disk.
         'remote_bytes': remote,
-        'used_bytes': videos + derived + images,
+        'used_bytes': videos + derived + images + vods,
     }
+
+
+def _vod_bytes():
+    """What saved live streams take up, as (all of it, the part in the bucket): each
+    VOD's video, from its row, whether it is on disk or in the bucket. They live outside the library's folders, so the walk
+    above doesn't see them, but they are the server's media all the same."""
+    from sqlalchemy import func
+    from . import db
+    from .models import LiveBroadcast, RemoteObject
+    try:
+        total = db.session.query(func.coalesce(func.sum(LiveBroadcast.file_size), 0)) \
+            .filter(LiveBroadcast.status == 'ready').scalar()
+        remote = 0
+        if current_app.config.get('S3_BUCKET'):
+            remote = db.session.query(func.coalesce(func.sum(RemoteObject.size), 0)) \
+                .join(LiveBroadcast, LiveBroadcast.id == RemoteObject.media_id) \
+                .filter(RemoteObject.media_type == 'vod', LiveBroadcast.status == 'ready').scalar()
+    except Exception as e:
+        db.session.rollback()
+        logger.warning(f"Could not count live stream VODs in the storage used: {e}")
+        return 0, 0
+    return int(total or 0), int(remote or 0)
 
 
 @contextmanager

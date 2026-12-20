@@ -107,6 +107,17 @@ def _parse_slow_mode(raw):
     return int(cleaned)
 
 
+def _parse_viewers(raw):
+    """A whole number of viewers, 0 (no limit) or more."""
+    try:
+        count = int(raw.strip())
+    except ValueError:
+        raise ValueError(f"'{raw.strip()}' is not a whole number")
+    if count < 0:
+        raise ValueError(f"'{raw.strip()}' is less than 0")
+    return count
+
+
 def _parse_sidebar_pages(raw):
     """A comma-separated list of the pages to show, in order; the rest are hidden.
     "none" hides them all."""
@@ -210,6 +221,8 @@ SETTINGS = (
     Setting(('live_streaming', 'guests_can_chat'), 'LIVE_GUESTS_CAN_CHAT', parse_bool),
     Setting(('live_streaming', 'emoji_only'), 'LIVE_EMOJI_ONLY', parse_bool),
     Setting(('live_streaming', 'slow_mode'), 'LIVE_SLOW_MODE', _parse_slow_mode),
+    Setting(('live_streaming', 'max_viewers'), 'LIVE_MAX_VIEWERS', _parse_viewers),
+    Setting(('live_streaming', 'delivery'), 'LIVE_DELIVERY', _choice('direct', 'bucket')),
 )
 
 BY_VAR = {s.var: s for s in SETTINGS}
