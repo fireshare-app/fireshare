@@ -840,3 +840,67 @@ class ReviewFixesTest(LiveTestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class VodsOffTest(LiveTestCase):
+    """ENABLE_LIVE_VODS=false: no stream is kept, whatever Settings or the room say."""
+    env = {'ENABLE_LIVE_STREAMING': 'true', 'ENABLE_LIVE_VODS': 'false'}
+    record = FinalizeTest.record
+    broadcast = FinalizeTest.broadcast
+
+    def test_the_room_and_settings_are_told(self):
+        self.login()
+        self.assertFalse(self.client.get('/api/config').get_json()['live_vods_allowed'])
+        status = self.client.get('/api/live-stream/status').get_json()
+        self.assertFalse(status['vods_allowed'])
+        self.assertFalse(status['next']['save'])
+
+    def test_the_room_cannot_turn_saving_on(self):
+        self.login()
+        self.assertEqual(self.client.put('/api/live-stream/room', json={'save': True}).status_code, 204)
+        self.assertFalse(self.client.get('/api/live-stream/status').get_json()['next']['save'])
+        from fireshare import live_streaming
+        with self.app.app_context():
+            self.assertFalse(live_streaming.take_save_next())
+
+    def test_settings_cannot_turn_saving_on(self):
+        from fireshare import live_streaming
+        self.assertFalse(live_streaming.settings({'live_streaming': {'save_vods': True}})['save_vods'])
+
+    def test_a_broadcast_marked_to_save_is_still_discarded(self):
+        seg = self.record()
+        bid = self.broadcast(save=True)
+        from fireshare import db, live_streaming
+        from fireshare.models import LiveBroadcast
+        with self.app.app_context(), mock.patch('fireshare.remote_storage.queue') as queued:
+            live_streaming.finalize(bid)
+            self.assertEqual(db.session.get(LiveBroadcast, bid).status, 'discarded')
+            queued.assert_not_called()
+        self.assertFalse(seg.exists())
+
+
+class VodsSwitchValuesTest(LiveTestCase):
+    def test_unset_or_anything_but_off_allows_vods(self):
+        from fireshare import live_streaming
+        for value, allowed in (('', True), ('true', True), ('1', True), ('False', False), (' off ', False),
+                               ('no', False), ('0', False)):
+            with mock.patch.dict(os.environ, {'ENABLE_LIVE_VODS': value}):
+                self.assertEqual(live_streaming.vods_allowed(), allowed, value)
+        self.login()
+        self.assertTrue(self.client.get('/api/config').get_json()['live_vods_allowed'])
+        self.assertTrue(self.client.get('/api/live-stream/status').get_json()['vods_allowed'])
+
+
+class IngestUrlTest(LiveTestCase):
+    def test_obs_server_follows_the_host_by_default(self):
+        self.login()
+        key = self.client.get('/api/live-stream/key').get_json()
+        self.assertEqual(key['obs_server'], 'rtmp://localhost:1935/live')
+        self.assertFalse(key['custom_server'])
+
+    def test_live_ingest_url_replaces_it(self):
+        self.login()
+        with mock.patch.dict(os.environ, {'LIVE_INGEST_URL': 'rtmps://clips.example.com:1936/live'}):
+            key = self.client.get('/api/live-stream/key').get_json()
+        self.assertEqual(key['obs_server'], 'rtmps://clips.example.com:1936/live')
+        self.assertTrue(key['custom_server'])

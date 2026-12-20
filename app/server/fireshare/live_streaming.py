@@ -12,6 +12,11 @@ What runs where
   threads could not hold a socket open for every viewer.
 - Flask answers the room page, the VODs and the settings.
 
+ENABLE_LIVE_VODS=false turns VODs off for the whole server, whatever Settings or
+the room's "save" switch say: nothing is recorded (entrypoint.sh turns MediaMTX's
+recording off), no broadcast is kept, and the VOD settings are hidden. VODs made
+before it was set stay listed until they are deleted or pruned.
+
 VODs are not library videos. Their files live under <processed>/streams/vods/<id>/,
 outside the video folders, so a library scan never sees them; they are listed and
 played only from the live room. With S3_BUCKET set, a VOD's video moves to the
@@ -73,6 +78,20 @@ def enabled():
     return os.getenv('ENABLE_LIVE_STREAMING', '').lower() in ('true', '1', 'yes')
 
 
+def vods_allowed():
+    """Whether streams may be kept as VODs at all (ENABLE_LIVE_VODS, on unless set to
+    false, 0, no or off). entrypoint.sh reads the variable the same way."""
+    return os.getenv('ENABLE_LIVE_VODS', '').strip().lower() not in ('false', '0', 'no', 'off')
+
+
+def ingest_url(host):
+    """The Server OBS streams to: LIVE_INGEST_URL when set (a TLS proxy in front of
+    RTMP, another port, another host), or rtmp://<the host the page was loaded
+    from>:1935/live."""
+    url = os.getenv('LIVE_INGEST_URL', '').strip()
+    return url or f'rtmp://{host}:{RTMP_PORT}/{RTMP_APP}'
+
+
 # ---------------------------------------------------------------------------
 # Settings and secrets
 # ---------------------------------------------------------------------------
@@ -103,6 +122,8 @@ def settings(config=None):
         out['vod_retention_days'] = 0
     for k in ('save_vods', 'keep_chat', 'chat_enabled', 'guests_can_chat', 'emoji_only'):
         out[k] = bool(out.get(k))
+    if not vods_allowed():
+        out['save_vods'] = False
     for k in ('title', 'game', 'streamer'):
         out[k] = str(out.get(k) or '').strip()[:256]
     return out
@@ -193,7 +214,9 @@ def regenerate_room_token():
 
 def save_next(app=None):
     """The streamer's choice for the next stream, made while offline: True, False,
-    or None to follow Settings."""
+    or None to follow Settings. Always False when VODs are off (ENABLE_LIVE_VODS)."""
+    if not vods_allowed():
+        return False
     value = state(app).get('save_next')
     return value if isinstance(value, bool) else None
 
@@ -216,6 +239,8 @@ def take_save_next(app=None):
         taken['v'] = data.pop('save_next', None)
         return 'v' in taken and taken['v'] is not None
     _update_state(change, app)
+    if not vods_allowed():
+        return False
     v = taken.get('v')
     return v if isinstance(v, bool) else None
 
@@ -564,13 +589,15 @@ def finalize(broadcast_id):
     if b is None or b.status not in ('processing', 'live'):
         return
     segments = recording_segments(b.started_at, b.ended_at)
-    if not b.save or not segments:
+    allowed = vods_allowed()
+    if not b.save or not allowed or not segments:
         for p in segments:
             p.unlink(missing_ok=True)
         b.status = 'discarded'
         db.session.commit()
         logger.info(f"Live: broadcast {b.id} ended and was not kept"
-                    + ("" if b.save else " (saving was off)"))
+                    + (" (VODs are off: ENABLE_LIVE_VODS)" if not allowed
+                       else "" if b.save else " (saving was off)"))
         return
     out_dir = vod_dir(b.id)
     out_dir.mkdir(parents=True, exist_ok=True)

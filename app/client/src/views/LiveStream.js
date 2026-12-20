@@ -366,7 +366,9 @@ export default function LiveStream() {
         </Box>
         {status.can_manage && (
           <Box sx={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-            <SaveToggle live={live} save={live ? status.broadcast?.save : status.next?.save} onChange={setSave} />
+            {status.vods_allowed !== false && (
+              <SaveToggle live={live} save={live ? status.broadcast?.save : status.next?.save} onChange={setSave} />
+            )}
             <PanelButton icon={<EditIcon />} onClick={() => setEditing(true)}>
               {live ? 'Edit title' : 'Next stream'}
             </PanelButton>
