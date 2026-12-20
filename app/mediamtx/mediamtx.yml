@@ -1,0 +1,62 @@
+# MediaMTX config for Fireshare live streaming (spike). Started by entrypoint.sh
+# only when ENABLE_LIVE_STREAMING=true.
+#
+#   OBS (RTMP :1935) -> MediaMTX -> LL-HLS on 127.0.0.1:8888 -> nginx /_stream/ -> hls.js
+#
+# Only RTMP faces the outside. The HLS server and API listen on loopback: viewers
+# reach HLS through nginx, and Flask reads the API for the stream's status.
+
+logLevel: warn
+logDestinations: [stdout]
+
+# Every publish and read is checked by Flask (api/live_stream.py). Publishing needs
+# the stream key; reading is allowed over HLS only, so the public RTMP port can't
+# be used to pull a stream around nginx.
+authMethod: http
+authHTTPAddress: http://127.0.0.1:5000/api/live-stream/mediamtx-auth
+authHTTPExclude:
+  - action: api
+  - action: metrics
+  - action: pprof
+
+api: true
+apiAddress: 127.0.0.1:9997
+
+metrics: false
+pprof: false
+playback: false
+
+rtsp: false
+webrtc: false
+srt: false
+moq: false
+
+rtmp: true
+rtmpAddress: :1935
+
+hls: true
+hlsAddress: 127.0.0.1:8888
+# nginx is the only client; it passes the viewer's address on.
+hlsTrustedProxies: ["127.0.0.1"]
+hlsAllowOrigins: []
+# Mux as soon as the stream starts, so the first viewer doesn't wait for a muxer
+# to fill its first segments.
+hlsAlwaysRemux: true
+hlsVariant: lowLatency
+hlsSegmentCount: 7
+# Segments end on the next keyframe after this, so OBS's keyframe interval (1s)
+# sets the real segment length.
+hlsSegmentDuration: 1s
+hlsPartDuration: 200ms
+hlsSegmentMaxSize: 50M
+
+pathDefaults:
+  source: publisher
+  # A second publisher replaces the first (OBS reconnecting after a network drop
+  # would otherwise be refused until the old session times out).
+  overridePublisher: true
+
+paths:
+  # The one stream of this spike. OBS: Server rtmp://<host>:1935/live,
+  # Stream Key main?key=<key from the Live page>.
+  live/main:

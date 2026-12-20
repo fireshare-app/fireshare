@@ -215,6 +215,16 @@ if [ ! -f "$BOOMERANG_FLAG" ]; then
     log "Boomerang generation complete"
 fi
 
+# ── Live streaming (spike) ────────────────────────────────────────────────────
+# MediaMTX takes RTMP from OBS on :1935 and serves Low-Latency HLS to nginx on
+# loopback. It asks gunicorn whether each publish/read is allowed, so it can start
+# first: a stream that arrives before gunicorn is up is refused and OBS retries.
+if [ "${ENABLE_LIVE_STREAMING}" = "true" ]; then
+    section "Live Streaming"
+    log "Starting MediaMTX (RTMP :1935)"
+    gosu appuser /usr/local/bin/mediamtx /etc/mediamtx/mediamtx.yml &
+fi
+
 # ── Application ───────────────────────────────────────────────────────────────
 section "Application"
 log "Starting gunicorn  (UID=$PUID  GID=$PGID)"
