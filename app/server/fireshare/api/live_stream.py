@@ -99,8 +99,17 @@ def mediamtx_auth():
         logger.warning(f"Live: publish refused from {body.get('ip')} (path={path!r})")
         return Response(status=401)
 
-    # Watching only over HLS, so the stream can't be pulled from the public RTMP
-    # port around nginx, and only with a ticket the room handed out (status()).
+    # The live service's ffmpeg, packing the stream into the bucket for "Large
+    # audience" delivery (live_edge.py): over RTMP, from this machine, with its key.
+    if action == 'read' and protocol == 'rtmp' and path == live.STREAM_PATH:
+        supplied = _supplied_key(body)
+        if (body.get('ip') in ('127.0.0.1', '::1') and supplied
+                and secrets.compare_digest(supplied, live.relay_key())):
+            return Response(status=204)
+        return Response(status=401)
+
+    # Viewers watch only over HLS, so the stream can't be pulled from the public
+    # RTMP port around nginx, and only with a ticket the room handed out (status()).
     if action == 'read' and protocol == 'hls' and path == live.STREAM_PATH:
         ticket = (parse_qs(body.get('query') or '').get('ticket') or [''])[0]
         if ticket and live.check_viewer_ticket(ticket):
@@ -156,11 +165,19 @@ def live_stream_status():
     mtx = live.path_state()
     b = _open_broadcast()
     is_live = bool(mtx and mtx['ready']) and b is not None
-    sessions = live.hls_sessions() if is_live else []
+    delivery = live.delivery(conf)
+    if delivery == 'bucket':
+        viewers = (live.read_now().get('viewers') or 0) if is_live else 0
+    else:
+        viewers = len(live.hls_sessions()) if is_live else 0
     out.update({
         'server_up': mtx is not None,
         'live': is_live,
-        'viewers': len(sessions),
+        'viewers': viewers,
+        'delivery': delivery,
+        # From the bucket, a few hundred viewers polling every 5 s would be most of
+        # this server's work; the chat socket carries the counts in between.
+        'poll_ms': 15000 if delivery == 'bucket' else 5000,
         'chat_enabled': conf['chat_enabled'],
         'title': (b.title if is_live else conf['title']) or '',
         'game': (b.game if is_live else conf['game']) or '',
@@ -177,7 +194,11 @@ def live_stream_status():
             'views': b.views,
             'tracks': mtx.get('tracks') or [],
         }
-        out['playlist'] = f'/_stream/{live.STREAM_PATH}/index.m3u8?ticket={quote(live.viewer_ticket())}'
+        ticket = quote(live.viewer_ticket())
+        if delivery == 'bucket':
+            out['playlist'] = f'/_edge/index.m3u8?ticket={ticket}'
+        else:
+            out['playlist'] = f'/_stream/{live.STREAM_PATH}/index.m3u8?ticket={ticket}'
     else:
         saved = live.save_next()
         out['next'] = {
@@ -464,6 +485,8 @@ def _key_payload(key):
         'stream_key': key,
         'obs_server': f'rtmp://{host}:{live.RTMP_PORT}/{live.RTMP_APP}',
         'obs_stream_key': f'{live.STREAM_NAME}?key={key}',
+        # Whether "Large audience" delivery can be chosen: it needs the bucket.
+        'bucket_available': remote_storage.enabled(),
     }
 
 
@@ -502,3 +525,26 @@ def regenerate_room_link():
     if live.settings()['access'] == 'private':
         live.kick_hls_sessions()
     return jsonify({'token': token})
+
+
+@api.route('/api/live-stream/bucket-check', methods=['POST'])
+@_requires_live
+@strict_admin_required
+@demo_restrict
+def bucket_check():
+    """For "Large audience" delivery: put a small object in the bucket and hand
+    back a short link to it. Settings fetches it from the browser, which shows
+    whether the bucket lets this site's pages read from it (CORS), as the player
+    must."""
+    from ..live_edge import key_root
+    if not remote_storage.enabled():
+        return jsonify({'error': 'S3 storage is not set up (S3_BUCKET).'}), 400
+    key = f'{key_root(current_app)}/check.txt'
+    try:
+        remote_storage._client().put_object(
+            Bucket=current_app.config['S3_BUCKET'], Key=key, Body=b'fireshare-live-ok',
+            ContentType='text/plain', CacheControl='no-store')
+    except Exception as e:
+        logger.warning(f"Live: the bucket check could not write to the bucket: {e}")
+        return jsonify({'error': 'Fireshare could not write to the bucket. Check the S3 settings and its permissions.'}), 502
+    return jsonify({'url': remote_storage.presigned_url(key, ttl=300), 'expect': 'fireshare-live-ok'})

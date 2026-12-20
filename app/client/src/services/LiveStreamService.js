@@ -40,6 +40,9 @@ const service = {
   regenerateRoomLink() {
     return Api().post('/api/live-stream/room-link')
   },
+  checkBucket() {
+    return Api().post('/api/live-stream/bucket-check')
+  },
   getModerators() {
     return Api().get('/api/live-stream/moderators')
   },

@@ -8,7 +8,10 @@ One asyncio process that
   in a thread so the chat carries on meanwhile;
 - runs the chat: a WebSocket server on 127.0.0.1:5005, which nginx exposes under
   /_chat/. gunicorn has a few dozen threads in all, and a socket open for every
-  viewer would take them.
+  viewer would take them;
+- with delivery on "Large audience", packs the stream into the S3 bucket and
+  serves its playlist on the same port, at /edge/index.m3u8 (nginx /_edge/).
+  See live_edge.py.
 
 The browser connects with a ticket Flask signed (live_streaming.chat_ticket), so
 who is who (account, role, a guest's address) is decided by Flask and can't be
@@ -35,6 +38,7 @@ To the browser:
 """
 import asyncio
 import json
+import logging
 import subprocess
 import time
 import unicodedata
@@ -44,6 +48,7 @@ from http import HTTPStatus
 from urllib.parse import parse_qs, urlsplit
 
 from . import db, logger, live_streaming as live
+from .live_edge import Edge
 
 POLL_SECONDS = 2.0
 # How long the stream may be gone before the broadcast ends: OBS reconnecting
@@ -117,6 +122,8 @@ class LiveService:
         self.last_counts = None
         self.last_offload_check = 0.0
         self.offload_proc = None
+        self.edge = Edge(app)
+        self.version = None
 
     # -- database ---------------------------------------------------------
 
@@ -292,8 +299,18 @@ class LiveService:
                 self._end_broadcast()
                 b = None
 
+        mode = live.delivery(conf, self.app)
+        self.edge.sync(b.id if b is not None else None, mode == 'bucket', ready)
+
         viewers = 0
-        if b is not None and ready:
+        if b is not None and mode == 'bucket':
+            viewers = self.edge.viewer_count()
+            fresh = self.edge.take_new_views()
+            if fresh or viewers > (b.peak_viewers or 0):
+                b.views = (b.views or 0) + fresh
+                b.peak_viewers = max(b.peak_viewers or 0, viewers)
+                db.session.commit()
+        elif b is not None and ready:
             sessions = live.hls_sessions()
             viewers = len(sessions)
             new = {s.get('id') for s in sessions if s.get('id')} - self.sessions_seen
@@ -302,6 +319,11 @@ class LiveService:
                 b.views = (b.views or 0) + len(new)
                 b.peak_viewers = max(b.peak_viewers or 0, viewers)
                 db.session.commit()
+        try:
+            live.write_now({'delivery': mode, 'viewers': viewers,
+                            'edge_ready': self.edge.playlist is not None}, self.app)
+        except OSError as e:
+            logger.warning(f"Live: could not write the viewer count: {e}")
 
         self._check_gate()
 
@@ -329,7 +351,8 @@ class LiveService:
         may watch changes (the room made private, a new private link, "Require
         login to browse"). Their pages reconnect, and Flask checks them again for
         the new ticket."""
-        gate = (live.viewer_gate(), live.ticket_version(self.app))
+        self.version = live.ticket_version(self.app)
+        gate = (live.viewer_gate(), self.version)
         if self.gate is not None and gate != self.gate:
             for c in list(self.conns):
                 if c.role not in ('host', 'admin'):
@@ -358,6 +381,9 @@ class LiveService:
     async def watch(self):
         with self.app.app_context():
             self._close_stale_on_start()
+            self.version = live.ticket_version(self.app)
+        await asyncio.get_running_loop().run_in_executor(self.edge.pool, self.edge.sweep)
+        asyncio.ensure_future(self.edge.run())
         while True:
             try:
                 with self.app.app_context():
@@ -586,15 +612,31 @@ class LiveService:
         finally:
             self.conns.discard(conn)
 
-    @staticmethod
-    def health(connection, request):
-        if request.path == '/healthz':
+    def http(self, connection, request):
+        """Plain HTTP on the chat's port: the health check, and the playlist for
+        bucket delivery. Answered from memory, never the database, since every
+        viewer's player asks for the playlist every two seconds."""
+        url = urlsplit(request.path)
+        if url.path == '/healthz':
             return connection.respond(HTTPStatus.OK, 'ok\n')
+        if url.path == '/edge/index.m3u8':
+            if self.version is None:
+                return connection.respond(HTTPStatus.SERVICE_UNAVAILABLE, 'Starting\n')
+            status, body = self.edge.serve(url.query, self.version)
+            resp = connection.respond(HTTPStatus(status), body)
+            if status == 200:
+                del resp.headers['Content-Type']
+                resp.headers['Content-Type'] = 'application/vnd.apple.mpegurl'
+            resp.headers['Cache-Control'] = 'no-store'
+            return resp
         return None
 
     async def run(self, host='127.0.0.1', port=live.CHAT_PORT):
         from websockets.asyncio.server import serve
-        async with serve(self.handle, host, port, process_request=self.health,
+        # websockets logs every plain HTTP answer ("connection rejected") at INFO.
+        quiet = logging.getLogger('fireshare.live.ws')
+        quiet.setLevel(logging.WARNING)
+        async with serve(self.handle, host, port, process_request=self.http, logger=quiet,
                          max_size=8192, ping_interval=20, ping_timeout=20):
             logger.info(f"Live: chat listening on {host}:{port}")
             await self.watch()

@@ -92,7 +92,7 @@ const RefreshGlyph = () => (
   </Box>
 )
 
-function Hint({ children }) {
+function Hint({ children, tone }) {
   return (
     <Box
       sx={{
@@ -106,7 +106,7 @@ function Hint({ children }) {
         lineHeight: 1.5,
         color: C.muted,
         '& b': { color: '#fff' },
-        '& svg': { mt: '2px' },
+        '& svg': { mt: '2px', flexShrink: 0, color: tone === 'warn' ? C.warn : 'inherit' },
       }}
     >
       <InfoIcon size={16} />
@@ -147,6 +147,49 @@ function RoomField({ field, value, placeholder, onSaved, onAlert }) {
       onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
       sx={{ width: { xs: '100%', sm: 320 } }}
     />
+  )
+}
+
+// Settings › Live streaming › Delivery: whether this browser can read from the
+// bucket, as viewers' players must for "Large audience" (the bucket's CORS rules).
+function BucketCheck() {
+  const [check, setCheck] = React.useState(null)
+  const run = async () => {
+    setCheck({ busy: true })
+    let link
+    try {
+      link = (await LiveStreamService.checkBucket()).data
+    } catch (e) {
+      setCheck({ ok: false, text: e.response?.data?.error || 'The check could not run.' })
+      return
+    }
+    try {
+      const res = await fetch(link.url, { cache: 'no-store' })
+      if (!res.ok || (await res.text()) !== link.expect) throw new Error('unreadable')
+      setCheck({ ok: true, text: 'This browser can read from the bucket, so viewers’ players can too.' })
+    } catch {
+      setCheck({
+        ok: false,
+        text: `This browser could not read from the bucket. Allow GET requests from ${window.location.origin} in the bucket’s CORS rules, then check again.`,
+      })
+    }
+  }
+  return (
+    <SettingRow
+      nested
+      title="Check the bucket"
+      description={
+        check?.text ||
+        'Players read the video from the bucket with script, which the bucket’s CORS rules must allow for this site.'
+      }
+    >
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        {check && !check.busy && <Pill tone={check.ok ? 'on' : 'warn'}>{check.ok ? 'Ready' : 'Blocked'}</Pill>}
+        <SButton onClick={run} disabled={check?.busy}>
+          {check?.busy ? 'Checking…' : 'Check'}
+        </SButton>
+      </Box>
+    </SettingRow>
   )
 }
 
@@ -220,6 +263,8 @@ export default function LiveStreamingPane({ draft, patch, onAlert, onOpenUsers }
   const moderators = (mods || []).filter((m) => !m.admin)
   const isPrivate = live.access === 'private'
   const saving = live.save_vods !== false
+  const bucketAvailable = Boolean(key?.bucket_available)
+  const fromBucket = live.delivery === 'bucket'
 
   return (
     <SettingsPage
@@ -255,6 +300,57 @@ export default function LiveStreamingPane({ draft, patch, onAlert, onOpenUsers }
             For about one second of delay, set Output › Keyframe interval to <b>1 s</b>. OBS needs to reach TCP port{' '}
             <b>1935</b> on this server.
           </Hint>
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsSection
+        title="Delivery"
+        description="How viewers get the video. Switching while live moves everyone watching over within about 15 seconds."
+      >
+        <SettingsCard>
+          <SettingRow
+            title="Mode"
+            description={
+              fromBucket
+                ? 'About 8–12 seconds behind. This server uploads the stream once to the S3 bucket, and viewers download it from there.'
+                : 'About 1–3 seconds behind. Every viewer streams the video from this server.'
+            }
+            stack
+            setting="live_streaming.delivery"
+          >
+            <Segmented
+              label="Delivery"
+              value={fromBucket ? 'bucket' : 'direct'}
+              onChange={(v) => set('delivery', v)}
+              options={[
+                { value: 'direct', label: 'Low latency' },
+                { value: 'bucket', label: 'Large audience', disabled: !bucketAvailable && !fromBucket },
+              ]}
+            />
+          </SettingRow>
+          {fromBucket && bucketAvailable && <BucketCheck />}
+          {fromBucket ? (
+            bucketAvailable ? (
+              <Hint tone="warn">
+                This server’s upload no longer limits how many can watch, but your bucket provider may charge for the
+                data viewers download from it: at a 6 Mbps stream, each viewer downloads about <b>2.7 GB an hour</b>.
+                Check your provider’s pricing for data downloaded from the bucket.
+              </Hint>
+            ) : (
+              <Hint tone="warn">
+                S3 storage isn’t set up on this server, so the stream is delivered with Low latency until it is. Set{' '}
+                <b>S3_BUCKET</b> and its settings on the container.
+              </Hint>
+            )
+          ) : (
+            <Hint tone="warn">
+              How many can watch depends on this server’s <b>upload speed</b>: each viewer takes about your OBS bitrate.
+              At 6 Mbps, a 100 Mbps upload carries roughly <b>14 viewers</b>, and past that everyone buffers.{' '}
+              {bucketAvailable
+                ? 'For a bigger audience, use Large audience.'
+                : 'Large audience, for a bigger one, needs S3 storage (S3_BUCKET).'}
+            </Hint>
+          )}
         </SettingsCard>
       </SettingsSection>
 
