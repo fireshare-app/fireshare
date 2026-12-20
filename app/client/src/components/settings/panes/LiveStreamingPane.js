@@ -17,7 +17,7 @@ import {
 } from '../SettingsUI'
 import { CopyIcon, EyeIcon, EyeOffIcon, InfoIcon } from '../settingsIcons'
 import { LiveStreamService } from '../../../services'
-import { copyToClipboard } from '../../../common/utils'
+import { copyToClipboard, getSetting } from '../../../common/utils'
 import { Avatar, roomUrl } from '../../live/liveUi'
 import { RestrictionsDialog } from '../../live/ChatPanel'
 
@@ -219,6 +219,8 @@ export default function LiveStreamingPane({ draft, patch, onAlert, onOpenUsers }
   const admins = (mods || []).filter((m) => m.admin)
   const moderators = (mods || []).filter((m) => !m.admin)
   const isPrivate = live.access === 'private'
+  // ENABLE_LIVE_VODS=false: this server never keeps a stream, so there is nothing to set.
+  const vodsAllowed = getSetting('ui_config')?.live_vods_allowed !== false
   const saving = live.save_vods !== false
 
   return (
@@ -252,8 +254,15 @@ export default function LiveStreamingPane({ draft, patch, onAlert, onOpenUsers }
             </Box>
           </SettingRow>
           <Hint>
-            For about one second of delay, set Output › Keyframe interval to <b>1 s</b>. OBS needs to reach TCP port{' '}
-            <b>1935</b> on this server.
+            For about one second of delay, set Output › Keyframe interval to <b>1 s</b>.
+            {key?.custom_server ? (
+              ' OBS needs to reach the Server above.'
+            ) : (
+              <>
+                {' '}
+                OBS needs to reach TCP port <b>1935</b> on this server.
+              </>
+            )}
           </Hint>
         </SettingsCard>
       </SettingsSection>
@@ -343,67 +352,75 @@ export default function LiveStreamingPane({ draft, patch, onAlert, onOpenUsers }
         </SettingsCard>
       </SettingsSection>
 
-      <SettingsSection
-        title="Saving streams"
-        description="Saved streams are VODs. They stay with the room, under Past streams, and never join your library: library scans, Videos, search and folders don’t pick them up."
-      >
-        <SettingsCard>
-          <SwitchRow
-            id="live-save-vods"
-            setting="live_streaming.save_vods"
-            title="Save streams as VODs"
-            description="On by default. Each stream is kept when it ends, with its title, game and chat replay."
-            checked={saving}
-            onChange={(v) => set('save_vods', v)}
-          />
-          <SettingRow
-            nested
-            disabled={!saving}
-            title="Where VODs are kept"
-            description="Under the processed folder, apart from your video folders, so a library scan never finds them. With S3 storage on, they move to the bucket like library files."
-            stack
-          >
-            <Box
-              sx={{
-                ...monoSx,
-                px: '12px',
-                py: '9px',
-                borderRadius: '9px',
-                border: '1px solid rgba(255,255,255,0.10)',
-                color: C.muted,
-              }}
-            >
-              /processed/streams
-            </Box>
-          </SettingRow>
-          <SettingRow
-            nested
-            disabled={!saving}
-            title="Keep VODs for"
-            description="Older ones are deleted with their chat."
-            stack
-            setting="live_streaming.vod_retention_days"
-          >
-            <Segmented
-              label="Keep VODs for"
-              value={RETENTION.some((r) => r.value === live.vod_retention_days) ? live.vod_retention_days : 0}
-              onChange={(v) => set('vod_retention_days', v)}
-              options={RETENTION}
+      {vodsAllowed ? (
+        <SettingsSection
+          title="Saving streams"
+          description="Saved streams are VODs. They stay with the room, under Past streams, and never join your library: library scans, Videos, search and folders don’t pick them up."
+        >
+          <SettingsCard>
+            <SwitchRow
+              id="live-save-vods"
+              setting="live_streaming.save_vods"
+              title="Save streams as VODs"
+              description="On by default. Each stream is kept when it ends, with its title, game and chat replay."
+              checked={saving}
+              onChange={(v) => set('save_vods', v)}
             />
-          </SettingRow>
-          <SwitchRow
-            nested
-            disabled={!saving}
-            id="live-keep-chat"
-            setting="live_streaming.keep_chat"
-            title="Keep the chat with each stream"
-            description="Replays the chat beside the saved video, in time with it."
-            checked={live.keep_chat !== false}
-            onChange={(v) => set('keep_chat', v)}
-          />
-          <Hint>The streamer can also turn saving off for one stream from the live page, before or during it.</Hint>
-        </SettingsCard>
-      </SettingsSection>
+            <SettingRow
+              nested
+              disabled={!saving}
+              title="Where VODs are kept"
+              description="Under the processed folder, apart from your video folders, so a library scan never finds them. With S3 storage on, they move to the bucket like library files."
+              stack
+            >
+              <Box
+                sx={{
+                  ...monoSx,
+                  px: '12px',
+                  py: '9px',
+                  borderRadius: '9px',
+                  border: '1px solid rgba(255,255,255,0.10)',
+                  color: C.muted,
+                }}
+              >
+                /processed/streams
+              </Box>
+            </SettingRow>
+            <SettingRow
+              nested
+              disabled={!saving}
+              title="Keep VODs for"
+              description="Older ones are deleted with their chat."
+              stack
+              setting="live_streaming.vod_retention_days"
+            >
+              <Segmented
+                label="Keep VODs for"
+                value={RETENTION.some((r) => r.value === live.vod_retention_days) ? live.vod_retention_days : 0}
+                onChange={(v) => set('vod_retention_days', v)}
+                options={RETENTION}
+              />
+            </SettingRow>
+            <SwitchRow
+              nested
+              disabled={!saving}
+              id="live-keep-chat"
+              setting="live_streaming.keep_chat"
+              title="Keep the chat with each stream"
+              description="Replays the chat beside the saved video, in time with it."
+              checked={live.keep_chat !== false}
+              onChange={(v) => set('keep_chat', v)}
+            />
+            <Hint>The streamer can also turn saving off for one stream from the live page, before or during it.</Hint>
+          </SettingsCard>
+        </SettingsSection>
+      ) : (
+        <SettingsSection title="Saving streams">
+          <SettingsCard>
+            <Hint>Saving streams as VODs is turned off on this server. Streams can be watched live only.</Hint>
+          </SettingsCard>
+        </SettingsSection>
+      )}
 
       <SettingsSection
         title="Chat"

@@ -9,6 +9,7 @@ every call here as `t`; the playlist URL the room hands a viewer carries a signe
 ticket instead, which is what MediaMTX checks (mediamtx_auth), so HLS needs no
 cookies and the token never reaches MediaMTX's logs.
 """
+import os
 import secrets
 from datetime import datetime
 from functools import wraps
@@ -145,6 +146,8 @@ def live_stream_status():
         'role': role if user else None,
         'can_moderate': role in live.MODERATOR_ROLES,
         'can_manage': role in ('host', 'admin'),
+        # False with ENABLE_LIVE_VODS=false: the room hides its "save" switch.
+        'vods_allowed': live.vods_allowed(),
     }
     if role in ('host', 'admin') and conf['access'] == 'private':
         # The streamer and administrators get in without the link, so the page
@@ -206,10 +209,10 @@ def update_room():
         if 'game' in body:
             b.game = str(body['game'] or '').strip()[:256] or None
         if 'save' in body:
-            b.save = bool(body['save'])
+            b.save = bool(body['save']) and live.vods_allowed()
         db.session.commit()
     else:
-        if 'save' in body:
+        if 'save' in body and live.vods_allowed():
             live.set_save_next(bool(body['save']))
     if b is None and ('title' in body or 'game' in body):
         from .setup import _read_config, _write_config
@@ -462,7 +465,9 @@ def _key_payload(key):
     host = request.host.rsplit(':', 1)[0] if not request.host.startswith('[') else request.host.split(']')[0] + ']'
     return {
         'stream_key': key,
-        'obs_server': f'rtmp://{host}:{live.RTMP_PORT}/{live.RTMP_APP}',
+        'obs_server': live.ingest_url(host),
+        # LIVE_INGEST_URL is set: the page doesn't name port 1935.
+        'custom_server': bool(os.getenv('LIVE_INGEST_URL', '').strip()),
         'obs_stream_key': f'{live.STREAM_NAME}?key={key}',
     }
 
