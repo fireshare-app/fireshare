@@ -840,3 +840,204 @@ class ReviewFixesTest(LiveTestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class VodsOffTest(LiveTestCase):
+    """ENABLE_LIVE_VODS=false: no stream is kept, whatever Settings or the room say."""
+    env = {'ENABLE_LIVE_STREAMING': 'true', 'ENABLE_LIVE_VODS': 'false'}
+    record = FinalizeTest.record
+    broadcast = FinalizeTest.broadcast
+
+    def test_the_room_and_settings_are_told(self):
+        self.login()
+        self.assertFalse(self.client.get('/api/config').get_json()['live_vods_allowed'])
+        status = self.client.get('/api/live-stream/status').get_json()
+        self.assertFalse(status['vods_allowed'])
+        self.assertFalse(status['next']['save'])
+
+    def test_the_room_cannot_turn_saving_on(self):
+        self.login()
+        self.assertEqual(self.client.put('/api/live-stream/room', json={'save': True}).status_code, 204)
+        self.assertFalse(self.client.get('/api/live-stream/status').get_json()['next']['save'])
+        from fireshare import live_streaming
+        with self.app.app_context():
+            self.assertFalse(live_streaming.take_save_next())
+
+    def test_settings_cannot_turn_saving_on(self):
+        from fireshare import live_streaming
+        self.assertFalse(live_streaming.settings({'live_streaming': {'save_vods': True}})['save_vods'])
+
+    def test_a_broadcast_marked_to_save_is_still_discarded(self):
+        seg = self.record()
+        bid = self.broadcast(save=True)
+        from fireshare import db, live_streaming
+        from fireshare.models import LiveBroadcast
+        with self.app.app_context(), mock.patch('fireshare.remote_storage.queue') as queued:
+            live_streaming.finalize(bid)
+            self.assertEqual(db.session.get(LiveBroadcast, bid).status, 'discarded')
+            queued.assert_not_called()
+        self.assertFalse(seg.exists())
+
+
+class VodsSwitchValuesTest(LiveTestCase):
+    def test_unset_or_anything_but_off_allows_vods(self):
+        from fireshare import live_streaming
+        for value, allowed in (('', True), ('true', True), ('1', True), ('False', False), (' off ', False),
+                               ('no', False), ('0', False)):
+            with mock.patch.dict(os.environ, {'ENABLE_LIVE_VODS': value}):
+                self.assertEqual(live_streaming.vods_allowed(), allowed, value)
+        self.login()
+        self.assertTrue(self.client.get('/api/config').get_json()['live_vods_allowed'])
+        self.assertTrue(self.client.get('/api/live-stream/status').get_json()['vods_allowed'])
+
+
+class IngestUrlTest(LiveTestCase):
+    def test_obs_server_follows_the_host_by_default(self):
+        self.login()
+        key = self.client.get('/api/live-stream/key').get_json()
+        self.assertEqual(key['obs_server'], 'rtmp://localhost:1935/live')
+        self.assertFalse(key['custom_server'])
+
+    def test_live_ingest_url_replaces_it(self):
+        self.login()
+        with mock.patch.dict(os.environ, {'LIVE_INGEST_URL': 'rtmps://clips.example.com:1936/live'}):
+            key = self.client.get('/api/live-stream/key').get_json()
+        self.assertEqual(key['obs_server'], 'rtmps://clips.example.com:1936/live')
+        self.assertTrue(key['custom_server'])
+
+
+class VodStorageUsageTest(LiveTestCase):
+    def test_saved_streams_count_toward_the_storage_used(self):
+        from fireshare import db, storage_usage
+        from fireshare.models import LiveBroadcast
+        with self.app.app_context():
+            before = storage_usage.library_usage(refresh=True)['used_bytes']
+            now = datetime.utcnow()
+            db.session.add(LiveBroadcast(id='a' * 32, status='ready', started_at=now, ended_at=now,
+                                         save=True, file_size=5_000_000))
+            # Not kept: not counted.
+            db.session.add(LiveBroadcast(id='b' * 32, status='discarded', started_at=now, ended_at=now,
+                                         save=False, file_size=7_000_000))
+            db.session.commit()
+            storage_usage.invalidate()
+            usage = storage_usage.library_usage(refresh=True)
+        self.assertEqual(usage['vods_bytes'], 5_000_000)
+        self.assertEqual(usage['used_bytes'], before + 5_000_000)
+        self.login()
+        self.assertEqual(self.client.get('/api/usage').get_json()['storage']['vods_bytes'], 5_000_000)
+
+
+class ChatCleanupTest(LiveTestCase):
+    record = FinalizeTest.record
+    broadcast = FinalizeTest.broadcast
+
+    def add_chat(self, bid, ip='203.0.113.9'):
+        from fireshare import db
+        from fireshare.models import LiveChatMessage
+        with self.app.app_context():
+            db.session.add(LiveChatMessage(broadcast_id=bid, name='guest', role='guest', ip=ip, text='gg'))
+            db.session.commit()
+
+    def chat_count(self, bid):
+        from fireshare.models import LiveChatMessage
+        with self.app.app_context():
+            return LiveChatMessage.query.filter_by(broadcast_id=bid).count()
+
+    def test_a_stream_that_is_not_kept_loses_its_chat(self):
+        self.record()
+        bid = self.broadcast(save=False)
+        self.add_chat(bid)
+        from fireshare import live_streaming
+        with self.app.app_context():
+            live_streaming.finalize(bid)
+        self.assertEqual(self.chat_count(bid), 0)
+
+    def test_pruning_clears_leftover_chat_and_finished_timeouts_but_keeps_bans(self):
+        from fireshare import db, live_streaming
+        from fireshare.models import LiveBroadcast, LiveChatRestriction
+        now = datetime.utcnow()
+        with self.app.app_context():
+            db.session.add(LiveBroadcast(id='d' * 32, status='discarded', started_at=now, ended_at=now, save=False))
+            db.session.add_all([
+                LiveChatRestriction(kind='timeout', ip='203.0.113.1', name='a', until=now - timedelta(minutes=1)),
+                LiveChatRestriction(kind='timeout', ip='203.0.113.2', name='b', until=now + timedelta(minutes=5)),
+                LiveChatRestriction(kind='ban', ip='203.0.113.3', name='c', until=None),
+            ])
+            db.session.commit()
+        self.add_chat('d' * 32)
+        with self.app.app_context():
+            live_streaming.prune_vods(0)
+            left = sorted(r.name for r in LiveChatRestriction.query.all())
+        self.assertEqual(self.chat_count('d' * 32), 0)
+        self.assertEqual(left, ['b', 'c'])
+
+
+class ViewerLimitTest(LiveTestCase):
+    """LIVE_MAX_VIEWERS / Settings > Live streaming > Viewer limit."""
+
+    def test_no_limit_by_default(self):
+        from fireshare import live_streaming as live
+        conf = live.settings({})
+        self.assertEqual(conf['max_viewers'], 0)
+        self.assertFalse(live.room_full(10_000, 'guest', conf))
+
+    def test_full_at_the_limit(self):
+        from fireshare import live_streaming as live
+        conf = live.settings({'live_streaming': {'max_viewers': 3}})
+        self.assertFalse(live.room_full(2, 'guest', conf))
+        self.assertTrue(live.room_full(3, 'guest', conf))
+        self.assertTrue(live.room_full(4, 'user', conf))
+
+    def test_streamer_admins_and_moderators_always_get_in(self):
+        from fireshare import live_streaming as live
+        conf = live.settings({'live_streaming': {'max_viewers': 1}})
+        for role in live.MODERATOR_ROLES:
+            self.assertFalse(live.room_full(50, role, conf))
+
+    def test_bad_values_mean_no_limit(self):
+        from fireshare import live_streaming as live
+        for raw in (-5, 'lots', None):
+            self.assertEqual(live.settings({'live_streaming': {'max_viewers': raw}})['max_viewers'], 0)
+
+    def test_the_variable_parses(self):
+        from fireshare.env_settings import _parse_viewers
+        self.assertEqual(_parse_viewers(' 25 '), 25)
+        self.assertEqual(_parse_viewers('0'), 0)
+        for bad in ('-1', 'ten', '2.5'):
+            with self.assertRaises(ValueError):
+                _parse_viewers(bad)
+
+    def _status_with_viewers(self, count):
+        from fireshare import db, live_streaming
+        from fireshare.models import LiveBroadcast
+        with self.app.app_context():
+            if not LiveBroadcast.query.get('c' * 32):
+                db.session.add(LiveBroadcast(id='c' * 32, status='live', started_at=datetime.utcnow()))
+                db.session.commit()
+        with mock.patch.object(live_streaming, 'path_state',
+                               lambda: {'ready': True, 'ready_time': None, 'tracks': [], 'inbound_bytes': 1}), \
+                mock.patch.object(live_streaming, 'hls_sessions', lambda: [{'id': str(i)} for i in range(count)]):
+            return self.client.get('/api/live-stream/status').get_json()
+
+    def test_a_full_room_hands_out_no_playlist(self):
+        self.set_live_config(max_viewers=2)
+        status = self._status_with_viewers(1)
+        self.assertIn('playlist', status)
+        self.assertNotIn('full', status)
+        status = self._status_with_viewers(2)
+        self.assertTrue(status['full'])
+        self.assertEqual(status['max_viewers'], 2)
+        self.assertNotIn('playlist', status)
+
+    def test_an_administrator_gets_in_when_full(self):
+        self.set_live_config(max_viewers=1)
+        self.login()
+        status = self._status_with_viewers(5)
+        self.assertIn('playlist', status)
+
+    def test_the_variable_locks_the_setting(self):
+        from fireshare import live_streaming as live
+        self.set_live_config(max_viewers=0)
+        with mock.patch.dict(os.environ, {'LIVE_MAX_VIEWERS': '1'}):
+            status = self._status_with_viewers(1)
+        self.assertTrue(status.get('full'), status)

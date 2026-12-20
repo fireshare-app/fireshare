@@ -235,7 +235,7 @@ class LiveService:
         b = LiveBroadcast(
             id=live.new_broadcast_id(), status='live',
             title=conf['title'] or None, game=conf['game'] or None,
-            started_at=started, save=conf['save_vods'] if save is None else save,
+            started_at=started, save=live.vods_allowed() and (conf['save_vods'] if save is None else save),
             emoji_only=conf['emoji_only'], slow_mode=conf['slow_mode'],
             guests_can_chat=conf['guests_can_chat'])
         db.session.add(b)
@@ -316,8 +316,9 @@ class LiveService:
 
         if time.time() - self.last_prune > 3600:
             self.last_prune = time.time()
-            if conf['vod_retention_days']:
-                live.prune_vods(conf['vod_retention_days'])
+            # Every hour, even with no retention set: it also clears failed VODs'
+            # recordings, unsaved streams' chat and timeouts that are over.
+            live.prune_vods(conf['vod_retention_days'])
 
         counts = {'viewers': viewers, 'chatters': sum(1 for c in self.conns if not c.read_only)}
         if counts != self.last_counts:

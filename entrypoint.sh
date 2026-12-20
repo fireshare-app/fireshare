@@ -228,6 +228,14 @@ if [ "$LIVE_FLAG" = "true" ] || [ "$LIVE_FLAG" = "1" ] || [ "$LIVE_FLAG" = "yes"
     section "Live Streaming"
     gosu appuser mkdir -p "$PROCESSED_DIRECTORY/streams/rec" "$PROCESSED_DIRECTORY/streams/vods"
     export MTX_PATHDEFAULTS_RECORDPATH="$PROCESSED_DIRECTORY/streams/rec/%path/%Y-%m-%d_%H-%M-%S-%f%z"
+    # ENABLE_LIVE_VODS=false: no stream is ever kept, so none is recorded either,
+    # and a long stream can't fill the disk. The same values Flask takes
+    # (live_streaming.vods_allowed): false, 0, no or off, any case.
+    VODS_FLAG=$(printf '%s' "${ENABLE_LIVE_VODS:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
+    if [ "$VODS_FLAG" = "false" ] || [ "$VODS_FLAG" = "0" ] || [ "$VODS_FLAG" = "no" ] || [ "$VODS_FLAG" = "off" ]; then
+        export MTX_PATHDEFAULTS_RECORD=no
+        log "VODs are off (ENABLE_LIVE_VODS); streams are not recorded"
+    fi
     log "Starting MediaMTX (RTMP :1935)"
     gosu appuser /usr/local/bin/mediamtx /etc/mediamtx/mediamtx.yml &
     log "Starting the live service (chat, VODs)"
