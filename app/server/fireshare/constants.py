@@ -82,17 +82,10 @@ DEFAULT_CONFIG = {
     "live_cache_size_gb": 10,
     "live_cache_storage": "local",
   },
-  # Live streaming (ENABLE_LIVE_STREAMING, see api/live_stream.py). The stream key
-  # and the private room link are secrets, kept in <data>/live_stream.json instead.
+  # Live streaming (ENABLE_LIVE_STREAMING, see api/live_stream.py). What every room
+  # shares. Each streamer's room (title, game, public or private, its link) and
+  # stream key are kept on its LiveChannel row instead.
   "live_streaming": {
-    "title": "",
-    "game": "",
-    # "public": anyone who may browse can watch. "private": only with the room's link.
-    "access": "public",
-    # The account that streams: its name on the room, the HOST badge in chat, and
-    # the one (besides administrators) who can delete its VODs. Empty: the first
-    # administrator.
-    "streamer": "",
     # Each stream is kept as a VOD when it ends. VODs are not library videos and
     # never appear in Videos, search or folders.
     "save_vods": True,
@@ -104,9 +97,11 @@ DEFAULT_CONFIG = {
     "emoji_only": False,
     # Seconds each viewer waits between messages. 0 is off.
     "slow_mode": 0,
-    # The most people who may watch at once. 0: no limit. The streamer,
-    # administrators and moderators always get in.
+    # The most people who may watch at once, in every room together. 0: no limit.
+    # A room's streamer, administrators and moderators always get in.
     "max_viewers": 0,
+    # The most streams live at once. 0: no limit. One more is refused when OBS connects.
+    "max_streams": 0,
     # How viewers get the video: "direct" (low-latency HLS from this server) or
     # "bucket" (segments played from the S3 bucket; needs S3_BUCKET).
     "delivery": "direct",

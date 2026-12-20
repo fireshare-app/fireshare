@@ -8,13 +8,9 @@ Run from app/server, with the server's requirements installed:
 """
 import asyncio
 import time
-from datetime import datetime
-from http import HTTPStatus
 from unittest import mock
 
-from test_live_stream import HOOK, LiveTestCase
-
-LIVE = {'ready': True, 'ready_time': None, 'tracks': ['H264'], 'inbound_bytes': 0}
+from test_live_stream import HOOK, LIVE, OWNER, LiveTestCase
 
 
 class DeliveryWithoutBucketTest(LiveTestCase):
@@ -26,7 +22,7 @@ class DeliveryWithoutBucketTest(LiveTestCase):
             self.assertEqual(live_streaming.delivery(), 'direct')
         self.login()
         self.assertFalse(self.client.get('/api/live-stream/key').get_json()['bucket_available'])
-        status = self.client.get('/api/live-stream/status').get_json()
+        status = self.status()
         self.assertEqual((status['delivery'], status['poll_ms']), ('direct', 5000))
         self.assertEqual(self.client.post('/api/live-stream/bucket-check').status_code, 400)
 
@@ -47,23 +43,18 @@ class BucketTestCase(LiveTestCase):
         self._patch(mock.patch.object(remote_storage, 'presigned_url',
                                       lambda key, name=None, app=None, ttl=None: f'https://bucket.example/{key}?sig=1'))
 
-    def ticket(self):
-        with self.app.test_request_context():
-            from fireshare import live_streaming
-            return live_streaming.viewer_ticket()
-
-    def version(self):
-        from fireshare import live_streaming
-        return live_streaming.ticket_version(self.app)
+    def version(self, uid=OWNER):
+        return self.channel(uid).ticket_version
 
 
 class BucketDeliveryApiTest(BucketTestCase):
     def test_the_relay_reads_over_rtmp_from_loopback_with_its_key_only(self):
         from fireshare import live_streaming
+        alice = self.add_streamer('alice')
         with self.app.app_context():
             relay = live_streaming.relay_key(self.app)
-            stream_key = live_streaming.stream_key(self.app)
-        read = dict(action='read', protocol='rtmp', path='live/main')
+        stream_key = self.channel(OWNER).stream_key
+        read = dict(action='read', protocol='rtmp', path='live/u1')
 
         def hook(**body):
             return self.client.post(HOOK, json=body).status_code
@@ -76,27 +67,29 @@ class BucketDeliveryApiTest(BucketTestCase):
                               query=f'key={relay}'), 401)
         self.assertEqual(hook(action='read', protocol='rtmp', path='live/other', ip='127.0.0.1',
                               query=f'key={relay}'), 401)
+        self.assertEqual(hook(action='read', protocol='rtmp', path='live/main', ip='127.0.0.1',
+                              query=f'key={relay}'), 401)
+        # Every room's stream, with the one relay key.
+        self.assertEqual(hook(action='read', protocol='rtmp', path=f'live/u{alice}', ip='127.0.0.1',
+                              query=f'key={relay}'), 204)
+        self.assertEqual(hook(action='read', protocol='rtmp', path=f'live/u{alice}', ip='127.0.0.1',
+                              query=f'key={self.channel(alice).stream_key}'), 401)
 
     def test_status_hands_out_the_bucket_playlist_and_polls_slower(self):
-        from fireshare import db, live_streaming
-        from fireshare.models import LiveBroadcast
+        from fireshare import live_streaming
         self.set_live_config(delivery='bucket')
-        self._patch(mock.patch.object(live_streaming, 'path_state', lambda: LIVE))
-        self._patch(mock.patch.object(live_streaming, 'hls_sessions', lambda: [{'id': 'x'}]))
+        self.go_live(OWNER, viewers=1, save=True)
         with self.app.app_context():
-            db.session.add(LiveBroadcast(id=live_streaming.new_broadcast_id(), status='live',
-                                         started_at=datetime.utcnow(), save=True))
-            db.session.commit()
-            live_streaming.write_now({'delivery': 'bucket', 'viewers': 412}, self.app)
-        status = self.client.get('/api/live-stream/status').get_json()
+            live_streaming.write_now({'delivery': 'bucket', 'viewers': 412, 'rooms': {'1': 400, '7': 12}}, self.app)
+        status = self.status()
         self.assertTrue(status['live'])
-        self.assertEqual((status['delivery'], status['poll_ms'], status['viewers']), ('bucket', 15000, 412))
-        self.assertTrue(status['playlist'].startswith('/_edge/index.m3u8?ticket='))
+        self.assertEqual((status['delivery'], status['poll_ms'], status['viewers']), ('bucket', 15000, 400))
+        self.assertTrue(status['playlist'].startswith('/_edge/u1/index.m3u8?ticket='))
 
         self.set_live_config(delivery='direct')
-        status = self.client.get('/api/live-stream/status').get_json()
+        status = self.status()
         self.assertEqual((status['delivery'], status['viewers']), ('direct', 1))
-        self.assertTrue(status['playlist'].startswith('/_stream/live/main/index.m3u8?ticket='))
+        self.assertTrue(status['playlist'].startswith('/_stream/live/u1/index.m3u8?ticket='))
 
     def test_a_stale_count_reads_as_nobody(self):
         from fireshare import live_streaming
@@ -132,7 +125,7 @@ class BucketDeliveryApiTest(BucketTestCase):
 class EdgePlaylistTest(BucketTestCase):
     def edge(self):
         from fireshare.live_edge import Edge
-        e = Edge(self.app)
+        e = Edge(self.app, OWNER)
         e.broadcast_id = 'b1'
         e._presign = lambda key, ttl: f'https://bucket.example/{key}?sig'
         return e
@@ -217,6 +210,15 @@ class EdgePlaylistTest(BucketTestCase):
             e.viewers[k] -= live_edge.VIEWER_SEEN_SECONDS + 1
         self.assertEqual(e.viewer_count(), 0)
 
+    def test_a_ticket_for_another_room_is_refused(self):
+        alice = self.add_streamer('alice')
+        e = self.edge()
+        self.add(e, 1, 3)
+        hers = self.ticket(alice)
+        self.assertEqual(e.serve(f'ticket={hers}', self.version(OWNER))[0], 403)
+        self.assertEqual(e.serve(f'ticket={hers}', self.version(alice))[0], 403)
+        self.assertEqual(e.viewer_count(), 0)
+
     def test_ffmpegs_playlist_is_read_in_order(self):
         from fireshare.live_edge import parse_local_playlist
         text = ('#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:2\n#EXT-X-MAP:URI="init.mp4"\n'
@@ -229,7 +231,7 @@ class EdgePumpTest(BucketTestCase):
     def setUp(self):
         super().setUp()
         from fireshare.live_edge import Edge
-        self.e = Edge(self.app)
+        self.e = Edge(self.app, OWNER)
         self.put = []
         self.deleted = []
         self.e._put = lambda path, key: self.put.append((path.name, key))
@@ -275,6 +277,9 @@ class EdgePumpTest(BucketTestCase):
             cmd = ' '.join(self.procs[0].cmd)
             self.assertIn('-hls_segment_type fmp4', cmd)
             self.assertIn('-c copy', cmd)
+            # The owner's stream, read with the relay key.
+            from fireshare import live_streaming
+            self.assertIn(f'-rtmp_playpath u1?key={live_streaming.relay_key(self.app)}', cmd)
             self.e.sync('b1', True, True)
             self.assertEqual(len(self.procs), 1)  # still running
 
@@ -325,41 +330,137 @@ class EdgePumpTest(BucketTestCase):
 
 
 class EdgeServiceTest(BucketTestCase):
-    def test_the_service_counts_bucket_viewers_and_serves_the_playlist(self):
+    def service(self):
+        from fireshare import live_service
+        svc = live_service.LiveService(self.app)
+        svc.broadcast = lambda uid, payload, only=None: None
+        self.synced = {}
+        return svc
+
+    def fake_edge(self, svc, uid):
+        """Room uid's packager, with ffmpeg and the bucket left out."""
+        room = svc.room(uid)
+        log = self.synced.setdefault(uid, [])
+
+        def sync(bid, wanted, ready, edge=room.edge):
+            log.append((bid, wanted, ready))
+            edge.broadcast_id = bid if wanted and bid else None
+        room.edge.sync = sync
+        return room.edge
+
+    @staticmethod
+    def fill(edge):
+        edge.inits[1] = {'key': 'k', 'url': 'init', 'at': time.monotonic()}
+        for i in range(3):
+            edge.add_segment(1, f'k{i}', f'u{i}', 2.0)
+
+    @staticmethod
+    def conn():
         from websockets.datastructures import Headers
         from websockets.http11 import Response
-        from fireshare import live_service, live_streaming
+        conn = mock.Mock()
+        conn.respond = lambda status, text: Response(
+            status.value, status.phrase, Headers([('Content-Type', 'text/plain')]), text.encode())
+        return conn
+
+    def test_the_service_counts_bucket_viewers_and_serves_the_playlist(self):
+        from fireshare import live_streaming
         from fireshare.models import LiveBroadcast
         self.set_live_config(delivery='bucket')
-        svc = live_service.LiveService(self.app)
-        svc.broadcast = lambda payload, only=None: None
-        synced = []
-        svc.edge.sync = lambda bid, wanted, ready: synced.append((bid, wanted, ready))
-        with self.app.app_context(), mock.patch.object(live_streaming, 'path_state', lambda: LIVE):
+        svc = self.service()
+        edge = self.fake_edge(svc, OWNER)
+        self.paths['live/u1'] = dict(LIVE)
+        conn = self.conn()
+        with self.app.app_context():
+            self.assertEqual(svc.http(conn, mock.Mock(path='/edge/u1/index.m3u8?ticket=x')).status_code, 503)
             svc.tick()
             b = LiveBroadcast.query.one()
-            self.assertEqual(synced[-1], (b.id, True, True))
-            svc.edge.inits[1] = {'key': 'k', 'url': 'init', 'at': time.monotonic()}
-            for i in range(3):
-                svc.edge.add_segment(1, f'k{i}', f'u{i}', 2.0)
+            self.assertEqual(self.synced[OWNER][-1], (b.id, True, True))
+            self.fill(edge)
 
-            conn = mock.Mock()
-            conn.respond = lambda status, text: Response(
-                status.value, status.phrase, Headers([('Content-Type', 'text/plain')]), text.encode())
-            req = mock.Mock(path=f'/edge/index.m3u8?ticket={self.ticket()}')
+            req = mock.Mock(path=f'/edge/u1/index.m3u8?ticket={self.ticket()}')
             resp = svc.http(conn, req)
             self.assertEqual(resp.status_code, 200)
             self.assertEqual(resp.headers['Content-Type'], 'application/vnd.apple.mpegurl')
             self.assertEqual(resp.headers['Cache-Control'], 'no-store')
-            self.assertEqual(svc.http(conn, mock.Mock(path='/edge/index.m3u8?ticket=x')).status_code, 403)
+            self.assertEqual(svc.http(conn, mock.Mock(path='/edge/u1/index.m3u8?ticket=x')).status_code, 403)
+            # The single stream's old address is gone.
+            self.assertIsNone(svc.http(conn, mock.Mock(path=f'/edge/index.m3u8?ticket={self.ticket()}')))
             self.assertEqual(svc.http(conn, mock.Mock(path='/healthz')).status_code, 200)
             self.assertIsNone(svc.http(conn, mock.Mock(path='/?ticket=chat')))
 
             svc.tick()
             b = LiveBroadcast.query.one()
             self.assertEqual((b.views, b.peak_viewers), (1, 1))
-            self.assertEqual(live_streaming.read_now(app=self.app)['viewers'], 1)
+            now = live_streaming.read_now(app=self.app)
+            self.assertEqual((now['viewers'], now['rooms']), (1, {'1': 1}))
 
             self.set_live_config(delivery='direct')
             svc.tick()
-            self.assertEqual(synced[-1], (b.id, False, True))
+            self.assertEqual(self.synced[OWNER][-1], (b.id, False, True))
+
+    def test_each_room_has_its_own_playlist_and_count(self):
+        from fireshare import live_streaming
+        from fireshare.models import LiveBroadcast
+        alice = self.add_streamer('alice')
+        self.set_live_config(delivery='bucket')
+        svc = self.service()
+        edges = {uid: self.fake_edge(svc, uid) for uid in (OWNER, alice)}
+        self.paths['live/u1'] = dict(LIVE)
+        self.paths[f'live/u{alice}'] = dict(LIVE)
+        conn = self.conn()
+        with self.app.app_context():
+            svc.tick()
+            rows = {b.user_id: b.id for b in LiveBroadcast.query.all()}
+            self.assertEqual(self.synced[OWNER][-1], (rows[OWNER], True, True))
+            self.assertEqual(self.synced[alice][-1], (rows[alice], True, True))
+            for e in edges.values():
+                self.fill(e)
+
+            def get(uid, ticket):
+                return svc.http(conn, mock.Mock(path=f'/edge/u{uid}/index.m3u8?ticket={ticket}')).status_code
+            mine, hers = self.ticket(OWNER), self.ticket(alice)
+            self.assertEqual(get(OWNER, mine), 200)
+            self.assertEqual(get(alice, hers), 200)
+            self.assertEqual(get(alice, self.ticket(alice)), 200)
+            self.assertEqual(get(alice, mine), 403)
+            self.assertEqual(get(OWNER, hers), 403)
+            self.assertEqual(get(99, mine), 404)
+
+            svc.tick()
+            now = live_streaming.read_now(app=self.app)
+            self.assertEqual((now['viewers'], now['rooms']), (3, {'1': 1, str(alice): 2}))
+            self.assertEqual((svc.rooms[OWNER].viewers, svc.rooms[alice].viewers), (1, 2))
+
+            # A new private link for alice's room retires her viewers' tickets, from memory.
+            live_streaming.regenerate_room_token(live_streaming.channel_of(alice))
+            svc.tick()
+            self.assertEqual(get(alice, hers), 403)
+            self.assertEqual(get(OWNER, mine), 200)
+
+
+class BucketViewerLimitTest(BucketTestCase):
+    def test_the_limit_counts_every_rooms_bucket_viewers(self):
+        from fireshare import live_streaming
+        alice = self.add_streamer('alice')
+        self.add_user('mod', permissions=['moderate_live_chat'])
+        self.set_live_config(delivery='bucket', max_viewers=3)
+        self.go_live(OWNER)
+        self.go_live(alice)
+        with self.app.app_context():
+            live_streaming.write_now({'delivery': 'bucket', 'viewers': 2, 'rooms': {'1': 0, str(alice): 2}}, self.app)
+        status = self.status()
+        self.assertNotIn('full', status)
+        self.assertTrue(status['playlist'].startswith('/_edge/u1/'))
+        with self.app.app_context():
+            live_streaming.write_now({'delivery': 'bucket', 'viewers': 3, 'rooms': {str(alice): 3}}, self.app)
+        status = self.status()
+        self.assertTrue(status['full'])
+        self.assertEqual(status['viewers'], 0)
+        self.assertNotIn('playlist', status)
+        self.login_as('mod')
+        self.assertIn('playlist', self.status())
+        self.logout()
+        self.login_as('alice')
+        self.assertIn('playlist', self.status(room='alice'))
+        self.assertTrue(self.status().get('full'))

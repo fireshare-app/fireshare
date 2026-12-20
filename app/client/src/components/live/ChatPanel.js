@@ -79,7 +79,7 @@ function canModerate(me, target) {
   return RANK[me.role] === 3 && target.role === 'mod'
 }
 
-function useChatSocket(token, guestName) {
+function useChatSocket(room, token, guestName) {
   const [state, setState] = React.useState({
     connected: false,
     messages: [],
@@ -99,7 +99,7 @@ function useChatSocket(token, guestName) {
     const connect = async () => {
       let ticket
       try {
-        ticket = (await LiveStreamService.getChatTicket(token, guestName)).data.ticket
+        ticket = (await LiveStreamService.getChatTicket(room, token, guestName)).data.ticket
         setTicketError(null)
       } catch (e) {
         const msg = e.response?.data
@@ -179,7 +179,7 @@ function useChatSocket(token, guestName) {
       clearTimeout(timer)
       wsRef.current?.close()
     }
-  }, [token, guestName])
+  }, [room, token, guestName])
 
   const send = React.useCallback((payload) => {
     const ws = wsRef.current
@@ -358,19 +358,21 @@ export function RestrictionsDialog({ open, onClose }) {
                 {r.kind === 'ban' ? 'Banned' : `Timed out until ${new Date(r.until).toLocaleTimeString()}`}
               </Box>
             </Box>
-            <ButtonBase
-              onClick={() => lift(r.id)}
-              sx={{
-                px: '10px',
-                height: 30,
-                borderRadius: '7px',
-                border: `1px solid ${C.border}`,
-                fontSize: 13,
-                fontWeight: 600,
-              }}
-            >
-              Lift
-            </ButtonBase>
+            {r.can_lift !== false && (
+              <ButtonBase
+                onClick={() => lift(r.id)}
+                sx={{
+                  px: '10px',
+                  height: 30,
+                  borderRadius: '7px',
+                  border: `1px solid ${C.border}`,
+                  fontSize: 13,
+                  fontWeight: 600,
+                }}
+              >
+                Lift
+              </ButtonBase>
+            )}
           </Box>
         ))}
       </Box>
@@ -675,9 +677,9 @@ function Composer({ chat, onNickname, streamerName }) {
   )
 }
 
-export default function ChatPanel({ token, streamerName, live, sx }) {
+export default function ChatPanel({ room, token, streamerName, live, sx }) {
   const [guestName, setGuestName] = React.useState(() => localStorage.getItem('live_guest_name'))
-  const chat = useChatSocket(token, guestName)
+  const chat = useChatSocket(room, token, guestName)
   const listRef = React.useRef(null)
   const stick = React.useRef(true)
 

@@ -5,8 +5,8 @@ With Settings > Live streaming > Delivery on "Large audience", the live service
 RTMP on loopback, and cuts it into 2-second fMP4 segments without re-encoding; the
 service uploads each segment once to the bucket. Viewers fetch
 
-- the playlist from Fireshare: nginx /_edge/ -> the live service, which checks
-  their ticket, counts them, and answers from memory;
+- the playlist from Fireshare: nginx /_edge/u<id>/ -> the live service, which
+  checks their ticket, counts them, and answers from memory;
 - the segments from the bucket, with links signed once per segment and shared by
   every viewer.
 
@@ -19,6 +19,8 @@ the segments with script.
 Segments stay in the bucket only while someone might fetch them: a minute after
 they leave the playlist they are deleted, and whatever a broadcast left is deleted
 when it ends, when delivery is switched back, or when this service starts.
+
+Each room that is live has an Edge of its own, with its own ffmpeg.
 """
 import asyncio
 import ctypes
@@ -64,12 +66,12 @@ def key_root(app):
     return f'{prefix}/{KEY_DIR}' if prefix else KEY_DIR
 
 
-def ffmpeg_command(workdir, relay_key):
-    """ffmpeg reading the stream from MediaMTX (allowed on loopback with the relay
+def ffmpeg_command(workdir, relay_key, stream_name):
+    """ffmpeg reading a stream from MediaMTX (allowed on loopback with the relay
     key, api/live_stream.py mediamtx_auth) into fMP4 HLS in `workdir`."""
     return [
         'ffmpeg', '-hide_banner', '-nostdin', '-loglevel', 'error',
-        '-rtmp_app', live.RTMP_APP, '-rtmp_playpath', f'{live.STREAM_NAME}?key={relay_key}',
+        '-rtmp_app', live.RTMP_APP, '-rtmp_playpath', f'{stream_name}?key={relay_key}',
         '-rtmp_live', 'live', '-i', f'rtmp://127.0.0.1:{live.RTMP_PORT}',
         '-map', '0:v?', '-map', '0:a?', '-c', 'copy',
         '-f', 'hls', '-hls_time', str(SEGMENT_SECONDS), '-hls_list_size', str(LOCAL_LIST),
@@ -119,16 +121,42 @@ class Segment:
         self.duration = duration
 
 
+def new_pool():
+    """The threads every room's uploads and deletes share."""
+    return ThreadPoolExecutor(max_workers=4, thread_name_prefix='live-edge')
+
+
+def sweep(app):
+    """Delete what an earlier run left: local work folders, and every object under
+    the bucket's live-edge/ folder. Called before anything starts."""
+    shutil.rmtree(live.live_root(app) / EDGE_DIR, ignore_errors=True)
+    if not remote_storage.enabled(app):
+        return
+    try:
+        client = remote_storage._client(app=app)
+        bucket = app.config['S3_BUCKET']
+        keys = []
+        for page in client.get_paginator('list_objects_v2').paginate(
+                Bucket=bucket, Prefix=key_root(app) + '/'):
+            keys.extend(o['Key'] for o in page.get('Contents') or [])
+        if keys:
+            failed = remote_storage.delete_keys(keys, app=app)
+            logger.info(f"Live: deleted {len(keys) - len(failed)} leftover live segment(s) from the bucket")
+    except Exception as e:
+        logger.warning(f"Live: could not tidy live segments in the bucket: {e}")
+
+
 class Edge:
-    """The packager and the playlist for one broadcast at a time.
+    """The packager and the playlist for one room, one broadcast at a time.
 
     A `gen` is one run of ffmpeg: OBS reconnecting starts a new one, with its own
     init segment, and the playlist marks the join with a discontinuity.
     """
 
-    def __init__(self, app):
+    def __init__(self, app, uid, pool=None):
         self.app = app
-        self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix='live-edge')
+        self.uid = uid
+        self.pool = pool or new_pool()
         self.broadcast_id = None
         self.proc = None
         self.proc_log = None
@@ -194,7 +222,7 @@ class Edge:
         try:
             self.proc_log = open(self.workdir / 'ffmpeg.log', 'wb')
             self.proc = subprocess.Popen(
-                ffmpeg_command(self.workdir, relay), stdin=subprocess.DEVNULL,
+                ffmpeg_command(self.workdir, relay, live.stream_name_for(self.uid)), stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL, stderr=self.proc_log, preexec_fn=_die_with_parent)
         except OSError as e:
             self.proc = None
@@ -242,25 +270,6 @@ class Edge:
         if keys:
             self.pool.submit(self._delete, keys)
         logger.info(f"Live: bucket delivery of broadcast {bid} stopped")
-
-    def sweep(self):
-        """Delete what an earlier run left: local work folders, and every object
-        under the bucket's live-edge/ folder. Called before anything starts."""
-        shutil.rmtree(live.live_root(self.app) / EDGE_DIR, ignore_errors=True)
-        if not remote_storage.enabled(self.app):
-            return
-        try:
-            client = remote_storage._client(app=self.app)
-            bucket = self.app.config['S3_BUCKET']
-            keys = []
-            for page in client.get_paginator('list_objects_v2').paginate(
-                    Bucket=bucket, Prefix=key_root(self.app) + '/'):
-                keys.extend(o['Key'] for o in page.get('Contents') or [])
-            if keys:
-                self._delete(keys)
-                logger.info(f"Live: deleted {len(keys)} leftover live segment(s) from the bucket")
-        except Exception as e:
-            logger.warning(f"Live: could not tidy live segments in the bucket: {e}")
 
     # -- uploading ----------------------------------------------------------
 
@@ -383,10 +392,10 @@ class Edge:
         self.playlist = '\n'.join(lines) + '\n'
 
     def serve(self, query, version):
-        """(status, body) for a viewer's playlist request. `version` is the
+        """(status, body) for a viewer's playlist request. `version` is the room's
         current ticket_version, which the live service keeps up to date."""
         ticket = (parse_qs(query or '').get('ticket') or [''])[0]
-        data = live.read_viewer_ticket(ticket, version, self.app) if ticket else None
+        data = live.read_viewer_ticket(ticket, self.uid, version, self.app) if ticket else None
         if data is None:
             return 403, 'Forbidden\n'
         if self.playlist is None:
@@ -407,11 +416,3 @@ class Edge:
     def take_new_views(self):
         n, self.new_views = self.new_views, 0
         return n
-
-    async def run(self):
-        while True:
-            try:
-                await self.pump()
-            except Exception as e:
-                logger.error(f"Live: bucket delivery failed: {e}")
-            await asyncio.sleep(PUMP_SECONDS)

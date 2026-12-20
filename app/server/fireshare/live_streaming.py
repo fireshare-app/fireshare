@@ -1,13 +1,21 @@
-"""Live streaming: one streamer, OBS -> MediaMTX -> Low-Latency HLS, with chat and VODs.
+"""Live streaming: OBS -> MediaMTX -> Low-Latency HLS, with chat and VODs.
+
+Every account that may stream (administrators, and the live_stream permission)
+has a channel (models.LiveChannel): a room at /live/<username>, a stream key of
+its own, and its own public/private setting and private link. Several may be live
+at once, up to Settings' stream limit; /live lists them when more than one is.
+The viewer limit counts everyone watching any of them. Moderators, timeouts and
+bans apply in every room.
 
 What runs where
 ---------------
 - MediaMTX (app/mediamtx/mediamtx.yml) takes RTMP from OBS on :1935, serves LL-HLS
   on loopback (nginx exposes it under /_stream/) and records every stream under
-  <processed>/streams/rec. It asks Flask (api/live_stream.py, mediamtx_auth) before
-  every publish and every viewer's session.
+  <processed>/streams/rec/<path>. It asks Flask (api/live_stream.py, mediamtx_auth)
+  before every publish and every viewer's session. Each channel streams to its own
+  path, live/u<user id>.
 - The live service (live_service.py, its own process) watches MediaMTX, opens a
-  LiveBroadcast when the stream goes live and closes it when it stops, makes the
+  LiveBroadcast when a stream goes live and closes it when it stops, makes the
   recording into a VOD, and runs the chat's WebSocket server. gunicorn's few
   threads could not hold a socket open for every viewer.
 - Flask answers the room page, the VODs and the settings.
@@ -22,9 +30,10 @@ outside the video folders, so a library scan never sees them; they are listed an
 played only from the live room. With S3_BUCKET set, a VOD's video moves to the
 bucket like a library video's files do (remote_storage, media type "vod").
 
-Secrets (the stream key, the private room's link) are kept in
-<data>/live_stream.json, readable by its owner only, rather than in config.json,
-which Settings sends to the browser.
+Each channel's stream key and private link are kept on its row, never in
+config.json, which Settings sends to the browser. The live service's own key for
+reading streams back (bucket delivery) is in <data>/live_stream.json, readable by
+its owner only.
 """
 import fcntl
 import json
@@ -46,11 +55,14 @@ from . import db, logger
 
 # OBS sends its Server URL's path as the RTMP app and the Stream Key as the stream
 # name, and MediaMTX joins them: Server rtmp://host:1935/live + Stream Key
-# main?key=<key> is path live/main with query key=<key>. A key of just ?key=<key>
-# would make the path "live/", so the stream has a name of its own.
+# u7?key=<key> is path live/u7 with query key=<key>. Every channel uses the same
+# Server; the name before the key says whose stream it is, and the key must be
+# that account's (mediamtx_auth).
 RTMP_APP = 'live'
-STREAM_NAME = 'main'
-STREAM_PATH = f'{RTMP_APP}/{STREAM_NAME}'
+PATH_RE = re.compile(r'^live/u([1-9][0-9]{0,9})$')
+# Where the single stream of the first version streamed. Only its old VODs'
+# recordings can still be there.
+LEGACY_PATH = f'{RTMP_APP}/main'
 MEDIAMTX_API = 'http://127.0.0.1:9997'
 RTMP_PORT = 1935
 CHAT_PORT = 5005
@@ -60,10 +72,6 @@ MODERATOR_ROLES = ('host', 'admin', 'mod')
 SLOW_MODE_CHOICES = (0, 3, 10, 30, 60)
 
 DEFAULTS = {
-    'title': '',
-    'game': '',
-    'access': 'public',
-    'streamer': '',
     'save_vods': True,
     'keep_chat': True,
     'vod_retention_days': 0,
@@ -73,6 +81,7 @@ DEFAULTS = {
     'slow_mode': 0,
     'delivery': 'direct',
     'max_viewers': 0,
+    'max_streams': 0,
 }
 
 # How viewers get the video. direct: low-latency HLS from this server (MediaMTX),
@@ -86,12 +95,28 @@ def enabled():
     return os.getenv('ENABLE_LIVE_STREAMING', '').lower() in ('true', '1', 'yes')
 
 
+def stream_name_for(uid):
+    return f'u{int(uid)}'
+
+
+def path_for(uid):
+    """The MediaMTX path an account streams to."""
+    return f'{RTMP_APP}/{stream_name_for(uid)}'
+
+
+def uid_from_path(path):
+    """The account a stream path belongs to, or None for any other path."""
+    m = PATH_RE.match(str(path or ''))
+    return int(m.group(1)) if m else None
+
+
 def room_full(viewers, role, conf):
-    """Whether someone in `role` is kept out because `viewers` already watch and the
-    room's limit (max_viewers) is reached. The streamer, administrators and
-    moderators always get in. Checked when the room hands out the playlist, the
-    one way in for every kind of delivery, so a viewer already watching is never
-    cut off; a few may slip past the limit when they arrive at the same moment."""
+    """Whether someone in `role` is kept out because `viewers` already watch, in
+    every room together, and Settings' limit (max_viewers) is reached. The room's
+    streamer, administrators and moderators always get in. Checked when a room
+    hands out the playlist, the one way in for every kind of delivery, so a viewer
+    already watching is never cut off; a few may slip past the limit when they
+    arrive at the same moment."""
     cap = conf.get('max_viewers') or 0
     return bool(cap) and role not in MODERATOR_ROLES and viewers >= cap
 
@@ -127,7 +152,6 @@ def settings(config=None):
     out = dict(DEFAULTS)
     if isinstance(raw, dict):
         out.update({k: raw[k] for k in DEFAULTS if k in raw})
-    out['access'] = 'private' if out.get('access') == 'private' else 'public'
     out['delivery'] = out['delivery'] if out.get('delivery') in DELIVERIES else 'direct'
     try:
         out['slow_mode'] = int(out.get('slow_mode') or 0)
@@ -139,16 +163,15 @@ def settings(config=None):
         out['vod_retention_days'] = max(0, int(out.get('vod_retention_days') or 0))
     except (TypeError, ValueError):
         out['vod_retention_days'] = 0
-    try:
-        out['max_viewers'] = max(0, int(out.get('max_viewers') or 0))
-    except (TypeError, ValueError):
-        out['max_viewers'] = 0
+    for k in ('max_viewers', 'max_streams'):
+        try:
+            out[k] = max(0, int(out.get(k) or 0))
+        except (TypeError, ValueError):
+            out[k] = 0
     for k in ('save_vods', 'keep_chat', 'chat_enabled', 'guests_can_chat', 'emoji_only'):
         out[k] = bool(out.get(k))
     if not vods_allowed():
         out['save_vods'] = False
-    for k in ('title', 'game', 'streamer'):
-        out[k] = str(out.get(k) or '').strip()[:256]
     return out
 
 
@@ -200,119 +223,178 @@ def _update_state(fn, app=None):
 
 
 def state(app=None):
-    """live_stream.json, with a stream key and a room link made the first time."""
+    """live_stream.json, with the relay key made the first time."""
     def ensure(data):
-        changed = False
-        if not data.get('stream_key'):
-            data['stream_key'] = secrets.token_urlsafe(24)
-            changed = True
-        if not data.get('room_token'):
-            data['room_token'] = secrets.token_urlsafe(9)
-            changed = True
         if not data.get('relay_key'):
             data['relay_key'] = secrets.token_urlsafe(24)
-            changed = True
-        if not isinstance(data.get('ticket_version'), int):
-            data['ticket_version'] = 1
-            changed = True
-        return changed
+            return True
+        return False
     return _update_state(ensure, app)
 
 
-def stream_key(app=None):
-    return state(app)['stream_key']
-
-
-def room_token(app=None):
-    return state(app)['room_token']
-
-
 def relay_key(app=None):
-    """What the live service's ffmpeg reads the stream with, for bucket delivery.
+    """What the live service's ffmpeg reads streams with, for bucket delivery.
     MediaMTX lets it read over RTMP from loopback only (mediamtx_auth)."""
     return state(app)['relay_key']
 
 
-def regenerate_stream_key():
-    state()
+# ---------------------------------------------------------------------------
+# Channels: an account's room and stream key
+# ---------------------------------------------------------------------------
 
-    def change(data):
-        data['stream_key'] = secrets.token_urlsafe(24)
-        return True
-    return _update_state(change)['stream_key']
+def can_stream(user):
+    """Whether an account may go live: administrators, and the live_stream permission."""
+    if user is None or not getattr(user, 'is_authenticated', False) or getattr(user, 'disabled', False):
+        return False
+    return bool(user.admin) or user.can('live_stream')
 
 
-def regenerate_room_token():
+def channel_of(user_id):
+    from .models import LiveChannel
+    return db.session.get(LiveChannel, user_id) if user_id else None
+
+
+def legacy_room():
+    """The one room of the single-streamer version, as it was left: whether it was
+    private (Settings, or LIVE_STREAM_ACCESS), its next title and game, and who
+    streamed (Settings, LIVE_STREAMER, or else the first administrator). Rooms made
+    since start from it, so a server that kept its stream private stays private."""
+    try:
+        from .api.setup import _read_config
+        section = (_read_config() or {}).get('live_streaming')
+    except (OSError, ValueError, RuntimeError):
+        section = None
+    section = section if isinstance(section, dict) else {}
+    access = os.getenv('LIVE_STREAM_ACCESS', '').strip().lower() or str(section.get('access') or '')
+    return {
+        'private': access == 'private',
+        'title': str(section.get('title') or '').strip()[:256] or None,
+        'game': str(section.get('game') or '').strip()[:256] or None,
+        'streamer': os.getenv('LIVE_STREAMER', '').strip() or str(section.get('streamer') or '').strip(),
+    }
+
+
+def legacy_streamer_id(legacy=None):
+    """The account that streamed in the single-streamer version, or None."""
+    from .models import User
+    name = (legacy or legacy_room())['streamer']
+    if name:
+        user = User.query.filter(db.func.lower(User.username) == name.lower()).first()
+        if user is not None:
+            return user.id
+    first = User.query.filter_by(admin=True).order_by(User.id).first()
+    return first.id if first is not None else None
+
+
+def ensure_channel(user):
+    """The account's channel, made now if it may stream and has none. None for an
+    account that may not stream and never had one. A new room is private when the
+    single room of the version before was (legacy_room); the account that streamed
+    there also gets its next title and game."""
+    from .models import LiveChannel
+    ch = channel_of(user.id)
+    if ch is not None or not can_stream(user):
+        return ch
+    legacy = legacy_room()
+    carried = {}
+    if (legacy['title'] or legacy['game']) and legacy_streamer_id(legacy) == user.id:
+        carried = {'title': legacy['title'], 'game': legacy['game']}
+    ch = LiveChannel(user_id=user.id, stream_key=secrets.token_urlsafe(24),
+                     room_token=secrets.token_urlsafe(9), ticket_version=1,
+                     access='private' if legacy['private'] else 'public',
+                     created_at=datetime.utcnow(), **carried)
+    db.session.add(ch)
+    try:
+        db.session.commit()
+    except Exception:
+        # Two requests made it at once; the other's row stands.
+        db.session.rollback()
+        ch = channel_of(user.id)
+    return ch
+
+
+def channel_by_username(name):
+    """The channel of the account with this username (any case), with the account,
+    or (None, None). An account that may stream has a room even before it has
+    opened it, so it is made here."""
+    from .models import User
+    if not name:
+        return None, None
+    user = User.query.filter(db.func.lower(User.username) == str(name).lower()).first()
+    if user is None or getattr(user, 'disabled', False):
+        return None, None
+    ch = ensure_channel(user)
+    return (ch, user) if ch is not None else (None, None)
+
+
+def channel_by_key(key):
+    from .models import LiveChannel
+    if not key:
+        return None
+    ch = LiveChannel.query.filter_by(stream_key=str(key)).first()
+    # A lookup by value, then a constant-time compare, so the match itself can't
+    # be timed character by character.
+    if ch is not None and secrets.compare_digest(ch.stream_key, str(key)):
+        return ch
+    return None
+
+
+def regenerate_stream_key(ch):
+    ch.stream_key = secrets.token_urlsafe(24)
+    db.session.commit()
+    return ch.stream_key
+
+
+def regenerate_room_token(ch):
     """A new private link. Viewer tickets minted for the old one stop opening new
     sessions (ticket_version), and the caller kicks the sessions already open."""
-    state()
-
-    def change(data):
-        data['room_token'] = secrets.token_urlsafe(9)
-        data['ticket_version'] = int(data.get('ticket_version') or 1) + 1
-        return True
-    return _update_state(change)['room_token']
+    ch.room_token = secrets.token_urlsafe(9)
+    ch.ticket_version = (ch.ticket_version or 1) + 1
+    db.session.commit()
+    return ch.room_token
 
 
-def save_next(app=None):
-    """The streamer's choice for the next stream, made while offline: True, False,
-    or None to follow Settings. Always False when VODs are off (ENABLE_LIVE_VODS)."""
-    if not vods_allowed():
-        return False
-    value = state(app).get('save_next')
-    return value if isinstance(value, bool) else None
+def save_next(ch):
+    """The streamer's choice for their next stream, made while offline: True,
+    False, or None to follow Settings. Always False when VODs are off."""
+    if not vods_allowed() or ch is None:
+        return False if not vods_allowed() else None
+    return ch.save_next
 
 
-def set_save_next(value):
-    def change(data):
-        if value is None:
-            data.pop('save_next', None)
-        else:
-            data['save_next'] = bool(value)
-        return True
-    _update_state(change)
+def guests_can_chat(ch, conf=None):
+    """Whether signed-out viewers may chat in a room's next stream: the room's own
+    choice, or Settings'."""
+    if ch is not None and ch.guests_can_chat is not None:
+        return bool(ch.guests_can_chat)
+    return bool((conf or settings())['guests_can_chat'])
 
 
-def take_save_next(app=None):
+def take_save_next(ch):
     """The choice for the next stream, cleared now it has been used."""
-    taken = {}
-
-    def change(data):
-        taken['v'] = data.pop('save_next', None)
-        return 'v' in taken and taken['v'] is not None
-    _update_state(change, app)
-    if not vods_allowed():
-        return False
-    v = taken.get('v')
-    return v if isinstance(v, bool) else None
+    if ch is None:
+        return None
+    value = ch.save_next
+    if value is not None:
+        ch.save_next = None
+        db.session.commit()
+    return value if vods_allowed() else False
 
 
 # ---------------------------------------------------------------------------
 # Who is who
 # ---------------------------------------------------------------------------
 
-def streamer(conf=None):
-    """The account that streams: the one Settings names, or the first administrator."""
-    from .models import User
-    name = (conf or settings()).get('streamer')
-    user = None
-    if name:
-        user = User.query.filter(db.func.lower(User.username) == name.lower()).first()
-    if user is None:
-        user = User.query.filter_by(admin=True).order_by(User.id).first()
-    return user
-
-
 def display_name(user):
     return (getattr(user, 'display_name', None) or user.username) if user else None
 
 
-def role_for(user, conf=None):
-    """host, admin, mod or user for a signed-in account; guest for anyone else."""
+def role_for(user, ch=None):
+    """host (the channel's own account), admin, mod or user for a signed-in
+    account; guest for anyone else. Without a channel, never host."""
     if user is None or not getattr(user, 'is_authenticated', False):
         return 'guest'
-    host = streamer(conf)
-    if host is not None and host.id == user.id:
+    if ch is not None and ch.user_id == user.id:
         return 'host'
     if user.admin:
         return 'admin'
@@ -321,19 +403,28 @@ def role_for(user, conf=None):
     return 'user'
 
 
-def can_manage_vods(user, conf=None):
-    """The streamer and administrators edit and delete VODs."""
-    return role_for(user, conf) in ('host', 'admin')
+def can_manage_room(user, ch):
+    """The channel's streamer and administrators: its title, game, privacy, link,
+    and its VODs."""
+    return role_for(user, ch) in ('host', 'admin')
 
 
-def room_access(user, token=None, conf=None):
-    """Whether this visitor may watch the room and its VODs."""
-    conf = conf or settings()
+def can_manage_vod(user, b):
+    """A VOD's streamer and administrators edit and delete it."""
+    if user is None or not getattr(user, 'is_authenticated', False):
+        return False
+    return bool(user.admin) or (b.user_id is not None and b.user_id == user.id)
+
+
+def room_access(user, ch, token=None):
+    """Whether this visitor may watch the channel's room and its VODs."""
     authed = user is not None and getattr(user, 'is_authenticated', False)
-    if authed and role_for(user, conf) in ('host', 'admin'):
+    if authed and can_manage_room(user, ch):
         return True
-    if conf['access'] == 'private':
-        return bool(token) and secrets.compare_digest(str(token), room_token())
+    if ch is None:
+        return False
+    if ch.access == 'private':
+        return bool(token) and secrets.compare_digest(str(token), ch.room_token)
     if not authed:
         from .api.decorators import browse_requires_login
         if browse_requires_login():
@@ -341,9 +432,9 @@ def room_access(user, token=None, conf=None):
     return True
 
 
-def viewer_gate(config=None):
-    """What decides who may watch: the room's access and "Require login to
-    browse". When it changes, viewers let in under the old rule are let go."""
+def login_gate(config=None):
+    """"Require login to browse", which every public room follows. When it
+    changes, viewers let in under the old rule are let go."""
     if config is None:
         from .api.helpers import load_config
         try:
@@ -351,39 +442,50 @@ def viewer_gate(config=None):
         except (OSError, ValueError):
             config = {}
     app_config = config.get('app_config') if isinstance(config, dict) else None
-    login = bool((app_config or {}).get('require_login_to_browse'))
-    return (settings(config)['access'], login)
+    return bool((app_config or {}).get('require_login_to_browse'))
 
 
-def revoke_viewers():
-    """Stop every viewer ticket handed out so far and close the sessions open
-    now. The room page fetches a fresh ticket on its next poll, if it may still
-    watch; the live service closes chat sockets when ticket_version moves."""
-    def change(data):
-        data['ticket_version'] = int(data.get('ticket_version') or 1) + 1
-        return True
-    _update_state(change)
-    kick_hls_sessions()
+def revoke_viewers(ch=None):
+    """Stop the viewer tickets handed out so far, for one channel or all, and close
+    their sessions open now. Room pages fetch a fresh ticket on their next poll, if
+    they may still watch; the live service closes chat sockets when a channel's
+    ticket_version moves."""
+    from .models import LiveChannel
+    rows = [ch] if ch is not None else LiveChannel.query.all()
+    for c in rows:
+        c.ticket_version = (c.ticket_version or 1) + 1
+    db.session.commit()
+    kick_hls_sessions(path_for(ch.user_id) if ch is not None else None)
 
 
-def ticket_version(app=None):
-    return state(app)['ticket_version']
+def ticket_versions():
+    """{user id: ticket_version} for every channel: what the live service checks
+    bucket viewers' tickets against."""
+    from .models import LiveChannel
+    return {uid: v for uid, v in db.session.query(LiveChannel.user_id, LiveChannel.ticket_version).all()}
 
 
-def may_lift(role, uid, restriction):
-    """Whether someone with this role may lift a timeout or ban: never their own,
-    and only the streamer and administrators may lift one on a moderator."""
+def may_lift(user, restriction):
+    """Whether this account may lift a timeout or ban, never its own. Timeouts and
+    bans hold in every room, so who may undo one is decided across the site, not
+    by the room it is done from: administrators lift any; moderators any but one on
+    a moderator; a streamer who is neither, only the ones they made."""
     from .models import User
-    if role not in MODERATOR_ROLES:
+    if user is None or not getattr(user, 'is_authenticated', False) or getattr(user, 'disabled', False):
         return False
-    if restriction.user_id is not None and restriction.user_id == uid:
+    if restriction.user_id is not None and restriction.user_id == user.id:
         return False
-    if role in ('host', 'admin'):
+    site = role_for(user)
+    if site == 'admin':
         return True
-    if restriction.user_id is None:
-        return True
-    target = db.session.get(User, restriction.user_id)
-    return role_for(target) not in MODERATOR_ROLES if target is not None else True
+    if site == 'mod':
+        if restriction.user_id is None:
+            return True
+        target = db.session.get(User, restriction.user_id)
+        return role_for(target) not in MODERATOR_ROLES if target is not None else True
+    if can_stream(user):
+        return restriction.created_by is not None and restriction.created_by == user.id
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -394,31 +496,33 @@ def _serializer(salt, app=None):
     return URLSafeTimedSerializer((app or current_app).config['SECRET_KEY'], salt=salt)
 
 
-def viewer_ticket():
+def viewer_ticket(ch):
     """Put on the playlist URL. MediaMTX passes the query to mediamtx_auth when a
     viewer's session starts, which is how a private room and "require sign-in to
-    browse" reach HLS, where there are no cookies to check."""
-    return _serializer('live-viewer').dumps({'v': state()['ticket_version'], 'n': secrets.token_hex(6)})
+    browse" reach HLS, where there are no cookies to check. Good for this channel
+    only, and only until its ticket_version moves."""
+    return _serializer('live-viewer').dumps({'c': ch.user_id, 'v': ch.ticket_version, 'n': secrets.token_hex(6)})
 
 
 VIEWER_TICKET_MAX_AGE = 12 * 3600
 
 
-def read_viewer_ticket(ticket, version, app=None, max_age=VIEWER_TICKET_MAX_AGE):
-    """The ticket's contents, {v, n}, if it is good for ticket_version `version`;
-    else None. `n` tells one player from another, for counting viewers when the
-    playlist is served by the live service (bucket delivery)."""
+def read_viewer_ticket(ticket, uid, version, app=None, max_age=VIEWER_TICKET_MAX_AGE):
+    """The ticket's contents, {c, v, n}, if it is good for channel `uid` at
+    ticket_version `version`; else None. `n` tells one player from another, for
+    counting viewers when the playlist is served by the live service (bucket
+    delivery)."""
     try:
         data = _serializer('live-viewer', app).loads(ticket, max_age=max_age)
     except (BadSignature, SignatureExpired):
         return None
-    if not isinstance(data, dict) or data.get('v') != version:
+    if not isinstance(data, dict) or data.get('c') != uid or data.get('v') != version:
         return None
     return data
 
 
-def check_viewer_ticket(ticket, max_age=VIEWER_TICKET_MAX_AGE):
-    return read_viewer_ticket(ticket, state()['ticket_version'], max_age=max_age) is not None
+def check_viewer_ticket(ticket, ch, max_age=VIEWER_TICKET_MAX_AGE):
+    return read_viewer_ticket(ticket, ch.user_id, ch.ticket_version, max_age=max_age) is not None
 
 
 CHAT_TICKET_MAX_AGE = 120
@@ -426,7 +530,8 @@ CHAT_TICKET_MAX_AGE = 120
 
 def chat_ticket(identity):
     """Signed identity the browser hands the chat server when it connects:
-    {uid, name, role, ip}. Short-lived, since it is used once, at connect."""
+    {ch, uid, name, role, ip}, where ch is the room's channel. Short-lived, since
+    it is used once, at connect."""
     return _serializer('live-chat').dumps(identity)
 
 
@@ -435,7 +540,8 @@ def read_chat_ticket(ticket, app):
         data = _serializer('live-chat', app).loads(ticket, max_age=CHAT_TICKET_MAX_AGE)
     except (BadSignature, SignatureExpired):
         return None
-    if not isinstance(data, dict) or data.get('role') not in ROLES or not data.get('name'):
+    if (not isinstance(data, dict) or data.get('role') not in ROLES or not data.get('name')
+            or not isinstance(data.get('ch'), int)):
         return None
     return data
 
@@ -462,17 +568,7 @@ def mediamtx_get(path, timeout=2):
     return r.json()
 
 
-def path_state():
-    """{ready, ready_time, tracks, inbound_bytes} for the stream's path, or None
-    when MediaMTX can't be reached."""
-    try:
-        p = mediamtx_get(f'/v3/paths/get/{STREAM_PATH}')
-    except requests.HTTPError as e:
-        if e.response is not None and e.response.status_code == 404:
-            return {'ready': False, 'ready_time': None, 'tracks': [], 'inbound_bytes': 0}
-        return None
-    except (requests.RequestException, ValueError):
-        return None
+def _path_json(p):
     # MediaMTX 1.15 renamed ready/readyTime to online/onlineTime.
     return {
         'ready': bool(p.get('online', p.get('ready'))),
@@ -482,8 +578,60 @@ def path_state():
     }
 
 
-def hls_sessions():
-    """The HLS sessions watching the stream, or [] when MediaMTX can't say."""
+def paths_state():
+    """{path: {ready, ready_time, tracks, inbound_bytes}} for every channel's path
+    MediaMTX has now (a path exists while someone publishes or reads it), or None
+    when MediaMTX can't be reached."""
+    try:
+        items = mediamtx_get('/v3/paths/list?itemsPerPage=1000').get('items') or []
+    except (requests.RequestException, ValueError):
+        return None
+    return {p['name']: _path_json(p) for p in items
+            if isinstance(p, dict) and uid_from_path(p.get('name')) is not None}
+
+
+def path_state(path):
+    """paths_state's record for one path, with ready False when it has none, or
+    None when MediaMTX can't be reached."""
+    try:
+        p = mediamtx_get(f'/v3/paths/get/{path}')
+    except requests.HTTPError as e:
+        if e.response is not None and e.response.status_code == 404:
+            return {'ready': False, 'ready_time': None, 'tracks': [], 'inbound_bytes': 0}
+        return None
+    except (requests.RequestException, ValueError):
+        return None
+    return _path_json(p)
+
+
+def live_paths(states=None):
+    """The paths streaming now, from paths_state()."""
+    states = paths_state() if states is None else states
+    return {path for path, p in (states or {}).items() if p['ready']}
+
+
+def stream_limit_reached(path, conf=None):
+    """Whether a new stream on `path` would be one more than Settings' stream
+    limit (max_streams) allows. Counts the other rooms' open broadcasts: a room
+    keeps its place through the end grace, and the path's own stream doesn't
+    count, so OBS reconnecting is never refused. Not MediaMTX's API: this runs
+    inside MediaMTX's publish check, and asking MediaMTX then waits on itself.
+    Two streams starting within the same couple of seconds may both get in."""
+    from .models import LiveBroadcast
+    cap = (conf or settings()).get('max_streams') or 0
+    if not cap:
+        return False
+    uid = uid_from_path(path)
+    q = (db.session.query(LiveBroadcast.user_id).filter(LiveBroadcast.status == 'live',
+                                                         LiveBroadcast.user_id.isnot(None)))
+    if uid is not None:
+        q = q.filter(LiveBroadcast.user_id != uid)
+    return q.distinct().count() >= cap
+
+
+def hls_sessions(path=None):
+    """The HLS sessions watching one path, or every channel's when path is None;
+    [] when MediaMTX can't say."""
     try:
         items = mediamtx_get('/v3/hlssessions/list?itemsPerPage=1000').get('items') or []
     except (requests.RequestException, ValueError):
@@ -491,33 +639,36 @@ def hls_sessions():
             items = mediamtx_get('/v3/hls/sessions/list?itemsPerPage=1000').get('items') or []
         except (requests.RequestException, ValueError):
             return []
-    return [s for s in items if s.get('path') == STREAM_PATH]
+    if path is not None:
+        return [s for s in items if s.get('path') == path]
+    return [s for s in items if uid_from_path(s.get('path')) is not None]
 
 
-def kick_hls_sessions():
-    """Close every viewer's session, so a new private link takes effect now rather
-    than when each viewer next reloads."""
-    for s in hls_sessions():
+def kick_hls_sessions(path=None):
+    """Close viewers' sessions (one path's, or all), so a new private link takes
+    effect now rather than when each viewer next reloads."""
+    for s in hls_sessions(path):
         sid = s.get('id')
         if not sid:
             continue
-        for path in (f'/v3/hlssessions/kick/{sid}', f'/v3/hls/sessions/kick/{sid}'):
+        for api_path in (f'/v3/hlssessions/kick/{sid}', f'/v3/hls/sessions/kick/{sid}'):
             try:
-                r = requests.post(f'{MEDIAMTX_API}{path}', timeout=2)
+                r = requests.post(f'{MEDIAMTX_API}{api_path}', timeout=2)
                 if r.ok:
                     break
             except requests.RequestException:
                 pass
 
 
-def kick_publisher():
-    """Disconnect OBS, so a regenerated stream key stops the stream it guarded."""
+def kick_publisher(path):
+    """Disconnect OBS from a path, so a regenerated stream key stops the stream it
+    guarded."""
     try:
-        conns = mediamtx_get('/v3/rtmpconns/list?itemsPerPage=100').get('items') or []
+        conns = mediamtx_get('/v3/rtmpconns/list?itemsPerPage=1000').get('items') or []
     except (requests.RequestException, ValueError):
         return
     for c in conns:
-        if c.get('path') == STREAM_PATH and c.get('state') == 'publish' and c.get('id'):
+        if c.get('path') == path and c.get('state') == 'publish' and c.get('id'):
             try:
                 requests.post(f"{MEDIAMTX_API}/v3/rtmpconns/kick/{c['id']}", timeout=2)
             except requests.RequestException:
@@ -539,7 +690,8 @@ NOW_FILE = 'now.json'
 
 def write_now(data, app=None):
     """What the live service knows that Flask can't ask MediaMTX for: how many
-    watch from the bucket. Written every tick."""
+    watch from the bucket, {delivery, viewers (all rooms), rooms {uid: viewers}}.
+    Written every tick."""
     root = live_root(app)
     root.mkdir(parents=True, exist_ok=True)
     tmp = root / (NOW_FILE + '.tmp')
@@ -559,9 +711,30 @@ def read_now(max_age=10, app=None):
     return data
 
 
-def rec_dir(app=None):
-    """Where MediaMTX records (recordPath in mediamtx.yml)."""
-    return live_root(app) / 'rec' / RTMP_APP / STREAM_NAME
+def total_viewers(mode):
+    """Everyone watching any room now: the live service's count from the bucket,
+    or MediaMTX's sessions for direct delivery."""
+    if mode == 'bucket':
+        return read_now().get('viewers') or 0
+    return len(hls_sessions())
+
+
+def room_viewers(path, mode):
+    """Everyone watching one room now."""
+    if mode == 'bucket':
+        uid = uid_from_path(path)
+        return (read_now().get('rooms') or {}).get(str(uid)) or 0
+    return len(hls_sessions(path))
+
+
+def rec_dir(path, app=None):
+    """Where MediaMTX records a path (recordPath in mediamtx.yml)."""
+    return live_root(app) / 'rec' / path
+
+
+def broadcast_path(b):
+    """The path a broadcast streamed to."""
+    return path_for(b.user_id) if b.user_id else LEGACY_PATH
 
 
 def vod_dir(broadcast_id, app=None):
@@ -639,12 +812,12 @@ def segment_start(path):
     return dt - sign * timedelta(hours=int(digits[:2]), minutes=int(digits[2:]))
 
 
-def recording_segments(started_at, ended_at, app=None):
+def recording_segments(path, started_at, ended_at, app=None):
     """The recorded files that belong to a broadcast, oldest first: those that
     started between its start (less a little, for clocks) and its end, when the
     stream went away. A file the next broadcast is writing started after that, so
     it is never taken, however soon the streamer came back."""
-    folder = rec_dir(app)
+    folder = rec_dir(path, app)
     try:
         files = [p for p in folder.iterdir() if p.is_file() and p.suffix == '.mp4']
     except OSError:
@@ -667,7 +840,12 @@ def finalize(broadcast_id):
     b = db.session.get(LiveBroadcast, broadcast_id)
     if b is None or b.status not in ('processing', 'live'):
         return
-    segments = recording_segments(b.started_at, b.ended_at)
+    segments = recording_segments(broadcast_path(b), b.started_at, b.ended_at)
+    if not segments and b.user_id is not None:
+        # A stream the single-streamer version was still recording when the server
+        # was upgraded: the upgrade gave it its streamer, but its files are where
+        # that version kept them.
+        segments = recording_segments(LEGACY_PATH, b.started_at, b.ended_at)
     allowed = vods_allowed()
     if not b.save or not allowed or not segments:
         for p in segments:
@@ -773,11 +951,76 @@ def prune_vods(days):
     return len(old)
 
 
+def usage_summary(now=None):
+    """Live streaming's part of /api/usage: the streams on the air now, and what
+    was streamed and watched over the last 7 and 30 days. A broadcast counts in a
+    window for the part of it inside the window; a stream still live counts up to
+    now. Watching time (viewer_seconds) is split the same way."""
+    from .models import LiveBroadcast
+    now = now or datetime.utcnow()
+    conf = settings()
+    mode = delivery(conf)
+    open_rows = LiveBroadcast.query.filter_by(status='live').all()
+    out_now = []
+    if open_rows:
+        rooms = (read_now().get('rooms') or {}) if mode == 'bucket' else None
+        sessions = hls_sessions() if mode == 'direct' else []
+        for b in open_rows:
+            path = broadcast_path(b)
+            viewers = (rooms.get(str(b.user_id)) or 0) if rooms is not None else \
+                sum(1 for s in sessions if s.get('path') == path)
+            out_now.append({
+                'streamer': b.user.username if b.user else None,
+                'started_at': b.started_at.isoformat() + 'Z',
+                'viewers': viewers,
+                'peak_viewers': max(b.peak_viewers or 0, viewers),
+            })
+
+    def window(days):
+        start = now - timedelta(days=days)
+        rows = LiveBroadcast.query.filter(
+            LiveBroadcast.started_at <= now,
+            db.or_(LiveBroadcast.ended_at.is_(None), LiveBroadcast.ended_at >= start)).all()
+        streams, stream_s, viewer_s, longest = 0, 0.0, 0.0, 0.0
+        for b in rows:
+            end = b.ended_at or now
+            whole = max(0.0, (end - b.started_at).total_seconds())
+            inside = max(0.0, (min(end, now) - max(b.started_at, start)).total_seconds())
+            if whole == 0 and b.started_at < start:
+                continue
+            streams += 1
+            stream_s += inside
+            viewer_s += (b.viewer_seconds or 0) * (inside / whole if whole else 1)
+            longest = max(longest, whole)
+        return {'streams': streams, 'stream_seconds': round(stream_s), 'viewer_seconds': round(viewer_s),
+                'longest_seconds': round(longest)}
+
+    return {'now': out_now, 'last_7_days': window(7), 'last_30_days': window(30)}
+
+
+def game_json(name, game):
+    """The game a stream is playing: its name, and its artwork when it is a game in
+    the library (picked from SteamGridDB). None when no game is set."""
+    if game is not None:
+        g = game.json()
+        return {'name': name or g['name'], 'id': g['steamgriddb_id'], 'hero_url': g['hero_url'],
+                'banner_url': g['banner_url'], 'logo_url': g['logo_url'], 'icon_url': g['icon_url']}
+    return {'name': name} if name else None
+
+
+def streamer_json(user):
+    if user is None:
+        return None
+    return {'username': user.username, 'name': display_name(user)}
+
+
 def vod_json(b, conf=None):
     return {
         'id': b.id,
         'title': b.title or 'Untitled stream',
         'game': b.game or None,
+        'game_info': game_json(b.game, b.game_meta),
+        'streamer': streamer_json(b.user),
         'started_at': b.started_at.isoformat() + 'Z' if b.started_at else None,
         'ended_at': b.ended_at.isoformat() + 'Z' if b.ended_at else None,
         'duration': b.duration,

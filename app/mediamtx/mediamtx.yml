@@ -71,6 +71,7 @@ pathDefaults:
   recordDeleteAfter: 0s
 
 paths:
-  # The one stream. OBS: Server rtmp://<host>:1935/live,
-  # Stream Key main?key=<key from Settings > Live streaming>.
-  live/main:
+  # One path per account that streams, live/u<user id>. OBS: Server
+  # rtmp://<host>:1935/live, Stream Key u<id>?key=<the account's key, shown on its
+  # room>. Flask (mediamtx_auth) checks the key belongs to that account.
+  "~^live/u[1-9][0-9]{0,9}$":

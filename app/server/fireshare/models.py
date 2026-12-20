@@ -904,6 +904,40 @@ class RemoteObject(db.Model):
         return "<RemoteObject {} {}/{}>".format(self.media_type, self.media_id, self.name)
 
 
+class LiveChannel(db.Model):
+    """An account's live room: its stream key, who may watch, and what its next
+    stream is called. Made the first time an account that may stream (an
+    administrator, or the live_stream permission) opens its room or its key.
+
+    The stream key picks the account: OBS sends u<user id>?key=<stream_key>, so the
+    stream's MediaMTX path is live/u<user id> (live_streaming.path_for)."""
+    __tablename__ = "live_channel"
+
+    user_id        = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
+    stream_key     = db.Column(db.String(64), nullable=False, unique=True, index=True)
+    # The private room's link (/live/<username>?t=<room_token>).
+    room_token     = db.Column(db.String(32), nullable=False)
+    # Moves when who may watch changes, so viewer tickets handed out before stop working.
+    ticket_version = db.Column(db.Integer, nullable=False, default=1)
+    access         = db.Column(db.String(8), nullable=False, default='public')  # public or private
+    # What the next stream starts with. A live stream's own are on its broadcast.
+    title          = db.Column(db.String(256), nullable=True)
+    game           = db.Column(db.String(256), nullable=True)
+    game_id        = db.Column(db.Integer, db.ForeignKey('game_metadata.id', ondelete='SET NULL'), nullable=True)
+    # The streamer's choice for the next stream: keep it as a VOD or not. None
+    # follows Settings.
+    save_next      = db.Column(db.Boolean, nullable=True)
+    # Whether signed-out viewers may chat in this room. None follows Settings.
+    guests_can_chat = db.Column(db.Boolean, nullable=True)
+    created_at     = db.Column(db.DateTime(), nullable=True, default=datetime.utcnow)
+
+    user           = db.relationship("User")
+    game_meta      = db.relationship("GameMetadata")
+
+    def __repr__(self):
+        return "<LiveChannel {}>".format(self.user_id)
+
+
 class LiveBroadcast(db.Model):
     """One live stream, from OBS connecting to it stopping, and the VOD kept of it.
 
@@ -920,8 +954,11 @@ class LiveBroadcast(db.Model):
 
     id              = db.Column(db.String(32), primary_key=True)
     status          = db.Column(db.String(16), nullable=False, default='live', index=True)
+    # Whose stream it was. Null once that account is deleted.
+    user_id         = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True, index=True)
     title           = db.Column(db.String(256), nullable=True)
     game            = db.Column(db.String(256), nullable=True)
+    game_id         = db.Column(db.Integer, db.ForeignKey('game_metadata.id', ondelete='SET NULL'), nullable=True)
     started_at      = db.Column(db.DateTime(), nullable=False)
     ended_at        = db.Column(db.DateTime(), nullable=True)
     duration        = db.Column(db.Float, nullable=True)
@@ -935,9 +972,15 @@ class LiveBroadcast(db.Model):
     guests_can_chat = db.Column(db.Boolean, nullable=False, default=True)
     views           = db.Column(db.Integer, nullable=False, default=0)
     peak_viewers    = db.Column(db.Integer, nullable=False, default=0)
+    # Viewers times the seconds they watched, summed while live: the stream's
+    # audience in all, for /api/usage.
+    viewer_seconds  = db.Column(db.Float, nullable=False, default=0)
     file_size       = db.Column(db.BigInteger, nullable=True)
     width           = db.Column(db.Integer, nullable=True)
     height          = db.Column(db.Integer, nullable=True)
+
+    user            = db.relationship("User")
+    game_meta       = db.relationship("GameMetadata")
 
     def __repr__(self):
         return "<LiveBroadcast {} {}>".format(self.id, self.status)

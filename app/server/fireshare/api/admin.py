@@ -101,15 +101,7 @@ def get_or_update_config():
         # save can't change it, and the choice made here comes back if the variable is
         # removed. The value Settings was shown is the variable's, not the stored one.
         config = env_settings.keep_locked(config, on_disk)
-        # The next stream's title and game are set from the live room (and its
-        # Settings page) through /api/live-stream/room as they change; the copy
-        # this page loaded may be older, so the stored one stands.
-        stored_live = on_disk.get('live_streaming') if isinstance(on_disk, dict) else None
-        if isinstance(stored_live, dict) and isinstance(config.get('live_streaming'), dict):
-            for key in ('title', 'game'):
-                if key in stored_live:
-                    config['live_streaming'][key] = stored_live[key]
-        live_gate = live_streaming.viewer_gate() if live_streaming.enabled() else None
+        live_gate = live_streaming.login_gate() if live_streaming.enabled() else None
         # A quality TRANSCODE_QUALITIES leaves out keeps its stored value, so it can't be
         # switched on here, and comes back as it was if the variable is removed.
         if isinstance(config.get('transcoding'), dict):
@@ -122,9 +114,9 @@ def get_or_update_config():
         # Written beside it and renamed into place, so nothing that reads config.json
         # (the browse-login gate on every listing, scans) ever sees half a file.
         _write_config(config)
-        # Viewers let in under the old rule (a public room made private, "Require
-        # login to browse" turned on) are let go, and let back in if they still may.
-        if live_gate is not None and live_streaming.viewer_gate() != live_gate:
+        # Viewers let in under the old rule ("Require login to browse" turned on)
+        # are let go, and let back in if they still may.
+        if live_gate is not None and live_streaming.login_gate() != live_gate:
             live_streaming.revoke_viewers()
         # Live transcoding takes up what was saved on the next request, and tests the
         # GPU now if it was just turned on.

@@ -345,13 +345,15 @@ def usage():
 
     Open to a signed-in admin, or to a request with
     "Authorization: Bearer <USAGE_API_TOKEN>" when that variable is set.
-    Bytes served to viewers are not counted here; measure them at the proxy.
+    Bytes served to viewers are not counted here; measure them at the proxy. With
+    live streaming on, `live` has the streams on the air now and the last 7 and 30
+    days' streams, streaming time and watching time (live_streaming.usage_summary).
     """
     is_admin = current_user.is_authenticated and current_user.admin
     if not is_admin and not _usage_token_ok():
         return Response(status=401, response='Admin login or usage token required.')
     storage = storage_usage.summary(refresh=request.args.get('refresh') == '1')
-    return jsonify({
+    out = {
         'storage': {k: storage[k] for k in (
             'used_bytes', 'limit_bytes', 'videos_bytes', 'derived_bytes', 'images_bytes',
             'vods_bytes', 'remote_bytes', 'used_percent')},
@@ -363,7 +365,12 @@ def usage():
             'videos': db.session.query(func.count(VideoView.id)).scalar() or 0,
             'images': db.session.query(func.count(ImageView.id)).scalar() or 0,
         },
-    })
+    }
+    from .. import live_streaming
+    if live_streaming.enabled():
+        # Streams on the air now, and how much was streamed and watched lately.
+        out['live'] = live_streaming.usage_summary()
+    return jsonify(out)
 
 
 @api.after_request

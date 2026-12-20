@@ -36,7 +36,7 @@ export function ControlButton({ label, onClick, children, sx }) {
   )
 }
 
-export function ControlBar({ children, above, visible = true }) {
+export function ControlBar({ children, above, visible = true, sx }) {
   return (
     <Box
       sx={{
@@ -52,6 +52,7 @@ export function ControlBar({ children, above, visible = true }) {
         opacity: visible ? 1 : 0,
         transition: 'opacity .2s',
         pointerEvents: visible ? 'auto' : 'none',
+        ...sx,
       }}
       onClick={(e) => e.stopPropagation()}
     >
