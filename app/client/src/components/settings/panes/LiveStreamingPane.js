@@ -1,4 +1,5 @@
 import React from 'react'
+import { Link as RouterLink } from 'react-router-dom'
 import Box from '@mui/material/Box'
 import {
   SettingsPage,
@@ -7,26 +8,26 @@ import {
   SettingRow,
   SwitchRow,
   SButton,
-  IconBtn,
   TextInput,
-  SelectInput,
   Segmented,
   Pill,
   monoSx,
   SETTINGS_COLORS as C,
 } from '../SettingsUI'
-import { CopyIcon, EyeIcon, EyeOffIcon, InfoIcon } from '../settingsIcons'
+import { InfoIcon } from '../settingsIcons'
 import { LiveStreamService } from '../../../services'
-import { copyToClipboard, getSetting } from '../../../common/utils'
-import { Avatar, roomUrl } from '../../live/liveUi'
+import { getSetting } from '../../../common/utils'
+import { Avatar, roomPath } from '../../live/liveUi'
 import { RestrictionsDialog } from '../../live/ChatPanel'
 import ObsSettingsDialog from '../../live/ObsSettingsDialog'
+import { SecretField, RefreshGlyph } from '../../live/SecretField'
 
-// Settings › Live streaming: OBS's server and key, the room (title, who can
-// watch), saving streams as VODs, the chat's defaults and who moderates it. The
-// stream key and the private link are secrets kept apart from config.json, so
-// they are read and changed here through their own routes, not saved with the
-// rest of the page.
+// Settings › Live streaming: your own OBS server and key, who may stream and how
+// many at once, delivery, saving streams as VODs, the chat's defaults and who
+// moderates it. Each room's title, game, privacy and private link are its
+// streamer's, set from the room (Stream setup). Stream keys are secrets kept
+// apart from config.json, so yours is read and changed through its own route,
+// not saved with the rest of the page.
 
 const RETENTION = [
   { value: 30, label: '30 days' },
@@ -40,58 +41,6 @@ const SLOW = [
   { value: 30, label: '30s' },
   { value: 60, label: '1m' },
 ]
-
-function SecretField({ value, secret, label }) {
-  const [shown, setShown] = React.useState(!secret)
-  const [copied, setCopied] = React.useState(false)
-  const display = shown ? value : value ? value.replace(/(key=).*/, (_, k) => k + '•'.repeat(12)) : ''
-  return (
-    <Box
-      sx={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: '2px',
-        height: 38,
-        pl: '12px',
-        pr: '3px',
-        borderRadius: '9px',
-        border: '1px solid rgba(255, 255, 255, 0.16)',
-        bgcolor: 'rgba(255, 255, 255, 0.04)',
-        width: { xs: '100%', sm: 320 },
-        minWidth: 0,
-      }}
-    >
-      <Box
-        sx={{ ...monoSx, flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
-        aria-label={label}
-      >
-        {display || '…'}
-      </Box>
-      {secret && (
-        <IconBtn size={30} aria-label={shown ? `Hide ${label}` : `Show ${label}`} onClick={() => setShown((s) => !s)}>
-          {shown ? <EyeOffIcon /> : <EyeIcon />}
-        </IconBtn>
-      )}
-      <IconBtn
-        size={30}
-        aria-label={copied ? 'Copied' : `Copy ${label}`}
-        onClick={() => {
-          copyToClipboard(value)
-          setCopied(true)
-          setTimeout(() => setCopied(false), 1500)
-        }}
-      >
-        <CopyIcon />
-      </IconBtn>
-    </Box>
-  )
-}
-
-const RefreshGlyph = () => (
-  <Box component="svg" viewBox="0 0 24 24" sx={{ fill: 'none', stroke: 'currentColor', strokeWidth: 1.8 }}>
-    <path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" />
-  </Box>
-)
 
 function Hint({ children, tone }) {
   return (
@@ -113,41 +62,6 @@ function Hint({ children, tone }) {
       <InfoIcon size={16} />
       <Box>{children}</Box>
     </Box>
-  )
-}
-
-// The title and game are the room's, which the streamer also changes from the live
-// page, so they are saved on their own as each field is left, not with the rest
-// of the page (whose copy could be older than what the streamer set meanwhile).
-function RoomField({ field, value, placeholder, onSaved, onAlert }) {
-  const [text, setText] = React.useState(value ?? '')
-  const [editing, setEditing] = React.useState(false)
-  React.useEffect(() => {
-    if (!editing) setText(value ?? '')
-  }, [value, editing])
-  const commit = async () => {
-    setEditing(false)
-    const next = text.trim()
-    if (value == null || next === (value || '')) return
-    try {
-      await LiveStreamService.updateRoom({ [field]: next })
-      onSaved?.()
-    } catch {
-      setText(value || '')
-      onAlert?.({ open: true, type: 'error', message: `The ${field} could not be saved.` })
-    }
-  }
-  return (
-    <TextInput
-      value={text}
-      placeholder={placeholder}
-      disabled={value == null}
-      onFocus={() => setEditing(true)}
-      onChange={(e) => setText(e.target.value.slice(0, 256))}
-      onBlur={commit}
-      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-      sx={{ width: { xs: '100%', sm: 320 } }}
-    />
   )
 }
 
@@ -198,18 +112,20 @@ export default function LiveStreamingPane({ draft, patch, onAlert, onOpenUsers }
   const live = draft.live_streaming || {}
   const set = (key, value) => patch('live_streaming', key, value)
   const [key, setKey] = React.useState(null)
-  const [roomToken, setRoomToken] = React.useState(null)
   const [status, setStatus] = React.useState(null)
   const [mods, setMods] = React.useState(null)
+  const [streamers, setStreamers] = React.useState(null)
   const [restrictions, setRestrictions] = React.useState(null)
   const [restrictionsOpen, setRestrictionsOpen] = React.useState(false)
   const [obsOpen, setObsOpen] = React.useState(false)
+  const room = key?.room
 
   const refreshStatus = React.useCallback(() => {
-    LiveStreamService.getStatus()
+    if (!room) return
+    LiveStreamService.getStatus(room)
       .then((r) => setStatus(r.data))
       .catch(() => setStatus(null))
-  }, [])
+  }, [room])
 
   const loadRestrictions = React.useCallback(() => {
     LiveStreamService.getRestrictions()
@@ -221,17 +137,20 @@ export default function LiveStreamingPane({ draft, patch, onAlert, onOpenUsers }
     LiveStreamService.getKey()
       .then((r) => setKey(r.data))
       .catch(() => setKey(null))
-    LiveStreamService.getRoomLink()
-      .then((r) => setRoomToken(r.data.token))
-      .catch(() => {})
     LiveStreamService.getModerators()
       .then((r) => setMods(r.data))
       .catch(() => setMods([]))
+    LiveStreamService.getStreamers()
+      .then((r) => setStreamers(r.data))
+      .catch(() => setStreamers([]))
     loadRestrictions()
+  }, [loadRestrictions])
+
+  React.useEffect(() => {
     refreshStatus()
     const t = setInterval(refreshStatus, 10000)
     return () => clearInterval(t)
-  }, [loadRestrictions, refreshStatus])
+  }, [refreshStatus])
 
   const regenerateKey = async () => {
     if (
@@ -247,40 +166,55 @@ export default function LiveStreamingPane({ draft, patch, onAlert, onOpenUsers }
       onAlert?.({ open: true, type: 'error', message: 'The stream key could not be changed.' })
     }
   }
-  const regenerateLink = async () => {
-    if (
-      !window.confirm(
-        'Make a new private link? The old link stops working, and anyone watching with it is disconnected.',
-      )
-    )
-      return
-    try {
-      setRoomToken((await LiveStreamService.regenerateRoomLink()).data.token)
-    } catch {
-      onAlert?.({ open: true, type: 'error', message: 'The link could not be changed.' })
-    }
-  }
 
-  const admins = (mods || []).filter((m) => m.admin)
   const moderators = (mods || []).filter((m) => !m.admin)
-  const isPrivate = live.access === 'private'
   // ENABLE_LIVE_VODS=false: this server never keeps a stream, so there is nothing to set.
   const vodsAllowed = getSetting('ui_config')?.live_vods_allowed !== false
   const saving = live.save_vods !== false
   const bucketAvailable = Boolean(key?.bucket_available)
   const fromBucket = live.delivery === 'bucket'
+  const limitInput = (field, label) => (
+    <TextInput
+      type="number"
+      min={0}
+      step={1}
+      aria-label={label}
+      placeholder="No limit"
+      value={live[field] ? String(live[field]) : ''}
+      onChange={(e) => {
+        const n = parseInt(e.target.value, 10)
+        set(field, Number.isFinite(n) && n > 0 ? n : 0)
+      }}
+      sx={{ width: { xs: '100%', sm: 160 } }}
+    />
+  )
 
   return (
     <SettingsPage
       title="Live streaming"
-      description="Stream from OBS to a room on this server, with live chat beside it."
+      description="Stream from OBS to a room on this server, with live chat beside it. Every account that can go live has a room of its own."
     >
       <SettingsSection
-        title="Stream from OBS"
-        description="In OBS, open Settings › Stream, choose Custom, and paste these two."
+        title="Your stream"
+        description="In OBS, open Settings › Stream, choose Custom, and paste these two. The key is yours: it streams to your room."
       >
         <SettingsCard>
-          <SettingRow title="Status" description="Goes live as soon as OBS connects with the key below.">
+          <SettingRow
+            title="Status"
+            description={
+              room ? (
+                <>
+                  Your room is{' '}
+                  <Box component={RouterLink} to={roomPath(room)} sx={{ color: '#fff' }}>
+                    /live/{room}
+                  </Box>
+                  . Title, game and who can watch are set there, under Stream setup.
+                </>
+              ) : (
+                'Goes live as soon as OBS connects with the key below.'
+              )
+            }
+          >
             {status?.server_up === false ? (
               <Pill tone="warn">Not running</Pill>
             ) : status?.live ? (
@@ -292,7 +226,7 @@ export default function LiveStreamingPane({ draft, patch, onAlert, onOpenUsers }
           <SettingRow title="Server" stack>
             <SecretField value={key?.obs_server || ''} label="Server" />
           </SettingRow>
-          <SettingRow title="Stream key" description="Anyone with the key can stream here." stack>
+          <SettingRow title="Stream key" description="Anyone with the key can stream to your room." stack>
             <Box sx={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
               <SecretField value={key?.obs_stream_key || ''} secret label="Stream key" />
               <SButton startIcon={<RefreshGlyph />} onClick={regenerateKey}>
@@ -315,6 +249,46 @@ export default function LiveStreamingPane({ draft, patch, onAlert, onOpenUsers }
               </>
             )}
           </Hint>
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsSection
+        title="Streamers"
+        description="Administrators, and accounts with the Go live permission. Each has a room at /live/<username> and a stream key of their own, shown on their room."
+      >
+        <SettingsCard>
+          {(streamers || []).map((m) => (
+            <SettingRow
+              key={m.username}
+              icon={<Avatar name={m.name} size={28} />}
+              title={m.name}
+              description={`/live/${m.username}`}
+              sx={{ py: '12px' }}
+            >
+              <SButton component={RouterLink} to={roomPath(m.username)}>
+                Open room
+              </SButton>
+            </SettingRow>
+          ))}
+          <SettingRow title="Let someone stream" description="Give their account the Go live permission under Users.">
+            <SButton onClick={onOpenUsers}>Open Users</SButton>
+          </SettingRow>
+          <SettingRow
+            title="Streams at once"
+            description="The most streams that can be live at the same time. One more is refused when OBS connects."
+            stack
+            setting="live_streaming.max_streams"
+          >
+            {limitInput('max_streams', 'Streams at once')}
+          </SettingRow>
+          <SettingRow
+            title="Viewer limit"
+            description="The most people who can watch at once, counting every live room together. Others see that the room is full, and get in when a spot opens. A room’s streamer, administrators and moderators always get in."
+            stack
+            setting="live_streaming.max_viewers"
+          >
+            {limitInput('max_viewers', 'Viewer limit')}
+          </SettingRow>
         </SettingsCard>
       </SettingsSection>
 
@@ -365,111 +339,6 @@ export default function LiveStreamingPane({ draft, patch, onAlert, onOpenUsers }
                 ? 'For a bigger audience, use Large audience.'
                 : 'Large audience, for a bigger one, needs S3 storage (S3_BUCKET).'}
             </Hint>
-          )}
-        </SettingsCard>
-      </SettingsSection>
-
-      <SettingsSection title="Room" description="What viewers see, and who can get in.">
-        <SettingsCard>
-          <SettingRow
-            title="Stream title"
-            description={
-              status?.live
-                ? 'Shown on the room and on its VOD. Changes the stream on now, as you leave the field.'
-                : 'Shown on the room and on its VOD. Saved as you leave the field.'
-            }
-            stack
-          >
-            <RoomField
-              field="title"
-              value={status ? status.title : null}
-              placeholder="What are you streaming?"
-              onSaved={refreshStatus}
-              onAlert={onAlert}
-            />
-          </SettingRow>
-          <SettingRow title="Game" stack>
-            <RoomField
-              field="game"
-              value={status ? status.game : null}
-              placeholder="Optional"
-              onSaved={refreshStatus}
-              onAlert={onAlert}
-            />
-          </SettingRow>
-          <SettingRow
-            title="Streamer"
-            description="The account the room is named for. It can edit and delete the VODs, as administrators can."
-            stack
-            setting="live_streaming.streamer"
-          >
-            <SelectInput
-              value={live.streamer || ''}
-              onChange={(e) => set('streamer', e.target.value)}
-              sx={{ width: { xs: '100%', sm: 320 } }}
-            >
-              <option value="">The first administrator</option>
-              {admins.map((a) => (
-                <option key={a.username} value={a.username}>
-                  {a.name}
-                </option>
-              ))}
-            </SelectInput>
-          </SettingRow>
-          <SettingRow
-            title="Viewer limit"
-            description="The most people who can watch at once. Others see that the room is full, and get in when a spot opens. The streamer, administrators and moderators always get in."
-            stack
-            setting="live_streaming.max_viewers"
-          >
-            <TextInput
-              type="number"
-              min={0}
-              step={1}
-              aria-label="Viewer limit"
-              placeholder="No limit"
-              value={live.max_viewers ? String(live.max_viewers) : ''}
-              onChange={(e) => {
-                const n = parseInt(e.target.value, 10)
-                set('max_viewers', Number.isFinite(n) && n > 0 ? n : 0)
-              }}
-              sx={{ width: { xs: '100%', sm: 160 } }}
-            />
-          </SettingRow>
-          <SettingRow
-            title="Who can watch"
-            description={
-              isPrivate
-                ? 'A private room is left out of the sidebar. Only people with its link get in, and administrators.'
-                : 'Anyone who can browse this Fireshare. With “Require login to browse” on, that means signed-in accounts.'
-            }
-            stack
-            setting="live_streaming.access"
-          >
-            <Segmented
-              label="Who can watch"
-              value={isPrivate ? 'private' : 'public'}
-              onChange={(v) => set('access', v)}
-              options={[
-                { value: 'public', label: 'Public' },
-                { value: 'private', label: 'Private link' },
-              ]}
-            />
-          </SettingRow>
-          {isPrivate && (
-            <SettingRow
-              nested
-              title="Private link"
-              description="A new link stops the old one and disconnects anyone watching with it."
-              stack
-            >
-              <Box sx={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                <SecretField value={roomToken ? roomUrl(roomToken) : ''} label="Private link" />
-                <SButton startIcon={<RefreshGlyph />} onClick={regenerateLink}>
-                  New link
-                </SButton>
-              </Box>
-            </SettingRow>
           )}
         </SettingsCard>
       </SettingsSection>
@@ -533,7 +402,7 @@ export default function LiveStreamingPane({ draft, patch, onAlert, onOpenUsers }
               checked={live.keep_chat !== false}
               onChange={(v) => set('keep_chat', v)}
             />
-            <Hint>The streamer can also turn saving off for one stream from the live page, before or during it.</Hint>
+            <Hint>Each streamer can also turn saving off for one stream from their room, before or during it.</Hint>
           </SettingsCard>
         </SettingsSection>
       ) : (
@@ -594,7 +463,7 @@ export default function LiveStreamingPane({ draft, patch, onAlert, onOpenUsers }
 
       <SettingsSection
         title="Moderators"
-        description="Accounts with the Moderate live chat permission. Administrators and the streamer can always moderate."
+        description="Accounts with the Moderate live chat permission moderate every room. Administrators can too, and each streamer in their own room. Timeouts and bans apply in every room."
       >
         <SettingsCard>
           {moderators.map((m) => (

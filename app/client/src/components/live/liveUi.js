@@ -103,7 +103,8 @@ export function RoleBadge({ role }) {
   )
 }
 
-/** A small dark pill over the player: LIVE, viewers, VOD, the date. */
+/** A small pill for a stream's state (LIVE, VOD), shown beside the title, never over
+ * the video, where it could hide part of the stream. */
 export function OverlayPill({ children, tone = 'dark', sx }) {
   return (
     <Box
@@ -148,8 +149,12 @@ export function MetaLine({ children }) {
 }
 
 /** A game name in the tinted pill the Watch page uses. */
-export function GamePill({ name }) {
+/** The game a stream plays: its SteamGridDB icon when the game came from the picker
+ * (`game`, the server's game_info), else a plain swatch. */
+export function GamePill({ name, game }) {
+  const [broken, setBroken] = React.useState(false)
   if (!name) return null
+  const icon = !broken && game?.icon_url
   return (
     <Box
       component="span"
@@ -167,7 +172,17 @@ export function GamePill({ name }) {
         fontWeight: 500,
       }}
     >
-      <Box component="span" sx={{ width: 16, height: 16, borderRadius: '3px', bgcolor: '#1E40AF' }} />
+      {icon ? (
+        <Box
+          component="img"
+          src={game.icon_url}
+          alt=""
+          onError={() => setBroken(true)}
+          sx={{ width: 16, height: 16, borderRadius: '3px', objectFit: 'cover' }}
+        />
+      ) : (
+        <Box component="span" sx={{ width: 16, height: 16, borderRadius: '3px', bgcolor: '#1E40AF' }} />
+      )}
       {name}
     </Box>
   )
@@ -245,24 +260,37 @@ export function ago(value) {
   return `${days} day${days === 1 ? '' : 's'} ago`
 }
 
-/** The room's address to share: with the private link's token when there is one. */
-export function roomUrl(token) {
-  return `${window.location.origin}/live${token ? `?t=${encodeURIComponent(token)}` : ''}`
+/** A room's address to share: /live/<username>, with the private link's token when there is one. */
+export function roomUrl(room, token) {
+  const path = room ? `/live/${encodeURIComponent(room)}` : '/live'
+  return `${window.location.origin}${path}${token ? `?t=${encodeURIComponent(token)}` : ''}`
+}
+
+/** The in-app path of a room. */
+export function roomPath(room, token) {
+  return `/live/${encodeURIComponent(room)}${token ? `?t=${encodeURIComponent(token)}` : ''}`
 }
 
 export function vodUrl(id, token) {
   return `${window.location.origin}/live/vod/${id}${token ? `?t=${encodeURIComponent(token)}` : ''}`
 }
 
-/** A room token from the address (?t=), kept for this tab so links inside the room keep it. */
-export function useRoomToken() {
-  const [token] = React.useState(() => {
-    const fromUrl = new URLSearchParams(window.location.search).get('t')
-    if (fromUrl) {
-      sessionStorage.setItem('live_room_token', fromUrl)
-      return fromUrl
-    }
-    return sessionStorage.getItem('live_room_token') || null
-  })
+/** A private room's token from the address (?t=), kept for this tab, per room, so
+ * links inside the room keep it. Without a room (a VOD's page, before it knows
+ * its room) the one used last. */
+export function useRoomToken(room) {
+  const key = room ? `live_room_token:${String(room).toLowerCase()}` : null
+  const [token, setToken] = React.useState(() => readToken(key))
+  React.useEffect(() => setToken(readToken(key)), [key])
   return token
+}
+
+function readToken(key) {
+  const fromUrl = new URLSearchParams(window.location.search).get('t')
+  if (fromUrl) {
+    if (key) sessionStorage.setItem(key, fromUrl)
+    sessionStorage.setItem('live_room_token', fromUrl)
+    return fromUrl
+  }
+  return (key ? sessionStorage.getItem(key) : sessionStorage.getItem('live_room_token')) || null
 }

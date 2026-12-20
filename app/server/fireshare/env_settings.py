@@ -107,6 +107,17 @@ def _parse_slow_mode(raw):
     return int(cleaned)
 
 
+def _parse_streams(raw):
+    """A whole number of streams live at once, 0 (no limit) or more."""
+    try:
+        count = int(raw.strip())
+    except ValueError:
+        raise ValueError(f"'{raw.strip()}' is not a whole number")
+    if count < 0:
+        raise ValueError(f"'{raw.strip()}' is less than 0")
+    return count
+
+
 def _parse_viewers(raw):
     """A whole number of viewers, 0 (no limit) or more."""
     try:
@@ -208,12 +219,8 @@ SETTINGS = (
     Setting(('transcoding', 'tonemap_default'), 'TONEMAP_DEFAULT',
             lambda raw: _choice(*_tonemap_choices())(raw)),
     Setting(('transcoding', 'auto_tonemap'), 'AUTO_TONEMAP', parse_bool),
-    # Live streaming (ENABLE_LIVE_STREAMING). The streamer changes the title and game
-    # from the live room, so their variables only set what a new install starts with.
-    Setting(('live_streaming', 'title'), 'LIVE_STREAM_TITLE', _parse_text, default_only=True),
-    Setting(('live_streaming', 'game'), 'LIVE_STREAM_GAME', _parse_text, default_only=True),
-    Setting(('live_streaming', 'access'), 'LIVE_STREAM_ACCESS', _choice('public', 'private')),
-    Setting(('live_streaming', 'streamer'), 'LIVE_STREAMER', _parse_text),
+    # Live streaming (ENABLE_LIVE_STREAMING). Each streamer sets their own room's
+    # title, game and privacy from the room; these are what every room shares.
     Setting(('live_streaming', 'save_vods'), 'LIVE_SAVE_VODS', parse_bool),
     Setting(('live_streaming', 'keep_chat'), 'LIVE_KEEP_CHAT', parse_bool),
     Setting(('live_streaming', 'vod_retention_days'), 'LIVE_VOD_RETENTION_DAYS', _parse_days),
@@ -222,6 +229,7 @@ SETTINGS = (
     Setting(('live_streaming', 'emoji_only'), 'LIVE_EMOJI_ONLY', parse_bool),
     Setting(('live_streaming', 'slow_mode'), 'LIVE_SLOW_MODE', _parse_slow_mode),
     Setting(('live_streaming', 'max_viewers'), 'LIVE_MAX_VIEWERS', _parse_viewers),
+    Setting(('live_streaming', 'max_streams'), 'LIVE_MAX_STREAMS', _parse_streams),
     Setting(('live_streaming', 'delivery'), 'LIVE_DELIVERY', _choice('direct', 'bucket')),
 )
 

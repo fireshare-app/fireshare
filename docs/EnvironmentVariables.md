@@ -58,9 +58,10 @@
 | `LIVE_TRANSCODE_CACHE_SIZE_GB` | How much the cache keeps, in GB, before the videos watched longest ago are removed. Overrides Settings → Transcoding. | *(unset: Settings, 10)*       |
 | `LIVE_TRANSCODE_CACHE_STORAGE` | `local` keeps the cache in the processed directory; `s3` keeps it in the S3 bucket, when one is set up. Overrides Settings → Transcoding. | *(unset: Settings, local)*    |
 | **Live Streaming**            | Experimental. Stream from OBS to a live room with chat, and keep streams as VODs.                                                                                                                                         |                               |
-| `ENABLE_LIVE_STREAMING`       | `true` starts the RTMP ingest server (MediaMTX) and the live service, and adds the Live page. Map port `1935` too. | `false`                       |
+| `ENABLE_LIVE_STREAMING`       | `true` starts the RTMP ingest server (MediaMTX) and the live service, and adds the Live page. Administrators, and accounts given the Go live permission, each get a room at `/live/<username>` with a stream key of their own. Map port `1935` too. | `false`                       |
 | `ENABLE_LIVE_VODS`            | `false` turns VODs off for the whole server: streams aren't recorded, none is kept whatever Settings → Live streaming or the room's save switch say, and the VOD settings are hidden. VODs saved before it was set stay until deleted. | `true`                        |
 | `LIVE_INGEST_URL`             | The Server shown to streamers for OBS, when it isn't `rtmp://<this address>:1935/live`: a TLS proxy in front of the RTMP port (`rtmps://clips.example.com:1936/live`), another port or another host. Doesn't change where MediaMTX listens. | *(unset: `rtmp://<address>:1935/live`)* |
+| `LIVE_STREAM_ACCESS`          | `private` makes each new room start private, reached only with its link; its streamer can still change it under Stream setup. A server whose single room was private before rooms per streamer starts its new rooms private without it. | *(unset: public)* |
 | **Integrations**              |                                                                                                                                                                                                                          |                               |
 | `DISCORD_WEBHOOK_URL`         | Discord Server/Channel webhook URL used to send a notification on new uploads. Locks the setting in Settings → Integrations. [See Docs](./Notifications.md#discord)                                                      |                               |
 | `GENERIC_WEBHOOK_URL`         | Endpoint for a generic webhook POST notification. Must be used with `GENERIC_WEBHOOK_PAYLOAD`. Locks the setting. [See Docs](./Notifications.md#generic-webhook)                                                          |                               |
@@ -128,18 +129,15 @@ Every setting on the Settings pages (the ones Fireshare keeps in `data/config.js
 | `TONEMAP_DEFAULT` | `transcoding.tonemap_default` | Transcoding → Tone mapping | `auto`, `bt2390`, `spline`, `bt2446a`, `hable`, `mobius`, `reinhard` | `auto` | locks |
 | `AUTO_TONEMAP` | `transcoding.auto_tonemap` | Transcoding → Tone map HDR videos automatically | true / false | `false` | locks |
 | `LIVE_ONLY_WHILE_STREAMING` | `ui_config.live_only_while_streaming` | Sidebar → Show Live only while someone is streaming | true / false | `false` | locks |
-| `LIVE_STREAM_TITLE` | `live_streaming.title` | Live streaming → Stream title (also set from the live room) | text | *(empty)* | *default* |
-| `LIVE_STREAM_GAME` | `live_streaming.game` | Live streaming → Game (also set from the live room) | text | *(empty)* | *default* |
-| `LIVE_STREAM_ACCESS` | `live_streaming.access` | Live streaming → Who can watch | `public`, `private` | `public` | locks |
-| `LIVE_STREAMER` | `live_streaming.streamer` | Live streaming → Streamer | a username | *(empty: the first administrator)* | locks |
 | `LIVE_SAVE_VODS` | `live_streaming.save_vods` | Live streaming → Save streams as VODs | true / false | `true` | locks (the room can still change one stream; `ENABLE_LIVE_VODS=false` turns VODs off entirely) |
 | `LIVE_KEEP_CHAT` | `live_streaming.keep_chat` | Live streaming → Keep the chat with each stream | true / false | `true` | locks |
 | `LIVE_VOD_RETENTION_DAYS` | `live_streaming.vod_retention_days` | Live streaming → Keep VODs for | days, `0` keeps them | `0` | locks |
 | `LIVE_CHAT_ENABLED` | `live_streaming.chat_enabled` | Live streaming → Live chat | true / false | `true` | locks |
-| `LIVE_GUESTS_CAN_CHAT` | `live_streaming.guests_can_chat` | Live streaming → Guests can chat | true / false | `true` | locks |
+| `LIVE_GUESTS_CAN_CHAT` | `live_streaming.guests_can_chat` | Live streaming → Guests can chat | true / false | `true` | locks (each room can still change it under Stream setup) |
 | `LIVE_EMOJI_ONLY` | `live_streaming.emoji_only` | Live streaming → Emoji-only mode | true / false | `false` | locks |
 | `LIVE_SLOW_MODE` | `live_streaming.slow_mode` | Live streaming → Slow mode | `0`, `3`, `10`, `30`, `60` (seconds) | `0` | locks |
-| `LIVE_MAX_VIEWERS` | `live_streaming.max_viewers` | Live streaming → Viewer limit | A whole number. `0` is no limit. The streamer, administrators and moderators always get in. | `0` | locks |
+| `LIVE_MAX_VIEWERS` | `live_streaming.max_viewers` | Live streaming → Viewer limit | A whole number, counting everyone watching any room. `0` is no limit. A room's streamer, administrators and moderators always get in. | `0` | locks |
+| `LIVE_MAX_STREAMS` | `live_streaming.max_streams` | Live streaming → Streams at once | A whole number. `0` is no limit. One stream more is refused when OBS connects; a streamer reconnecting is not. | `0` | locks |
 | `LIVE_DELIVERY` | `live_streaming.delivery` | Live streaming → Delivery | `direct` (low latency, from this server) or `bucket` (from the S3 bucket, about 10 seconds behind; needs `S3_BUCKET`) | `direct` | locks |
 
 `TRANSCODE_QUALITIES` still limits which qualities can be made at all: a quality it leaves out stays off whatever `TRANSCODE_ENABLE_*` says.

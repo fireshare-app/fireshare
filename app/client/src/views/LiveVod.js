@@ -20,12 +20,14 @@ import {
   RoleBadge,
   MetaLine,
   GamePill,
+  OverlayPill,
   PanelButton,
   nameColors,
   clock,
   longDate,
   vodUrl,
   useRoomToken,
+  roomPath,
   LIVE_COLORS as C,
 } from '../components/live/liveUi'
 
@@ -198,10 +200,16 @@ export default function LiveVod() {
     LiveStreamService.getVodChat(id, token)
       .then((r) => setMessages(r.data))
       .catch(() => setMessages([]))
-    LiveStreamService.listVods(token)
+  }, [id, token])
+
+  // The rest of the same room's past streams, once the VOD says whose it is.
+  const room = vod?.streamer?.username
+  React.useEffect(() => {
+    if (!room) return
+    LiveStreamService.listVods(room, token)
       .then((r) => setOthers(r.data.vods.filter((v) => v.id !== id).slice(0, 6)))
       .catch(() => setOthers([]))
-  }, [id, token])
+  }, [room, id, token])
 
   // Throttled: the replay doesn't need every timeupdate.
   const lastTime = React.useRef(0)
@@ -224,7 +232,7 @@ export default function LiveVod() {
             : 'It may have been deleted. The room’s other past streams are on the Live page.'}
         </Box>
         <ButtonBase onClick={() => navigate('/live')} sx={{ mt: 2, color: C.link, fontWeight: 600 }}>
-          Go to the live room
+          Go to Live
         </ButtonBase>
       </Box>
     )
@@ -247,6 +255,7 @@ export default function LiveVod() {
           </Box>
           <Box sx={{ mt: '8px' }}>
             <MetaLine>
+              <OverlayPill sx={{ bgcolor: 'rgba(194, 224, 255, 0.12)' }}>VOD</OverlayPill>
               <span>
                 {vod.views} view{vod.views === 1 ? '' : 's'}
               </span>
@@ -258,7 +267,7 @@ export default function LiveVod() {
                   {vod.streamer.name}
                 </Box>
               )}
-              {vod.game && <GamePill name={vod.game} />}
+              {vod.game && <GamePill name={vod.game} game={vod.game_info} />}
             </MetaLine>
           </Box>
         </Box>
@@ -344,7 +353,7 @@ export default function LiveVod() {
         vod={vod}
         open={deleting}
         onClose={() => setDeleting(false)}
-        onDeleted={() => navigate('/live')}
+        onDeleted={() => navigate(room ? roomPath(room, shareToken) : '/live')}
       />
     </Box>
   )
@@ -374,8 +383,11 @@ export default function LiveVod() {
         canManage={vod.can_manage}
         onChange={setOthers}
         action={
-          <ButtonBase onClick={() => navigate('/live')} sx={{ color: C.link, fontSize: 14, fontWeight: 600 }}>
-            All past streams
+          <ButtonBase
+            onClick={() => navigate(room ? roomPath(room, shareToken) : '/live')}
+            sx={{ color: C.link, fontSize: 14, fontWeight: 600 }}
+          >
+            {room ? 'Go to the room' : 'All past streams'}
           </ButtonBase>
         }
       />

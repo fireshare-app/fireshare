@@ -1,20 +1,32 @@
 import Api from './Api'
 
-// A private room's token rides on every call as `t` (see api/live_stream.py).
+// Every room is named by its streamer's username (`room`); a private room's token
+// rides on every call as `t` (see api/live_stream.py).
+const roomParams = (room, token) => ({ params: { room, ...(token ? { t: token } : {}) } })
 const withToken = (token) => (token ? { params: { t: token } } : {})
 
 const service = {
-  getStatus(token) {
-    return Api().get('/api/live-stream/status', withToken(token))
+  listStreams() {
+    return Api().get('/api/live-stream/streams')
   },
-  updateRoom(changes) {
-    return Api().put('/api/live-stream/room', changes)
+  getStatus(room, token) {
+    return Api().get('/api/live-stream/status', roomParams(room, token))
   },
-  getChatTicket(token, name) {
-    return Api().post('/api/live-stream/chat-ticket', name == null ? {} : { name }, withToken(token))
+  updateRoom(room, changes) {
+    return Api().put('/api/live-stream/room', changes, roomParams(room))
   },
-  listVods(token) {
-    return Api().get('/api/live-stream/vods', withToken(token))
+  getRoomLink(room) {
+    return Api().get('/api/live-stream/room/link', roomParams(room))
+  },
+  regenerateRoomLink(room) {
+    return Api().post('/api/live-stream/room/link', {}, roomParams(room))
+  },
+  getChatTicket(room, token, name) {
+    return Api().post('/api/live-stream/chat-ticket', name == null ? {} : { name }, roomParams(room, token))
+  },
+  /** One room's VODs, or with no room the latest from every room you can see. */
+  listVods(room, token) {
+    return Api().get('/api/live-stream/vods', room ? roomParams(room, token) : {})
   },
   getVod(id, token) {
     return Api().get(`/api/live-stream/vods/${id}`, withToken(token))
@@ -34,11 +46,8 @@ const service = {
   regenerateKey() {
     return Api().post('/api/live-stream/key')
   },
-  getRoomLink() {
-    return Api().get('/api/live-stream/room-link')
-  },
-  regenerateRoomLink() {
-    return Api().post('/api/live-stream/room-link')
+  getStreamers() {
+    return Api().get('/api/live-stream/streamers')
   },
   checkBucket() {
     return Api().post('/api/live-stream/bucket-check')

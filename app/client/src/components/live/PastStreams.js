@@ -11,6 +11,7 @@ import MoreVertIcon from '@mui/icons-material/MoreVert'
 import VisibilityIcon from '@mui/icons-material/Visibility'
 import { getUrl, copyToClipboard } from '../../common/utils'
 import { LiveStreamService } from '../../services'
+import GamePicker from './GamePicker'
 import { Avatar, longDate, stamp, vodUrl, LIVE_COLORS as C } from './liveUi'
 import { menuPaperSx, menuItemSx } from '../settings/SettingsUI'
 
@@ -32,18 +33,18 @@ const tagSx = {
 
 export function VodEditDialog({ vod, open, onClose, onSaved }) {
   const [title, setTitle] = React.useState(vod?.title || '')
-  const [game, setGame] = React.useState(vod?.game || '')
+  const [game, setGame] = React.useState({ name: vod?.game || '', game_id: vod?.game_info?.id || null })
   const [busy, setBusy] = React.useState(false)
   React.useEffect(() => {
     if (open) {
       setTitle(vod?.title || '')
-      setGame(vod?.game || '')
+      setGame({ name: vod?.game || '', game_id: vod?.game_info?.id || null })
     }
   }, [open, vod])
   const save = async () => {
     setBusy(true)
     try {
-      const r = await LiveStreamService.updateVod(vod.id, { title, game })
+      const r = await LiveStreamService.updateVod(vod.id, { title, game: game.name, game_id: game.game_id })
       onSaved?.(r.data)
       onClose()
     } finally {
@@ -69,7 +70,10 @@ export function VodEditDialog({ vod, open, onClose, onSaved }) {
       <Box sx={{ p: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
         <Box sx={{ fontSize: 17, fontWeight: 700 }}>Edit details</Box>
         {field('Title', title, setTitle)}
-        {field('Game', game, setGame)}
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <Box sx={{ fontSize: 13, fontWeight: 600, color: C.muted }}>Game</Box>
+          <GamePicker value={game} onChange={setGame} />
+        </Box>
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', mt: '6px' }}>
           <ButtonBase onClick={onClose} sx={{ px: '14px', height: 36, borderRadius: '8px', fontWeight: 600 }}>
             Cancel
@@ -279,8 +283,8 @@ export default function PastStreams({
             key={v.id}
             vod={v}
             token={token}
-            streamer={streamer}
-            canManage={canManage}
+            streamer={streamer || v.streamer}
+            canManage={v.can_manage ?? canManage}
             onChanged={(next) => onChange?.((list) => list.map((x) => (x.id === v.id ? { ...x, ...next } : x)))}
             onDeleted={() => onChange?.((list) => list.filter((x) => x.id !== v.id))}
           />

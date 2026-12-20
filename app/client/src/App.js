@@ -34,10 +34,16 @@ const muitheme = createTheme(darkTheme)
 // Loaded on their own so hls.js and the chat stay out of the main bundle.
 const LiveStream = React.lazy(() => import('./views/LiveStream'))
 const LiveVod = React.lazy(() => import('./views/LiveVod'))
+const LiveHome = React.lazy(() => import('./views/LiveHome'))
 // MainNavbar hands its child the signed-in user's props; pass them through Suspense.
 const LazyLiveStream = (props) => (
   <React.Suspense fallback={null}>
     <LiveStream {...props} />
+  </React.Suspense>
+)
+const LazyLiveHome = (props) => (
+  <React.Suspense fallback={null}>
+    <LiveHome {...props} />
   </React.Suspense>
 )
 const LazyLiveVod = (props) => (
@@ -264,10 +270,21 @@ export default function App() {
                 </AuthWrapper>
               }
             />
-            {/* The live room and its saved streams. Who may watch is the server's
-                call (a private room needs its link), so neither route asks for a login. */}
+            {/* Live: who is streaming (/live), each streamer's room (/live/<username>) and
+                the saved streams. Who may watch is the server's call (a private room needs
+                its link), so none of these routes asks for a login. */}
             <Route
               path="/live"
+              element={
+                <AuthWrapper>
+                  <MainNavbar page="/live" collapsed={true} mainPadding={0} hideTopBar>
+                    <LazyLiveHome />
+                  </MainNavbar>
+                </AuthWrapper>
+              }
+            />
+            <Route
+              path="/live/:room"
               element={
                 <AuthWrapper>
                   <MainNavbar page="/live" collapsed={true} mainPadding={0} hideTopBar>

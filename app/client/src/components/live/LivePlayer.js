@@ -3,7 +3,6 @@ import Hls from 'hls.js'
 import Box from '@mui/material/Box'
 import ButtonBase from '@mui/material/ButtonBase'
 import CircularProgress from '@mui/material/CircularProgress'
-import VisibilityIcon from '@mui/icons-material/Visibility'
 import { getUrl } from '../../common/utils'
 import {
   ControlBar,
@@ -15,7 +14,7 @@ import {
   useIdleControls,
   usePlayerKeys,
 } from './PlayerChrome'
-import { OverlayPill, LIVE_COLORS as C } from './liveUi'
+import { LIVE_COLORS as C } from './liveUi'
 
 // The stream, played with hls.js (Safari plays HLS natively): in low-latency mode
 // from this server, or as ordinary HLS when it comes from the S3 bucket ("Large
@@ -152,16 +151,6 @@ export default function LivePlayer({ playlist, viewers, theater, onTheater, qual
         playsInline
         sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain' }}
       />
-      <Box sx={{ position: 'absolute', top: 12, left: 12, display: 'flex', gap: '8px' }}>
-        <OverlayPill tone="red">
-          <Box component="span" sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: '#fff' }} />
-          LIVE
-        </OverlayPill>
-        <OverlayPill aria-label={`${viewers} watching`}>
-          <VisibilityIcon sx={{ fontSize: 15 }} />
-          {viewers ?? 0}
-        </OverlayPill>
-      </Box>
       {waiting && !needsTap && (
         <CircularProgress
           size={44}
