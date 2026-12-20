@@ -20,6 +20,7 @@ import { LiveStreamService } from '../../../services'
 import { copyToClipboard, getSetting } from '../../../common/utils'
 import { Avatar, roomUrl } from '../../live/liveUi'
 import { RestrictionsDialog } from '../../live/ChatPanel'
+import ObsSettingsDialog from '../../live/ObsSettingsDialog'
 
 // Settings › Live streaming: OBS's server and key, the room (title, who can
 // watch), saving streams as VODs, the chat's defaults and who moderates it. The
@@ -159,6 +160,7 @@ export default function LiveStreamingPane({ draft, patch, onAlert, onOpenUsers }
   const [mods, setMods] = React.useState(null)
   const [restrictions, setRestrictions] = React.useState(null)
   const [restrictionsOpen, setRestrictionsOpen] = React.useState(false)
+  const [obsOpen, setObsOpen] = React.useState(false)
 
   const refreshStatus = React.useCallback(() => {
     LiveStreamService.getStatus()
@@ -253,13 +255,17 @@ export default function LiveStreamingPane({ draft, patch, onAlert, onOpenUsers }
               </SButton>
             </Box>
           </SettingRow>
+          <SettingRow
+            title="Recommended OBS settings"
+            description="The encoder settings that keep viewers about 2 seconds behind you."
+          >
+            <SButton onClick={() => setObsOpen(true)}>Show</SButton>
+          </SettingRow>
           <Hint>
-            For about one second of delay, set Output › Keyframe interval to <b>1 s</b>.
             {key?.custom_server ? (
-              ' OBS needs to reach the Server above.'
+              'OBS needs to reach the Server above.'
             ) : (
               <>
-                {' '}
                 OBS needs to reach TCP port <b>1935</b> on this server.
               </>
             )}
@@ -518,6 +524,7 @@ export default function LiveStreamingPane({ draft, patch, onAlert, onOpenUsers }
           </SettingRow>
         </SettingsCard>
       </SettingsSection>
+      <ObsSettingsDialog open={obsOpen} onClose={() => setObsOpen(false)} />
       <RestrictionsDialog
         open={restrictionsOpen}
         onClose={() => {
