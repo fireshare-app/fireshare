@@ -1,274 +1,440 @@
 import React from 'react'
-import Hls from 'hls.js'
-import { Box, Button, Chip, IconButton, Stack, Tooltip, Typography } from '@mui/material'
+import { useNavigate } from 'react-router-dom'
+import Box from '@mui/material/Box'
+import ButtonBase from '@mui/material/ButtonBase'
+import Dialog from '@mui/material/Dialog'
+import InputBase from '@mui/material/InputBase'
+import Switch from '@mui/material/Switch'
+import Tooltip from '@mui/material/Tooltip'
+import useMediaQuery from '@mui/material/useMediaQuery'
+import SettingsIcon from '@mui/icons-material/Settings'
+import EditIcon from '@mui/icons-material/Edit'
+import LinkIcon from '@mui/icons-material/Link'
+import PlayArrowIcon from '@mui/icons-material/PlayArrow'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
-import VisibilityIcon from '@mui/icons-material/Visibility'
-import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
-import RefreshIcon from '@mui/icons-material/Refresh'
-import VideocamOffIcon from '@mui/icons-material/VideocamOff'
+import LockIcon from '@mui/icons-material/Lock'
+import FiberManualRecordIcon from '@mui/icons-material/FiberManualRecord'
 import { LiveStreamService } from '../services'
 import { copyToClipboard } from '../common/utils'
+import { announceLiveStatus } from '../common/liveStatus'
+import LivePlayer from '../components/live/LivePlayer'
+import ChatPanel from '../components/live/ChatPanel'
+import PastStreams from '../components/live/PastStreams'
+import {
+  Avatar,
+  MetaLine,
+  GamePill,
+  PanelButton,
+  ago,
+  clock,
+  roomUrl,
+  useRoomToken,
+  LIVE_COLORS as C,
+} from '../components/live/liveUi'
 
-// Live streaming spike: one stream, played with hls.js in low-latency mode, with
-// the numbers that say how far behind live it is. The page polls the status and
-// attaches when the stream comes online.
+// The live room: the stream with its chat beside it, or, between streams, the
+// room's offline card. Its past streams (VODs) are listed under either.
 
-const STATUS_POLL_MS = 3000
-const STATS_MS = 250
+const STATUS_POLL_MS = 5000
+const CHAT_WIDTH = 360
 
-const clock = (ms) => {
-  const d = new Date(ms)
-  const pad = (n, w = 2) => String(n).padStart(w, '0')
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`
-}
-const secs = (v) => (v == null || Number.isNaN(v) ? '—' : `${v.toFixed(2)} s`)
-
-const Stat = ({ label, value, hint }) => (
-  <Tooltip title={hint || ''} placement="top" disableHoverListener={!hint}>
-    <Box sx={{ minWidth: 120 }}>
-      <Typography
-        sx={{ fontSize: 11, color: 'rgba(255,255,255,0.55)', textTransform: 'uppercase', letterSpacing: 0.6 }}
-      >
-        {label}
-      </Typography>
-      <Typography sx={{ fontSize: 18, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{value}</Typography>
-    </Box>
-  </Tooltip>
-)
-
-const CopyRow = ({ label, value, secret }) => {
-  const [shown, setShown] = React.useState(!secret)
+function ShareRow({ url }) {
+  const [copied, setCopied] = React.useState(false)
   return (
-    <Box>
-      <Typography sx={{ fontSize: 12, color: 'rgba(255,255,255,0.6)', mb: 0.5 }}>{label}</Typography>
-      <Stack direction="row" alignItems="center" spacing={1}>
-        <Box
-          component="code"
-          sx={{
-            flex: 1,
-            px: 1.5,
-            py: 1,
-            borderRadius: 1,
-            bgcolor: 'rgba(255,255,255,0.06)',
-            fontSize: 13,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {shown ? value : '•'.repeat(24)}
-        </Box>
-        {secret && (
-          <IconButton size="small" onClick={() => setShown((s) => !s)} aria-label={shown ? 'Hide' : 'Show'}>
-            {shown ? <VisibilityOffIcon fontSize="small" /> : <VisibilityIcon fontSize="small" />}
-          </IconButton>
-        )}
-        <IconButton size="small" onClick={() => copyToClipboard(value)} aria-label={`Copy ${label}`}>
-          <ContentCopyIcon fontSize="small" />
-        </IconButton>
-      </Stack>
-    </Box>
-  )
-}
-
-const StreamSetup = () => {
-  const [key, setKey] = React.useState(null)
-  React.useEffect(() => {
-    LiveStreamService.getKey()
-      .then((r) => setKey(r.data))
-      .catch(() => setKey(null))
-  }, [])
-  if (!key) return null
-  const regenerate = async () => {
-    if (!window.confirm('Make a new stream key? OBS will need the new one the next time it connects.')) return
-    setKey((await LiveStreamService.regenerateKey()).data)
-  }
-  return (
-    <Box sx={{ p: 2.5, borderRadius: 2, border: '1px solid rgba(255,255,255,0.1)', bgcolor: 'rgba(255,255,255,0.02)' }}>
-      <Typography sx={{ fontWeight: 600, mb: 0.5 }}>Stream from OBS</Typography>
-      <Typography sx={{ fontSize: 13, color: 'rgba(255,255,255,0.6)', mb: 2 }}>
-        Settings → Stream → Service “Custom…”. In Settings → Output (Advanced), set the keyframe interval to 1 s:
-        latency rises with it.
-      </Typography>
-      <Stack spacing={1.5}>
-        <CopyRow label="Server" value={key.obs_server} />
-        <CopyRow label="Stream Key" value={key.obs_stream_key} secret />
-      </Stack>
-      <Button size="small" startIcon={<RefreshIcon />} onClick={regenerate} sx={{ mt: 1.5 }}>
-        New stream key
-      </Button>
-    </Box>
-  )
-}
-
-const LiveStream = ({ isAdmin }) => {
-  const videoRef = React.useRef(null)
-  const hlsRef = React.useRef(null)
-  const [status, setStatus] = React.useState(null)
-  const [stats, setStats] = React.useState({})
-  const [now, setNow] = React.useState(Date.now())
-  const live = Boolean(status?.live)
-
-  React.useEffect(() => {
-    let stop = false
-    const poll = async () => {
-      try {
-        const r = await LiveStreamService.getStatus()
-        if (!stop) setStatus(r.data)
-      } catch {
-        if (!stop) setStatus({ live: false, unavailable: true })
-      }
-    }
-    poll()
-    const t = setInterval(poll, STATUS_POLL_MS)
-    return () => {
-      stop = true
-      clearInterval(t)
-    }
-  }, [])
-
-  React.useEffect(() => {
-    const video = videoRef.current
-    if (!live || !video) return undefined
-    const src = status.playlist
-    if (Hls.isSupported()) {
-      const hls = new Hls({
-        lowLatencyMode: true,
-        backBufferLength: 30,
-        // Speed up a little when behind the target instead of jumping.
-        maxLiveSyncPlaybackRate: 1.5,
-      })
-      hlsRef.current = hls
-      hls.on(Hls.Events.ERROR, (_e, data) => {
-        if (!data.fatal) return
-        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad()
-        else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError()
-      })
-      hls.loadSource(src)
-      hls.attachMedia(video)
-      return () => {
-        hls.destroy()
-        hlsRef.current = null
-      }
-    }
-    // Safari on iPhone without Managed Media Source: its own player does LL-HLS.
-    video.src = src
-    return () => {
-      video.removeAttribute('src')
-      video.load()
-    }
-  }, [live, status?.playlist])
-
-  React.useEffect(() => {
-    const t = setInterval(() => {
-      const t0 = Date.now()
-      setNow(t0)
-      const hls = hlsRef.current
-      const video = videoRef.current
-      if (!hls || !video) return
-      const buffered = video.buffered.length ? video.buffered.end(video.buffered.length - 1) - video.currentTime : null
-      const quality = video.getVideoPlaybackQuality?.()
-      const level = hls.levels?.[hls.currentLevel] || hls.levels?.[0]
-      const next = {
-        latency: hls.latency,
-        targetLatency: hls.targetLatency,
-        // Wall clock of the frame on screen, from EXT-X-PROGRAM-DATE-TIME, which
-        // MediaMTX stamps as each frame arrives: so this is ingest -> screen.
-        ingestToScreen: hls.playingDate ? (t0 - hls.playingDate.getTime()) / 1000 : null,
-        buffered,
-        rate: video.playbackRate,
-        dropped: quality ? `${quality.droppedVideoFrames}/${quality.totalVideoFrames}` : '—',
-        resolution: video.videoWidth ? `${video.videoWidth}×${video.videoHeight}` : '—',
-        bitrate: level?.bitrate ? `${(level.bitrate / 1e6).toFixed(1)} Mb/s` : '—',
-        lowLatency: Boolean(hls.lowLatencyMode && hls.latestLevelDetails?.partList),
-        partTarget: hls.latestLevelDetails?.partTarget,
-      }
-      window.__liveStats = { ...next, at: t0 }
-      setStats(next)
-    }, STATS_MS)
-    return () => clearInterval(t)
-  }, [])
-
-  return (
-    <Box sx={{ maxWidth: 1280, mx: 'auto', p: { xs: 1.5, md: 3 } }}>
-      <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mb: 2 }}>
-        <Typography variant="h5" sx={{ fontWeight: 700 }}>
-          Live
-        </Typography>
-        {live ? (
-          <Chip size="small" label="LIVE" sx={{ bgcolor: '#e53935', color: '#fff', fontWeight: 700 }} />
-        ) : (
-          <Chip size="small" label="OFFLINE" variant="outlined" />
-        )}
-        <Box sx={{ flex: 1 }} />
-        <Typography sx={{ fontVariantNumeric: 'tabular-nums', fontSize: 22, fontWeight: 600 }} data-testid="wall-clock">
-          {clock(now)}
-        </Typography>
-      </Stack>
-
+    <Box
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: '8px',
+        height: 42,
+        pl: '14px',
+        pr: '6px',
+        borderRadius: '9px',
+        border: `1px solid ${C.border}`,
+        bgcolor: '#071425',
+      }}
+    >
       <Box
         sx={{
-          position: 'relative',
-          aspectRatio: '16 / 9',
-          bgcolor: '#000',
-          borderRadius: 2,
+          flex: 1,
+          minWidth: 0,
+          fontFamily: 'monospace',
+          fontSize: 13,
+          color: C.muted,
+          whiteSpace: 'nowrap',
           overflow: 'hidden',
+          textOverflow: 'ellipsis',
         }}
       >
-        <video
-          ref={videoRef}
-          autoPlay
-          muted
-          playsInline
-          controls
-          style={{ width: '100%', height: '100%', display: live ? 'block' : 'none' }}
-        />
-        {!live && (
-          <Stack alignItems="center" justifyContent="center" spacing={1} sx={{ position: 'absolute', inset: 0 }}>
-            <VideocamOffIcon sx={{ fontSize: 48, opacity: 0.5 }} />
-            <Typography sx={{ opacity: 0.7 }}>
-              {status?.unavailable || status?.server_up === false
-                ? 'The stream server isn’t running'
-                : 'Not live right now'}
-            </Typography>
-          </Stack>
-        )}
+        {url}
       </Box>
-
-      {live && (
-        <Stack direction="row" flexWrap="wrap" useFlexGap spacing={3} sx={{ mt: 2 }}>
-          <Stat
-            label="Behind live edge"
-            value={secs(stats.latency)}
-            hint="hls.js: how far playback is behind the newest media in the playlist"
-          />
-          <Stat
-            label="Ingest → screen"
-            value={secs(stats.ingestToScreen)}
-            hint="Now minus the frame's program date-time, which MediaMTX stamps on arrival. Add the encoder and upload delay for glass-to-glass."
-          />
-          <Stat label="Viewers" value={status?.viewers ?? '—'} />
-          <Stat label="Target" value={secs(stats.targetLatency)} />
-          <Stat label="Buffer" value={secs(stats.buffered)} />
-          <Stat label="Rate" value={stats.rate ? `${stats.rate.toFixed(2)}×` : '—'} />
-          <Stat label="Resolution" value={stats.resolution || '—'} />
-          <Stat label="Bitrate" value={stats.bitrate || '—'} />
-          <Stat label="Dropped" value={stats.dropped || '—'} />
-          <Stat
-            label="LL-HLS parts"
-            value={stats.lowLatency ? `on (${stats.partTarget?.toFixed(2)} s)` : 'off'}
-            hint="Whether hls.js is loading partial segments"
-          />
-        </Stack>
-      )}
-
-      {isAdmin && (
-        <Box sx={{ mt: 3, maxWidth: 640 }}>
-          <StreamSetup />
-        </Box>
-      )}
+      <Tooltip title={copied ? 'Copied' : 'Copy link'}>
+        <ButtonBase
+          aria-label="Copy link"
+          onClick={() => {
+            copyToClipboard(url)
+            setCopied(true)
+            setTimeout(() => setCopied(false), 1500)
+          }}
+          sx={{ width: 32, height: 32, borderRadius: '7px', color: C.muted, '&:hover': { color: '#fff' } }}
+        >
+          <ContentCopyIcon sx={{ fontSize: 18 }} />
+        </ButtonBase>
+      </Tooltip>
     </Box>
   )
 }
 
-export default LiveStream
+function RoomEditDialog({ open, onClose, status, onSaved }) {
+  const [title, setTitle] = React.useState('')
+  const [game, setGame] = React.useState('')
+  React.useEffect(() => {
+    if (open) {
+      setTitle(status?.title || '')
+      setGame(status?.game || '')
+    }
+  }, [open, status])
+  const save = async () => {
+    await LiveStreamService.updateRoom({ title, game })
+    onSaved()
+    onClose()
+  }
+  const field = (label, value, set, placeholder) => (
+    <Box component="label" sx={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+      <Box sx={{ fontSize: 13, fontWeight: 600, color: C.muted }}>{label}</Box>
+      <InputBase
+        value={value}
+        placeholder={placeholder}
+        onChange={(e) => set(e.target.value.slice(0, 256))}
+        sx={{ height: 40, px: '12px', borderRadius: '9px', border: `1px solid ${C.border}`, bgcolor: '#071425' }}
+      />
+    </Box>
+  )
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      PaperProps={{ sx: { bgcolor: C.chat, border: `1px solid ${C.border}`, borderRadius: '14px', width: 460 } }}
+    >
+      <Box sx={{ p: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <Box>
+          <Box sx={{ fontSize: 17, fontWeight: 700 }}>{status?.live ? 'This stream' : 'The next stream'}</Box>
+          <Box sx={{ fontSize: 13, color: C.muted, mt: '4px' }}>Shown on the room, and on the stream’s VOD.</Box>
+        </Box>
+        {field('Title', title, setTitle, 'What are you streaming?')}
+        {field('Game', game, setGame, 'Optional')}
+        <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', mt: '4px' }}>
+          <ButtonBase onClick={onClose} sx={{ px: '14px', height: 36, borderRadius: '8px', fontWeight: 600 }}>
+            Cancel
+          </ButtonBase>
+          <ButtonBase
+            onClick={save}
+            sx={{ px: '16px', height: 36, borderRadius: '8px', bgcolor: C.primary, fontWeight: 700 }}
+          >
+            Save
+          </ButtonBase>
+        </Box>
+      </Box>
+    </Dialog>
+  )
+}
+
+function SaveToggle({ save, live, onChange }) {
+  return (
+    <Tooltip
+      title={
+        live
+          ? 'Keep this stream as a VOD when it ends, with its chat.'
+          : 'Keep the next stream as a VOD. Settings › Live streaming sets the default.'
+      }
+    >
+      <Box
+        component="label"
+        sx={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '8px',
+          height: 36,
+          pl: '12px',
+          pr: '4px',
+          borderRadius: '8px',
+          border: '1px solid rgba(194, 224, 255, 0.22)',
+          fontSize: 14,
+          fontWeight: 600,
+          cursor: 'pointer',
+          whiteSpace: 'nowrap',
+        }}
+      >
+        <FiberManualRecordIcon sx={{ fontSize: 14, color: save ? '#FF3B4E' : C.faint }} />
+        {live ? 'Saving this stream' : 'Save the next stream'}
+        <Switch size="small" checked={!!save} onChange={(e) => onChange(e.target.checked)} />
+      </Box>
+    </Tooltip>
+  )
+}
+
+function useElapsed(since) {
+  const [, tick] = React.useState(0)
+  React.useEffect(() => {
+    if (!since) return undefined
+    const t = setInterval(() => tick((n) => n + 1), 1000)
+    return () => clearInterval(t)
+  }, [since])
+  return since ? (Date.now() - new Date(since).getTime()) / 1000 : 0
+}
+
+function OfflineHero({ streamer, lastVod, onWatchLast, token }) {
+  const [copied, setCopied] = React.useState(false)
+  const name = streamer?.name || 'The streamer'
+  return (
+    <Box
+      sx={{
+        position: 'relative',
+        width: '100%',
+        aspectRatio: { xs: '4 / 3', sm: '16 / 9' },
+        maxHeight: 'calc(100vh - 170px)',
+        background: 'radial-gradient(ellipse at 50% 35%, #0E2A4A 0%, #050E1A 55%, #000 100%)',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        textAlign: 'center',
+        px: 2,
+        gap: '10px',
+      }}
+    >
+      <Avatar name={name} size={72} sx={{ fontSize: 30 }} />
+      <Box
+        sx={{
+          px: '9px',
+          py: '2px',
+          borderRadius: '5px',
+          border: `1px solid ${C.border}`,
+          bgcolor: 'rgba(194,224,255,0.06)',
+          fontSize: 12,
+          fontWeight: 800,
+          letterSpacing: '0.08em',
+          color: C.muted,
+        }}
+      >
+        OFFLINE
+      </Box>
+      <Box sx={{ fontSize: { xs: 20, sm: 26 }, fontWeight: 900 }}>{name} isn’t live right now</Box>
+      <Box sx={{ fontSize: 14, color: C.muted }}>
+        {lastVod
+          ? `Last live ${ago(lastVod.ended_at)}. Its VOD is below, with the chat replay.`
+          : 'The stream starts here as soon as they go live.'}
+      </Box>
+      <Box sx={{ display: 'flex', gap: '10px', mt: '8px', flexWrap: 'wrap', justifyContent: 'center' }}>
+        {lastVod && (
+          <ButtonBase
+            onClick={onWatchLast}
+            sx={{
+              gap: '8px',
+              height: 36,
+              px: '16px',
+              borderRadius: '8px',
+              bgcolor: C.primary,
+              fontWeight: 700,
+              fontSize: 14,
+            }}
+          >
+            <PlayArrowIcon sx={{ fontSize: 20 }} /> Watch the last stream
+          </ButtonBase>
+        )}
+        <PanelButton
+          icon={<LinkIcon />}
+          onClick={() => {
+            copyToClipboard(roomUrl(token))
+            setCopied(true)
+            setTimeout(() => setCopied(false), 1500)
+          }}
+        >
+          {copied ? 'Copied' : 'Copy room link'}
+        </PanelButton>
+      </Box>
+    </Box>
+  )
+}
+
+function PrivateRoom() {
+  return (
+    <Box sx={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', p: 4, minHeight: '70vh' }}>
+      <Box sx={{ textAlign: 'center', maxWidth: 420 }}>
+        <LockIcon sx={{ fontSize: 40, color: C.muted }} />
+        <Box sx={{ fontSize: 22, fontWeight: 800, mt: 1 }}>This live room is private</Box>
+        <Box sx={{ fontSize: 14, color: C.muted, mt: 1 }}>
+          Open it with the link the streamer shared. If the link stopped working, ask them for the new one.
+        </Box>
+      </Box>
+    </Box>
+  )
+}
+
+export default function LiveStream() {
+  const navigate = useNavigate()
+  const token = useRoomToken()
+  const wide = useMediaQuery('(min-width: 1000px)')
+  const [status, setStatus] = React.useState(null)
+  // The link to share. The streamer and administrators get into a private room
+  // without one, so theirs comes with the status.
+  const shareToken = status?.room_token || token
+  const [vods, setVods] = React.useState(null)
+  const [processing, setProcessing] = React.useState(0)
+  const [theater, setTheater] = React.useState(false)
+  const [editing, setEditing] = React.useState(false)
+  const live = Boolean(status?.live)
+  const elapsed = useElapsed(live ? status?.broadcast?.started_at : null)
+
+  const loadStatus = React.useCallback(async () => {
+    try {
+      const r = await LiveStreamService.getStatus(token)
+      setStatus(r.data)
+      announceLiveStatus(r.data)
+    } catch (e) {
+      setStatus((s) => s || { error: true })
+    }
+  }, [token])
+
+  const loadVods = React.useCallback(async () => {
+    try {
+      const r = await LiveStreamService.listVods(token)
+      setVods(r.data.vods)
+      setProcessing(r.data.processing)
+    } catch {
+      setVods((v) => v || [])
+    }
+  }, [token])
+
+  React.useEffect(() => {
+    loadStatus()
+    const t = setInterval(loadStatus, STATUS_POLL_MS)
+    return () => clearInterval(t)
+  }, [loadStatus])
+
+  React.useEffect(() => {
+    if (status?.access) loadVods()
+  }, [status?.access, live, loadVods])
+
+  React.useEffect(() => {
+    if (!processing) return undefined
+    const t = setInterval(loadVods, 10000)
+    return () => clearInterval(t)
+  }, [processing, loadVods])
+
+  if (!status) return <Box sx={{ minHeight: '100vh', bgcolor: C.page }} />
+  if (status.error) {
+    return (
+      <Box sx={{ p: 4, color: C.muted }}>
+        The live room can’t be reached right now. It comes back on its own; try again in a moment.
+      </Box>
+    )
+  }
+  if (!status.access) return <PrivateRoom />
+
+  const streamer = status.streamer
+  const setSave = async (save) => {
+    setStatus((s) => (s.live ? { ...s, broadcast: { ...s.broadcast, save } } : { ...s, next: { ...s.next, save } }))
+    await LiveStreamService.updateRoom({ save }).catch(() => loadStatus())
+  }
+  const lastVod = vods?.[0]
+  const showChat = !(theater && wide) && status.chat_enabled !== false
+  const title = live
+    ? status.title || `${streamer?.name || 'The'} stream`
+    : `${streamer?.name ? `${streamer.name}’s` : 'The'} stream room`
+
+  const info = (
+    <Box sx={{ bgcolor: C.panel, px: { xs: 2, md: 3 }, pt: 2.5, pb: 2.5 }}>
+      <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap' }}>
+        <Box sx={{ flex: '1 1 320px', minWidth: 0 }}>
+          <Box component="h1" sx={{ m: 0, fontSize: 21, fontWeight: 900, lineHeight: 1.3, overflowWrap: 'anywhere' }}>
+            {title}
+          </Box>
+          <Box sx={{ mt: '8px' }}>
+            <MetaLine>
+              {live ? <span>{status.viewers} watching</span> : <span>{vods?.length ?? 0} past streams</span>}
+              {live && <span>Live for {clock(elapsed)}</span>}
+              {streamer && (
+                <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#fff' }}>
+                  <Avatar name={streamer.name} size={20} />
+                  {streamer.name}
+                </Box>
+              )}
+              {status.game && <GamePill name={status.game} />}
+            </MetaLine>
+          </Box>
+        </Box>
+        {status.can_manage && (
+          <Box sx={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+            <SaveToggle live={live} save={live ? status.broadcast?.save : status.next?.save} onChange={setSave} />
+            <PanelButton icon={<EditIcon />} onClick={() => setEditing(true)}>
+              {live ? 'Edit title' : 'Next stream'}
+            </PanelButton>
+            <PanelButton icon={<SettingsIcon />} onClick={() => navigate('/settings?tab=live')}>
+              Stream settings
+            </PanelButton>
+          </Box>
+        )}
+      </Box>
+      {live && (
+        <Box sx={{ mt: 2.5 }}>
+          <ShareRow url={roomUrl(status.private ? shareToken : null)} />
+        </Box>
+      )}
+      <RoomEditDialog open={editing} onClose={() => setEditing(false)} status={status} onSaved={loadStatus} />
+    </Box>
+  )
+
+  const main = (
+    <Box sx={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
+      {live ? (
+        <LivePlayer
+          playlist={status.playlist}
+          viewers={status.viewers}
+          theater={theater}
+          onTheater={wide ? () => setTheater((t) => !t) : undefined}
+        />
+      ) : (
+        <OfflineHero
+          streamer={streamer}
+          lastVod={lastVod}
+          token={status.private ? shareToken : null}
+          onWatchLast={() => navigate(`/live/vod/${lastVod.id}${token ? `?t=${encodeURIComponent(token)}` : ''}`)}
+        />
+      )}
+      {info}
+      {!wide && showChat && (
+        <ChatPanel
+          token={token}
+          live={live}
+          streamerName={streamer?.name}
+          sx={{ height: 480, borderTop: `1px solid ${C.rowBorder}` }}
+        />
+      )}
+      <PastStreams
+        vods={vods}
+        processing={processing}
+        token={shareToken}
+        streamer={streamer}
+        canManage={status.can_manage}
+        onChange={setVods}
+      />
+    </Box>
+  )
+
+  if (!wide) return <Box sx={{ bgcolor: C.page, minHeight: '100vh' }}>{main}</Box>
+
+  return (
+    <Box sx={{ display: 'flex', height: '100vh', bgcolor: C.page }}>
+      <Box sx={{ flex: 1, minWidth: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>{main}</Box>
+      {showChat && (
+        <ChatPanel
+          token={token}
+          live={live}
+          streamerName={streamer?.name}
+          sx={{ width: CHAT_WIDTH, flexShrink: 0, borderLeft: `1px solid ${C.rowBorder}`, height: '100vh' }}
+        />
+      )}
+    </Box>
+  )
+}

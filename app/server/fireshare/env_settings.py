@@ -28,6 +28,8 @@ import os
 # hidden by before ui_config.sidebar_pages existed (client: common/sidebarPages.js).
 SIDEBAR_PAGES = (
     ('home', 'show_home'),
+    # Shown only while ENABLE_LIVE_STREAMING is on.
+    ('live', 'show_live'),
     ('videos', 'show_videos'),
     ('images', 'show_images'),
     ('games', 'show_games'),
@@ -84,6 +86,25 @@ def _choice(*choices):
         return cleaned
     parse.choices = choices
     return parse
+
+
+def _parse_days(raw):
+    """A whole number of days, 0 or more."""
+    try:
+        days = int(raw.strip())
+    except ValueError:
+        raise ValueError(f"'{raw.strip()}' is not a whole number of days")
+    if days < 0:
+        raise ValueError(f"'{raw.strip()}' is less than 0")
+    return days
+
+
+def _parse_slow_mode(raw):
+    """Seconds between a viewer's chat messages: 0 (off), 3, 10, 30 or 60."""
+    cleaned = raw.strip()
+    if cleaned not in ('0', '3', '10', '30', '60'):
+        raise ValueError(f"'{cleaned}' is not one of 0, 3, 10, 30, 60")
+    return int(cleaned)
 
 
 def _parse_sidebar_pages(raw):
@@ -150,6 +171,7 @@ SETTINGS = (
     # Sidebar
     Setting(('ui_config', 'sidebar_pages'), 'SIDEBAR_PAGES', _parse_sidebar_pages),
     Setting(('ui_config', 'show_folder_dropdown'), 'SHOW_FOLDER_DROPDOWN', parse_bool),
+    Setting(('ui_config', 'live_only_while_streaming'), 'LIVE_ONLY_WHILE_STREAMING', parse_bool),
     # Integrations
     Setting(('integrations', 'discord_webhook_url'), 'DISCORD_WEBHOOK_URL', _parse_text),
     Setting(('integrations', 'generic_webhook_url'), 'GENERIC_WEBHOOK_URL', _parse_text),
@@ -175,6 +197,19 @@ SETTINGS = (
     Setting(('transcoding', 'tonemap_default'), 'TONEMAP_DEFAULT',
             lambda raw: _choice(*_tonemap_choices())(raw)),
     Setting(('transcoding', 'auto_tonemap'), 'AUTO_TONEMAP', parse_bool),
+    # Live streaming (ENABLE_LIVE_STREAMING). The streamer changes the title and game
+    # from the live room, so their variables only set what a new install starts with.
+    Setting(('live_streaming', 'title'), 'LIVE_STREAM_TITLE', _parse_text, default_only=True),
+    Setting(('live_streaming', 'game'), 'LIVE_STREAM_GAME', _parse_text, default_only=True),
+    Setting(('live_streaming', 'access'), 'LIVE_STREAM_ACCESS', _choice('public', 'private')),
+    Setting(('live_streaming', 'streamer'), 'LIVE_STREAMER', _parse_text),
+    Setting(('live_streaming', 'save_vods'), 'LIVE_SAVE_VODS', parse_bool),
+    Setting(('live_streaming', 'keep_chat'), 'LIVE_KEEP_CHAT', parse_bool),
+    Setting(('live_streaming', 'vod_retention_days'), 'LIVE_VOD_RETENTION_DAYS', _parse_days),
+    Setting(('live_streaming', 'chat_enabled'), 'LIVE_CHAT_ENABLED', parse_bool),
+    Setting(('live_streaming', 'guests_can_chat'), 'LIVE_GUESTS_CAN_CHAT', parse_bool),
+    Setting(('live_streaming', 'emoji_only'), 'LIVE_EMOJI_ONLY', parse_bool),
+    Setting(('live_streaming', 'slow_mode'), 'LIVE_SLOW_MODE', _parse_slow_mode),
 )
 
 BY_VAR = {s.var: s for s in SETTINGS}

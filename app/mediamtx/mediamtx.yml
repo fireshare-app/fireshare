@@ -1,4 +1,4 @@
-# MediaMTX config for Fireshare live streaming (spike). Started by entrypoint.sh
+# MediaMTX config for Fireshare live streaming. Started by entrypoint.sh
 # only when ENABLE_LIVE_STREAMING=true.
 #
 #   OBS (RTMP :1935) -> MediaMTX -> LL-HLS on 127.0.0.1:8888 -> nginx /_stream/ -> hls.js
@@ -11,7 +11,8 @@ logDestinations: [stdout]
 
 # Every publish and read is checked by Flask (api/live_stream.py). Publishing needs
 # the stream key; reading is allowed over HLS only, so the public RTMP port can't
-# be used to pull a stream around nginx.
+# be used to pull a stream around nginx, and only with the ticket the room page
+# hands out on the playlist URL.
 authMethod: http
 authHTTPAddress: http://127.0.0.1:5000/api/live-stream/mediamtx-auth
 authHTTPExclude:
@@ -55,8 +56,21 @@ pathDefaults:
   # A second publisher replaces the first (OBS reconnecting after a network drop
   # would otherwise be refused until the old session times out).
   overridePublisher: true
+  # Every stream is recorded. When it ends, the live service (live_service.py)
+  # makes the recording into the broadcast's VOD under <processed>/streams/vods, or
+  # deletes it when saving was off. The files are named by when each started, so
+  # they sort in order. entrypoint.sh points this at PROCESSED_DIRECTORY
+  # (MTX_PATHDEFAULTS_RECORDPATH); never under the video folders, so a library
+  # scan can't pick a recording up as a video.
+  record: true
+  recordPath: /processed/streams/rec/%path/%Y-%m-%d_%H-%M-%S-%f%z
+  recordFormat: fmp4
+  recordPartDuration: 1s
+  recordSegmentDuration: 1h
+  # The live service deletes them, once made into a VOD.
+  recordDeleteAfter: 0s
 
 paths:
-  # The one stream of this spike. OBS: Server rtmp://<host>:1935/live,
-  # Stream Key main?key=<key from the Live page>.
+  # The one stream. OBS: Server rtmp://<host>:1935/live,
+  # Stream Key main?key=<key from Settings > Live streaming>.
   live/main:

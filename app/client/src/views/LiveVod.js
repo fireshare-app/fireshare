@@ -1,0 +1,400 @@
+import React from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import Box from '@mui/material/Box'
+import ButtonBase from '@mui/material/ButtonBase'
+import IconButton from '@mui/material/IconButton'
+import Tooltip from '@mui/material/Tooltip'
+import useMediaQuery from '@mui/material/useMediaQuery'
+import EditIcon from '@mui/icons-material/Edit'
+import DeleteIcon from '@mui/icons-material/Delete'
+import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
+import VisibilityIcon from '@mui/icons-material/Visibility'
+import TimerOutlinedIcon from '@mui/icons-material/TimerOutlined'
+import ContentCopyIcon from '@mui/icons-material/ContentCopy'
+import { LiveStreamService } from '../services'
+import { getUrl, copyToClipboard } from '../common/utils'
+import VodPlayer from '../components/live/VodPlayer'
+import PastStreams, { VodEditDialog, VodDeleteDialog } from '../components/live/PastStreams'
+import {
+  Avatar,
+  RoleBadge,
+  MetaLine,
+  GamePill,
+  PanelButton,
+  nameColors,
+  clock,
+  longDate,
+  vodUrl,
+  useRoomToken,
+  LIVE_COLORS as C,
+} from '../components/live/liveUi'
+
+// A saved stream with its chat replayed beside it: each message shows up when
+// the video reaches the moment it was sent, and its time jumps the video there.
+
+const CHAT_WIDTH = 360
+
+function ReplayChat({ messages, time, onSeek, onHide, sx }) {
+  const listRef = React.useRef(null)
+  const stick = React.useRef(true)
+  const ms = time * 1000
+  // Messages are sorted by `at`; show those already sent at this point.
+  const shown = React.useMemo(() => {
+    if (!messages) return []
+    let lo = 0
+    let hi = messages.length
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (messages[mid].at <= ms) lo = mid + 1
+      else hi = mid
+    }
+    return messages.slice(Math.max(0, lo - 200), lo)
+  }, [messages, ms])
+
+  React.useEffect(() => {
+    const el = listRef.current
+    if (el && stick.current) el.scrollTop = el.scrollHeight
+  }, [shown])
+
+  return (
+    <Box
+      component="aside"
+      aria-label="Chat replay"
+      sx={{ display: 'flex', flexDirection: 'column', bgcolor: C.chat, ...sx }}
+    >
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '8px',
+          height: 56,
+          px: '16px',
+          borderBottom: `1px solid ${C.rowBorder}`,
+        }}
+      >
+        <Box sx={{ fontWeight: 700, fontSize: 16, flex: 1 }}>Chat replay</Box>
+        {messages && (
+          <Box
+            sx={{
+              px: '9px',
+              py: '2px',
+              borderRadius: '999px',
+              border: `1px solid ${C.border}`,
+              fontSize: 11.5,
+              fontWeight: 600,
+              color: C.muted,
+            }}
+          >
+            {messages.length.toLocaleString()} messages
+          </Box>
+        )}
+        {onHide && (
+          <Tooltip title="Hide chat">
+            <IconButton size="small" aria-label="Hide chat" onClick={onHide} sx={{ color: C.muted }}>
+              <VisibilityOffIcon sx={{ fontSize: 19 }} />
+            </IconButton>
+          </Tooltip>
+        )}
+      </Box>
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '8px',
+          px: '16px',
+          py: '10px',
+          fontSize: 12.5,
+          color: C.muted,
+          bgcolor: 'rgba(194, 224, 255, 0.03)',
+          borderBottom: `1px solid ${C.rowBorder}`,
+        }}
+      >
+        <TimerOutlinedIcon sx={{ fontSize: 16 }} /> In step with the video. Click a time to jump there.
+      </Box>
+      <Box
+        ref={listRef}
+        onScroll={(e) => {
+          const el = e.currentTarget
+          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+        }}
+        sx={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', py: '8px' }}
+      >
+        <Box sx={{ flex: 1 }} />
+        {messages?.length === 0 && (
+          <Box sx={{ textAlign: 'center', fontSize: 13, color: C.faint, p: 2 }}>No one chatted during this stream.</Box>
+        )}
+        {shown.map((m) => (
+          <Box key={m.id} sx={{ display: 'flex', gap: '10px', px: '12px', py: '6px', alignItems: 'flex-start' }}>
+            <ButtonBase
+              onClick={() => onSeek(m.at / 1000)}
+              aria-label={`Jump to ${clock(m.at / 1000)}`}
+              sx={{
+                flexShrink: 0,
+                width: 56,
+                justifyContent: 'flex-start',
+                fontSize: 12.5,
+                color: C.link,
+                fontVariantNumeric: 'tabular-nums',
+                mt: '3px',
+                '&:hover': { textDecoration: 'underline' },
+              }}
+            >
+              {clock(m.at / 1000)}
+            </ButtonBase>
+            <Avatar name={m.name} sx={{ mt: '1px' }} />
+            <Box
+              sx={{
+                flex: 1,
+                minWidth: 0,
+                fontSize: 14.5,
+                lineHeight: 1.45,
+                color: '#E7EBF0',
+                overflowWrap: 'anywhere',
+              }}
+            >
+              {m.role !== 'user' && <RoleBadge role={m.role} />}
+              <Box component="span" sx={{ fontWeight: 700, color: nameColors(m.name).color, mr: '6px' }}>
+                {m.name}
+              </Box>
+              {m.text}
+            </Box>
+          </Box>
+        ))}
+      </Box>
+      <Box sx={{ p: '14px 16px', borderTop: `1px solid ${C.rowBorder}`, textAlign: 'center' }}>
+        <Box sx={{ fontWeight: 700, fontSize: 14 }}>Chat is read-only on a past stream</Box>
+        <Box sx={{ fontSize: 12.5, color: C.muted, mt: '2px' }}>
+          Messages a moderator deleted during the stream stay deleted here.
+        </Box>
+      </Box>
+    </Box>
+  )
+}
+
+export default function LiveVod() {
+  const { id } = useParams()
+  const navigate = useNavigate()
+  const token = useRoomToken()
+  const wide = useMediaQuery('(min-width: 1000px)')
+  const playerRef = React.useRef(null)
+  const [vod, setVod] = React.useState(null)
+  const [error, setError] = React.useState(null)
+  const [messages, setMessages] = React.useState(null)
+  const [others, setOthers] = React.useState(null)
+  const [time, setTime] = React.useState(0)
+  const [theater, setTheater] = React.useState(false)
+  const [chatHidden, setChatHidden] = React.useState(false)
+  const [editing, setEditing] = React.useState(false)
+  const [deleting, setDeleting] = React.useState(false)
+  const [copied, setCopied] = React.useState(false)
+
+  React.useEffect(() => {
+    setVod(null)
+    setMessages(null)
+    setTime(0)
+    LiveStreamService.getVod(id, token)
+      .then((r) => setVod(r.data))
+      .catch((e) => setError(e.response?.status === 403 ? 'private' : 'missing'))
+    LiveStreamService.getVodChat(id, token)
+      .then((r) => setMessages(r.data))
+      .catch(() => setMessages([]))
+    LiveStreamService.listVods(token)
+      .then((r) => setOthers(r.data.vods.filter((v) => v.id !== id).slice(0, 6)))
+      .catch(() => setOthers([]))
+  }, [id, token])
+
+  // Throttled: the replay doesn't need every timeupdate.
+  const lastTime = React.useRef(0)
+  const onTime = React.useCallback((t) => {
+    if (Math.abs(t - lastTime.current) >= 0.25) {
+      lastTime.current = t
+      setTime(t)
+    }
+  }, [])
+
+  if (error) {
+    return (
+      <Box sx={{ p: 4 }}>
+        <Box sx={{ fontSize: 20, fontWeight: 800 }}>
+          {error === 'private' ? 'This stream is in a private room' : 'This stream isn’t here'}
+        </Box>
+        <Box sx={{ color: C.muted, mt: 1 }}>
+          {error === 'private'
+            ? 'Open it with the link the streamer shared.'
+            : 'It may have been deleted. The room’s other past streams are on the Live page.'}
+        </Box>
+        <ButtonBase onClick={() => navigate('/live')} sx={{ mt: 2, color: C.link, fontWeight: 600 }}>
+          Go to the live room
+        </ButtonBase>
+      </Box>
+    )
+  }
+  if (!vod) return <Box sx={{ minHeight: '100vh', bgcolor: C.page }} />
+
+  const showChat = !chatHidden && !(theater && wide)
+  // The streamer and administrators watch a private room's VODs without its link,
+  // so theirs comes with the VOD, for the links they copy.
+  const shareToken = vod.room_token || token
+  const url = vodUrl(vod.id, shareToken)
+  const seek = (t) => playerRef.current?.seek(t)
+
+  const info = (
+    <Box sx={{ bgcolor: C.panel, px: { xs: 2, md: 3 }, py: 2.5 }}>
+      <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap' }}>
+        <Box sx={{ flex: '1 1 320px', minWidth: 0 }}>
+          <Box component="h1" sx={{ m: 0, fontSize: 21, fontWeight: 900, lineHeight: 1.3, overflowWrap: 'anywhere' }}>
+            {vod.title}
+          </Box>
+          <Box sx={{ mt: '8px' }}>
+            <MetaLine>
+              <span>
+                {vod.views} view{vod.views === 1 ? '' : 's'}
+              </span>
+              <span>Streamed {longDate(vod.started_at)}</span>
+              <span>{clock(vod.duration)}</span>
+              {vod.streamer && (
+                <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#fff' }}>
+                  <Avatar name={vod.streamer.name} size={20} />
+                  {vod.streamer.name}
+                </Box>
+              )}
+              {vod.game && <GamePill name={vod.game} />}
+            </MetaLine>
+          </Box>
+        </Box>
+        <Box sx={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          {chatHidden && (
+            <PanelButton icon={<VisibilityIcon />} onClick={() => setChatHidden(false)}>
+              Show chat
+            </PanelButton>
+          )}
+          {vod.can_manage && (
+            <>
+              <PanelButton icon={<EditIcon />} onClick={() => setEditing(true)}>
+                Edit details
+              </PanelButton>
+              <PanelButton icon={<DeleteIcon />} tone="danger" onClick={() => setDeleting(true)}>
+                Delete
+              </PanelButton>
+            </>
+          )}
+        </Box>
+      </Box>
+      <Box sx={{ display: 'flex', gap: '10px', mt: 2.5 }}>
+        <Box
+          sx={{
+            flex: 1,
+            minWidth: 0,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            height: 42,
+            pl: '14px',
+            pr: '6px',
+            borderRadius: '9px',
+            border: `1px solid ${C.border}`,
+            bgcolor: '#071425',
+          }}
+        >
+          <Box
+            sx={{
+              flex: 1,
+              minWidth: 0,
+              fontFamily: 'monospace',
+              fontSize: 13,
+              color: C.muted,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+          >
+            {url}
+          </Box>
+          <Tooltip title={copied ? 'Copied' : 'Copy link'}>
+            <ButtonBase
+              aria-label="Copy link"
+              onClick={() => {
+                copyToClipboard(url)
+                setCopied(true)
+                setTimeout(() => setCopied(false), 1500)
+              }}
+              sx={{ width: 32, height: 32, borderRadius: '7px', color: C.muted }}
+            >
+              <ContentCopyIcon sx={{ fontSize: 18 }} />
+            </ButtonBase>
+          </Tooltip>
+        </Box>
+        <Tooltip title="Copy link at the current time">
+          <ButtonBase
+            aria-label="Copy link at the current time"
+            onClick={() => copyToClipboard(`${url}${url.includes('?') ? '&' : '?'}at=${Math.floor(time)}`)}
+            sx={{ width: 42, height: 42, borderRadius: '9px', border: `1px solid ${C.border}`, color: C.muted }}
+          >
+            <TimerOutlinedIcon sx={{ fontSize: 20 }} />
+          </ButtonBase>
+        </Tooltip>
+      </Box>
+      <VodEditDialog
+        vod={vod}
+        open={editing}
+        onClose={() => setEditing(false)}
+        onSaved={(v) => setVod((x) => ({ ...x, ...v }))}
+      />
+      <VodDeleteDialog
+        vod={vod}
+        open={deleting}
+        onClose={() => setDeleting(false)}
+        onDeleted={() => navigate('/live')}
+      />
+    </Box>
+  )
+
+  const startAt = parseInt(new URLSearchParams(window.location.search).get('at'), 10)
+  const main = (
+    <Box sx={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
+      <VodPlayer
+        ref={playerRef}
+        src={`${getUrl()}${vod.video_url}${Number.isFinite(startAt) ? `#t=${startAt}` : ''}`}
+        poster={`${getUrl()}${vod.poster_url}`}
+        duration={vod.duration}
+        startedAt={vod.started_at}
+        messages={messages}
+        theater={theater}
+        onTheater={wide ? () => setTheater((t) => !t) : undefined}
+        onTime={onTime}
+      />
+      {info}
+      {!wide && showChat && <ReplayChat messages={messages} time={time} onSeek={seek} sx={{ height: 440 }} />}
+      <PastStreams
+        title={vod.streamer ? `More from ${vod.streamer.name}’s room` : 'More past streams'}
+        vods={others}
+        emptyText="This is the only saved stream so far."
+        token={shareToken}
+        streamer={vod.streamer}
+        canManage={vod.can_manage}
+        onChange={setOthers}
+        action={
+          <ButtonBase onClick={() => navigate('/live')} sx={{ color: C.link, fontSize: 14, fontWeight: 600 }}>
+            All past streams
+          </ButtonBase>
+        }
+      />
+    </Box>
+  )
+
+  if (!wide) return <Box sx={{ bgcolor: C.page, minHeight: '100vh' }}>{main}</Box>
+  return (
+    <Box sx={{ display: 'flex', height: '100vh', bgcolor: C.page }}>
+      <Box sx={{ flex: 1, minWidth: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>{main}</Box>
+      {showChat && (
+        <ReplayChat
+          messages={messages}
+          time={time}
+          onSeek={seek}
+          onHide={() => setChatHidden(true)}
+          sx={{ width: CHAT_WIDTH, flexShrink: 0, borderLeft: `1px solid ${C.rowBorder}`, height: '100vh' }}
+        />
+      )}
+    </Box>
+  )
+}
