@@ -17,13 +17,15 @@ import {
 } from './PlayerChrome'
 import { OverlayPill, LIVE_COLORS as C } from './liveUi'
 
-// The stream, played with hls.js in low-latency mode (Safari plays LL-HLS
-// natively). It keeps near the live edge by speeding up a little rather than
-// jumping, and the LIVE button in the bar jumps back when a viewer has paused.
+// The stream, played with hls.js (Safari plays HLS natively): in low-latency mode
+// from this server, or as ordinary HLS when it comes from the S3 bucket ("Large
+// audience" delivery, 2-second segments). It keeps near the live edge by speeding
+// up a little rather than jumping, and the LIVE button in the bar jumps back when
+// a viewer has paused.
 
 const BEHIND_SECONDS = 4
 
-export default function LivePlayer({ playlist, viewers, theater, onTheater, quality }) {
+export default function LivePlayer({ playlist, viewers, theater, onTheater, quality, lowLatency = true }) {
   const wrapRef = React.useRef(null)
   const videoRef = React.useRef(null)
   const hlsRef = React.useRef(null)
@@ -52,12 +54,11 @@ export default function LivePlayer({ playlist, viewers, theater, onTheater, qual
         video.play().catch(() => setNeedsTap(true))
       })
     if (Hls.isSupported()) {
-      hls = new Hls({
-        lowLatencyMode: true,
-        backBufferLength: 30,
-        maxLiveSyncPlaybackRate: 1.5,
-        liveSyncDurationCount: 2,
-      })
+      hls = new Hls(
+        lowLatency
+          ? { lowLatencyMode: true, backBufferLength: 30, maxLiveSyncPlaybackRate: 1.5, liveSyncDurationCount: 2 }
+          : { lowLatencyMode: false, backBufferLength: 30, maxLiveSyncPlaybackRate: 1.25, liveSyncDurationCount: 3 },
+      )
       hlsRef.current = hls
       hls.on(Hls.Events.MANIFEST_PARSED, tryPlay)
       hls.on(Hls.Events.ERROR, (_, data) => {
@@ -80,9 +81,10 @@ export default function LivePlayer({ playlist, viewers, theater, onTheater, qual
       video.removeAttribute('src')
       video.load()
     }
-    // A new ticket on the same playlist doesn't need a new player.
+    // A new ticket on the same playlist doesn't need a new player; a new delivery
+    // (another playlist path) does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playlist?.split('?')[0]])
+  }, [playlist?.split('?')[0], lowLatency])
 
   React.useEffect(() => {
     const video = videoRef.current

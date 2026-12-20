@@ -508,6 +508,7 @@ export function Segmented({ value, onChange, options, label, fullWidth, sx }) {
           <ButtonBase
             key={opt.value}
             aria-pressed={on}
+            disabled={opt.disabled}
             onClick={() => onChange(opt.value)}
             sx={{
               flex: stretch,
@@ -526,6 +527,7 @@ export function Segmented({ value, onChange, options, label, fullWidth, sx }) {
               '& svg': { width: 15, height: 15 },
               '&:hover': { color: '#fff' },
               '&.Mui-focusVisible': { outline: `2px solid ${C.link}`, outlineOffset: 1 },
+              '&.Mui-disabled': { opacity: 0.4 },
             }}
           >
             {opt.icon}

@@ -66,7 +66,14 @@ DEFAULTS = {
     'guests_can_chat': True,
     'emoji_only': False,
     'slow_mode': 0,
+    'delivery': 'direct',
 }
+
+# How viewers get the video. direct: low-latency HLS from this server (MediaMTX),
+# about 1-3 s behind, and every viewer streams from this server's upload. bucket:
+# segments uploaded once to the S3 bucket and played from there (live_edge.py),
+# about 8-12 s behind, so this server's upload no longer limits the audience.
+DELIVERIES = ('direct', 'bucket')
 
 
 def enabled():
@@ -91,6 +98,7 @@ def settings(config=None):
     if isinstance(raw, dict):
         out.update({k: raw[k] for k in DEFAULTS if k in raw})
     out['access'] = 'private' if out.get('access') == 'private' else 'public'
+    out['delivery'] = out['delivery'] if out.get('delivery') in DELIVERIES else 'direct'
     try:
         out['slow_mode'] = int(out.get('slow_mode') or 0)
     except (TypeError, ValueError):
@@ -106,6 +114,16 @@ def settings(config=None):
     for k in ('title', 'game', 'streamer'):
         out[k] = str(out.get(k) or '').strip()[:256]
     return out
+
+
+def delivery(conf=None, app=None):
+    """The delivery in use: "bucket" only while S3 storage is set up, since that
+    is where the segments go; otherwise "direct"."""
+    from . import remote_storage
+    conf = conf or settings()
+    if conf.get('delivery') == 'bucket' and remote_storage.enabled(app):
+        return 'bucket'
+    return 'direct'
 
 
 def _state_file(app=None):
@@ -155,6 +173,9 @@ def state(app=None):
         if not data.get('room_token'):
             data['room_token'] = secrets.token_urlsafe(9)
             changed = True
+        if not data.get('relay_key'):
+            data['relay_key'] = secrets.token_urlsafe(24)
+            changed = True
         if not isinstance(data.get('ticket_version'), int):
             data['ticket_version'] = 1
             changed = True
@@ -168,6 +189,12 @@ def stream_key(app=None):
 
 def room_token(app=None):
     return state(app)['room_token']
+
+
+def relay_key(app=None):
+    """What the live service's ffmpeg reads the stream with, for bucket delivery.
+    MediaMTX lets it read over RTMP from loopback only (mediamtx_auth)."""
+    return state(app)['relay_key']
 
 
 def regenerate_stream_key():
@@ -331,15 +358,27 @@ def viewer_ticket():
     """Put on the playlist URL. MediaMTX passes the query to mediamtx_auth when a
     viewer's session starts, which is how a private room and "require sign-in to
     browse" reach HLS, where there are no cookies to check."""
-    return _serializer('live-viewer').dumps({'v': state()['ticket_version']})
+    return _serializer('live-viewer').dumps({'v': state()['ticket_version'], 'n': secrets.token_hex(6)})
 
 
-def check_viewer_ticket(ticket, max_age=12 * 3600):
+VIEWER_TICKET_MAX_AGE = 12 * 3600
+
+
+def read_viewer_ticket(ticket, version, app=None, max_age=VIEWER_TICKET_MAX_AGE):
+    """The ticket's contents, {v, n}, if it is good for ticket_version `version`;
+    else None. `n` tells one player from another, for counting viewers when the
+    playlist is served by the live service (bucket delivery)."""
     try:
-        data = _serializer('live-viewer').loads(ticket, max_age=max_age)
+        data = _serializer('live-viewer', app).loads(ticket, max_age=max_age)
     except (BadSignature, SignatureExpired):
-        return False
-    return isinstance(data, dict) and data.get('v') == state()['ticket_version']
+        return None
+    if not isinstance(data, dict) or data.get('v') != version:
+        return None
+    return data
+
+
+def check_viewer_ticket(ticket, max_age=VIEWER_TICKET_MAX_AGE):
+    return read_viewer_ticket(ticket, state()['ticket_version'], max_age=max_age) is not None
 
 
 CHAT_TICKET_MAX_AGE = 120
@@ -453,6 +492,31 @@ def live_root(app=None):
     """Live streaming's own folder. Not <processed>/live, which is live
     transcoding's cache: its sweep walks that folder as its own."""
     return Path((app or current_app).config['PROCESSED_DIRECTORY']) / 'streams'
+
+
+NOW_FILE = 'now.json'
+
+
+def write_now(data, app=None):
+    """What the live service knows that Flask can't ask MediaMTX for: how many
+    watch from the bucket. Written every tick."""
+    root = live_root(app)
+    root.mkdir(parents=True, exist_ok=True)
+    tmp = root / (NOW_FILE + '.tmp')
+    tmp.write_text(json.dumps({**data, 'at': time.time()}))
+    os.replace(tmp, root / NOW_FILE)
+
+
+def read_now(max_age=10, app=None):
+    """write_now's last record, or {} once it is older than `max_age` seconds
+    (the live service has stopped)."""
+    try:
+        data = json.loads((live_root(app) / NOW_FILE).read_text())
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict) or time.time() - float(data.get('at') or 0) > max_age:
+        return {}
+    return data
 
 
 def rec_dir(app=None):

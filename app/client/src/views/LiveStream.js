@@ -306,11 +306,13 @@ export default function LiveStream() {
     }
   }, [token])
 
+  // Slower when the stream comes from the bucket, where the audience can be large.
+  const pollMs = status?.poll_ms || STATUS_POLL_MS
   React.useEffect(() => {
     loadStatus()
-    const t = setInterval(loadStatus, STATUS_POLL_MS)
+    const t = setInterval(loadStatus, pollMs)
     return () => clearInterval(t)
-  }, [loadStatus])
+  }, [loadStatus, pollMs])
 
   React.useEffect(() => {
     if (status?.access) loadVods()
@@ -390,6 +392,7 @@ export default function LiveStream() {
       {live ? (
         <LivePlayer
           playlist={status.playlist}
+          lowLatency={status.delivery !== 'bucket'}
           viewers={status.viewers}
           theater={theater}
           onTheater={wide ? () => setTheater((t) => !t) : undefined}
