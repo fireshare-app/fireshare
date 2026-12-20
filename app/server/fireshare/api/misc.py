@@ -354,7 +354,7 @@ def usage():
     return jsonify({
         'storage': {k: storage[k] for k in (
             'used_bytes', 'limit_bytes', 'videos_bytes', 'derived_bytes', 'images_bytes',
-            'remote_bytes', 'used_percent')},
+            'vods_bytes', 'remote_bytes', 'used_percent')},
         'library': {
             'videos': Video.query.filter_by(available=True).count(),
             'images': Image.query.filter_by(available=True).count(),
