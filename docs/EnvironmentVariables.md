@@ -139,6 +139,8 @@ Every setting on the Settings pages (the ones Fireshare keeps in `data/config.js
 | `LIVE_GUESTS_CAN_CHAT` | `live_streaming.guests_can_chat` | Live streaming → Guests can chat | true / false | `true` | locks |
 | `LIVE_EMOJI_ONLY` | `live_streaming.emoji_only` | Live streaming → Emoji-only mode | true / false | `false` | locks |
 | `LIVE_SLOW_MODE` | `live_streaming.slow_mode` | Live streaming → Slow mode | `0`, `3`, `10`, `30`, `60` (seconds) | `0` | locks |
+| `LIVE_MAX_VIEWERS` | `live_streaming.max_viewers` | Live streaming → Viewer limit | A whole number. `0` is no limit. The streamer, administrators and moderators always get in. | `0` | locks |
+| `LIVE_DELIVERY` | `live_streaming.delivery` | Live streaming → Delivery | `direct` (low latency, from this server) or `bucket` (from the S3 bucket, about 10 seconds behind; needs `S3_BUCKET`) | `direct` | locks |
 
 `TRANSCODE_QUALITIES` still limits which qualities can be made at all: a quality it leaves out stays off whatever `TRANSCODE_ENABLE_*` says.
 

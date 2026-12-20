@@ -104,6 +104,12 @@ DEFAULT_CONFIG = {
     "emoji_only": False,
     # Seconds each viewer waits between messages. 0 is off.
     "slow_mode": 0,
+    # The most people who may watch at once. 0: no limit. The streamer,
+    # administrators and moderators always get in.
+    "max_viewers": 0,
+    # How viewers get the video: "direct" (low-latency HLS from this server) or
+    # "bucket" (segments played from the S3 bucket; needs S3_BUCKET).
+    "delivery": "direct",
   }
 }
 
