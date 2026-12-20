@@ -31,12 +31,18 @@ import GlobalDragDropOverlay from './components/utils/GlobalDragDropOverlay'
 
 const muitheme = createTheme(darkTheme)
 
-// Loaded on its own so hls.js stays out of the main bundle.
+// Loaded on their own so hls.js and the chat stay out of the main bundle.
 const LiveStream = React.lazy(() => import('./views/LiveStream'))
+const LiveVod = React.lazy(() => import('./views/LiveVod'))
 // MainNavbar hands its child the signed-in user's props; pass them through Suspense.
 const LazyLiveStream = (props) => (
   <React.Suspense fallback={null}>
     <LiveStream {...props} />
+  </React.Suspense>
+)
+const LazyLiveVod = (props) => (
+  <React.Suspense fallback={null}>
+    <LiveVod {...props} />
   </React.Suspense>
 )
 
@@ -181,7 +187,12 @@ export default function App() {
               path="/collections"
               element={
                 <AuthWrapper browse>
-                  <MainNavbar page="/collections" collapsed={!drawerOpen} searchable searchPlaceholder="Search collections...">
+                  <MainNavbar
+                    page="/collections"
+                    collapsed={!drawerOpen}
+                    searchable
+                    searchPlaceholder="Search collections..."
+                  >
                     <Collections />
                   </MainNavbar>
                 </AuthWrapper>
@@ -253,13 +264,24 @@ export default function App() {
                 </AuthWrapper>
               }
             />
-            {/* Live streaming spike: one stream, reachable by URL only for now. */}
+            {/* The live room and its saved streams. Who may watch is the server's
+                call (a private room needs its link), so neither route asks for a login. */}
             <Route
               path="/live"
               element={
                 <AuthWrapper>
-                  <MainNavbar page="/live" collapsed={!drawerOpen}>
+                  <MainNavbar page="/live" collapsed={true} mainPadding={0} hideTopBar>
                     <LazyLiveStream />
+                  </MainNavbar>
+                </AuthWrapper>
+              }
+            />
+            <Route
+              path="/live/vod/:id"
+              element={
+                <AuthWrapper>
+                  <MainNavbar page="/live" collapsed={true} mainPadding={0} hideTopBar>
+                    <LazyLiveVod />
                   </MainNavbar>
                 </AuthWrapper>
               }

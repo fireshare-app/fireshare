@@ -26,6 +26,7 @@ import {
   KeyIcon,
   LayersIcon,
   PanelLeftIcon,
+  BroadcastIcon,
   PlayCircleIcon,
   PlugIcon,
   ShieldIcon,
@@ -41,6 +42,7 @@ import TranscodingPane from '../components/settings/panes/TranscodingPane'
 import FolderRulesPane from '../components/settings/panes/FolderRulesPane'
 import LibraryToolsPane from '../components/settings/panes/LibraryToolsPane'
 import SecurityPane from '../components/settings/panes/SecurityPane'
+import LiveStreamingPane from '../components/settings/panes/LiveStreamingPane'
 import UserManagement from '../components/settings/UserManagement'
 import UploadTokens from '../components/settings/UploadTokens'
 
@@ -59,6 +61,8 @@ const GROUPS = [
       { key: 'users', label: 'Users', icon: UsersIcon, admin: true },
       { key: 'sidebar', label: 'Sidebar', icon: PanelLeftIcon, admin: true },
       { key: 'integrations', label: 'Integrations', icon: PlugIcon, admin: true },
+      // Only with ENABLE_LIVE_STREAMING.
+      { key: 'live', label: 'Live streaming', icon: BroadcastIcon, admin: true, live: true },
     ],
   },
   {
@@ -89,9 +93,15 @@ const UI_TAB = {
   hardware_decode_fallback: 'playback',
   sidebar_pages: 'sidebar',
   show_folder_dropdown: 'sidebar',
+  live_only_while_streaming: 'sidebar',
   ...Object.fromEntries(SIDEBAR_PAGES.map((p) => [p.legacyFlag, 'sidebar'])),
 }
-const SECTION_TAB = { integrations: 'integrations', rss_config: 'integrations', transcoding: 'transcoding' }
+const SECTION_TAB = {
+  integrations: 'integrations',
+  rss_config: 'integrations',
+  transcoding: 'transcoding',
+  live_streaming: 'live',
+}
 const APP_TAB = { game_suggestions: 'integrations', ignored_suggestion_games: 'integrations' }
 const LEGACY_SIDEBAR_FLAGS = new Set(SIDEBAR_PAGES.map((p) => p.legacyFlag))
 const NO_LOCKS = {}
@@ -177,6 +187,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
 
   const groups = React.useMemo(() => {
     const allowed = (item) => {
+      if (item.live && getSetting('ui_config')?.live_streaming_enabled !== true) return false
       if (item.admin) return canSeeConfig
       if (item.perm === 'upload') return canUpload
       if (item.perm === 'manage_games') return canSeeFolderRules
@@ -515,6 +526,8 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
         )
       case 'users':
         return <UserManagement />
+      case 'live':
+        return configLoaded && <LiveStreamingPane {...paneProps} onAlert={setAlert} onOpenUsers={() => goTo('users')} />
       case 'security':
         return <SecurityPane currentUser={currentUser} isAdmin={isAdmin} />
       case 'tokens':

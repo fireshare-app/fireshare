@@ -20,6 +20,7 @@ MANAGE_GAMES   = 'manage_games'
 TRANSCODE      = 'transcode'
 MANAGE_LIBRARY = 'manage_library'
 MANAGE_COLLECTIONS = 'manage_collections'
+MODERATE_LIVE_CHAT = 'moderate_live_chat'
 
 GRANTABLE_PERMISSIONS = (
     VIEW_PRIVATE,
@@ -33,6 +34,7 @@ GRANTABLE_PERMISSIONS = (
     TRANSCODE,
     MANAGE_LIBRARY,
     MANAGE_COLLECTIONS,
+    MODERATE_LIVE_CHAT,
 )
 
 # Everything an admin can do that cannot be handed out individually. Kept as
@@ -73,6 +75,7 @@ PERMISSION_LABELS = {
     TRANSCODE:      'Transcode',
     MANAGE_LIBRARY: 'Manage library',
     MANAGE_COLLECTIONS: 'Manage collections',
+    MODERATE_LIVE_CHAT: 'Moderate live chat',
 }
 
 

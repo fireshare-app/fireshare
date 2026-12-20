@@ -1,0 +1,268 @@
+import React from 'react'
+import Box from '@mui/material/Box'
+import ButtonBase from '@mui/material/ButtonBase'
+
+// Shared look of the live room, its replay and its chat: the navy theme the Watch
+// page uses (info panel #041223, past streams on #001E3C), white accents, the
+// sidebar's pink-to-red gradient only where the app already uses it.
+
+export const LIVE_COLORS = {
+  page: '#001E3C',
+  panel: '#041223',
+  chat: '#0A1929',
+  border: 'rgba(194, 224, 255, 0.11)',
+  rowBorder: 'rgba(194, 224, 255, 0.08)',
+  raised: '#132F4C',
+  muted: '#B2BAC2',
+  faint: '#8A9BAD',
+  meta: '#FFFFFF66',
+  link: '#66B2FF',
+  primary: '#007FFF',
+  red: '#E5243B',
+  danger: '#FF99A2',
+}
+const C = LIVE_COLORS
+
+export const ROLE_BADGES = {
+  host: { label: 'HOST', bg: '#C2187A', color: '#fff', border: 'transparent' },
+  admin: { label: 'ADMIN', bg: '#C2187A', color: '#fff', border: 'transparent' },
+  mod: { label: 'MOD', bg: 'rgba(51, 153, 255, 0.16)', color: '#66B2FF', border: 'rgba(102, 178, 255, 0.45)' },
+  guest: { label: 'GUEST', bg: 'rgba(178, 186, 194, 0.10)', color: '#B2BAC2', border: 'rgba(178, 186, 194, 0.35)' },
+}
+
+// A colour per name, stable across sessions, from a palette that reads on navy.
+const NAME_COLORS = [
+  ['#4A2A9A', '#C9B6FF'],
+  ['#1E4A7A', '#9CC8FF'],
+  ['#7A3B1E', '#FFC79C'],
+  ['#1E6B5A', '#A6F0DF'],
+  ['#5C3A5C', '#F0B8F0'],
+  ['#3A4A5C', '#CDD2D7'],
+  ['#6B5A1E', '#F5E19C'],
+  ['#2A5C8A', '#B8DCFF'],
+]
+export function nameColors(name) {
+  let h = 0
+  for (const ch of String(name || '')) h = (h * 31 + ch.codePointAt(0)) >>> 0
+  const [bg, color] = NAME_COLORS[h % NAME_COLORS.length]
+  return { bg, color }
+}
+
+export function Avatar({ name, size = 22, sx }) {
+  const { bg } = nameColors(name)
+  return (
+    <Box
+      component="span"
+      aria-hidden
+      sx={{
+        width: size,
+        height: size,
+        borderRadius: '50%',
+        bgcolor: bg,
+        color: '#fff',
+        fontSize: Math.round(size * 0.48),
+        fontWeight: 800,
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        flexShrink: 0,
+        textTransform: 'uppercase',
+        ...sx,
+      }}
+    >
+      {String(name || '?')
+        .trim()
+        .charAt(0) || '?'}
+    </Box>
+  )
+}
+
+export function RoleBadge({ role }) {
+  const b = ROLE_BADGES[role]
+  if (!b) return null
+  return (
+    <Box
+      component="span"
+      sx={{
+        display: 'inline-block',
+        px: '5px',
+        mr: '6px',
+        borderRadius: '4px',
+        fontSize: 10.5,
+        fontWeight: 800,
+        letterSpacing: '0.06em',
+        lineHeight: '16px',
+        verticalAlign: '1px',
+        bgcolor: b.bg,
+        color: b.color,
+        border: `1px solid ${b.border}`,
+      }}
+    >
+      {b.label}
+    </Box>
+  )
+}
+
+/** A small dark pill over the player: LIVE, viewers, VOD, the date. */
+export function OverlayPill({ children, tone = 'dark', sx }) {
+  return (
+    <Box
+      component="span"
+      sx={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '6px',
+        px: '8px',
+        height: 24,
+        borderRadius: '6px',
+        fontSize: 12.5,
+        fontWeight: 800,
+        color: '#fff',
+        bgcolor: tone === 'red' ? C.red : 'rgba(2, 13, 26, 0.78)',
+        letterSpacing: tone === 'red' ? '0.04em' : 0,
+        ...sx,
+      }}
+    >
+      {children}
+    </Box>
+  )
+}
+
+/** The `|` separated grey meta line under a title, as on the Watch page. */
+export function MetaLine({ children }) {
+  const items = React.Children.toArray(children).filter(Boolean)
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px', color: C.meta, fontSize: 14 }}>
+      {items.map((child, i) => (
+        <React.Fragment key={i}>
+          {i > 0 && (
+            <Box component="span" sx={{ color: '#FFFFFF33' }}>
+              |
+            </Box>
+          )}
+          {child}
+        </React.Fragment>
+      ))}
+    </Box>
+  )
+}
+
+/** A game name in the tinted pill the Watch page uses. */
+export function GamePill({ name }) {
+  if (!name) return null
+  return (
+    <Box
+      component="span"
+      sx={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '6px',
+        px: '8px',
+        py: '3px',
+        borderRadius: '6px',
+        border: '1px solid rgba(102, 178, 255, 0.55)',
+        bgcolor: 'rgba(30, 64, 175, 0.25)',
+        color: '#fff',
+        fontSize: 12.5,
+        fontWeight: 500,
+      }}
+    >
+      <Box component="span" sx={{ width: 16, height: 16, borderRadius: '3px', bgcolor: '#1E40AF' }} />
+      {name}
+    </Box>
+  )
+}
+
+/** Outlined dark button of the info panel (Stream settings, Edit details). */
+export const PanelButton = React.forwardRef(function PanelButton({ children, icon, tone, sx, ...rest }, ref) {
+  const danger = tone === 'danger'
+  return (
+    <ButtonBase
+      ref={ref}
+      {...rest}
+      sx={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '8px',
+        height: 36,
+        px: '14px',
+        borderRadius: '8px',
+        border: `1px solid ${danger ? 'rgba(255, 99, 115, 0.55)' : 'rgba(194, 224, 255, 0.22)'}`,
+        color: danger ? C.danger : '#fff',
+        fontSize: 14,
+        fontWeight: 600,
+        fontFamily: 'inherit',
+        whiteSpace: 'nowrap',
+        '&:hover': { bgcolor: danger ? 'rgba(255, 99, 115, 0.08)' : 'rgba(194, 224, 255, 0.06)' },
+        '&.Mui-disabled': { opacity: 0.5 },
+        '& svg': { fontSize: 18 },
+        ...sx,
+      }}
+    >
+      {icon}
+      {children}
+    </ButtonBase>
+  )
+})
+
+export const pad2 = (n) => String(Math.floor(n)).padStart(2, '0')
+
+/** 1:24:03, or 4:05 under an hour. */
+export function clock(seconds) {
+  const s = Math.max(0, Math.floor(seconds || 0))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  return h ? `${h}:${pad2(m)}:${pad2(s % 60)}` : `${m}:${pad2(s % 60)}`
+}
+
+/** 02:41:09: the card's duration stamp. */
+export function stamp(seconds) {
+  const s = Math.max(0, Math.floor(seconds || 0))
+  return `${pad2(s / 3600)}:${pad2((s % 3600) / 60)}:${pad2(s % 60)}`
+}
+
+export const parseIso = (value) => (value ? new Date(value) : null)
+
+export function longDate(value) {
+  const d = parseIso(value)
+  return d ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : ''
+}
+
+export function shortDay(value) {
+  const d = parseIso(value)
+  return d ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''
+}
+
+export function ago(value) {
+  const d = parseIso(value)
+  if (!d) return ''
+  const mins = Math.round((Date.now() - d.getTime()) / 60000)
+  if (mins < 1) return 'just now'
+  if (mins < 60) return `${mins} min ago`
+  const hours = Math.round(mins / 60)
+  if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} ago`
+  const days = Math.round(hours / 24)
+  return `${days} day${days === 1 ? '' : 's'} ago`
+}
+
+/** The room's address to share: with the private link's token when there is one. */
+export function roomUrl(token) {
+  return `${window.location.origin}/live${token ? `?t=${encodeURIComponent(token)}` : ''}`
+}
+
+export function vodUrl(id, token) {
+  return `${window.location.origin}/live/vod/${id}${token ? `?t=${encodeURIComponent(token)}` : ''}`
+}
+
+/** A room token from the address (?t=), kept for this tab so links inside the room keep it. */
+export function useRoomToken() {
+  const [token] = React.useState(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get('t')
+    if (fromUrl) {
+      sessionStorage.setItem('live_room_token', fromUrl)
+      return fromUrl
+    }
+    return sessionStorage.getItem('live_room_token') || null
+  })
+  return token
+}
