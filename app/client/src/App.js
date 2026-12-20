@@ -31,6 +31,15 @@ import GlobalDragDropOverlay from './components/utils/GlobalDragDropOverlay'
 
 const muitheme = createTheme(darkTheme)
 
+// Loaded on its own so hls.js stays out of the main bundle.
+const LiveStream = React.lazy(() => import('./views/LiveStream'))
+// MainNavbar hands its child the signed-in user's props; pass them through Suspense.
+const LazyLiveStream = (props) => (
+  <React.Suspense fallback={null}>
+    <LiveStream {...props} />
+  </React.Suspense>
+)
+
 export default function App() {
   React.useEffect(() => {
     loadUiConfig().catch((err) => console.error(err))
@@ -240,6 +249,17 @@ export default function App() {
                 <AuthWrapper browse>
                   <MainNavbar page="/profile" collapsed={!drawerOpen} mainPadding={0}>
                     <Profile />
+                  </MainNavbar>
+                </AuthWrapper>
+              }
+            />
+            {/* Live streaming spike: one stream, reachable by URL only for now. */}
+            <Route
+              path="/live"
+              element={
+                <AuthWrapper>
+                  <MainNavbar page="/live" collapsed={!drawerOpen}>
+                    <LazyLiveStream />
                   </MainNavbar>
                 </AuthWrapper>
               }
