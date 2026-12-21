@@ -452,20 +452,17 @@ class LiveService:
 
     def _check_gate(self):
         """Close the chat of everyone but the room's streamer and administrators
-        when who may watch it changes (the room made private, a new private link,
-        "Require login to browse" for every room). Their pages reconnect, and Flask
-        checks them again for the new ticket."""
+        when who may watch it changes (the room made private, a new private link).
+        Their pages reconnect, and Flask checks them again for the new ticket."""
         versions = live.ticket_versions()
-        gate = (live.login_gate(), versions)
-        if self.gate is not None and gate != self.gate:
-            login_changed = gate[0] != self.gate[0]
-            old = self.gate[1]
+        if self.gate is not None and versions != self.gate:
+            old = self.gate
             for c in list(self.conns):
                 if c.role in ('host', 'admin'):
                     continue
-                if login_changed or versions.get(c.ch) != old.get(c.ch):
+                if versions.get(c.ch) != old.get(c.ch):
                     asyncio.ensure_future(c.ws.close(4403, 'access changed'))
-        self.gate = gate
+        self.gate = versions
         self.versions = versions
 
     def offload_when_due(self):

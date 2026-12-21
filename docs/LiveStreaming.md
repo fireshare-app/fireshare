@@ -65,7 +65,7 @@ The game field lists your library's games as soon as you open it. Typing narrows
 
 Each room is **Public** or **Private**, set in Stream setup:
 
-- **Public**: anyone who can browse this Fireshare. With **Require login to browse** on, that means signed-in accounts.
+- **Public**: anyone with the room's address. With **Require login to browse** on, a visitor who isn't signed in can still open the room (and a saved stream) by its address, like a shared video, but the Live page and the room's past streams are only for signed-in accounts.
 - **Private**: only people with the room's private link, plus administrators. The room is left off the Live page and profiles for everyone else. **New link** makes a new one and disconnects anyone watching with the old.
 
 `LIVE_STREAM_ACCESS=private` makes new rooms start private.
