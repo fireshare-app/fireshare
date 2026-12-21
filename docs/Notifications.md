@@ -61,7 +61,7 @@ Enter valid JSON into the "Generic Webhook JSON Payload" field on the Integratio
 
 #### Placeholders
 
-You can include details of the new video in your notification with placeholders. Put them anywhere inside a string in your JSON payload, wrapped in double square brackets, and Fireshare replaces each one with the video's value before sending.
+You can include details of the new video in your notification with placeholders. Put them anywhere inside a string in your JSON payload, wrapped in double square brackets, and Fireshare replaces each one with the video's value before sending. **Fireshare fields**, under the JSON payload on the Integrations page, lists them with an example you can start from.
 
 | Placeholder | Replaced with |
 | --- | --- |
