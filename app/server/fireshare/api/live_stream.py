@@ -334,6 +334,15 @@ def live_stream_status():
         }
     if manage:
         out['stats'] = {'inbound_bytes': (mtx or {}).get('inbound_bytes') or 0}
+        # Whether going live posts to Discord (Settings > Live streaming), so Stream
+        # setup can say a private room won't be.
+        from ..live_announce import discord_webhook
+        from .helpers import load_config
+        try:
+            webhook = discord_webhook(load_config())
+        except (OSError, ValueError):
+            webhook = ''
+        out['announces'] = bool(conf.get('announce_discord') and webhook)
     return jsonify(out)
 
 

@@ -595,15 +595,13 @@ def paths_state():
 def path_state(path):
     """paths_state's record for one path, with ready False when it has none, or
     None when MediaMTX can't be reached."""
-    try:
-        p = mediamtx_get(f'/v3/paths/get/{path}')
-    except requests.HTTPError as e:
-        if e.response is not None and e.response.status_code == 404:
-            return {'ready': False, 'ready_time': None, 'tracks': [], 'inbound_bytes': 0}
+    # From the list of paths, not /v3/paths/get/<path>: MediaMTX answers that with
+    # a 404 for a path with no stream on it, and logs each one as an error, which
+    # every room page polling while offline would fill its log with.
+    states = paths_state()
+    if states is None:
         return None
-    except (requests.RequestException, ValueError):
-        return None
-    return _path_json(p)
+    return states.get(path) or {'ready': False, 'ready_time': None, 'tracks': [], 'inbound_bytes': 0}
 
 
 def live_paths(states=None):
