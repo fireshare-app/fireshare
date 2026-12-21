@@ -1008,6 +1008,16 @@ def game_json(name, game):
     return {'name': name} if name else None
 
 
+def avatars_for(user_ids):
+    """{user id: profile picture URL} for those of these accounts that have one: one
+    query for a whole chat's worth of senders."""
+    from .models import User
+    ids = {i for i in user_ids if i is not None}
+    if not ids:
+        return {}
+    return {u.id: u.avatar_url() for u in User.query.filter(User.id.in_(ids)).all() if u.has_avatar}
+
+
 def streamer_json(user):
     if user is None:
         return None

@@ -9,6 +9,7 @@ import EditIcon from '@mui/icons-material/Edit'
 import DeleteIcon from '@mui/icons-material/Delete'
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
 import VisibilityIcon from '@mui/icons-material/Visibility'
+import ChatBubbleOutlineIcon from '@mui/icons-material/ChatBubbleOutline'
 import TimerOutlinedIcon from '@mui/icons-material/TimerOutlined'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import { LiveStreamService } from '../services'
@@ -142,7 +143,7 @@ function ReplayChat({ messages, time, onSeek, onHide, sx }) {
             >
               {clock(m.at / 1000)}
             </ButtonBase>
-            <Avatar name={m.name} sx={{ mt: '1px' }} />
+            <Avatar name={m.name} src={m.avatar} sx={{ mt: '1px' }} />
             <Box
               sx={{
                 flex: 1,
@@ -185,6 +186,8 @@ export default function LiveVod() {
   const [time, setTime] = React.useState(0)
   const [theater, setTheater] = React.useState(false)
   const [chatHidden, setChatHidden] = React.useState(false)
+  // Narrow, the replay sits under the video above the other streams: closed until opened.
+  const [replayOpen, setReplayOpen] = React.useState(false)
   const [editing, setEditing] = React.useState(false)
   const [deleting, setDeleting] = React.useState(false)
   const [copied, setCopied] = React.useState(false)
@@ -238,7 +241,7 @@ export default function LiveVod() {
   }
   if (!vod) return <Box sx={{ minHeight: '100vh', bgcolor: C.page }} />
 
-  const showChat = !chatHidden && !(theater && wide)
+  const showChat = wide ? !chatHidden && !theater : replayOpen
   // The streamer and administrators watch a private room's VODs without its link,
   // so theirs comes with the VOD, for the links they copy.
   const shareToken = vod.room_token || token
@@ -250,20 +253,21 @@ export default function LiveVod() {
       title={vod.title}
       streamer={vod.streamer}
       badge={<OverlayPill sx={{ bgcolor: 'rgba(194, 224, 255, 0.12)', height: 22, fontSize: 11.5 }}>VOD</OverlayPill>}
-      facts={[
-        `${vod.views} view${vod.views === 1 ? '' : 's'}`,
-        longDate(vod.started_at),
-        clock(vod.duration),
-      ]}
+      facts={[`${vod.views} view${vod.views === 1 ? '' : 's'}`, longDate(vod.started_at), clock(vod.duration)]}
       gameName={vod.game}
       game={vod.game_info}
       gameLabel="Streamed"
       actions={
-        (chatHidden || vod.can_manage) && (
+        ((wide && chatHidden) || !wide || vod.can_manage) && (
           <>
-            {chatHidden && (
+            {wide && chatHidden && (
               <PanelButton icon={<VisibilityIcon />} onClick={() => setChatHidden(false)}>
                 Show chat
+              </PanelButton>
+            )}
+            {!wide && (
+              <PanelButton icon={<ChatBubbleOutlineIcon />} onClick={() => setReplayOpen((o) => !o)}>
+                {replayOpen ? 'Hide chat' : 'Chat replay'}
               </PanelButton>
             )}
             {vod.can_manage && (

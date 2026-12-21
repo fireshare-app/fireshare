@@ -880,6 +880,21 @@ class VodTest(LiveTestCase):
         self.assertEqual(poster.data, b'jpeg')
         poster.close()
 
+    def test_chat_and_cards_carry_profile_pictures(self):
+        from fireshare import db
+        from fireshare.models import LiveChatMessage, User
+        bid = self.add_vod()
+        with self.app.app_context():
+            owner = User.query.filter_by(username='owner').first()
+            owner.avatar_version = 7
+            db.session.add(LiveChatMessage(broadcast_id=bid, offset_ms=1000, user_id=owner.id, name='owner', text='hi'))
+            db.session.add(LiveChatMessage(broadcast_id=bid, offset_ms=2000, name='guest', role='guest', text='yo'))
+            db.session.commit()
+        chat = self.client.get(f'/api/live-stream/vods/{bid}/chat').get_json()
+        self.assertEqual([m['avatar'] for m in chat], ['/api/users/owner/avatar?v=7', None])
+        listing = self.client.get('/api/live-stream/vods?room=owner').get_json()
+        self.assertEqual(listing['vods'][0]['streamer']['avatar_url'], '/api/users/owner/avatar?v=7')
+
     def test_production_hands_the_file_to_nginx(self):
         bid = self.add_vod()
         self.app.config['ENVIRONMENT'] = 'production'

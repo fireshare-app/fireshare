@@ -203,10 +203,11 @@ class LiveService:
                 'read_only': conn.read_only, 'restriction': self.restriction_for(conn)}
 
     @staticmethod
-    def message_json(m, for_mod=False):
-        out = {'id': m.id, 'at': m.offset_ms, 'name': m.name, 'role': m.role, 'text': m.text,
-               'sent': _iso(m.created_at)}
-        return out
+    def message_json(m, avatar=None):
+        """A chat message for the room. `avatar` is the sender's profile picture URL, when
+        their account has one (guests have none)."""
+        return {'id': m.id, 'at': m.offset_ms, 'name': m.name, 'role': m.role, 'text': m.text,
+                'sent': _iso(m.created_at), 'avatar': avatar}
 
     def history(self, room):
         """The room's chat so far, or while offline the end of its last stream's."""
@@ -221,7 +222,8 @@ class LiveService:
             bid = last.id
         rows = (M.query.filter_by(broadcast_id=bid, deleted=False)
                 .order_by(M.id.desc()).limit(HISTORY).all())
-        return [self.message_json(m) for m in reversed(rows)]
+        avatars = live.avatars_for(m.user_id for m in rows)
+        return [self.message_json(m, avatars.get(m.user_id)) for m in reversed(rows)]
 
     # -- sending ----------------------------------------------------------
 
@@ -555,7 +557,8 @@ class LiveService:
                             ip=conn.ip if conn.uid is None else None, text=text)
         db.session.add(m)
         db.session.commit()
-        self.broadcast(conn.ch, {'type': 'msg', 'message': self.message_json(m)})
+        avatar = live.avatars_for([conn.uid]).get(conn.uid)
+        self.broadcast(conn.ch, {'type': 'msg', 'message': self.message_json(m, avatar)})
         return None
 
     def offset_ms(self, room, b):
