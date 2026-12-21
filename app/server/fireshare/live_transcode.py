@@ -394,12 +394,10 @@ def root(app=None):
 
 
 def _duration(info):
-    """How long the video plays: the crop's length when it has one."""
-    duration = info.duration or 0
+    """How long the video plays: the crop's or the edit's length when it has one."""
     if info.has_crop:
-        end = info.end_time if info.end_time is not None else duration
-        duration = max(end - (info.start_time or 0), 0)
-    return duration
+        return max(info._cropped_duration() or 0, 0)
+    return info.duration or 0
 
 
 def _source(video):
