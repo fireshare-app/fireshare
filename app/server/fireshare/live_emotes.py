@@ -26,13 +26,13 @@ from . import logger, live_streaming as live
 # (code, BetterTTV id, animated)
 EMOTES = (
     ('catJAM', '5f1b0186cf6d2144653d2970', True),
-    ('KEKW', '5e9c6c187e090362f8b0b9e8', False),
+    ('KEKW', '5d793f2e14011815db9377d2', True),
     ('Clap', '55b6f480e66682f576dd94f5', True),
     ('EZ', '5590b223b344e2c42a9e28e3', False),
     ('pepeJAM', '5b77ac3af7bddc567b1d5fb2', True),
     ('modCheck', '5d7eefb7c0652668c9e4d394', True),
     ('WAYTOODANK', '5ad22a7096065b6c6bddf7f3', True),
-    ('Pog', '5ff827395ef7d10c7912c106', False),
+    ('Pog', '5f4fc5dc3769246c0320e3db', True),
     ('PogU', '5e4e7a1f08b4447d56a92967', False),
     ('POGGERS', '58ae8407ff7b7276f8e594f2', False),
     ('pepeD', '5b1740221c5a6065a7bad4b5', True),
@@ -58,6 +58,7 @@ EMOTES = (
     ('PauseChamp', '5cd6b08cf1dac14a18c4b61f', False),
     ('COPIUM', '5f64475bd7160803d895a112', False),
     ('Clueless', '60419081306b602acc5972c9', False),
+    ('Looking', '6436bb8748b8cab3008408ac', False),
     ('Aware', '6151c623b63cc97ee6d39040', True),
     ('GIGACHAD', '609431bc39b5010444d0cbdc', True),
     ('BBoomer', '5c447084f13c030e98f74f58', True),
