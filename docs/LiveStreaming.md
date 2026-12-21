@@ -1,0 +1,154 @@
+# Live Streaming
+
+Fireshare can host live streams. Each streamer gets a room of their own at `/live/<username>`, streams to it from OBS (or any RTMP encoder), and viewers watch in the browser with a live chat beside the video. When a stream ends it can be kept as a VOD, with its chat replayed in time with the video.
+
+- **Rooms for every streamer.** Administrators, and accounts given the **Go live** permission, each get a room and a stream key of their own. Several can be live at once.
+- **The Live page** (`/live`) lists who's live. With one person live it opens their room; with more, it shows them all to pick from. With nobody live, it lists the rooms and their latest saved streams.
+- **Low latency.** Viewers are about 1–3 seconds behind the streamer by default.
+- **Live chat** with moderators, timeouts and bans, emoji-only and slow modes, and signed-out guests if you allow them.
+- **VODs**: streams saved when they end, with their title, game and chat. They stay with the room and on the streamer's profile, and never join your video library.
+
+## Turning it on
+
+Live streaming is off by default. Set `ENABLE_LIVE_STREAMING=true` on the container, and map port `1935`, where OBS sends the stream (RTMP):
+
+```yaml
+services:
+  fireshare:
+    image: shaneisrael/fireshare:latest-lite
+    ports:
+      - "8080:80"
+      - "1935:1935"
+    environment:
+      - ENABLE_LIVE_STREAMING=true
+```
+
+Restart the container. **Live** appears in the sidebar, and **Settings → Live streaming** shows your stream details.
+
+Port `1935` only takes streams in, and only with a valid stream key: viewers never use it. They watch through the same address and port as the rest of Fireshare.
+
+### Behind a reverse proxy
+
+The web side needs nothing new, except that the chat uses a WebSocket at `/_chat/`. Most proxies pass WebSockets through already. If chat says it can't connect, make sure your proxy forwards the `Upgrade` and `Connection` headers (in nginx, `proxy_http_version 1.1`, `proxy_set_header Upgrade $http_upgrade` and `proxy_set_header Connection "upgrade"`).
+
+RTMP isn't HTTP and doesn't go through a web proxy: forward port `1935` to the container directly. If streamers should use another address, such as a TLS proxy (`rtmps://clips.example.com:1936/live`) or another port, set `LIVE_INGEST_URL` to it. That only changes the Server shown to streamers, not where Fireshare listens.
+
+## Going live
+
+1. Open your room from **Live** in the sidebar, or **Settings → Live streaming**.
+2. Open **Stream setup**. It shows the **Server** and your **Stream key**.
+3. In OBS, open **Settings → Stream**, choose **Custom**, and paste the two in.
+4. Start streaming in OBS. The room goes live within a couple of seconds.
+
+The stream key is yours alone: anyone with it can stream to your room. **Regenerate** in Stream setup makes a new one, stops the old one at once, and disconnects a stream using it.
+
+### Recommended OBS settings
+
+**Recommended OBS settings** in Stream setup lists the encoder settings that keep the delay lowest. The ones that matter most:
+
+| Setting            | Value                    | Why                                                         |
+| ------------------ | ------------------------ | ----------------------------------------------------------- |
+| Video Encoder      | H.264 (NVENC, AMF, QSV or x264) | Every browser plays H.264. Don't use HEVC or AV1.     |
+| Rate Control       | CBR                      |                                                             |
+| Bitrate            | 10000 Kbps for 1080p60   | Lower it if your upload can't keep up.                      |
+| Keyframe Interval  | 1 s                      | The most important one: it sets how far behind viewers start. |
+| Tuning             | Ultra Low Latency (x264: `zerolatency`) |                                              |
+| Look-ahead, B-Frames | Off, 0                 | Both hold frames back before sending them.                  |
+
+### Title and game
+
+**Stream setup → Stream** sets your stream's title and game. While you're live they change the stream on now; offline they show on your room and carry into your stream when you go live.
+
+Searching for a game finds it in your library and on SteamGridDB (with a key set under **Settings → Integrations**, or `STEAMGRIDDB_API_KEY`). Picking a result brings its artwork, which shows on the room and the VOD. A name typed by hand that matches a game in your library gets its artwork too.
+
+### Who can watch
+
+Each room is **Public** or **Private**, set in Stream setup:
+
+- **Public**: anyone who can browse this Fireshare. With **Require login to browse** on, that means signed-in accounts.
+- **Private**: only people with the room's private link, plus administrators. The room is left off the Live page and profiles for everyone else. **New link** makes a new one and disconnects anyone watching with the old.
+
+`LIVE_STREAM_ACCESS=private` makes new rooms start private.
+
+## Streamers and permissions
+
+Administrators can always stream. To let another account stream, give it the **Go live** permission under **Settings → Users**: it gets a room and a stream key of its own. The **Streamers** section of Settings → Live streaming lists who can stream.
+
+**Moderate live chat** makes an account a moderator in every room. A streamer moderates their own room.
+
+## Chat
+
+The chat sits beside the stream. On phones it stays closed until opened, so the room's saved streams are seen.
+
+Defaults for every stream are set in **Settings → Live streaming → Chat**:
+
+- **Live chat**: on or off.
+- **Guests can chat**: signed-out viewers chat under a nickname of their choosing. They are timed out and banned by IP address. Each room can change this under Stream setup.
+- **Emoji-only mode** and **Slow mode** (3 seconds to a minute between messages). Moderators can change both from the chat while live.
+
+### Moderating
+
+A message's menu lets a moderator delete it, time its sender out (1 minute to 1 day), or ban them. Who can moderate whom:
+
+- Administrators and the room's streamer outrank moderators; moderators outrank viewers.
+- A streamer can delete a moderator's message in their own room, but only an administrator times out or bans a moderator.
+- Timeouts and bans apply in every room. **Settings → Live streaming → Muted and banned** lists them, and lifts them.
+
+## Saving streams (VODs)
+
+With **Save streams as VODs** on (the default), each stream is kept when it ends. It shows under the room's **Past streams**, on the Live page, and in a **Streams** tab on the streamer's profile, with its chat replayed beside the video.
+
+- **Save stream**, in the room, turns saving off (or on) for one stream, before or during it.
+- **Keep VODs for** deletes older ones, with their chat. Forever by default.
+- **Keep the chat with each stream** saves the chat replay.
+- The streamer and administrators can edit a VOD's title and game, or delete it.
+
+VODs are kept under the processed directory, in `/processed/streams`, apart from your video folders, so library scans never pick them up. With [S3 storage](./S3Storage.md) set up, they move to the bucket like library files.
+
+`ENABLE_LIVE_VODS=false` turns VODs off for the whole server: nothing is recorded.
+
+## Delivery and how many can watch
+
+**Settings → Live streaming → Delivery** picks how viewers get the video:
+
+- **Low latency** (the default): every viewer streams the video from this server, about 1–3 seconds behind.
+- **Large audience**: this server uploads the stream once to your [S3 bucket](./S3Storage.md), and viewers download it from there, about 8–12 seconds behind. It needs S3 storage set up, and the bucket's CORS rules must let your site's pages read from it: **Check the bucket** in Settings tests this.
+
+Switching while live moves everyone watching over within about 15 seconds.
+
+With low latency, your server's upload is the limit: each viewer takes the stream's full bitrate. A 6 Mbps stream watched by 20 people needs about 120 Mbps of upload. Large audience moves that load to the bucket, so this server sends each viewer only a small playlist.
+
+Two caps protect the server:
+
+- **Streams at once**: how many rooms can be live together. One more is refused when OBS connects. `0` is no limit.
+- **Viewer limit**: how many people can watch, across all rooms together. A room's streamer, administrators and moderators always get in. `0` is no limit.
+
+To show **Live** in the sidebar only while someone is streaming, turn on **Settings → Sidebar → Show Live only while someone is streaming**.
+
+## Environment variables
+
+`ENABLE_LIVE_STREAMING`, `ENABLE_LIVE_VODS`, `LIVE_INGEST_URL` and `LIVE_STREAM_ACCESS` are set on the container only. Every other setting above can also be set by a variable, which then locks it in Settings:
+
+| Variable                  | Setting                                   |
+| ------------------------- | ----------------------------------------- |
+| `LIVE_SAVE_VODS`          | Save streams as VODs                      |
+| `LIVE_KEEP_CHAT`          | Keep the chat with each stream            |
+| `LIVE_VOD_RETENTION_DAYS` | Keep VODs for (days, `0` keeps them)      |
+| `LIVE_CHAT_ENABLED`       | Live chat                                 |
+| `LIVE_GUESTS_CAN_CHAT`    | Guests can chat                           |
+| `LIVE_EMOJI_ONLY`         | Emoji-only mode                           |
+| `LIVE_SLOW_MODE`          | Slow mode (`0`, `3`, `10`, `30`, `60`)    |
+| `LIVE_MAX_VIEWERS`        | Viewer limit                              |
+| `LIVE_MAX_STREAMS`        | Streams at once                           |
+| `LIVE_DELIVERY`           | Delivery (`direct` or `bucket`)           |
+| `LIVE_ONLY_WHILE_STREAMING` | Show Live only while someone is streaming |
+
+[EnvironmentVariables.md](./EnvironmentVariables.md) has each one's values and default.
+
+## Troubleshooting
+
+- **OBS can't connect.** Check that port `1935` reaches the container (it's mapped in `ports`, and forwarded on your router if OBS is elsewhere), and that the Server and Stream key are pasted exactly. A regenerated key needs pasting again. With **Streams at once** set, a new stream is refused while that many rooms are live; a streamer reconnecting is not.
+- **The stream stops by itself.** The key was regenerated, or the account lost the Go live permission or was disabled.
+- **The stream is far behind.** Set OBS's Keyframe Interval to 1 s; it sets the delay more than anything else. Large audience delivery is always 8–12 seconds behind.
+- **Video stutters for everyone.** Your upload may not keep up with the bitrate times the number of viewers: lower the bitrate, set a viewer limit, or use Large audience.
+- **Chat says it can't connect** behind a reverse proxy: see [Behind a reverse proxy](#behind-a-reverse-proxy).
