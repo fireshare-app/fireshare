@@ -144,6 +144,31 @@ def manual_rebuild_processed():
     return jsonify(result)
 
 
+@api.route('/api/manual/faststart', methods=['GET'])
+@require_perm(P.MANAGE_LIBRARY)
+def manual_faststart_status():
+    """Progress of the faststart run going on, or of the last one."""
+    from .. import faststart_library
+    state = faststart_library.read_state()
+    return jsonify({k: state[k] for k in ('is_running', 'current', 'total', *faststart_library.OUTCOMES,
+                                          'finished_at')})
+
+
+@api.route('/api/manual/faststart', methods=['POST'])
+@require_perm(P.MANAGE_LIBRARY)
+@demo_restrict
+def manual_faststart():
+    """Start `fireshare faststart-library` in the background (faststart_library.py)."""
+    from .. import faststart_library
+    if faststart_library.is_running():
+        return jsonify({'error': 'Faststart is already running.'}), 409
+    current_app.logger.info("Started faststart for the library")
+    # It moves each video it fetched back to the bucket as it goes; anything that
+    # couldn't go then is on the list for after.
+    remote_storage.wake_after(Popen(["fireshare", "faststart-library"], shell=False, start_new_session=True))
+    return jsonify({'started': True}), 202
+
+
 @api.route('/api/manual/scan-images')
 @require_perm(P.MANAGE_LIBRARY)
 @demo_restrict
