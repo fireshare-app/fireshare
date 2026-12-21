@@ -465,12 +465,29 @@ class LiveRoomTest(LiveTestCase):
         self.assertEqual(self.client.get('/api/live-stream/room/link?room=owner').status_code, 404)
         self.assertFalse(self.status(room='alice')['private'])
 
-    def test_require_login_to_browse_closes_a_public_room_to_guests(self):
+    def test_require_login_to_browse_still_opens_a_public_room_by_its_address(self):
+        # Like a direct link to a video: the room and a saved stream open, the lists don't.
+        bid = self.add_vod()
+        self.go_live(OWNER)
         self.require_login_to_browse()
-        self.assertEqual(self.client.get('/api/live-stream/status?room=owner').status_code, 403)
+        status = self.status()
+        self.assertTrue(status['access'])
+        self.assertTrue(status['live'])
+        self.assertEqual(self.client.post('/api/live-stream/chat-ticket?room=owner', json={}).status_code, 200)
+        self.assertEqual(self.client.get(f'/api/live-stream/vods/{bid}').status_code, 200)
+        self.assertEqual(self.client.get('/api/live-stream/vods?room=owner').get_json()['vods'], [])
+        self.assertEqual(self.client.get('/api/live-stream/vods').get_json()['vods'], [])
+        # A private room still needs its link, and its link still lists its VODs.
+        token = self.channel(OWNER, access='private').room_token
+        self.assertEqual(self.client.get('/api/live-stream/status?room=owner').status_code, 404)
+        self.assertEqual(self.client.get(f'/api/live-stream/vods/{bid}').status_code, 403)
+        self.assertEqual(len(self.client.get(f'/api/live-stream/vods?room=owner&t={token}').get_json()['vods']), 1)
+        # Signed in, the public room's list is there.
+        self.channel(OWNER, access='public')
         self.add_user('viewer')
         self.login_as('viewer')
         self.assertTrue(self.status()['access'])
+        self.assertEqual(len(self.client.get('/api/live-stream/vods?room=owner').get_json()['vods']), 1)
 
     def test_roles(self):
         self.add_streamer('alice')
@@ -1057,6 +1074,15 @@ class EmoteTest(LiveTestCase):
                 self.assertEqual(r.data, b'RIFF....WEBP')
                 r.close()
         self.assertEqual(fetched, [f'https://cdn.betterttv.net/emote/{self.ID}/2x.webp'])
+
+    def test_production_hands_the_image_to_nginx(self):
+        fetched, get = self.fake_get()
+        self.app.config['ENVIRONMENT'] = 'production'
+        with mock.patch('fireshare.live_emotes.requests.get', get):
+            r = self.client.get(f'/api/live-stream/emotes/{self.ID}/2x')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.headers['X-Accel-Redirect'], f'/_internal/live-emotes/{self.ID}-2x.webp')
+        self.assertEqual(r.data, b'')
 
     def test_only_listed_emotes_and_sizes(self):
         fetched, get = self.fake_get()
@@ -1817,19 +1843,16 @@ class ReviewFixesTest(LiveTestCase):
         self.assertEqual(len(self.kicked_hls), 1)
         self.assertTrue(self.ticket_ok(ticket))
 
-    def test_require_login_to_browse_stops_every_rooms_tickets(self):
+    def test_require_login_to_browse_leaves_rooms_tickets_alone(self):
+        # Public rooms open by address either way, so turning it on lets no viewer go.
         alice = self.add_streamer('alice')
         mine, hers = self.ticket(OWNER), self.ticket(alice)
         self.login()
         config = self.client.get('/api/admin/config').get_json()
+        config['app_config']['require_login_to_browse'] = True
         self.assertEqual(self.client.put('/api/admin/config', json={'config': config}).status_code, 200)
         self.assertEqual(self.kicked_hls, [])
         self.assertTrue(self.ticket_ok(mine) and self.ticket_ok(hers, alice))
-        config['app_config']['require_login_to_browse'] = True
-        self.assertEqual(self.client.put('/api/admin/config', json={'config': config}).status_code, 200)
-        self.assertEqual(self.kicked_hls, [None])
-        self.assertFalse(self.ticket_ok(mine))
-        self.assertFalse(self.ticket_ok(hers, alice))
 
     def test_a_settings_save_keeps_the_title_set_from_the_room(self):
         self.login()
@@ -2016,9 +2039,10 @@ class UpgradeTest(LiveTestCase):
         self.assertEqual(self.client.get('/api/live-stream/vods?room=alice').status_code, 404)
         # A link that doesn't open it: private, whether or not it is there.
         self.assertEqual((code('alice', '&t=nope'), code('nobody', '&t=nope')), (403, 403))
-        # Behind "Require login to browse", a guest learns nothing about any name.
+        # Behind "Require login to browse" too: the public room opens, and the
+        # private one still looks like no room at all.
         self.require_login_to_browse()
-        self.assertEqual((code('owner'), code('nobody'), code('alice')), (403, 403, 403))
+        self.assertEqual((code('owner'), code('nobody'), code('alice')), (200, 404, 404))
 
 
 class GamePermissionTest(LiveTestCase):
