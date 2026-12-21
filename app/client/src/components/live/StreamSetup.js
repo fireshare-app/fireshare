@@ -220,7 +220,9 @@ export default function StreamSetup({ open, onClose, room, status, onChanged }) 
             title={isPrivate ? 'Private link' : 'Public'}
             description={
               isPrivate
-                ? 'Only people with the link get in, and administrators. The room is left off the Live page for everyone else.'
+                ? `Only people with the link get in, and administrators. The room is left off the Live page for everyone else.${
+                    status?.announces ? ' Its streams aren’t announced on Discord.' : ''
+                  }`
                 : 'Anyone who can browse this Fireshare. With “Require login to browse” on, that means signed-in accounts.'
             }
           >

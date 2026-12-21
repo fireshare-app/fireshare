@@ -119,31 +119,45 @@ def post(webhook, payload, frame):
     r.raise_for_status()
 
 
+def _skip(uid, why):
+    logger.info(f"Live: not announcing room u{uid} on Discord: {why}")
+    return False
+
+
 def announce(app, uid, broadcast_id):
-    """Post the broadcast to Discord if it should be, now. Returns whether it was."""
+    """Post the broadcast to Discord if it should be, now. Returns whether it was.
+    Every reason it isn't is logged, since nothing else shows it."""
     from .api.helpers import load_config
     from .models import LiveBroadcast
     with app.app_context():
         try:
             try:
                 config = load_config()
-            except (OSError, ValueError):
-                return False
+            except (OSError, ValueError) as e:
+                return _skip(uid, f"the settings couldn't be read ({e})")
             webhook = discord_webhook(config)
-            if not webhook or not live.settings(config).get('announce_discord'):
-                return False
+            if not webhook:
+                return _skip(uid, 'no Discord webhook is set under Settings > Integrations')
+            if not live.settings(config).get('announce_discord'):
+                return _skip(uid, 'Announce streams on Discord was turned off')
             b = db.session.get(LiveBroadcast, broadcast_id)
             if b is None or b.status != 'live':
-                return False
+                return _skip(uid, f'the stream ended before the {ANNOUNCE_DELAY} seconds were up')
             ch = live.channel_of(uid)
-            if ch is None or ch.access == 'private' or not live.can_stream(ch.user):
-                return False
+            if ch is None:
+                return _skip(uid, 'the room is gone')
+            if ch.access == 'private':
+                return _skip(uid, 'the room is private, and its link would let anyone in')
+            if not live.can_stream(ch.user):
+                return _skip(uid, 'the account may no longer go live')
             user = ch.user
             frame = grab_frame(uid, app)
+            if frame is None:
+                logger.info(f"Live: no frame of room u{uid} could be read; announcing it without one")
             # The frame can take a few seconds: the stream may have ended meanwhile.
             db.session.refresh(b)
             if b.status != 'live':
-                return False
+                return _skip(uid, 'the stream ended while its picture was being taken')
             post(webhook, message(b, user, site_url(app, config), bool(frame)), frame)
             logger.info(f"Live: announced room u{uid} on Discord")
             return True
@@ -160,4 +174,5 @@ def schedule(app, uid, broadcast_id, delay=ANNOUNCE_DELAY):
     t = threading.Timer(delay, announce, args=(app, uid, broadcast_id))
     t.daemon = True
     t.start()
+    logger.info(f"Live: announcing room u{uid} on Discord in {delay} seconds")
     return t

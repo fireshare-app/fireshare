@@ -2361,6 +2361,27 @@ class AnnounceTest(LiveTestCase):
         self.assertFalse(self.announce(bid))
         self.assertEqual(self.posts, [])
 
+    def test_every_skip_says_why_in_the_log(self):
+        bid = self.go_live()
+        self.channel(OWNER, access='private')
+        with self.assertLogs('fireshare', level='INFO') as logs:
+            self.assertFalse(self.announce(bid))
+        self.assertTrue(any('not announcing room u1' in l and 'private' in l for l in logs.output), logs.output)
+        self.channel(OWNER, access='public')
+        self.set_discord('')
+        with self.assertLogs('fireshare', level='INFO') as logs:
+            self.assertFalse(self.announce(bid))
+        self.assertTrue(any('no Discord webhook' in l for l in logs.output), logs.output)
+
+    def test_the_streamer_is_told_whether_streams_are_announced(self):
+        self.login()
+        self.assertTrue(self.status()['announces'])
+        self.set_live_config(announce_discord=False)
+        self.assertFalse(self.status()['announces'])
+        self.set_live_config(announce_discord=True)
+        self.set_discord('')
+        self.assertFalse(self.status()['announces'])
+
     def test_a_failed_post_is_logged_not_raised(self):
         from fireshare import live_announce
         bid = self.go_live()
@@ -2378,6 +2399,29 @@ class AnnounceTest(LiveTestCase):
         with self.app.app_context():
             from fireshare.api.helpers import load_config
             self.assertTrue(live_streaming.settings(load_config())['announce_discord'])
+
+
+
+class PathStateTest(AppTestCase):
+    """path_state against MediaMTX's API itself (LiveTestCase stands it in)."""
+
+    env = {'ENABLE_LIVE_STREAMING': 'true'}
+
+    def test_path_state_reads_the_path_list_not_one_path(self):
+        # /v3/paths/get/<path> answers 404 for a path with no stream, and MediaMTX
+        # logs each as an error; the list doesn't.
+        from fireshare import live_streaming
+        asked = []
+        items = [{'name': 'live/u1', 'ready': True, 'readyTime': None, 'tracks': ['H264'], 'bytesReceived': 5}]
+
+        def get(url):
+            asked.append(url)
+            return {'items': items}
+        with mock.patch.object(live_streaming, 'mediamtx_get', get):
+            with self.app.app_context():
+                self.assertTrue(live_streaming.path_state('live/u1')['ready'])
+                self.assertFalse(live_streaming.path_state('live/u2')['ready'])
+        self.assertTrue(all('/v3/paths/list' in u for u in asked), asked)
 
 
 if __name__ == '__main__':
