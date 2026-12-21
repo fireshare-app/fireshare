@@ -55,7 +55,7 @@ from .helpers import (
 )
 from .image import SUPPORTED_IMAGE_TYPES, _launch_scan_image
 from .upload import (_check_chunk_room, _check_upload_size, _launch_scan_video, _parse_chunk_numbers,
-                     _parse_upload_metadata, _positive_int, _reject_duplicate)
+                     _faststart_upload, _parse_upload_metadata, _positive_int, _reject_duplicate)
 
 # Identifies a Fireshare upload token on sight, the way `ghp_` does for GitHub.
 # Secret scanners and log filters can key on it, and a user who pastes the wrong
@@ -505,6 +505,7 @@ def _finish_upload(plan, save_path, token_user):
                            tag_ids=plan['tag_ids'], title=plan['title'],
                            uploaded_by=token_user.id, client_mtime=plan['client_mtime'])
     else:
+        _faststart_upload(save_path)
         # A video already in the library is still added to the collection asked for.
         duplicate = _reject_duplicate(save_path, plan['collection_id'], uploader=token_user)
         if duplicate:
