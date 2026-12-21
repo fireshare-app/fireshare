@@ -31,6 +31,27 @@ import GlobalDragDropOverlay from './components/utils/GlobalDragDropOverlay'
 
 const muitheme = createTheme(darkTheme)
 
+// Loaded on their own so hls.js and the chat stay out of the main bundle.
+const LiveStream = React.lazy(() => import('./views/LiveStream'))
+const LiveVod = React.lazy(() => import('./views/LiveVod'))
+const LiveHome = React.lazy(() => import('./views/LiveHome'))
+// MainNavbar hands its child the signed-in user's props; pass them through Suspense.
+const LazyLiveStream = (props) => (
+  <React.Suspense fallback={null}>
+    <LiveStream {...props} />
+  </React.Suspense>
+)
+const LazyLiveHome = (props) => (
+  <React.Suspense fallback={null}>
+    <LiveHome {...props} />
+  </React.Suspense>
+)
+const LazyLiveVod = (props) => (
+  <React.Suspense fallback={null}>
+    <LiveVod {...props} />
+  </React.Suspense>
+)
+
 export default function App() {
   React.useEffect(() => {
     loadUiConfig().catch((err) => console.error(err))
@@ -172,7 +193,12 @@ export default function App() {
               path="/collections"
               element={
                 <AuthWrapper browse>
-                  <MainNavbar page="/collections" collapsed={!drawerOpen} searchable searchPlaceholder="Search collections...">
+                  <MainNavbar
+                    page="/collections"
+                    collapsed={!drawerOpen}
+                    searchable
+                    searchPlaceholder="Search collections..."
+                  >
                     <Collections />
                   </MainNavbar>
                 </AuthWrapper>
@@ -240,6 +266,39 @@ export default function App() {
                 <AuthWrapper browse>
                   <MainNavbar page="/profile" collapsed={!drawerOpen} mainPadding={0}>
                     <Profile />
+                  </MainNavbar>
+                </AuthWrapper>
+              }
+            />
+            {/* Live: who is streaming (/live), each streamer's room (/live/<username>) and
+                the saved streams. Who may watch is the server's call (a private room needs
+                its link), so none of these routes asks for a login. */}
+            <Route
+              path="/live"
+              element={
+                <AuthWrapper>
+                  <MainNavbar page="/live" collapsed={true} mainPadding={0} hideTopBar>
+                    <LazyLiveHome />
+                  </MainNavbar>
+                </AuthWrapper>
+              }
+            />
+            <Route
+              path="/live/:room"
+              element={
+                <AuthWrapper>
+                  <MainNavbar page="/live" collapsed={true} mainPadding={0} hideTopBar>
+                    <LazyLiveStream />
+                  </MainNavbar>
+                </AuthWrapper>
+              }
+            />
+            <Route
+              path="/live/vod/:id"
+              element={
+                <AuthWrapper>
+                  <MainNavbar page="/live" collapsed={true} mainPadding={0} hideTopBar>
+                    <LazyLiveVod />
                   </MainNavbar>
                 </AuthWrapper>
               }

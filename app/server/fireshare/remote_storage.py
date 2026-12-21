@@ -622,14 +622,15 @@ def _drop_local(path, row):
 
 
 def forget_stale():
-    """Delete bucket copies nothing uses any more: those of deleted videos and
-    images, and a video's crop, SDR copy or transcodes once its flags say the file
+    """Delete bucket copies nothing uses any more: those of deleted videos,
+    images and live stream VODs, and a video's crop, SDR copy or transcodes once its flags say the file
     was removed or is being remade. Every delete path in Fireshare is covered by
     this one sweep, so none of them has to know about the bucket."""
-    from .models import RemoteObject, Video, VideoInfo, Image
+    from .models import RemoteObject, Video, VideoInfo, Image, LiveBroadcast
     video_flags = {vi.video_id: vi for vi in VideoInfo.query.all()}
     video_ids = {vid for (vid,) in db.session.query(Video.video_id)}
     image_ids = {iid for (iid,) in db.session.query(Image.image_id)}
+    vod_ids = {bid for (bid,) in db.session.query(LiveBroadcast.id).filter(LiveBroadcast.status == 'ready')}
     stale = []
     for row in RemoteObject.query.all():
         if row.media_type == 'video':
@@ -642,6 +643,10 @@ def forget_stale():
                     stale.append(row)
         elif row.media_type == 'image':
             if row.media_id not in image_ids:
+                stale.append(row)
+        elif row.media_type == 'vod':
+            # A live stream's VOD (live_streaming.py): only its video goes to the bucket.
+            if row.media_id not in vod_ids or row.name != 'video':
                 stale.append(row)
         else:
             stale.append(row)
@@ -758,6 +763,40 @@ def _offload_image(img, delay, now):
     return freed
 
 
+def vod_local_path(broadcast_id, app=None):
+    from . import live_streaming
+    return live_streaming.vod_dir(broadcast_id, app) / live_streaming.VOD_FILE
+
+
+def _offload_vod(broadcast, delay, now):
+    """Move a live stream's VOD video to the bucket. Its poster stays local, as an
+    image's thumbnail does. VODs are kept apart from the library (see
+    live_streaming.py), so this is the only way one reaches the bucket."""
+    bid = broadcast.id
+    if broadcast.status != 'ready':
+        return None
+    path = vod_local_path(bid)
+    try:
+        stat = path.stat()
+    except FileNotFoundError:
+        return None
+    if _too_new('vod', bid, stat.st_mtime, delay, now):
+        return Later(stat.st_mtime)
+    rows = rows_for('vod', bid)
+    row = _store('vod', bid, 'video', key_for('vod', bid, 'video.mp4'), path, stat, rows)
+    freed = _drop_local(path, row)
+    logger.info(f"S3: moved live stream VOD {bid} to the bucket ({freed:,} bytes freed)")
+    return freed
+
+
+def vod_redirect(broadcast, download_name=None):
+    """A short-lived bucket URL for a VOD whose video is only in the bucket, or None."""
+    row = rows_for('vod', broadcast.id).get('video')
+    if row is None or not enabled():
+        return None
+    return presigned_url(row.key, download_name, ttl=video_url_ttl(broadcast.duration))
+
+
 def offload_pass():
     """Move processed files that are due to the bucket, looking at every video and
     image. Every scan ends with this, so a manual scan catches anything the list
@@ -767,7 +806,7 @@ def offload_pass():
     every video and expect the files they listed to stay put.
     """
     from . import util
-    from .models import Video, Image, TranscodeJob, RemoteObject
+    from .models import Video, Image, TranscodeJob, RemoteObject, LiveBroadcast
     if not enabled():
         if db.session.query(RemoteObject.id).first() is not None:
             logger.warning("S3: some files are in the S3 bucket, but S3_BUCKET is not set, so they "
@@ -839,6 +878,21 @@ def offload_pass():
                 moved += 1
                 freed += result
 
+        for vod in LiveBroadcast.query.filter_by(status='ready').order_by(LiveBroadcast.started_at).all():
+            try:
+                result = _offload_vod(vod, delay, now)
+            except Exception as e:
+                db.session.rollback()
+                failures += 1
+                logger.error(f"S3: could not move live stream VOD {vod.id}: {e}")
+                if failures >= 3:
+                    logger.error("S3: stopping this offload after 3 failures")
+                    return
+                continue
+            if isinstance(result, int):
+                moved += 1
+                freed += result
+
         if moved:
             from . import storage_usage
             storage_usage.library_usage(refresh=True)
@@ -850,7 +904,7 @@ def offload_pass():
 # ---------------------------------------------------------------------------
 #
 # One empty file per entry in <data>/offload-queue: "video-<id>", "image-<id>",
-# or "tidy" for a deletion's leftovers. Files rather than a table, so the CLI
+# "vod-<id>" (a live stream's VOD), or "tidy" for a deletion's leftovers. Files rather than a table, so the CLI
 # commands and every web worker share it with no migration, and it outlasts a
 # restart. An entry is due S3_OFFLOAD_DELAY_MINUTES after its file's mtime (a
 # tidy-up after TIDY_GRACE_SECONDS), so marking it again restarts the wait.
@@ -885,7 +939,7 @@ def _entry_from(path):
     if path.name == TIDY:
         return _Entry(path, TIDY, None, mtime_ns)
     kind, _, media_id = path.name.partition('-')
-    if kind not in ('video', 'image') or not media_id:
+    if kind not in ('video', 'image', 'vod') or not media_id:
         return None
     return _Entry(path, kind, media_id, mtime_ns)
 
@@ -1005,7 +1059,7 @@ def offload_due():
 def _offload_entries(app, due, delay, now, later):
     """offload_due's work, with the lock held."""
     from . import util
-    from .models import Video, Image, TranscodeJob
+    from .models import Video, Image, TranscodeJob, LiveBroadcast
     paths = app.config['PATHS']
     if not check_bucket(app):
         for entry in due:
@@ -1031,14 +1085,16 @@ def _offload_entries(app, due, delay, now, later):
             later(entry)
             continue
         if entry.kind == 'video':
-            item = Video.query.filter_by(video_id=entry.media_id, available=True).first()
+            item, offload = Video.query.filter_by(video_id=entry.media_id, available=True).first(), _offload_video
+        elif entry.kind == 'vod':
+            item, offload = LiveBroadcast.query.filter_by(id=entry.media_id, status='ready').first(), _offload_vod
         else:
-            item = Image.query.filter_by(image_id=entry.media_id, available=True).first()
+            item, offload = Image.query.filter_by(image_id=entry.media_id, available=True).first(), _offload_image
         if item is None:
             _drop(entry)
             continue
         try:
-            result = (_offload_video if entry.kind == 'video' else _offload_image)(item, delay, now)
+            result = offload(item, delay, now)
         except Exception as e:
             db.session.rollback()
             failures += 1

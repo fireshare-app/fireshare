@@ -125,6 +125,13 @@ def config():
     # Whether a key is set (config.json or the env var), never the key itself:
     # the Games page uses it to tell an admin to add one when it has nothing to show.
     public_config["steamgriddb_configured"] = bool(get_steamgriddb_api_key())
+    # Whether the Live page exists (ENABLE_LIVE_STREAMING); the sidebar lists it
+    # only then. Whether someone is streaming comes from /api/live-stream/status.
+    from .. import live_streaming
+    public_config["live_streaming_enabled"] = live_streaming.enabled()
+    # Whether streams may be kept as VODs (ENABLE_LIVE_VODS): Settings hides the
+    # VOD options when they may not.
+    public_config["live_vods_allowed"] = live_streaming.vods_allowed()
     limit_mb = current_app.config.get('DEMO_UPLOAD_LIMIT_MB', 0)
     if limit_mb > 0 and current_app.config.get('DEMO_MODE'):
         public_config["upload_limit_mb"] = limit_mb
@@ -338,16 +345,18 @@ def usage():
 
     Open to a signed-in admin, or to a request with
     "Authorization: Bearer <USAGE_API_TOKEN>" when that variable is set.
-    Bytes served to viewers are not counted here; measure them at the proxy.
+    Bytes served to viewers are not counted here; measure them at the proxy. With
+    live streaming on, `live` has the streams on the air now and the last 7 and 30
+    days' streams, streaming time and watching time (live_streaming.usage_summary).
     """
     is_admin = current_user.is_authenticated and current_user.admin
     if not is_admin and not _usage_token_ok():
         return Response(status=401, response='Admin login or usage token required.')
     storage = storage_usage.summary(refresh=request.args.get('refresh') == '1')
-    return jsonify({
+    out = {
         'storage': {k: storage[k] for k in (
             'used_bytes', 'limit_bytes', 'videos_bytes', 'derived_bytes', 'images_bytes',
-            'remote_bytes', 'used_percent')},
+            'vods_bytes', 'remote_bytes', 'used_percent')},
         'library': {
             'videos': Video.query.filter_by(available=True).count(),
             'images': Image.query.filter_by(available=True).count(),
@@ -356,7 +365,12 @@ def usage():
             'videos': db.session.query(func.count(VideoView.id)).scalar() or 0,
             'images': db.session.query(func.count(ImageView.id)).scalar() or 0,
         },
-    })
+    }
+    from .. import live_streaming
+    if live_streaming.enabled():
+        # Streams on the air now, and how much was streamed and watched lately.
+        out['live'] = live_streaming.usage_summary()
+    return jsonify(out)
 
 
 @api.after_request
