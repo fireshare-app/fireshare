@@ -199,55 +199,63 @@ def update_game_asset(steamgriddb_id):
     return Response(status=200)
 
 
-@api.route('/api/games', methods=["GET"])
-@browse_login_required()
-def get_games():
+def _listed_games_filter():
+    """The games the Games list shows this viewer, as a filter on GameMetadata: those
+    with a linked video or image (public ones only, for a viewer who can't see private
+    media), and custom games for a viewer who can."""
     from sqlalchemy import or_, exists
-
-    # Sub-queries to check for linked videos / images
-    has_video = exists().where(VideoGameLink.game_id == GameMetadata.id).where(
-        VideoGameLink.video_id == Video.video_id
-    )
-    has_image = exists().where(ImageGameLink.game_id == GameMetadata.id).where(
-        ImageGameLink.image_id == Image.image_id
-    )
 
     if viewer_sees_private():
         # Show games that have at least one linked video OR image. Custom games
         # are always listed: someone just added one by hand, and it has to be
         # visible to link media to, and to edit or delete.
-        games = (
-            db.session.query(GameMetadata)
-            .filter(or_(has_video, has_image, GameMetadata.is_custom.is_(True)))
-            .distinct()
-            .order_by(GameMetadata.name)
-            .all()
+        has_video = exists().where(VideoGameLink.game_id == GameMetadata.id).where(
+            VideoGameLink.video_id == Video.video_id
         )
-    else:
-        # For public users, only show games that have at least one public video OR image
-        has_public_video = (
-            exists()
-            .where(VideoGameLink.game_id == GameMetadata.id)
-            .where(VideoGameLink.video_id == Video.video_id)
-            .where(Video.video_id == VideoInfo.video_id)
-            .where(Video.available.is_(True))
-            .where(VideoInfo.private.is_(False))
+        has_image = exists().where(ImageGameLink.game_id == GameMetadata.id).where(
+            ImageGameLink.image_id == Image.image_id
         )
-        has_public_image = (
-            exists()
-            .where(ImageGameLink.game_id == GameMetadata.id)
-            .where(ImageGameLink.image_id == Image.image_id)
-            .where(Image.image_id == ImageInfo.image_id)
-            .where(Image.available.is_(True))
-            .where(ImageInfo.private.is_(False))
-        )
-        games = (
-            db.session.query(GameMetadata)
-            .filter(or_(has_public_video, has_public_image))
-            .distinct()
-            .order_by(GameMetadata.name)
-            .all()
-        )
+        return or_(has_video, has_image, GameMetadata.is_custom.is_(True))
+    # For public users, only show games that have at least one public video OR image
+    has_public_video = (
+        exists()
+        .where(VideoGameLink.game_id == GameMetadata.id)
+        .where(VideoGameLink.video_id == Video.video_id)
+        .where(Video.video_id == VideoInfo.video_id)
+        .where(Video.available.is_(True))
+        .where(VideoInfo.private.is_(False))
+    )
+    has_public_image = (
+        exists()
+        .where(ImageGameLink.game_id == GameMetadata.id)
+        .where(ImageGameLink.image_id == Image.image_id)
+        .where(Image.image_id == ImageInfo.image_id)
+        .where(Image.available.is_(True))
+        .where(ImageInfo.private.is_(False))
+    )
+    return or_(has_public_video, has_public_image)
+
+
+def game_is_listed(game):
+    """Whether the Games list shows this game to this viewer, and so whether its page
+    (which finds the game in that list) has anything to show."""
+    if game is None or game.id is None:
+        return False
+    return db.session.query(
+        GameMetadata.query.filter(GameMetadata.id == game.id).filter(_listed_games_filter()).exists()
+    ).scalar()
+
+
+@api.route('/api/games', methods=["GET"])
+@browse_login_required()
+def get_games():
+    games = (
+        db.session.query(GameMetadata)
+        .filter(_listed_games_filter())
+        .distinct()
+        .order_by(GameMetadata.name)
+        .all()
+    )
 
     result = [game_json_with_assets(game) for game in games]
     resp = jsonify(result)

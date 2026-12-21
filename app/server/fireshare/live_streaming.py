@@ -1004,9 +1004,13 @@ def game_json(name, game):
     """The game a stream is playing: its name, and its artwork when it is a game in
     the library (picked from SteamGridDB). None when no game is set."""
     if game is not None:
+        from .api.game import game_is_listed
         g = game.json()
         return {'name': name or g['name'], 'id': g['steamgriddb_id'], 'hero_url': g['hero_url'],
-                'banner_url': g['banner_url'], 'logo_url': g['logo_url'], 'icon_url': g['icon_url']}
+                'banner_url': g['banner_url'], 'logo_url': g['logo_url'], 'icon_url': g['icon_url'],
+                # Whether the game has a page this viewer can open (the Games list shows
+                # it); a game picked only for streaming has none.
+                'listed': game_is_listed(game)}
     return {'name': name} if name else None
 
 

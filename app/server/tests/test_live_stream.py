@@ -1904,6 +1904,26 @@ class GamePermissionTest(LiveTestCase):
             self.client.put('/api/live-stream/room?room=owner', json={'game': 'Arc Raiders', 'game_id': 999})
         self.assertEqual(self.channel(OWNER).game_id, gid)
 
+    def test_the_game_says_whether_it_has_a_page_to_open(self):
+        from fireshare import db
+        from fireshare.models import GameMetadata
+        with self.app.app_context():
+            streamed = GameMetadata(steamgriddb_id=7171, name='Only Streamed', created_at=datetime.utcnow())
+            custom = GameMetadata(steamgriddb_id=1000000007, name='Hand Made', is_custom=True,
+                                  created_at=datetime.utcnow())
+            db.session.add_all([streamed, custom])
+            db.session.commit()
+            streamed_id, custom_id = streamed.id, custom.id
+        # Picked only for streaming: no clips, so the Games list has no page for it.
+        self.channel(OWNER, game='Only Streamed', game_id=streamed_id)
+        self.login()
+        self.assertFalse(self.status()['game_info']['listed'])
+        # A custom game is listed for those who see private media, as the Games list does.
+        self.channel(OWNER, game='Hand Made', game_id=custom_id)
+        self.assertTrue(self.status()['game_info']['listed'])
+        self.client.post('/api/logout')
+        self.assertFalse(self.status()['game_info']['listed'])
+
 
 class VodsOffTest(LiveTestCase):
     """ENABLE_LIVE_VODS=false: no stream is kept, whatever Settings or the room say."""
@@ -2300,6 +2320,20 @@ class AnnounceTest(LiveTestCase):
         self.assertEqual(embed['image'], {'url': 'attachment://live.jpg'})
         self.assertEqual(embed['fields'][0]['value'], 'Hades')
         self.assertIn('is live', payload['content'])
+
+    def test_the_name_cant_post_a_link(self):
+        from fireshare import db
+        from fireshare.models import User
+        with self.app.app_context():
+            db.session.get(User, OWNER).display_name = '[Free Nitro](https://evil.example)'
+            db.session.commit()
+        bid = self.go_live(title='Ranked grind')
+        self.assertTrue(self.announce(bid, frame=None))
+        [(_, kwargs)] = self.posts
+        payload = kwargs['json']
+        self.assertEqual(payload['content'], r'**\[Free Nitro\]\(https\://evil.example\)** is live now')
+        # The embed's author isn't Markdown: the name shows as it is.
+        self.assertEqual(payload['embeds'][0]['author']['name'], '[Free Nitro](https://evil.example) is live')
         self.assertEqual(payload['allowed_mentions'], {'parse': []})
 
     def test_without_a_frame_it_posts_the_text(self):

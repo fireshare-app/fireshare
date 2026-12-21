@@ -73,13 +73,15 @@ function StreamerAvatar({ streamer, live }) {
   )
 }
 
-/** The game, with its SteamGridDB icon when it has one, linking to its page. */
+/** The game, with its SteamGridDB icon when it has one, linking to its page when it has one. */
 export function GameBlock({ name, game, label }) {
   const [broken, setBroken] = React.useState(false)
   React.useEffect(() => setBroken(false), [game?.icon_url])
   if (!name) return null
   const icon = !broken && game?.icon_url
-  const linked = Boolean(game?.id)
+  // Only a game the Games list shows this viewer has a page to open; one picked
+  // just for streaming has no clips there, and its page would be empty.
+  const linked = Boolean(game?.id && game?.listed)
   return (
     <Box
       component={linked ? Link : 'div'}
