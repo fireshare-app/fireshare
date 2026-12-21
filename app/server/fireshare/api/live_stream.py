@@ -603,6 +603,13 @@ def emote_image(emote_id, size):
     if path is None:
         # Not for long: the server tries BetterTTV again after RETRY_SECONDS.
         return Response(status=502, headers={'Cache-Control': 'public, max-age=60'})
+    if current_app.config.get('ENVIRONMENT') == 'production':
+        # nginx sends the file (prod.conf, /_internal/live-emotes/), with its own
+        # headers: through the /api/ proxy, an animated emote outgrows its buffers
+        # and nginx logs a warning for every one.
+        resp = Response(status=200)
+        resp.headers['X-Accel-Redirect'] = f'/_internal/live-emotes/{path.name}'
+        return resp
     resp = send_file(path, mimetype='image/webp', conditional=True)
     resp.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
     resp.headers['X-Content-Type-Options'] = 'nosniff'
