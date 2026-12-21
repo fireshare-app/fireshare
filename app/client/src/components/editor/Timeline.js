@@ -247,9 +247,6 @@ const Timeline = ({
             {gaps.map(([a, b]) => (
               <span key={`${a}-${b}`} className="dim" style={{ left: `${pct(a)}%`, width: `${pct(b - a)}%`, background: dimBg }} />
             ))}
-            {marks.in !== null && marks.out !== null && marks.out > marks.in && (
-              <span className="mark" style={{ left: `${pct(marks.in)}%`, width: `${pct(marks.out - marks.in)}%` }} />
-            )}
             {lay.items.map((it) => {
               const sel = it.id === selId
               const c = colors[it.id]
@@ -289,6 +286,19 @@ const Timeline = ({
                 </button>
               )
             })}
+            {marks.in !== null && marks.out !== null && marks.out > marks.in && (
+              <span className="mark" aria-hidden="true" style={{ left: `${pct(marks.in)}%`, width: `${pct(marks.out - marks.in)}%` }} />
+            )}
+            {marks.in !== null && (
+              <span className="mkline in" aria-hidden="true" style={{ left: `${pct(marks.in)}%` }}>
+                <b>In</b>
+              </span>
+            )}
+            {marks.out !== null && (
+              <span className="mkline out" aria-hidden="true" style={{ left: `${pct(marks.out)}%` }}>
+                <b>Out</b>
+              </span>
+            )}
           </div>
 
           <div />

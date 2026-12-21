@@ -29,6 +29,7 @@ import {
   historyReducer,
   insertSegment,
   isActive,
+  segmentName,
   jobProgress,
   layout,
   locate,
@@ -508,12 +509,30 @@ const Editor = ({ authenticated, isAdmin }) => {
 
   const canAdd = editing && marks.in !== null && marks.out !== null && marks.out - marks.in >= MIN_SEGMENT && edit?.segments.length < MAX_SEGMENTS
   const addFromMarks = () => {
-    if (!canAdd) return
+    if (!editing) return
+    if (marks.in === null || marks.out === null) {
+      say('Mark an in and an out point on the source first (I and O).', { bad: true })
+      return
+    }
+    if (marks.out - marks.in < MIN_SEGMENT) {
+      say(`A segment must be at least ${MIN_SEGMENT} s long.`, { bad: true })
+      return
+    }
+    if (edit.segments.length >= MAX_SEGMENTS) {
+      say(`An edit can have at most ${MAX_SEGMENTS} segments.`, { bad: true })
+      return
+    }
     const res = insertSegment(edit, marks.in, marks.out, selected ? selected.i : null)
     if (!res) return
+    const num = res.edit.segments.findIndex((s) => s.id === res.id) + 1
     change(res.edit)
     setSelection({ kind: 'seg', id: res.id })
     setMarks({ in: null, out: null })
+    say(
+      num === res.edit.segments.length
+        ? `Added segment ${num} at the end of the edit.`
+        : `Added segment ${num}, after ${segmentName(edit.segments[num - 2], num - 1)}.`,
+    )
   }
 
   const markIn = () => {
@@ -855,7 +874,9 @@ const Editor = ({ authenticated, isAdmin }) => {
         markOut()
         return
       case 'Enter':
-        if (e.target.tagName === 'BUTTON') return
+        // Return adds the segment even while a segment on the Source lane or a mark button
+        // has focus, as clicking them gives them; any other button keeps Return.
+        if (e.target.tagName === 'BUTTON' && !e.target.closest('.src .rgn, .e-trans .mk')) return
         handled()
         addFromMarks()
         return
@@ -1107,7 +1128,10 @@ const Editor = ({ authenticated, isAdmin }) => {
 
   const timelineSummary = (
     <span className="sum">
-      Edit <b className="tc">{fmt(lay.total)}</b> from {fmtShort(source.duration)} · {edit.segments.length} segment{edit.segments.length === 1 ? '' : 's'} ·{' '}
+      Edit <b className="tc">{fmt(lay.total)}</b> from {fmtShort(source.duration)}
+      <i className="dot">·</i>
+      {edit.segments.length} segment{edit.segments.length === 1 ? '' : 's'}
+      <i className="dot">·</i>
       {joined} transition{joined === 1 ? '' : 's'}
     </span>
   )

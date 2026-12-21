@@ -268,7 +268,7 @@ const Viewer = ({
             </button>
             <button className="mk" type="button" onClick={onAddSegment} disabled={!canAdd} aria-label="Add segment" title="Add segment from in and out (⏎)">
               <Icon d={P.plus} size={16} />
-              <span className="lbl">Add segment</span>
+              <span className="mk-words">Add segment</span>
               <kbd>⏎</kbd>
             </button>
           </>
