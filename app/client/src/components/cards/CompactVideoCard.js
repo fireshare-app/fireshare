@@ -1,4 +1,5 @@
 import React from 'react'
+import { useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Box, Typography, IconButton, Skeleton, Tooltip } from '@mui/material'
 import UploaderMention from '../user/UploaderMention'
@@ -27,7 +28,6 @@ import {
   uploadErrorReason,
 } from '../../common/utils'
 import { GameService, VideoService, ConfigService } from '../../services'
-import UpdateDetailsModal from '../modal/UpdateDetailsModal'
 import DeleteVideoModal from '../modal/DeleteVideoModal'
 import MoveMediaModal from '../modal/MoveMediaModal'
 import PasswordModal from '../modal/PasswordModal'
@@ -72,7 +72,7 @@ const CompactVideoCard = ({
   )
   const [description, setDescription] = React.useState(video.info?.description || '')
   const [menuAnchorEl, setMenuAnchorEl] = React.useState(null)
-  const [detailsModalOpen, setDetailsModalOpen] = React.useState(false)
+  const navigate = useNavigate()
   const [deleteModalOpen, setDeleteModalOpen] = React.useState(false)
   const [moveModalOpen, setMoveModalOpen] = React.useState(false)
   const menuOpen = Boolean(menuAnchorEl)
@@ -419,17 +419,6 @@ const CompactVideoCard = ({
     }
   }
 
-  const handleDetailsModalClose = (update) => {
-    setDetailsModalOpen(false)
-    if (update && update !== 'delete') {
-      if (update.title !== undefined) setTitle(update.title || filenameFallback)
-      if (update.description !== undefined) setDescription(update.description || '')
-      if ('game' in update) setGame(update.game)
-      if (update.tags !== undefined) setLocalTags(update.tags)
-      if ('uploader' in update) setIntVideo((v) => ({ ...v, uploader: update.uploader }))
-    }
-  }
-
   return (
     <>
       <PasswordModal
@@ -466,20 +455,6 @@ const CompactVideoCard = ({
           }
         }}
         media={intVideo}
-        alertHandler={alertHandler}
-      />
-      <UpdateDetailsModal
-        open={detailsModalOpen}
-        close={handleDetailsModalClose}
-        videoId={video.video_id}
-        currentTitle={title}
-        currentDescription={description}
-        currentRecordedAt={video.recorded_at}
-        currentGame={game}
-        currentHasPassword={intVideo?.info?.has_password}
-        currentUploader={intVideo?.uploader}
-        currentInfo={intVideo?.info}
-        onInfoChange={(info) => setIntVideo((v) => ({ ...v, info: { ...v.info, ...info } }))}
         alertHandler={alertHandler}
       />
 
@@ -1067,7 +1042,7 @@ const CompactVideoCard = ({
           onClose={() => setMenuAnchorEl(null)}
           authenticated={authenticated}
           items={[
-            { label: 'Edit', Icon: EditIcon, requiresAuth: true, onClick: () => setDetailsModalOpen(true) },
+            { label: 'Edit', Icon: EditIcon, requiresAuth: true, onClick: () => navigate(`/edit/${video.video_id}`) },
             {
               label: 'Transcode',
               Icon: SlowMotionVideoIcon,
