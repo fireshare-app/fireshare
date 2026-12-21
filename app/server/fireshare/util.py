@@ -660,6 +660,154 @@ def background_priority(cmd):
     return ['nice', '-n', str(BACKGROUND_NICENESS - current), *cmd]
 
 
+# The containers faststart_in_place rewrites, by extension, with the format ffmpeg is
+# told to write (the temp file's name doesn't end in a video extension, see below).
+FASTSTART_FORMATS = {'.mp4': 'mp4', '.m4v': 'mp4', '.mov': 'mov'}
+# Room left on the disk beyond the copy itself, so the remux never fills it.
+FASTSTART_SPARE_BYTES = 256 * 1024 * 1024
+# A stream copy reads and writes the file twice; this is far longer than that takes.
+FASTSTART_TIMEOUT = 3600
+
+
+def moov_before_mdat_at(read_at, size):
+    """moov_before_mdat for a file read through read_at(offset, length) -> bytes, of
+    `size` bytes: a local file, or an object in the S3 bucket read by range.
+
+    Reads only the top-level atom headers, 16 bytes each, usually two or three.
+    """
+    offset = 0
+    reads = 0
+    while offset + 8 <= size and reads < 64:
+        reads += 1
+        header = read_at(offset, 16)
+        if len(header) < 8:
+            return None
+        atom_size = int.from_bytes(header[0:4], 'big')
+        atom_type = header[4:8]
+        if atom_size == 1:  # a 64-bit size follows the type
+            if len(header) < 16:
+                return None
+            atom_size = int.from_bytes(header[8:16], 'big')
+            if atom_size < 16:
+                return None
+        elif atom_size == 0:  # runs to the end of the file
+            atom_size = size - offset
+        elif atom_size < 8:
+            return None
+        if atom_type == b'moov':
+            return True
+        if atom_type == b'mdat':
+            return False
+        offset += atom_size
+    return None
+
+
+def moov_before_mdat(path):
+    """Whether an MP4 or MOV file's index (its moov atom) comes before its media data.
+
+    True when it does (the file is already "faststart", or fragmented), False when the
+    media data comes first, None when the file's top-level atoms can't be read. Only
+    the atom headers are read, so it costs a few small reads whatever the file's size.
+    """
+    try:
+        size = Path(path).stat().st_size
+        with Path(path).open('rb') as f:
+            def read_at(offset, length):
+                f.seek(offset)
+                return f.read(length)
+            return moov_before_mdat_at(read_at, size)
+    except OSError:
+        return None
+
+
+def _stream_signature(path):
+    """The streams of a file (type, codec and codec tag of each, in order) and its
+    duration in seconds, from ffprobe; None when ffprobe can't read it."""
+    cmd = ['ffprobe', '-v', 'error', '-show_entries',
+           'stream=codec_type,codec_name,codec_tag_string:format=duration', '-of', 'json', str(path)]
+    try:
+        out = sp.run(cmd, stdout=sp.PIPE, stderr=sp.DEVNULL, timeout=60, check=True).stdout
+        info = json.loads(out)
+    except (OSError, sp.SubprocessError, ValueError):
+        return None
+    streams = [(s.get('codec_type'), s.get('codec_name'), s.get('codec_tag_string'))
+               for s in info.get('streams', [])]
+    try:
+        duration = float(info.get('format', {}).get('duration'))
+    except (TypeError, ValueError):
+        duration = None
+    return streams, duration
+
+
+def faststart_in_place(path):
+    """Move an MP4 or MOV file's index to the front, so a browser can start playing it
+    and seek in it without first fetching the end of the file. Returns True when the
+    file was rewritten.
+
+    It's a remux (ffmpeg -c copy): every stream is kept as it is, nothing is decoded,
+    so it costs disk reads and writes, not CPU. The file is left alone when it's
+    already faststart, isn't an MP4 or MOV, the disk hasn't room for a second copy,
+    ffmpeg fails, or the new file's streams or length differ from the old one's. The
+    new file keeps the old one's modified time.
+
+    This changes the file's bytes, and so the id video_id() gives it. Uploads call it
+    before the file is first hashed (api/upload.py), so the id is the new file's. For
+    a video already in the library, faststart_library keeps the id it has and records
+    the new file's size and time, so scans don't hash it again.
+    """
+    path = Path(path)
+    fmt = FASTSTART_FORMATS.get(path.suffix.lower())
+    if fmt is None or moov_before_mdat(path) is not False:
+        return False
+    try:
+        st = path.stat()
+        free = shutil.disk_usage(path.parent).free
+    except OSError as e:
+        logger.warning(f'Faststart skipped for {path}: {e}')
+        return False
+    if free < st.st_size + FASTSTART_SPARE_BYTES:
+        logger.warning(f'Faststart skipped for {path}: not enough free disk for a second copy')
+        return False
+    before = _stream_signature(path)
+    if before is None:
+        logger.warning(f'Faststart skipped for {path}: ffprobe could not read it')
+        return False
+    # Not a video extension, so a library scan never picks up a half-written copy.
+    tmp_path = path.with_name(f'{path.name}.faststart.tmp')
+    cmd = ['ffmpeg', '-nostdin', '-v', 'error', '-y', '-i', str(path),
+           '-map', '0', '-c', 'copy', '-map_metadata', '0',
+           '-movflags', '+faststart', '-f', fmt, str(tmp_path)]
+    logger.debug(f"$ {' '.join(cmd)}")
+    try:
+        result = sp.run(background_priority(cmd), stdout=sp.DEVNULL, stderr=sp.PIPE,
+                        timeout=FASTSTART_TIMEOUT)
+        if result.returncode != 0:
+            err = result.stderr.decode('utf-8', 'replace').strip()[-500:]
+            logger.warning(f'Faststart failed for {path} (exit code {result.returncode}): {err}')
+            return False
+        after = _stream_signature(tmp_path)
+        if (after is None or after[0] != before[0] or moov_before_mdat(tmp_path) is not True
+                or (before[1] is not None and (after[1] is None or abs(after[1] - before[1]) > 1))):
+            logger.warning(f'Faststart discarded for {path}: the remuxed copy does not match it '
+                           f'({before} became {after})')
+            return False
+        shutil.copymode(path, tmp_path)
+        os.utime(tmp_path, ns=(st.st_atime_ns, st.st_mtime_ns))
+        os.replace(tmp_path, path)
+    except (OSError, sp.SubprocessError) as e:
+        logger.warning(f'Faststart failed for {path}: {e}')
+        return False
+    finally:
+        try:
+            tmp_path.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            logger.warning(f'Could not remove {tmp_path}: {e}')
+    logger.info(f'Moved the index of {path} to the front of the file')
+    return True
+
+
 def _unique_tmp_path(out_path):
     """A path beside out_path for ffmpeg to write to before it is renamed into place.
 

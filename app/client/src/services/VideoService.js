@@ -114,6 +114,13 @@ const service = {
   rebuildProcessed() {
     return Api().post('/api/manual/rebuild-processed')
   },
+  // Move each video's index to the front of its file, so it starts and seeks sooner.
+  startFaststart() {
+    return Api().post('/api/manual/faststart')
+  },
+  getFaststartStatus() {
+    return Api().get('/api/manual/faststart')
+  },
   // Keep one entry for each video and image the library lists more than once.
   mergeDuplicates() {
     return Api().post('/api/manual/merge-duplicates')

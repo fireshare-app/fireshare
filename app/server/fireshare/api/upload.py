@@ -219,6 +219,24 @@ def _current_uploader_id():
     return current_user.id if current_user.is_authenticated else None
 
 
+def _faststart_upload(save_path):
+    """With FASTSTART_UPLOADS on, move a just-saved upload's index to the front of the
+    file (util.faststart_in_place).
+
+    It runs here, before the duplicate check hashes the file, because a video's id is
+    the hash of its first 16 MB and the remux changes them: the id is then that of the
+    file as it's kept, so a later scan of the same file, even into a new database,
+    gives the same id and the same links. Nothing else touches the path meanwhile: it's
+    claimed (upload_claims) until its scan-video run ends.
+    """
+    if not current_app.config.get('FASTSTART_UPLOADS'):
+        return
+    try:
+        util.faststart_in_place(Path(save_path))
+    except Exception as e:
+        logger.warning(f"Faststart skipped for {save_path}: {e}")
+
+
 def _reject_duplicate(save_path, collection_id=None, uploader=None):
     """
     If the file just written to save_path has the same content hash as a video
@@ -379,6 +397,7 @@ def _receive_upload(config, upload_folder, collection_id=None):
     os.makedirs(upload_directory, exist_ok=True)
     save_path = _new_video_path(paths, upload_directory, filename)
     file.save(save_path)
+    _faststart_upload(save_path)
     duplicate = _reject_duplicate(save_path, collection_id)
     if duplicate:
         return duplicate
@@ -446,6 +465,7 @@ def _receive_chunked_upload(config, upload_folder, collection_id=None, name_in_f
     if response is not None:
         return response
 
+    _faststart_upload(save_path)
     duplicate = _reject_duplicate(save_path, collection_id)
     if duplicate:
         return duplicate
