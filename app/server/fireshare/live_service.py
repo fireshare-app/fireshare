@@ -48,7 +48,7 @@ from datetime import datetime, timedelta
 from http import HTTPStatus
 from urllib.parse import parse_qs, urlsplit
 
-from . import db, logger, live_announce, live_streaming as live
+from . import db, logger, live_announce, live_emotes, live_streaming as live
 from .live_edge import Edge, PUMP_SECONDS, new_pool, sweep
 
 POLL_SECONDS = 2.0
@@ -66,11 +66,12 @@ BURST = (5, 5.0)  # at most 5 messages in 5 seconds
 
 
 def is_emoji_only(text):
-    """Whether a message is nothing but emoji (and spaces)."""
-    stripped = ''.join(text.split())
-    if not stripped:
+    """Whether a message is nothing but emoji and emote codes (live_emotes.py),
+    and spaces."""
+    words = [w for w in text.split() if w not in live_emotes.CODES]
+    if not text.split():
         return False
-    for ch in stripped:
+    for ch in ''.join(words):
         cp = ord(ch)
         if ch in '\u200d\ufe0f\ufe0e\u20e3':
             continue
@@ -547,7 +548,7 @@ class LiveService:
             if conn.role == 'guest' and not b.guests_can_chat:
                 return self._refuse('guests', 'Only signed-in viewers can chat right now.')
             if b.emoji_only and not is_emoji_only(text):
-                return self._refuse('emoji', 'Emoji-only mode is on.')
+                return self._refuse('emoji', 'Emote-only mode is on: emotes and emoji only.')
             if b.slow_mode and now - conn.last_sent < b.slow_mode:
                 wait = int(b.slow_mode - (now - conn.last_sent)) + 1
                 return self._refuse('slow', f'Slow mode: wait {wait}s.')

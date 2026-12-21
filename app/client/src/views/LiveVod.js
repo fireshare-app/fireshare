@@ -17,6 +17,7 @@ import { getUrl, copyToClipboard } from '../common/utils'
 import VodPlayer from '../components/live/VodPlayer'
 import PastStreams, { VodEditDialog, VodDeleteDialog } from '../components/live/PastStreams'
 import StreamHeader from '../components/live/StreamHeader'
+import { MessageText } from '../components/live/emotes'
 import {
   Avatar,
   RoleBadge,
@@ -34,7 +35,7 @@ import {
 // A saved stream with its chat replayed beside it: each message shows up when
 // the video reaches the moment it was sent, and its time jumps the video there.
 
-const CHAT_WIDTH = 360
+const CHAT_WIDTH = 400
 
 function ReplayChat({ messages, time, onSeek, onHide, sx }) {
   const listRef = React.useRef(null)
@@ -58,11 +59,14 @@ function ReplayChat({ messages, time, onSeek, onHide, sx }) {
     if (el && stick.current) el.scrollTop = el.scrollHeight
   }, [shown])
 
+  // Times as wide as the longest one in this chat (3:02, 1:03:02), not wider.
+  const timeWidth = `${messages?.length ? clock(messages[messages.length - 1].at / 1000).length : 4}ch`
+
   return (
     <Box
       component="aside"
       aria-label="Chat replay"
-      sx={{ display: 'flex', flexDirection: 'column', bgcolor: C.chat, ...sx }}
+      sx={{ display: 'flex', flexDirection: 'column', bgcolor: C.panel, ...sx }}
     >
       <Box
         sx={{
@@ -126,14 +130,14 @@ function ReplayChat({ messages, time, onSeek, onHide, sx }) {
           <Box sx={{ textAlign: 'center', fontSize: 13, color: C.faint, p: 2 }}>No one chatted during this stream.</Box>
         )}
         {shown.map((m) => (
-          <Box key={m.id} sx={{ display: 'flex', gap: '10px', px: '12px', py: '6px', alignItems: 'flex-start' }}>
+          <Box key={m.id} sx={{ display: 'flex', gap: '8px', px: '10px', py: '5px', alignItems: 'flex-start' }}>
             <ButtonBase
               onClick={() => onSeek(m.at / 1000)}
               aria-label={`Jump to ${clock(m.at / 1000)}`}
               sx={{
                 flexShrink: 0,
-                width: 56,
-                justifyContent: 'flex-start',
+                width: timeWidth,
+                justifyContent: 'flex-end',
                 fontSize: 12.5,
                 color: C.link,
                 fontVariantNumeric: 'tabular-nums',
@@ -158,7 +162,7 @@ function ReplayChat({ messages, time, onSeek, onHide, sx }) {
               <Box component="span" sx={{ fontWeight: 700, color: nameColors(m.name).color, mr: '6px' }}>
                 {m.name}
               </Box>
-              {m.text}
+              <MessageText text={m.text} />
             </Box>
           </Box>
         ))}

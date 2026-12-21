@@ -1,6 +1,11 @@
 import React from 'react'
 import Box from '@mui/material/Box'
 import ButtonBase from '@mui/material/ButtonBase'
+import Tooltip from '@mui/material/Tooltip'
+import VideocamRoundedIcon from '@mui/icons-material/VideocamRounded'
+import BuildRoundedIcon from '@mui/icons-material/BuildRounded'
+import ShieldRoundedIcon from '@mui/icons-material/ShieldRounded'
+import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded'
 
 // Shared look of the live room, its replay and its chat: the navy theme the Watch
 // page uses (info panel #041223, past streams on #001E3C), white accents, the
@@ -24,10 +29,22 @@ export const LIVE_COLORS = {
 const C = LIVE_COLORS
 
 export const ROLE_BADGES = {
-  host: { label: 'HOST', bg: '#C2187A', color: '#fff', border: 'transparent' },
-  admin: { label: 'ADMIN', bg: '#C2187A', color: '#fff', border: 'transparent' },
-  mod: { label: 'MOD', bg: 'rgba(51, 153, 255, 0.16)', color: '#66B2FF', border: 'rgba(102, 178, 255, 0.45)' },
-  guest: { label: 'GUEST', bg: 'rgba(178, 186, 194, 0.10)', color: '#B2BAC2', border: 'rgba(178, 186, 194, 0.35)' },
+  host: { label: 'Streamer', Icon: VideocamRoundedIcon, bg: '#C2187A', color: '#fff', border: 'transparent' },
+  admin: { label: 'Admin', Icon: BuildRoundedIcon, bg: '#C2187A', color: '#fff', border: 'transparent' },
+  mod: {
+    label: 'Moderator',
+    Icon: ShieldRoundedIcon,
+    bg: 'rgba(51, 153, 255, 0.16)',
+    color: '#66B2FF',
+    border: 'rgba(102, 178, 255, 0.45)',
+  },
+  guest: {
+    label: 'Guest',
+    Icon: PersonOutlineRoundedIcon,
+    bg: 'rgba(178, 186, 194, 0.10)',
+    color: '#B2BAC2',
+    border: 'rgba(178, 186, 194, 0.35)',
+  },
 }
 
 // A colour per name, stable across sessions, from a palette that reads on navy.
@@ -100,29 +117,36 @@ export function Avatar({ name, src, size = 22, sx }) {
   )
 }
 
+/** A role as a small icon (streamer, admin, moderator, guest), named by its
+ * tooltip and to screen readers: icons rather than words keep chat lines short. */
 export function RoleBadge({ role }) {
   const b = ROLE_BADGES[role]
   if (!b) return null
+  const { Icon } = b
   return (
-    <Box
-      component="span"
-      sx={{
-        display: 'inline-block',
-        px: '5px',
-        mr: '6px',
-        borderRadius: '4px',
-        fontSize: 10.5,
-        fontWeight: 800,
-        letterSpacing: '0.06em',
-        lineHeight: '16px',
-        verticalAlign: '1px',
-        bgcolor: b.bg,
-        color: b.color,
-        border: `1px solid ${b.border}`,
-      }}
-    >
-      {b.label}
-    </Box>
+    <Tooltip title={b.label} disableInteractive placement="top">
+      <Box
+        component="span"
+        role="img"
+        aria-label={b.label}
+        sx={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          width: 18,
+          height: 18,
+          mr: '5px',
+          borderRadius: '4px',
+          verticalAlign: '-3px',
+          bgcolor: b.bg,
+          color: b.color,
+          border: `1px solid ${b.border}`,
+          boxSizing: 'border-box',
+        }}
+      >
+        <Icon sx={{ fontSize: 13 }} />
+      </Box>
+    </Tooltip>
   )
 }
 

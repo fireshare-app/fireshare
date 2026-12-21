@@ -37,7 +37,7 @@ import {
 // listed under either.
 
 const STATUS_POLL_MS = 5000
-const CHAT_WIDTH = 360
+const CHAT_WIDTH = 400
 
 function ShareRow({ url }) {
   const [copied, setCopied] = React.useState(false)

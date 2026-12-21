@@ -31,6 +31,18 @@ const service = {
   getVod(id, token) {
     return Api().get(`/api/live-stream/vods/${id}`, withToken(token))
   },
+  /** Chat's emotes: [{code, id, animated}]. */
+  getEmotes() {
+    return Api().get('/api/live-stream/emotes')
+  },
+  /** Admins: how many emote images the server has ({cached, total, running, failed}). */
+  getEmoteCache() {
+    return Api().get('/api/live-stream/emotes/cache')
+  },
+  /** Admins: fetch every emote's images into the server's cache now. */
+  downloadEmotes() {
+    return Api().post('/api/live-stream/emotes/download')
+  },
   getVodChat(id, token) {
     return Api().get(`/api/live-stream/vods/${id}/chat`, withToken(token))
   },

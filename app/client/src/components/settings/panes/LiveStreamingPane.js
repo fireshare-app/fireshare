@@ -42,6 +42,73 @@ const SLOW = [
   { value: 60, label: '1m' },
 ]
 
+// Emotes' images are fetched from BetterTTV the first time each is shown; this
+// fetches them all now, so none waits on BetterTTV and all of them still show if
+// the server later can't reach it.
+function EmoteDownloadRow({ onAlert }) {
+  const [state, setState] = React.useState(null)
+  const load = React.useCallback(
+    () =>
+      LiveStreamService.getEmoteCache()
+        .then((r) => setState(r.data))
+        .catch(() => {}),
+    [],
+  )
+  React.useEffect(() => {
+    load()
+  }, [load])
+  const running = Boolean(state?.running)
+  React.useEffect(() => {
+    if (!running) return undefined
+    const t = setInterval(load, 1000)
+    return () => clearInterval(t)
+  }, [running, load])
+  const wasRunning = React.useRef(false)
+  React.useEffect(() => {
+    if (wasRunning.current && !running && state?.failed) {
+      onAlert?.({
+        open: true,
+        type: 'warning',
+        message: `${state.failed} emote images couldn’t be downloaded. Try again later.`,
+      })
+    }
+    wasRunning.current = running
+  }, [running, state, onAlert])
+  const start = async () => {
+    try {
+      setState((await LiveStreamService.downloadEmotes()).data)
+    } catch {
+      onAlert?.({ open: true, type: 'error', message: 'The emote download could not start.' })
+    }
+  }
+  const all = state && state.cached >= state.total
+  let status = 'Checking…'
+  if (state) {
+    if (running) status = `Downloading… ${state.cached} of ${state.total}`
+    else if (all) status = `All ${state.total} images are on this server.`
+    else if (state.cached === 0) status = 'None yet: each is fetched the first time someone uses it.'
+    else status = `${state.cached} of ${state.total} images are on this server.`
+  }
+  return (
+    <SettingRow
+      title="Emotes"
+      description={
+        <>
+          Chat has BetterTTV’s best-known emotes, typed by their Twitch codes. Viewers get them from this server, which
+          fetches each from BetterTTV once. Download them all now so none waits on BetterTTV.{' '}
+          <Box component="span" sx={{ color: C.muted }}>
+            {status}
+          </Box>
+        </>
+      }
+    >
+      <SButton onClick={start} disabled={!state || running || all}>
+        {running ? 'Downloading…' : all ? 'Downloaded' : 'Download emotes'}
+      </SButton>
+    </SettingRow>
+  )
+}
+
 function Hint({ children, tone }) {
   return (
     <Box
@@ -440,8 +507,8 @@ export default function LiveStreamingPane({ draft, saved, patch, onAlert, onOpen
           <SwitchRow
             id="live-emoji"
             setting="live_streaming.emoji_only"
-            title="Emoji-only mode"
-            description="Messages must be emoji only."
+            title="Emote-only mode"
+            description="Messages must be emotes or emoji only."
             checked={live.emoji_only === true}
             onChange={(v) => set('emoji_only', v)}
             disabled={live.chat_enabled === false}
@@ -460,6 +527,7 @@ export default function LiveStreamingPane({ draft, saved, patch, onAlert, onOpen
               options={SLOW}
             />
           </SettingRow>
+          <EmoteDownloadRow onAlert={onAlert} />
         </SettingsCard>
       </SettingsSection>
 
