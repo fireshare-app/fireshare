@@ -2,14 +2,11 @@ import React from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import Box from '@mui/material/Box'
 import ButtonBase from '@mui/material/ButtonBase'
-import Dialog from '@mui/material/Dialog'
-import InputBase from '@mui/material/InputBase'
 import Switch from '@mui/material/Switch'
 import Tooltip from '@mui/material/Tooltip'
 import useMediaQuery from '@mui/material/useMediaQuery'
 import SettingsIcon from '@mui/icons-material/Settings'
 import TuneIcon from '@mui/icons-material/Tune'
-import EditIcon from '@mui/icons-material/Edit'
 import LinkIcon from '@mui/icons-material/Link'
 import PlayArrowIcon from '@mui/icons-material/PlayArrow'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
@@ -21,13 +18,10 @@ import { announceLiveStatus } from '../common/liveStatus'
 import LivePlayer from '../components/live/LivePlayer'
 import ChatPanel from '../components/live/ChatPanel'
 import PastStreams from '../components/live/PastStreams'
-import GamePicker from '../components/live/GamePicker'
 import StreamSetup from '../components/live/StreamSetup'
+import StreamHeader from '../components/live/StreamHeader'
 import {
   Avatar,
-  MetaLine,
-  GamePill,
-  OverlayPill,
   PanelButton,
   ago,
   clock,
@@ -91,77 +85,13 @@ function ShareRow({ url }) {
   )
 }
 
-function RoomEditDialog({ open, onClose, room, status, onSaved }) {
-  const [title, setTitle] = React.useState('')
-  const [game, setGame] = React.useState({ name: '', game_id: null })
-  const [saving, setSaving] = React.useState(false)
-  React.useEffect(() => {
-    if (open) {
-      setTitle(status?.title || '')
-      setGame({ name: status?.game || '', game_id: status?.game_info?.id || null })
-    }
-  }, [open, status])
-  const save = async () => {
-    setSaving(true)
-    try {
-      await LiveStreamService.updateRoom(room, { title, game: game.name, game_id: game.game_id })
-      onSaved()
-      onClose()
-    } finally {
-      setSaving(false)
-    }
-  }
-  const field = (label, value, set, placeholder) => (
-    <Box component="label" sx={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-      <Box sx={{ fontSize: 13, fontWeight: 600, color: C.muted }}>{label}</Box>
-      <InputBase
-        value={value}
-        placeholder={placeholder}
-        onChange={(e) => set(e.target.value.slice(0, 256))}
-        sx={{ height: 40, px: '12px', borderRadius: '9px', border: `1px solid ${C.border}`, bgcolor: '#071425' }}
-      />
-    </Box>
-  )
-  return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      PaperProps={{ sx: { bgcolor: C.chat, border: `1px solid ${C.border}`, borderRadius: '14px', width: 460 } }}
-    >
-      <Box sx={{ p: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-        <Box>
-          <Box sx={{ fontSize: 17, fontWeight: 700 }}>{status?.live ? 'This stream' : 'The next stream'}</Box>
-          <Box sx={{ fontSize: 13, color: C.muted, mt: '4px' }}>Shown on the room, and on the stream’s VOD.</Box>
-        </Box>
-        {field('Title', title, setTitle, 'What are you streaming?')}
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          <Box sx={{ fontSize: 13, fontWeight: 600, color: C.muted }}>Game</Box>
-          <GamePicker value={game} onChange={setGame} />
-        </Box>
-        <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', mt: '4px' }}>
-          <ButtonBase onClick={onClose} sx={{ px: '14px', height: 36, borderRadius: '8px', fontWeight: 600 }}>
-            Cancel
-          </ButtonBase>
-          <ButtonBase
-            onClick={save}
-            disabled={saving}
-            sx={{ px: '16px', height: 36, borderRadius: '8px', bgcolor: C.primary, fontWeight: 700 }}
-          >
-            {saving ? 'Saving…' : 'Save'}
-          </ButtonBase>
-        </Box>
-      </Box>
-    </Dialog>
-  )
-}
-
 function SaveToggle({ save, live, onChange }) {
   return (
     <Tooltip
       title={
         live
           ? 'Keep this stream as a VOD when it ends, with its chat.'
-          : 'Keep the next stream as a VOD. Settings › Live streaming sets the default.'
+          : 'Keep your stream as a VOD when it ends, with its chat. Settings › Live streaming sets the default.'
       }
     >
       <Box
@@ -182,7 +112,7 @@ function SaveToggle({ save, live, onChange }) {
         }}
       >
         <FiberManualRecordIcon sx={{ fontSize: 14, color: save ? '#FF3B4E' : C.faint }} />
-        {live ? 'Saving this stream' : 'Save the next stream'}
+        Save stream
         <Switch size="small" checked={!!save} onChange={(e) => onChange(e.target.checked)} />
       </Box>
     </Tooltip>
@@ -371,7 +301,6 @@ export default function LiveStream() {
   const [vods, setVods] = React.useState(null)
   const [processing, setProcessing] = React.useState(0)
   const [theater, setTheater] = React.useState(false)
-  const [editing, setEditing] = React.useState(false)
   const [setupOpen, setSetupOpen] = React.useState(false)
   const live = Boolean(status?.live)
   const elapsed = useElapsed(live ? status?.broadcast?.started_at : null)
@@ -441,45 +370,31 @@ export default function LiveStream() {
   }
   const lastVod = vods?.[0]
   const showChat = !(theater && wide) && status.chat_enabled !== false
-  const title = live
-    ? status.title || `${streamer?.name || 'The'} stream`
-    : `${streamer?.name ? `${streamer.name}’s` : 'The'} stream room`
+  // The stream's title, live or not: set in Stream setup, it is what the room is
+  // about until it changes. A room with none set is named for its streamer.
+  const title =
+    status.title ||
+    (live ? `${streamer?.name || 'The'} stream` : `${streamer?.name ? `${streamer.name}’s` : 'The'} stream room`)
 
   const info = (
-    <Box sx={{ bgcolor: C.panel, px: { xs: 2, md: 3 }, pt: 2.5, pb: 2.5 }}>
-      <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap' }}>
-        <Box sx={{ flex: '1 1 320px', minWidth: 0 }}>
-          <Box component="h1" sx={{ m: 0, fontSize: 21, fontWeight: 900, lineHeight: 1.3, overflowWrap: 'anywhere' }}>
-            {title}
-          </Box>
-          <Box sx={{ mt: '8px' }}>
-            <MetaLine>
-              {live && (
-                <OverlayPill tone="red">
-                  <Box component="span" sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: '#fff' }} />
-                  LIVE
-                </OverlayPill>
-              )}
-              {live ? <span>{status.viewers} watching</span> : <span>{vods?.length ?? 0} past streams</span>}
-              {live && <span>Live for {clock(elapsed)}</span>}
-              {streamer && (
-                <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#fff' }}>
-                  <Avatar name={streamer.name} size={20} />
-                  {streamer.name}
-                </Box>
-              )}
-              {status.game && <GamePill name={status.game} game={status.game_info} />}
-            </MetaLine>
-          </Box>
-        </Box>
-        {status.can_manage && (
-          <Box sx={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+    <StreamHeader
+      title={title}
+      streamer={streamer}
+      live={live}
+      facts={
+        live
+          ? [`${status.viewers} watching`, `Live for ${clock(elapsed)}`]
+          : [`${vods?.length ?? 0} past stream${vods?.length === 1 ? '' : 's'}`]
+      }
+      gameName={status.game}
+      game={status.game_info}
+      gameLabel={live ? 'Playing' : 'Game'}
+      toolbar={
+        status.can_manage && (
+          <>
             {status.vods_allowed !== false && (
               <SaveToggle live={live} save={live ? status.broadcast?.save : status.next?.save} onChange={setSave} />
             )}
-            <PanelButton icon={<EditIcon />} onClick={() => setEditing(true)}>
-              {live ? 'Edit title' : 'Next stream'}
-            </PanelButton>
             <PanelButton icon={<TuneIcon />} onClick={() => setSetupOpen(true)}>
               Stream setup
             </PanelButton>
@@ -488,21 +403,15 @@ export default function LiveStream() {
                 Live settings
               </PanelButton>
             )}
-          </Box>
-        )}
-      </Box>
-      {live && (
-        <Box sx={{ mt: 2.5 }}>
-          <ShareRow url={roomUrl(room, status.private ? shareToken : null)} />
-        </Box>
-      )}
-      <RoomEditDialog
-        open={editing}
-        onClose={() => setEditing(false)}
-        room={room}
-        status={status}
-        onSaved={loadStatus}
-      />
+          </>
+        )
+      }
+    >
+      {live && <ShareRow url={roomUrl(room, status.private ? shareToken : null)} />}
+    </StreamHeader>
+  )
+  const dialogs = (
+    <>
       {status.can_manage && (
         <StreamSetup
           open={setupOpen}
@@ -512,7 +421,7 @@ export default function LiveStream() {
           onChanged={loadStatus}
         />
       )}
-    </Box>
+    </>
   )
 
   const main = (
@@ -538,6 +447,7 @@ export default function LiveStream() {
         />
       )}
       {info}
+      {dialogs}
       {!wide && showChat && (
         <ChatPanel
           room={room}

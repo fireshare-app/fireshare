@@ -15,11 +15,10 @@ import { LiveStreamService } from '../services'
 import { getUrl, copyToClipboard } from '../common/utils'
 import VodPlayer from '../components/live/VodPlayer'
 import PastStreams, { VodEditDialog, VodDeleteDialog } from '../components/live/PastStreams'
+import StreamHeader from '../components/live/StreamHeader'
 import {
   Avatar,
   RoleBadge,
-  MetaLine,
-  GamePill,
   OverlayPill,
   PanelButton,
   nameColors,
@@ -247,49 +246,41 @@ export default function LiveVod() {
   const seek = (t) => playerRef.current?.seek(t)
 
   const info = (
-    <Box sx={{ bgcolor: C.panel, px: { xs: 2, md: 3 }, py: 2.5 }}>
-      <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap' }}>
-        <Box sx={{ flex: '1 1 320px', minWidth: 0 }}>
-          <Box component="h1" sx={{ m: 0, fontSize: 21, fontWeight: 900, lineHeight: 1.3, overflowWrap: 'anywhere' }}>
-            {vod.title}
-          </Box>
-          <Box sx={{ mt: '8px' }}>
-            <MetaLine>
-              <OverlayPill sx={{ bgcolor: 'rgba(194, 224, 255, 0.12)' }}>VOD</OverlayPill>
-              <span>
-                {vod.views} view{vod.views === 1 ? '' : 's'}
-              </span>
-              <span>Streamed {longDate(vod.started_at)}</span>
-              <span>{clock(vod.duration)}</span>
-              {vod.streamer && (
-                <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#fff' }}>
-                  <Avatar name={vod.streamer.name} size={20} />
-                  {vod.streamer.name}
-                </Box>
-              )}
-              {vod.game && <GamePill name={vod.game} game={vod.game_info} />}
-            </MetaLine>
-          </Box>
-        </Box>
-        <Box sx={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-          {chatHidden && (
-            <PanelButton icon={<VisibilityIcon />} onClick={() => setChatHidden(false)}>
-              Show chat
-            </PanelButton>
-          )}
-          {vod.can_manage && (
-            <>
-              <PanelButton icon={<EditIcon />} onClick={() => setEditing(true)}>
-                Edit details
+    <StreamHeader
+      title={vod.title}
+      streamer={vod.streamer}
+      badge={<OverlayPill sx={{ bgcolor: 'rgba(194, 224, 255, 0.12)', height: 22, fontSize: 11.5 }}>VOD</OverlayPill>}
+      facts={[
+        `${vod.views} view${vod.views === 1 ? '' : 's'}`,
+        longDate(vod.started_at),
+        clock(vod.duration),
+      ]}
+      gameName={vod.game}
+      game={vod.game_info}
+      gameLabel="Streamed"
+      actions={
+        (chatHidden || vod.can_manage) && (
+          <>
+            {chatHidden && (
+              <PanelButton icon={<VisibilityIcon />} onClick={() => setChatHidden(false)}>
+                Show chat
               </PanelButton>
-              <PanelButton icon={<DeleteIcon />} tone="danger" onClick={() => setDeleting(true)}>
-                Delete
-              </PanelButton>
-            </>
-          )}
-        </Box>
-      </Box>
-      <Box sx={{ display: 'flex', gap: '10px', mt: 2.5 }}>
+            )}
+            {vod.can_manage && (
+              <>
+                <PanelButton icon={<EditIcon />} onClick={() => setEditing(true)}>
+                  Edit details
+                </PanelButton>
+                <PanelButton icon={<DeleteIcon />} tone="danger" onClick={() => setDeleting(true)}>
+                  Delete
+                </PanelButton>
+              </>
+            )}
+          </>
+        )
+      }
+    >
+      <Box sx={{ display: 'flex', gap: '10px' }}>
         <Box
           sx={{
             flex: 1,
@@ -343,6 +334,10 @@ export default function LiveVod() {
           </ButtonBase>
         </Tooltip>
       </Box>
+    </StreamHeader>
+  )
+  const dialogs = (
+    <>
       <VodEditDialog
         vod={vod}
         open={editing}
@@ -355,7 +350,7 @@ export default function LiveVod() {
         onClose={() => setDeleting(false)}
         onDeleted={() => navigate(room ? roomPath(room, shareToken) : '/live')}
       />
-    </Box>
+    </>
   )
 
   const startAt = parseInt(new URLSearchParams(window.location.search).get('at'), 10)
@@ -373,6 +368,7 @@ export default function LiveVod() {
         onTime={onTime}
       />
       {info}
+      {dialogs}
       {!wide && showChat && <ReplayChat messages={messages} time={time} onSeek={seek} sx={{ height: 440 }} />}
       <PastStreams
         title={vod.streamer ? `More from ${vod.streamer.name}’s room` : 'More past streams'}

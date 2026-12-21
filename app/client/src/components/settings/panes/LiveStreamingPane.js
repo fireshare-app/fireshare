@@ -236,7 +236,7 @@ export default function LiveStreamingPane({ draft, patch, onAlert, onOpenUsers }
           </SettingRow>
           <SettingRow
             title="Recommended OBS settings"
-            description="The encoder settings that keep viewers about 2 seconds behind you."
+            description="The encoder settings for the lowest possible latency."
           >
             <SButton onClick={() => setObsOpen(true)}>Show</SButton>
           </SettingRow>

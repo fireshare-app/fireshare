@@ -101,11 +101,18 @@ export default function GamePicker({ value, onChange, autoFocus }) {
           endAdornment={loading ? <CircularProgress size={16} sx={{ color: C.muted }} /> : null}
           sx={{
             width: '100%',
-            height: 40,
+            height: 38,
             px: '12px',
+            boxSizing: 'border-box',
             borderRadius: '9px',
-            border: `1px solid ${value?.game_id ? 'rgba(102, 178, 255, 0.55)' : C.border}`,
-            bgcolor: '#071425',
+            // As the Settings inputs (SettingsUI inputBaseSx); a picked game keeps a blue edge.
+            border: `1px solid ${value?.game_id ? 'rgba(102, 178, 255, 0.55)' : 'rgba(255, 255, 255, 0.16)'}`,
+            bgcolor: 'rgba(255, 255, 255, 0.04)',
+            color: '#fff',
+            fontSize: 14,
+            transition: 'border-color 0.15s, box-shadow 0.15s',
+            '& input::placeholder': { color: '#8A9BAD', opacity: 1 },
+            '&.Mui-focused': { borderColor: '#3399FF', boxShadow: '0 0 0 3px rgba(51, 153, 255, 0.25)' },
           }}
         />
       )}

@@ -5,6 +5,9 @@ import ButtonBase from '@mui/material/ButtonBase'
 import VisibilityIcon from '@mui/icons-material/Visibility'
 import LockIcon from '@mui/icons-material/Lock'
 import VideocamIcon from '@mui/icons-material/Videocam'
+import SensorsIcon from '@mui/icons-material/Sensors'
+import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline'
+import EmptyState from '../components/ui/EmptyState'
 import { LiveStreamService } from '../services'
 import PastStreams from '../components/live/PastStreams'
 import { Avatar, GamePill, OverlayPill, ago, clock, roomPath, LIVE_COLORS as C } from '../components/live/liveUi'
@@ -255,8 +258,13 @@ export default function LiveHome() {
   if (!data || !browsing) {
     if (data?.error) {
       return (
-        <Box sx={{ p: 4, color: C.muted }}>
-          Live can’t be reached right now. It comes back on its own; try again in a moment.
+        <Box sx={{ bgcolor: C.page, minHeight: '100vh', p: { xs: 2, md: 3 } }}>
+          <EmptyState
+            icon={ErrorOutlineIcon}
+            title="Live can’t be reached"
+            description="The live service isn’t answering right now. It comes back on its own; try again in a moment."
+            primaryAction={{ label: 'Try again', onClick: () => window.location.reload() }}
+          />
         </Box>
       )
     }
@@ -264,36 +272,55 @@ export default function LiveHome() {
   }
 
   const me = data.me
+  const yourRoom = me ? { label: 'Your room', icon: VideocamIcon, onClick: () => open(me.username) } : undefined
   return (
     <Box sx={{ bgcolor: C.page, minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      <Box sx={{ px: { xs: 2, md: 3 }, pt: 3, pb: 1, display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
-        <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Box component="h1" sx={{ m: 0, fontSize: 24, fontWeight: 900 }}>
-            {live.length ? 'Live now' : 'Nobody’s live right now'}
+      {live.length > 0 ? (
+        <Box
+          sx={{ px: { xs: 2, md: 3 }, pt: 3, pb: 1, display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}
+        >
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Box component="h1" sx={{ m: 0, fontSize: 24, fontWeight: 900 }}>
+              Live now
+            </Box>
+            <Box sx={{ fontSize: 14, color: C.muted, mt: '4px' }}>
+              {`${live.length} ${live.length === 1 ? 'stream' : 'streams'} · ${live.reduce((n, s) => n + (s.viewers || 0), 0)} watching`}
+            </Box>
           </Box>
-          <Box sx={{ fontSize: 14, color: C.muted, mt: '4px' }}>
-            {live.length
-              ? `${live.length} streams · ${live.reduce((n, s) => n + (s.viewers || 0), 0)} watching`
-              : 'Streams show up here as soon as someone goes live.'}
-          </Box>
+          {me && (
+            <ButtonBase
+              onClick={() => open(me.username)}
+              sx={{
+                gap: '8px',
+                height: 38,
+                px: '16px',
+                borderRadius: '8px',
+                border: '1px solid #FFFFFF2E',
+                fontWeight: 600,
+                fontSize: 14,
+                '&:hover': { borderColor: '#FFFFFF59', bgcolor: '#FFFFFF0A' },
+              }}
+            >
+              <VideocamIcon sx={{ fontSize: 20 }} /> Your room
+            </ButtonBase>
+          )}
         </Box>
-        {me && (
-          <ButtonBase
-            onClick={() => open(me.username)}
-            sx={{
-              gap: '8px',
-              height: 38,
-              px: '16px',
-              borderRadius: '9px',
-              border: '1px solid rgba(194, 224, 255, 0.22)',
-              fontWeight: 700,
-              fontSize: 14,
-            }}
-          >
-            <VideocamIcon sx={{ fontSize: 20 }} /> Your room
-          </ButtonBase>
-        )}
-      </Box>
+      ) : (
+        <Box sx={{ px: { xs: 2, md: 3 }, pt: 3 }}>
+          <EmptyState
+            icon={SensorsIcon}
+            title="Nobody’s live right now"
+            description={
+              me
+                ? 'Streams show up here as soon as someone goes live. To go live yourself, open your room for the OBS settings.'
+                : offline.length
+                  ? 'Streams show up here as soon as someone goes live.'
+                  : 'No one on this server streams yet. An administrator can give an account the Go live permission under Users.'
+            }
+            primaryAction={yourRoom}
+          />
+        </Box>
+      )}
 
       {live.length > 0 && (
         <Box
@@ -322,15 +349,8 @@ export default function LiveHome() {
         </Box>
       )}
 
-      {live.length === 0 && offline.length === 0 && (
-        <Box sx={{ px: { xs: 2, md: 3 }, pt: 2, fontSize: 14, color: C.muted }}>
-          {me
-            ? 'Open your room for the OBS settings to go live.'
-            : 'No one here streams yet. Administrators can give an account the Go live permission.'}
-        </Box>
-      )}
-
-      <PastStreams title="Recent streams" vods={vods} emptyText="No saved streams yet." onChange={setVods} />
+      {/* Only once there is something to show: an empty list under the empty state says nothing new. */}
+      {vods?.length > 0 && <PastStreams title="Recent streams" vods={vods} onChange={setVods} />}
     </Box>
   )
 }
