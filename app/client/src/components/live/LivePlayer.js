@@ -53,10 +53,25 @@ export default function LivePlayer({ playlist, viewers, theater, onTheater, qual
         video.play().catch(() => setNeedsTap(true))
       })
     if (Hls.isSupported()) {
+      // No catching up by playing faster: to keep the pitch, the browser time-stretches
+      // sped-up audio, and that crackles, most of all on voices. A viewer who falls
+      // well behind (after a stall) jumps forward to the live edge instead.
       hls = new Hls(
         lowLatency
-          ? { lowLatencyMode: true, backBufferLength: 30, maxLiveSyncPlaybackRate: 1.5, liveSyncDurationCount: 2 }
-          : { lowLatencyMode: false, backBufferLength: 30, maxLiveSyncPlaybackRate: 1.25, liveSyncDurationCount: 3 },
+          ? {
+              lowLatencyMode: true,
+              backBufferLength: 30,
+              maxLiveSyncPlaybackRate: 1,
+              liveSyncDurationCount: 2,
+              liveMaxLatencyDurationCount: 6,
+            }
+          : {
+              lowLatencyMode: false,
+              backBufferLength: 30,
+              maxLiveSyncPlaybackRate: 1,
+              liveSyncDurationCount: 3,
+              liveMaxLatencyDurationCount: 10,
+            },
       )
       hlsRef.current = hls
       hls.on(Hls.Events.MANIFEST_PARSED, tryPlay)

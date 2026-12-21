@@ -337,19 +337,33 @@ def live_stream_status():
     return jsonify(out)
 
 
+def _library_game_named(name):
+    """The library's one game with exactly this name, ignoring case, or None (also
+    when two share it). Lets a name typed by hand still bring the game's artwork."""
+    from ..models import GameMetadata
+    if not name:
+        return None
+    games = GameMetadata.query.filter(db.func.lower(GameMetadata.name) == name.lower()).limit(2).all()
+    return games[0] if len(games) == 1 else None
+
+
 def _pick_game(body):
     """(name, game row) for a room's game from the request: `game` is the name as
     typed; `game_id`, a SteamGridDB id picked from the search, brings the game's
-    artwork, adding it to the library first if it isn't there. With no SteamGridDB
+    artwork, adding it to the library first if it isn't there. A name typed by hand
+    that matches a game in the library gets that game's artwork. With no SteamGridDB
     key, or when SteamGridDB can't be reached, the name alone is kept."""
     name = str(body.get('game') or '').strip()[:256] or None
-    sgid = body.get('game_id')
-    if not name or not sgid:
-        return name, None
+    if not name:
+        return None, None
     try:
-        sgid = int(sgid)
+        sgid = int(body.get('game_id')) if body.get('game_id') else None
     except (TypeError, ValueError):
-        return name, None
+        sgid = None
+    if not sgid:
+        game = _library_game_named(name)
+        # Matched by name: show it as the library spells it.
+        return (game.name if game else name), game
     from .game import ensure_game
     from ..models import GameMetadata
     from .. import permissions as P
@@ -357,7 +371,7 @@ def _pick_game(body):
     if not (user.admin or any(user.can(p) for p in (P.MANAGE_GAMES, P.UPLOAD, P.EDIT_OWN, P.EDIT_ANY))):
         # Adding a game to the library takes what POST /api/games asks for; without
         # it, a game already there is linked and any other keeps only its name.
-        return name, GameMetadata.query.filter_by(steamgriddb_id=sgid).first()
+        return name, GameMetadata.query.filter_by(steamgriddb_id=sgid).first() or _library_game_named(name)
     try:
         game, status, error, _ = ensure_game(sgid, name)
     except Exception as e:
@@ -365,6 +379,7 @@ def _pick_game(body):
         game, error = None, str(e)
     if game is None:
         logger.info(f"Live: kept the game {name!r} without artwork: {error}")
+        game = _library_game_named(name)
     return name, game
 
 

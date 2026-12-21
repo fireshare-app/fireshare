@@ -81,9 +81,7 @@ export default function ObsSettingsDialog({ open, onClose }) {
       <DialogTitle sx={dialogTitleSx}>Recommended OBS settings</DialogTitle>
       <DialogContent sx={{ pt: 0 }}>
         <Box sx={{ fontSize: 13.5, color: C.muted, lineHeight: 1.55 }}>
-          With these, a 1080p 60 fps stream reached viewers about <b style={{ color: C.text }}>1.8 seconds</b> after OBS
-          showed it, or about 2.5 seconds with the Low Latency tuning. The settings in blue matter most. A viewer on a
-          slow connection may sit a little further behind.
+          To get the lowest possible latency, use these settings. The ones in blue matter most.
         </Box>
         <Group title="Video" where="OBS › Settings › Video" rows={VIDEO} />
         <Group title="Streaming encoder" where="OBS › Settings › Output › Streaming" rows={OUTPUT} />

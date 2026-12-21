@@ -7,7 +7,7 @@ import { copyToClipboard } from '../../common/utils'
 // The OBS fields a streamer copies (Server, Stream key, a private room's link), for
 // Settings › Live streaming and a room's Stream setup.
 
-export function SecretField({ value, secret, label }) {
+export function SecretField({ value, secret, label, sx }) {
   const [shown, setShown] = React.useState(!secret)
   const [copied, setCopied] = React.useState(false)
   const display = shown ? value : value ? value.replace(/(key=).*/, (_, k) => k + '•'.repeat(12)) : ''
@@ -25,6 +25,7 @@ export function SecretField({ value, secret, label }) {
         bgcolor: 'rgba(255, 255, 255, 0.04)',
         width: { xs: '100%', sm: 320 },
         minWidth: 0,
+        ...sx,
       }}
     >
       <Box

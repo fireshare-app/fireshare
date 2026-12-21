@@ -1863,6 +1863,33 @@ class GamePermissionTest(LiveTestCase):
         adder.assert_called_once_with(78, 'Doom')
 
 
+    def test_a_typed_name_matching_a_library_game_brings_its_art(self):
+        from fireshare import db
+        from fireshare.models import GameMetadata
+        with self.app.app_context():
+            g = GameMetadata(steamgriddb_id=5151, name='Arc Raiders', created_at=datetime.utcnow())
+            twin_a = GameMetadata(steamgriddb_id=6161, name='Twin', created_at=datetime.utcnow())
+            twin_b = GameMetadata(steamgriddb_id=6262, name='twin', created_at=datetime.utcnow())
+            db.session.add_all([g, twin_a, twin_b])
+            db.session.commit()
+            gid = g.id
+        self.login()
+        adder = mock.Mock(return_value=(None, 500, 'should not be asked', []))
+        with mock.patch('fireshare.api.game.ensure_game', adder):
+            self.client.put('/api/live-stream/room?room=owner', json={'game': 'arc raiders', 'game_id': None})
+            self.assertEqual(self.channel(OWNER).game_id, gid)
+            self.assertEqual(self.status()['game_info']['id'], 5151)
+            self.assertEqual(self.channel(OWNER).game, 'Arc Raiders')
+            # Two games share the name: neither is guessed.
+            self.client.put('/api/live-stream/room?room=owner', json={'game': 'TWIN'})
+            self.assertIsNone(self.channel(OWNER).game_id)
+        adder.assert_not_called()
+        # SteamGridDB can't be reached: a library game of the same name still has art.
+        with mock.patch('fireshare.api.game.ensure_game', adder):
+            self.client.put('/api/live-stream/room?room=owner', json={'game': 'Arc Raiders', 'game_id': 999})
+        self.assertEqual(self.channel(OWNER).game_id, gid)
+
+
 class VodsOffTest(LiveTestCase):
     """ENABLE_LIVE_VODS=false: no stream is kept, whatever Settings or the room say."""
     env = {'ENABLE_LIVE_STREAMING': 'true', 'ENABLE_LIVE_VODS': 'false'}

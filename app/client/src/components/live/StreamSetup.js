@@ -1,85 +1,60 @@
 import React from 'react'
 import Box from '@mui/material/Box'
-import ButtonBase from '@mui/material/ButtonBase'
 import Dialog from '@mui/material/Dialog'
-import Switch from '@mui/material/Switch'
+import DialogTitle from '@mui/material/DialogTitle'
+import DialogContent from '@mui/material/DialogContent'
+import DialogActions from '@mui/material/DialogActions'
 import { LiveStreamService } from '../../services'
+import { useMobileFullScreenDialog } from '../../common/utils'
+import { dialogTitleSx } from '../../common/modalStyles'
+import {
+  Note,
+  SButton,
+  Segmented,
+  SettingRow,
+  SettingsCard,
+  TextInput,
+  SwitchRow,
+  SETTINGS_COLORS as C,
+} from '../settings/SettingsUI'
 import { SecretField, RefreshGlyph } from './SecretField'
+import GamePicker from './GamePicker'
 import ObsSettingsDialog from './ObsSettingsDialog'
-import { roomUrl, LIVE_COLORS as C } from './liveUi'
+import { roomUrl } from './liveUi'
 
 // A room's Stream setup, for its streamer and administrators: OBS's Server and
 // the streamer's own key (only the streamer sees that), who can watch, with the
-// private link, and whether guests can chat. Every account that can go live sets up its own room here.
+// private link, and whether guests can chat. Built from the Settings pieces, so it
+// reads like the rest of the app's dialogs.
 
-function Section({ title, description, children }) {
+function Group({ title, where, children, footnote }) {
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-      <Box>
-        <Box sx={{ fontSize: 14, fontWeight: 700 }}>{title}</Box>
-        {description && <Box sx={{ fontSize: 13, color: C.muted, mt: '3px', lineHeight: 1.5 }}>{description}</Box>}
-      </Box>
-      {children}
+    <Box sx={{ mt: '20px', '&:first-of-type': { mt: '8px' } }}>
+      <Box sx={{ fontSize: 14, fontWeight: 700, color: C.text }}>{title}</Box>
+      {where && <Box sx={{ fontSize: 12.5, color: C.faint, mt: '2px' }}>{where}</Box>}
+      <SettingsCard sx={{ mt: '10px', borderRadius: '12px' }}>{children}</SettingsCard>
+      {footnote && <Box sx={{ fontSize: 12.5, color: C.faint, lineHeight: 1.5, mt: '8px' }}>{footnote}</Box>}
     </Box>
   )
 }
 
-function SmallButton({ children, onClick, disabled, icon }) {
-  return (
-    <ButtonBase
-      onClick={onClick}
-      disabled={disabled}
-      sx={{
-        gap: '6px',
-        height: 36,
-        px: '12px',
-        borderRadius: '9px',
-        border: '1px solid rgba(255,255,255,0.16)',
-        fontSize: 13,
-        fontWeight: 600,
-        whiteSpace: 'nowrap',
-        '& svg': { width: 16, height: 16 },
-        '&:hover': { bgcolor: 'rgba(255,255,255,0.06)' },
-        '&.Mui-disabled': { opacity: 0.5 },
-      }}
-    >
-      {icon}
-      {children}
-    </ButtonBase>
-  )
-}
+// A row whose control sits under its title, full width: the fields here are wider
+// than a Settings row leaves room for beside the title.
+const WIDE = { flex: '1 1 240px', width: 'auto' }
 
-function Choice({ value, onChange, options }) {
+const underSx = { flexDirection: 'column', alignItems: 'stretch', gap: '10px' }
+
+function FieldWithAction({ children, action }) {
   return (
-    <Box
-      role="radiogroup"
-      aria-label="Who can watch"
-      sx={{ display: 'inline-flex', p: '3px', gap: '3px', borderRadius: '10px', bgcolor: 'rgba(255,255,255,0.06)' }}
-    >
-      {options.map((o) => (
-        <ButtonBase
-          key={o.value}
-          role="radio"
-          aria-checked={value === o.value}
-          onClick={() => value !== o.value && onChange(o.value)}
-          sx={{
-            height: 32,
-            px: '14px',
-            borderRadius: '8px',
-            fontSize: 13,
-            fontWeight: 600,
-            color: value === o.value ? '#0A1929' : C.muted,
-            bgcolor: value === o.value ? '#fff' : 'transparent',
-          }}
-        >
-          {o.label}
-        </ButtonBase>
-      ))}
+    <Box sx={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+      {children}
+      {action}
     </Box>
   )
 }
 
 export default function StreamSetup({ open, onClose, room, status, onChanged }) {
+  const dialogProps = useMobileFullScreenDialog()
   const isHost = Boolean(status?.is_host)
   const [key, setKey] = React.useState(null)
   const [busy, setBusy] = React.useState(false)
@@ -88,6 +63,38 @@ export default function StreamSetup({ open, onClose, room, status, onChanged }) 
   const isPrivate = Boolean(status?.private)
   const token = status?.room_token
   const guestsCanChat = Boolean(status?.live ? status?.broadcast?.guests_can_chat : status?.next?.guests_can_chat)
+
+  // The stream's title and game, filled once as the dialog opens: the room polls its
+  // status every few seconds, and refilling from each poll would wipe the typing.
+  const [title, setTitle] = React.useState('')
+  const [game, setGame] = React.useState({ name: '', game_id: null })
+  const statusRef = React.useRef(status)
+  statusRef.current = status
+  React.useEffect(() => {
+    if (!open) return
+    const s = statusRef.current
+    setTitle(s?.title || '')
+    setGame({ name: s?.game || '', game_id: s?.game_info?.id || null })
+  }, [open])
+  const dirty =
+    title.trim() !== (status?.title || '') ||
+    game.name.trim() !== (status?.game || '') ||
+    (game.game_id || null) !== (status?.game_info?.id || null)
+  const save = async (e) => {
+    e?.preventDefault()
+    if (!dirty) return onClose()
+    setBusy(true)
+    setError(null)
+    try {
+      await LiveStreamService.updateRoom(room, { title, game: game.name, game_id: game.game_id })
+      onChanged?.()
+      onClose()
+    } catch {
+      setError('The title and game could not be saved. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   React.useEffect(() => {
     if (!open) return
@@ -132,114 +139,148 @@ export default function StreamSetup({ open, onClose, room, status, onChanged }) 
   }
 
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      PaperProps={{
-        sx: { bgcolor: C.chat, border: `1px solid ${C.border}`, borderRadius: '14px', width: 520, maxWidth: '94vw' },
-      }}
-    >
-      <Box sx={{ p: '20px', display: 'flex', flexDirection: 'column', gap: '22px' }}>
-        <Box>
-          <Box sx={{ fontSize: 17, fontWeight: 700 }}>Stream setup</Box>
-          <Box sx={{ fontSize: 13, color: C.muted, mt: '4px' }}>
-            {isHost ? 'Your room' : `${status?.streamer?.name || 'This'}’s room`} · /live/{room}
-          </Box>
+    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth {...dialogProps}>
+      <DialogTitle sx={{ ...dialogTitleSx, pb: 0 }}>
+        Stream setup
+        <Box sx={{ fontSize: 13, fontWeight: 400, color: C.muted, mt: '4px' }}>
+          {isHost ? 'Your room' : `${status?.streamer?.name || 'This'}’s room`} · /live/{room}
         </Box>
-
-        {isHost && (
-          <Section
-            title="Stream from OBS"
-            description="In OBS, open Settings › Stream, choose Custom, and paste these two. The key is yours: anyone with it can stream to this room."
-          >
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <Box sx={{ fontSize: 12.5, color: C.muted, fontWeight: 600 }}>Server</Box>
-              <SecretField value={key?.obs_server || ''} label="Server" />
-              <Box sx={{ fontSize: 12.5, color: C.muted, fontWeight: 600, mt: '4px' }}>Stream key</Box>
-              <Box sx={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                <SecretField value={key?.obs_stream_key || ''} secret label="Stream key" />
-                <SmallButton icon={<RefreshGlyph />} onClick={regenerateKey} disabled={busy}>
-                  Regenerate
-                </SmallButton>
-              </Box>
-              <Box sx={{ fontSize: 12.5, color: C.muted, lineHeight: 1.5 }}>
-                {key?.custom_server
-                  ? 'OBS needs to reach the Server above.'
-                  : 'OBS needs to reach TCP port 1935 on this server.'}
-              </Box>
-              <Box
-                sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', mt: '4px' }}
-              >
-                <Box sx={{ fontSize: 13, color: C.muted }}>
-                  The encoder settings that keep viewers about 2 seconds behind you.
-                </Box>
-                <SmallButton onClick={() => setObsOpen(true)}>Recommended OBS settings</SmallButton>
-              </Box>
-            </Box>
-          </Section>
-        )}
-
-        <Section
-          title="Who can watch"
-          description={
-            isPrivate
-              ? 'Only people with the private link get in, and administrators. The room is left out of the Live page for everyone else.'
-              : 'Anyone who can browse this Fireshare. With “Require login to browse” on, that means signed-in accounts.'
+      </DialogTitle>
+      <DialogContent sx={{ pt: '8px !important' }}>
+        <Group
+          title="Stream"
+          where={
+            status?.live
+              ? 'Changes the stream on now, and its saved copy.'
+              : 'Shown on your room now, and carried into your stream when you go live.'
           }
         >
-          <Box>
-            <Choice
+          <SettingRow title="Title" htmlFor="live-stream-title" sx={underSx}>
+            <TextInput
+              id="live-stream-title"
+              value={title}
+              maxLength={256}
+              placeholder="What are you streaming?"
+              onChange={(e) => setTitle(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && save(e)}
+            />
+          </SettingRow>
+          <SettingRow
+            title="Game"
+            description={
+              game.game_id
+                ? 'Picked from the search, with its artwork.'
+                : 'Pick a search result for its artwork, or type any name.'
+            }
+            sx={underSx}
+          >
+            <GamePicker value={game} onChange={setGame} />
+          </SettingRow>
+        </Group>
+
+        {isHost && (
+          <Group
+            title="Stream from OBS"
+            where="OBS › Settings › Stream: choose Custom, then paste these two."
+            footnote={
+              key?.custom_server
+                ? 'OBS needs to reach the Server above.'
+                : 'OBS needs to reach TCP port 1935 on this server.'
+            }
+          >
+            <SettingRow title="Server" sx={underSx}>
+              <SecretField value={key?.obs_server || ''} label="Server" sx={{ width: '100%' }} />
+            </SettingRow>
+            <SettingRow
+              title="Stream key"
+              description="Yours alone: anyone with it can stream to this room."
+              sx={underSx}
+            >
+              <FieldWithAction
+                action={
+                  <SButton startIcon={<RefreshGlyph />} onClick={regenerateKey} disabled={busy}>
+                    Regenerate
+                  </SButton>
+                }
+              >
+                <SecretField value={key?.obs_stream_key || ''} secret label="Stream key" sx={WIDE} />
+              </FieldWithAction>
+            </SettingRow>
+            <SettingRow
+              title="Recommended OBS settings"
+              description="The encoder settings for the lowest possible latency."
+            >
+              <SButton onClick={() => setObsOpen(true)}>Show</SButton>
+            </SettingRow>
+          </Group>
+        )}
+
+        <Group title="Who can watch">
+          <SettingRow
+            title={isPrivate ? 'Private link' : 'Public'}
+            description={
+              isPrivate
+                ? 'Only people with the link get in, and administrators. The room is left off the Live page for everyone else.'
+                : 'Anyone who can browse this Fireshare. With “Require login to browse” on, that means signed-in accounts.'
+            }
+          >
+            <Segmented
+              label="Who can watch"
               value={isPrivate ? 'private' : 'public'}
-              onChange={setAccess}
+              onChange={(v) => v !== (isPrivate ? 'private' : 'public') && setAccess(v)}
               options={[
                 { value: 'public', label: 'Public' },
-                { value: 'private', label: 'Private link' },
+                { value: 'private', label: 'Private' },
               ]}
             />
-          </Box>
+          </SettingRow>
           {isPrivate && (
-            <Box sx={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-              <SecretField value={token ? roomUrl(room, token) : ''} label="Private link" />
-              <SmallButton icon={<RefreshGlyph />} onClick={regenerateLink} disabled={busy}>
-                New link
-              </SmallButton>
-            </Box>
+            <SettingRow
+              title="Link to share"
+              description="A new link stops the old one at once, and disconnects anyone watching with it."
+              sx={underSx}
+            >
+              <FieldWithAction
+                action={
+                  <SButton startIcon={<RefreshGlyph />} onClick={regenerateLink} disabled={busy}>
+                    New link
+                  </SButton>
+                }
+              >
+                <SecretField value={token ? roomUrl(room, token) : ''} label="Private link" sx={WIDE} />
+              </FieldWithAction>
+            </SettingRow>
           )}
-        </Section>
+        </Group>
 
-        <Section
-          title="Chat"
-          description="Whether signed-out viewers can chat here, under a nickname. They are muted and banned by IP address. Changes the stream on now too."
-        >
-          <Box
-            component="label"
-            sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', fontSize: 14 }}
-          >
-            Guests can chat
-            <Switch
-              checked={guestsCanChat}
-              disabled={busy}
-              onChange={(e) =>
-                act(
-                  () => LiveStreamService.updateRoom(room, { guests_can_chat: e.target.checked }),
-                  'The chat setting could not be changed.',
-                )
-              }
-            />
-          </Box>
-        </Section>
+        <Group title="Chat">
+          <SwitchRow
+            id="live-guests-can-chat"
+            title="Guests can chat"
+            description="Signed-out viewers chat under a nickname, and are muted and banned by IP address. Changes the stream on now too."
+            checked={guestsCanChat}
+            disabled={busy}
+            onChange={(on) =>
+              act(
+                () => LiveStreamService.updateRoom(room, { guests_can_chat: on }),
+                'The chat setting could not be changed.',
+              )
+            }
+          />
+        </Group>
 
-        {error && <Box sx={{ fontSize: 13, color: C.danger }}>{error}</Box>}
-
-        <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
-          <ButtonBase
-            onClick={onClose}
-            sx={{ px: '16px', height: 36, borderRadius: '8px', bgcolor: C.primary, fontWeight: 700 }}
-          >
-            Done
-          </ButtonBase>
-        </Box>
-      </Box>
+        {error && <Note sx={{ mt: '16px', fontSize: 13.5 }}>{error}</Note>}
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2.5, gap: 1 }}>
+        {dirty && (
+          <SButton variant="ghost" onClick={onClose} disabled={busy}>
+            Cancel
+          </SButton>
+        )}
+        <SButton variant="primary" onClick={save} disabled={busy}>
+          {dirty ? (busy ? 'Saving…' : 'Save') : 'Done'}
+        </SButton>
+      </DialogActions>
       <ObsSettingsDialog open={obsOpen} onClose={() => setObsOpen(false)} />
     </Dialog>
   )

@@ -1011,7 +1011,7 @@ def game_json(name, game):
 def streamer_json(user):
     if user is None:
         return None
-    return {'username': user.username, 'name': display_name(user)}
+    return {'username': user.username, 'name': display_name(user), 'avatar_url': user.avatar_url()}
 
 
 def vod_json(b, conf=None):

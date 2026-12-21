@@ -6,14 +6,19 @@ import IconButton from '@mui/material/IconButton'
 import Menu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
 import Dialog from '@mui/material/Dialog'
-import InputBase from '@mui/material/InputBase'
+import DialogTitle from '@mui/material/DialogTitle'
+import DialogContent from '@mui/material/DialogContent'
+import DialogActions from '@mui/material/DialogActions'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
 import VisibilityIcon from '@mui/icons-material/Visibility'
-import { getUrl, copyToClipboard } from '../../common/utils'
+import DeleteIcon from '@mui/icons-material/Delete'
+import { ConfirmDialog } from '../admin/FileManagerDialogs'
+import { getUrl, copyToClipboard, useMobileFullScreenDialog } from '../../common/utils'
+import { dialogTitleSx } from '../../common/modalStyles'
 import { LiveStreamService } from '../../services'
 import GamePicker from './GamePicker'
 import { Avatar, longDate, stamp, vodUrl, LIVE_COLORS as C } from './liveUi'
-import { menuPaperSx, menuItemSx } from '../settings/SettingsUI'
+import { Field, SButton, TextInput, menuPaperSx, menuItemSx } from '../settings/SettingsUI'
 
 // The room's saved streams (VODs), as cards like the library's. They are not
 // library videos: they open in the replay page, /live/vod/<id>, with their chat.
@@ -32,60 +37,63 @@ const tagSx = {
 }
 
 export function VodEditDialog({ vod, open, onClose, onSaved }) {
-  const [title, setTitle] = React.useState(vod?.title || '')
-  const [game, setGame] = React.useState({ name: vod?.game || '', game_id: vod?.game_info?.id || null })
+  const dialogProps = useMobileFullScreenDialog()
+  const [title, setTitle] = React.useState('')
+  const [game, setGame] = React.useState({ name: '', game_id: null })
   const [busy, setBusy] = React.useState(false)
+  const [error, setError] = React.useState(null)
+  // Filled once, as it opens: the lists refresh on their own, and refilling from
+  // them would wipe what is being typed.
+  const vodRef = React.useRef(vod)
+  vodRef.current = vod
   React.useEffect(() => {
-    if (open) {
-      setTitle(vod?.title || '')
-      setGame({ name: vod?.game || '', game_id: vod?.game_info?.id || null })
-    }
-  }, [open, vod])
-  const save = async () => {
+    if (!open) return
+    const v = vodRef.current
+    setTitle(v?.title || '')
+    setGame({ name: v?.game || '', game_id: v?.game_info?.id || null })
+    setError(null)
+  }, [open])
+  const save = async (e) => {
+    e?.preventDefault()
     setBusy(true)
+    setError(null)
     try {
       const r = await LiveStreamService.updateVod(vod.id, { title, game: game.name, game_id: game.game_id })
       onSaved?.(r.data)
       onClose()
+    } catch {
+      setError('The changes couldn’t be saved. Try again.')
     } finally {
       setBusy(false)
     }
   }
-  const field = (label, value, set) => (
-    <Box component="label" sx={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-      <Box sx={{ fontSize: 13, fontWeight: 600, color: C.muted }}>{label}</Box>
-      <InputBase
-        value={value}
-        onChange={(e) => set(e.target.value.slice(0, 256))}
-        sx={{ height: 40, px: '12px', borderRadius: '9px', border: `1px solid ${C.border}`, bgcolor: '#071425' }}
-      />
-    </Box>
-  )
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      PaperProps={{ sx: { bgcolor: C.chat, border: `1px solid ${C.border}`, borderRadius: '14px', width: 440 } }}
-    >
-      <Box sx={{ p: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-        <Box sx={{ fontSize: 17, fontWeight: 700 }}>Edit details</Box>
-        {field('Title', title, setTitle)}
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          <Box sx={{ fontSize: 13, fontWeight: 600, color: C.muted }}>Game</Box>
-          <GamePicker value={game} onChange={setGame} />
-        </Box>
-        <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', mt: '6px' }}>
-          <ButtonBase onClick={onClose} sx={{ px: '14px', height: 36, borderRadius: '8px', fontWeight: 600 }}>
+    <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth {...dialogProps}>
+      <Box component="form" onSubmit={save}>
+        <DialogTitle sx={{ ...dialogTitleSx, pb: 1 }}>Edit details</DialogTitle>
+        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: '16px', pt: '4px !important' }}>
+          <Field label="Title" htmlFor="live-vod-title">
+            <TextInput
+              id="live-vod-title"
+              value={title}
+              autoFocus
+              maxLength={256}
+              placeholder="Untitled stream"
+              onChange={(e) => setTitle(e.target.value)}
+            />
+          </Field>
+          <Field label="Game" error={error}>
+            <GamePicker value={game} onChange={setGame} />
+          </Field>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5, gap: 1 }}>
+          <SButton variant="ghost" onClick={onClose}>
             Cancel
-          </ButtonBase>
-          <ButtonBase
-            onClick={save}
-            disabled={busy}
-            sx={{ px: '16px', height: 36, borderRadius: '8px', bgcolor: C.primary, fontWeight: 700 }}
-          >
-            Save
-          </ButtonBase>
-        </Box>
+          </SButton>
+          <SButton variant="primary" type="submit" disabled={busy}>
+            {busy ? 'Saving…' : 'Save'}
+          </SButton>
+        </DialogActions>
       </Box>
     </Dialog>
   )
@@ -93,42 +101,43 @@ export function VodEditDialog({ vod, open, onClose, onSaved }) {
 
 export function VodDeleteDialog({ vod, open, onClose, onDeleted }) {
   const [busy, setBusy] = React.useState(false)
+  const [failed, setFailed] = React.useState(false)
+  React.useEffect(() => {
+    if (open) setFailed(false)
+  }, [open])
   const del = async () => {
     setBusy(true)
+    setFailed(false)
     try {
       await LiveStreamService.deleteVod(vod.id)
       onDeleted?.(vod)
       onClose()
+    } catch {
+      setFailed(true)
     } finally {
       setBusy(false)
     }
   }
   return (
-    <Dialog
+    <ConfirmDialog
       open={open}
       onClose={onClose}
-      PaperProps={{ sx: { bgcolor: C.chat, border: `1px solid ${C.border}`, borderRadius: '14px', width: 440 } }}
+      busy={busy}
+      danger
+      title="Delete this stream?"
+      confirmLabel="Delete stream"
+      busyLabel="Deleting…"
+      icon={<DeleteIcon />}
+      onConfirm={del}
     >
-      <Box sx={{ p: '20px' }}>
-        <Box sx={{ fontSize: 17, fontWeight: 700, mb: '8px' }}>Delete this stream?</Box>
-        <Box sx={{ fontSize: 14, color: C.muted, lineHeight: 1.5 }}>
-          “{vod?.title}” and its chat replay are deleted for good, from this server and from S3 storage if it was moved
-          there. This can’t be undone.
+      “{vod?.title}” and its chat replay are deleted for good, from this server and from S3 storage if it was moved
+      there. This can’t be undone.
+      {failed && (
+        <Box component="span" sx={{ display: 'block', mt: 1.5, color: '#FF99A2' }}>
+          It couldn’t be deleted. Try again.
         </Box>
-        <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', mt: '18px' }}>
-          <ButtonBase onClick={onClose} sx={{ px: '14px', height: 36, borderRadius: '8px', fontWeight: 600 }}>
-            Cancel
-          </ButtonBase>
-          <ButtonBase
-            onClick={del}
-            disabled={busy}
-            sx={{ px: '16px', height: 36, borderRadius: '8px', bgcolor: '#C62839', fontWeight: 700 }}
-          >
-            Delete stream
-          </ButtonBase>
-        </Box>
-      </Box>
-    </Dialog>
+      )}
+    </ConfirmDialog>
   )
 }
 
