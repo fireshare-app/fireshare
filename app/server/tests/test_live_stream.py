@@ -2233,5 +2233,118 @@ class LiveUsageTest(LiveTestCase):
             self.assertAlmostEqual(b.viewer_seconds, 31, delta=0.5)
 
 
+
+class AnnounceTest(LiveTestCase):
+    """Announcing a stream on Discord, 15 seconds in."""
+
+    HOOK_URL = 'https://discord.example/api/webhooks/1/abc'
+
+    def setUp(self):
+        super().setUp()
+        self.app.config['DOMAIN'] = 'clips.example.com'
+        self.set_discord(self.HOOK_URL)
+        self.set_live_config(announce_discord=True)
+        self.channel(OWNER, title='Ranked grind', game='Hades')
+        self.posts = []
+
+    def set_discord(self, url):
+        path = self.data / 'config.json'
+        config = json.loads(path.read_text())
+        config.setdefault('integrations', {})['discord_webhook_url'] = url
+        path.write_text(json.dumps(config))
+
+    def fake_post(self, url, **kwargs):
+        self.posts.append((url, kwargs))
+        return mock.Mock(raise_for_status=lambda: None)
+
+    def announce(self, bid, frame=b'\xff\xd8jpeg'):
+        from fireshare import live_announce
+        with mock.patch.object(live_announce, 'grab_frame', return_value=frame), \
+                mock.patch.object(live_announce.requests, 'post', self.fake_post):
+            return live_announce.announce(self.app, OWNER, bid)
+
+    def test_a_new_stream_is_scheduled_only_with_the_setting_on(self):
+        from fireshare import live_announce
+        from fireshare.models import LiveBroadcast
+        self.paths['live/u1'] = dict(LIVE)
+        with mock.patch.object(live_announce, 'schedule') as schedule:
+            svc = StreamWatchTest.service(self)
+            with self.app.app_context():
+                svc.tick()
+                bid = LiveBroadcast.query.one().id
+            schedule.assert_called_once_with(self.app, OWNER, bid)
+            # The same broadcast on later looks: not again.
+            with self.app.app_context():
+                svc.tick()
+            self.assertEqual(schedule.call_count, 1)
+        self.set_live_config(announce_discord=False)
+        self.add_user('ana', permissions=['live_stream'])
+        with mock.patch.object(live_announce, 'schedule') as schedule:
+            self.paths['live/u2'] = dict(LIVE)
+            self.channel(2)
+            with self.app.app_context():
+                svc.tick()
+            schedule.assert_not_called()
+
+    def test_the_post_has_the_frame_title_game_and_room_link(self):
+        bid = self.go_live(title='Ranked grind', game='Hades')
+        self.assertTrue(self.announce(bid))
+        [(url, kwargs)] = self.posts
+        self.assertEqual(url, self.HOOK_URL)
+        payload = json.loads(kwargs['data']['payload_json'])
+        name, frame, kind = kwargs['files']['files[0]']
+        self.assertEqual((name, frame, kind), ('live.jpg', b'\xff\xd8jpeg', 'image/jpeg'))
+        embed = payload['embeds'][0]
+        self.assertEqual(embed['title'], 'Ranked grind')
+        self.assertEqual(embed['url'], 'https://clips.example.com/live/owner')
+        self.assertEqual(embed['image'], {'url': 'attachment://live.jpg'})
+        self.assertEqual(embed['fields'][0]['value'], 'Hades')
+        self.assertIn('is live', payload['content'])
+        self.assertEqual(payload['allowed_mentions'], {'parse': []})
+
+    def test_without_a_frame_it_posts_the_text(self):
+        bid = self.go_live(title='Ranked grind')
+        self.assertTrue(self.announce(bid, frame=None))
+        [(_, kwargs)] = self.posts
+        self.assertNotIn('files', kwargs)
+        self.assertNotIn('image', kwargs['json']['embeds'][0])
+
+    def test_nothing_is_posted_when_it_should_not_be(self):
+        bid = self.go_live()
+        # Ended before the 15 seconds were up.
+        ended = self.add_broadcast(status='processing')
+        self.assertFalse(self.announce(ended))
+        # A private room: its link would give the room away.
+        self.channel(OWNER, access='private')
+        self.assertFalse(self.announce(bid))
+        self.channel(OWNER, access='public')
+        # The setting turned off since.
+        self.set_live_config(announce_discord=False)
+        self.assertFalse(self.announce(bid))
+        self.set_live_config(announce_discord=True)
+        # No webhook.
+        self.set_discord('')
+        self.assertFalse(self.announce(bid))
+        self.assertEqual(self.posts, [])
+
+    def test_a_failed_post_is_logged_not_raised(self):
+        from fireshare import live_announce
+        bid = self.go_live()
+        boom = mock.Mock(side_effect=live_announce.requests.ConnectionError('down'))
+        with mock.patch.object(live_announce, 'grab_frame', return_value=None), \
+                mock.patch.object(live_announce.requests, 'post', boom):
+            self.assertFalse(live_announce.announce(self.app, OWNER, bid))
+
+    def test_the_variable_locks_the_setting(self):
+        from fireshare import live_streaming
+        with mock.patch.dict(os.environ, {'LIVE_ANNOUNCE_DISCORD': 'false'}):
+            with self.app.app_context():
+                from fireshare.api.helpers import load_config
+                self.assertFalse(live_streaming.settings(load_config())['announce_discord'])
+        with self.app.app_context():
+            from fireshare.api.helpers import load_config
+            self.assertTrue(live_streaming.settings(load_config())['announce_discord'])
+
+
 if __name__ == '__main__':
     unittest.main()

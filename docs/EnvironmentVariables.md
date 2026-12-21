@@ -139,6 +139,7 @@ Every setting on the Settings pages (the ones Fireshare keeps in `data/config.js
 | `LIVE_MAX_VIEWERS` | `live_streaming.max_viewers` | Live streaming → Viewer limit | A whole number, counting everyone watching any room. `0` is no limit. A room's streamer, administrators and moderators always get in. | `0` | locks |
 | `LIVE_MAX_STREAMS` | `live_streaming.max_streams` | Live streaming → Streams at once | A whole number. `0` is no limit. One stream more is refused when OBS connects; a streamer reconnecting is not. | `0` | locks |
 | `LIVE_DELIVERY` | `live_streaming.delivery` | Live streaming → Delivery | `direct` (low latency, from this server) or `bucket` (from the S3 bucket, about 10 seconds behind; needs `S3_BUCKET`) | `direct` | locks |
+| `LIVE_ANNOUNCE_DISCORD` | `live_streaming.announce_discord` | Live streaming → Announce streams on Discord | true / false. Posts to the Discord webhook 15 seconds after someone goes live, with a picture of the stream; private rooms aren't announced. Needs `DISCORD_WEBHOOK_URL` or a webhook set in Settings | `false` | locks |
 
 `TRANSCODE_QUALITIES` still limits which qualities can be made at all: a quality it leaves out stays off whatever `TRANSCODE_ENABLE_*` says.
 

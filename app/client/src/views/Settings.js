@@ -527,7 +527,17 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
       case 'users':
         return <UserManagement />
       case 'live':
-        return configLoaded && <LiveStreamingPane {...paneProps} onAlert={setAlert} onOpenUsers={() => goTo('users')} />
+        return (
+          configLoaded && (
+            <LiveStreamingPane
+              {...paneProps}
+              saved={config}
+              onAlert={setAlert}
+              onOpenUsers={() => goTo('users')}
+              onOpenIntegrations={() => goTo('integrations')}
+            />
+          )
+        )
       case 'security':
         return <SecurityPane currentUser={currentUser} isAdmin={isAdmin} />
       case 'tokens':

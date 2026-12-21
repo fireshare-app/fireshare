@@ -48,7 +48,7 @@ from datetime import datetime, timedelta
 from http import HTTPStatus
 from urllib.parse import parse_qs, urlsplit
 
-from . import db, logger, live_streaming as live
+from . import db, logger, live_announce, live_streaming as live
 from .live_edge import Edge, PUMP_SECONDS, new_pool, sweep
 
 POLL_SECONDS = 2.0
@@ -293,6 +293,8 @@ class LiveService:
         room.broadcast_id = b.id
         room.sessions_seen = set()
         logger.info(f"Live: stream started in room u{room.uid}, broadcast {b.id}")
+        if conf.get('announce_discord'):
+            live_announce.schedule(self.app, room.uid, b.id)
         return b
 
     def _count_watching(self, room, b, viewers):
