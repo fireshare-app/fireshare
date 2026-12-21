@@ -750,6 +750,11 @@ export const menuPaperSx = {
   boxShadow: '0 18px 44px rgba(0, 0, 0, 0.55)',
   '& .MuiList-root': { p: 0 },
   '& .MuiDivider-root': { my: '5px', mx: '4px', borderColor: 'rgba(194, 224, 255, 0.14)' },
+  // The theme's menu hover (darkTheme MuiMenu) is navy on navy against this raised
+  // paper, and outranks an item's own sx. Restated here, at the same rank and later,
+  // it wins. A mouse-opened menu's focus isn't shown, only keyboard focus.
+  '& .MuiMenuItem-root:focus': { bgcolor: 'transparent' },
+  '& .MuiMenuItem-root:hover, & .MuiMenuItem-root.Mui-focusVisible': { bgcolor: 'rgba(194, 224, 255, 0.12)' },
 }
 
 /** One item in a Settings menu: an icon, a label, and red when it destroys something. */
@@ -763,7 +768,6 @@ export const menuItemSx = (danger) => ({
   fontWeight: 500,
   color: danger ? C.danger : C.soft,
   '& svg': { width: 16, height: 16, color: danger ? C.danger : '#99CCF3' },
-  '&:hover, &.Mui-focusVisible': { bgcolor: 'rgba(194, 224, 255, 0.09)' },
 })
 
 /** A search field with its magnifier inside, as on the Users and Folder rules pages. */
