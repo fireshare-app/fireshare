@@ -223,7 +223,7 @@ export default function StreamSetup({ open, onClose, room, status, onChanged }) 
                 ? `Only people with the link get in, and administrators. The room is left off the Live page for everyone else.${
                     status?.announces ? ' Its streams aren’t announced on Discord.' : ''
                   }`
-                : 'Anyone who can browse this Fireshare. With “Require login to browse” on, that means signed-in accounts.'
+                : 'Anyone with the room’s address. With “Require login to browse” on, visitors who aren’t signed in can still open it by its address, but the Live page and past streams are for signed-in accounts.'
             }
           >
             <Segmented
