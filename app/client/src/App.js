@@ -271,12 +271,14 @@ export default function App() {
               }
             />
             {/* Live: who is streaming (/live), each streamer's room (/live/<username>) and
-                the saved streams. Who may watch is the server's call (a private room needs
-                its link), so none of these routes asks for a login. */}
+                the saved streams. /live lists rooms, so "Require login to browse" sends a
+                visitor who isn't signed in to log in. A room and a saved stream are direct
+                links, like a video's: who may watch is the server's call (a private room
+                needs its link). */}
             <Route
               path="/live"
               element={
-                <AuthWrapper>
+                <AuthWrapper browse>
                   <MainNavbar page="/live" collapsed={true} mainPadding={0} hideTopBar>
                     <LazyLiveHome />
                   </MainNavbar>

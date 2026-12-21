@@ -419,7 +419,12 @@ def can_manage_vod(user, b):
 
 
 def room_access(user, ch, token=None):
-    """Whether this visitor may watch the channel's room and its VODs."""
+    """Whether this visitor may watch the channel's room and its VODs.
+
+    A public room opens to anyone with its address, like a direct link to a video,
+    even with "Require login to browse" on: that setting only keeps it off the
+    lists a visitor who isn't signed in sees (the Live page, the room's past
+    streams). A private room needs its link."""
     authed = user is not None and getattr(user, 'is_authenticated', False)
     if authed and can_manage_room(user, ch):
         return True
@@ -427,24 +432,7 @@ def room_access(user, ch, token=None):
         return False
     if ch.access == 'private':
         return bool(token) and secrets.compare_digest(str(token), ch.room_token)
-    if not authed:
-        from .api.decorators import browse_requires_login
-        if browse_requires_login():
-            return False
     return True
-
-
-def login_gate(config=None):
-    """"Require login to browse", which every public room follows. When it
-    changes, viewers let in under the old rule are let go."""
-    if config is None:
-        from .api.helpers import load_config
-        try:
-            config = load_config()
-        except (OSError, ValueError):
-            config = {}
-    app_config = config.get('app_config') if isinstance(config, dict) else None
-    return bool((app_config or {}).get('require_login_to_browse'))
 
 
 def revoke_viewers(ch=None):
