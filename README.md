@@ -76,6 +76,13 @@ Cloud exists to fund the project: subscriptions pay for Fireshare's continued de
 - Trim clips down to the moment worth sharing, right in the browser
 - View counts and a mobile-friendly player
 
+**Live streaming**
+
+- [Stream from OBS](./docs/LiveStreaming.md) to a room of your own, with about 1–3 seconds of delay, or [from your S3 bucket](./docs/LiveStreaming.md#delivery-and-how-many-can-watch) for a bigger audience
+- A room for every streamer you allow, public or behind a private link, and a Live page showing who's on
+- Live chat with moderators, timeouts and bans, emoji-only and slow modes, and optional guest chat
+- Streams saved as VODs with their chat replayed alongside, on the room and the streamer's profile
+
 **Administration**
 
 - [Multiple users with per-user permissions](./docs/Users.md)
@@ -108,6 +115,8 @@ services:
     image: shaneisrael/fireshare:latest-lite
     ports:
       - "8080:80"
+      # Only with ENABLE_LIVE_STREAMING=true: where OBS sends streams. See docs/LiveStreaming.md
+      # - "1935:1935"
     volumes:
       - /path/to/data:/data
       - /path/to/processed:/processed
@@ -187,6 +196,7 @@ Most settings are managed from **Settings** in the app. Deployment-level options
 | [Environment variables](./docs/EnvironmentVariables.md)   | Every variable the container reads                            |
 | [Transcoding](./docs/Transcoding.md)                      | CPU and GPU transcoding, qualities, encoders and HDR videos   |
 | [Live transcoding](./docs/LiveTranscoding.md)             | Streaming lower qualities on demand instead of storing them   |
+| [Live streaming](./docs/LiveStreaming.md)                 | Streaming from OBS, rooms, chat moderation and saved streams  |
 | [Users and permissions](./docs/Users.md)                  | Accounts, permission presets, profiles and media ownership    |
 | [Security](./docs/Security.md)                            | Two-factor authentication, IP whitelist and login cookies     |
 | [Upload tokens](./docs/UploadTokens.md)                   | Uploading from scripts and other tools                        |
