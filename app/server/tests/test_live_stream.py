@@ -1010,6 +1010,176 @@ class VodTest(LiveTestCase):
             self.assertEqual(live_streaming.prune_vods(0), 0)
 
 
+class EmoteTest(LiveTestCase):
+    """Chat's emotes: the list, and their images fetched from BetterTTV once."""
+
+    ID = '5f1b0186cf6d2144653d2970'  # catJAM
+
+    def setUp(self):
+        super().setUp()
+        from fireshare import live_emotes
+        live_emotes._failed.clear()
+
+    def fake_get(self, status=200, ctype='image/webp', body=b'RIFF....WEBP', length=None, drop=False):
+        """A stand-in for requests.get: `length` overrides Content-Length, and
+        `drop` loses the connection after the first chunk."""
+        import requests
+        fetched = []
+
+        def get(url, **kwargs):
+            fetched.append(url)
+            headers = {'Content-Type': ctype, 'Content-Length': str(len(body) if length is None else length)}
+            r = mock.MagicMock(status_code=status, headers=headers)
+
+            def chunks(size):
+                yield body[:4]
+                if drop:
+                    raise requests.exceptions.ChunkedEncodingError('connection lost')
+                yield body[4:]
+            r.iter_content.side_effect = chunks
+            r.__enter__.return_value = r
+            return r
+        return fetched, get
+
+    def test_list(self):
+        r = self.client.get('/api/live-stream/emotes')
+        self.assertEqual(r.status_code, 200)
+        codes = {e['code']: e for e in r.get_json()}
+        self.assertEqual(codes['catJAM'], {'code': 'catJAM', 'id': self.ID, 'animated': True})
+
+    def test_image_fetched_once_and_kept(self):
+        fetched, get = self.fake_get()
+        with mock.patch('fireshare.live_emotes.requests.get', get):
+            for _ in range(2):
+                r = self.client.get(f'/api/live-stream/emotes/{self.ID}/2x')
+                self.assertEqual(r.status_code, 200)
+                self.assertEqual(r.mimetype, 'image/webp')
+                self.assertEqual(r.data, b'RIFF....WEBP')
+                r.close()
+        self.assertEqual(fetched, [f'https://cdn.betterttv.net/emote/{self.ID}/2x.webp'])
+
+    def test_only_listed_emotes_and_sizes(self):
+        fetched, get = self.fake_get()
+        with mock.patch('fireshare.live_emotes.requests.get', get):
+            for url in ('/api/live-stream/emotes/0123456789abcdef01234567/1x',
+                        f'/api/live-stream/emotes/{self.ID}/3x',
+                        f'/api/live-stream/emotes/{self.ID}/..%2F1x'):
+                self.assertEqual(self.client.get(url).status_code, 404, url)
+        self.assertEqual(fetched, [])
+
+    def test_download_fetches_every_missing_image(self):
+        from fireshare import live_emotes
+        self.assertEqual(self.client.post('/api/live-stream/emotes/download').status_code, 401)
+        self.login()
+        fetched, get = self.fake_get()
+        # Already cached: not fetched again.
+        with mock.patch('fireshare.live_emotes.requests.get', get):
+            self.client.get(f'/api/live-stream/emotes/{self.ID}/1x')
+        fetched.clear()
+        threads = []
+        real_thread = live_emotes.threading.Thread
+
+        def thread(*args, **kwargs):
+            t = real_thread(*args, **kwargs)
+            threads.append(t)
+            return t
+        with mock.patch('fireshare.live_emotes.requests.get', get), \
+                mock.patch.object(live_emotes.threading, 'Thread', thread):
+            r = self.client.post('/api/live-stream/emotes/download')
+            self.assertEqual(r.status_code, 200)
+            for t in threads:
+                t.join(10)
+        total = len(live_emotes.EMOTES) * 2
+        self.assertEqual(len(fetched), total - 1)
+        state = self.client.get('/api/live-stream/emotes/cache').get_json()
+        self.assertEqual(state, {'cached': total, 'total': total, 'running': False, 'failed': 0})
+
+    def test_bad_answer_is_not_kept_and_not_retried_at_once(self):
+        from fireshare import live_emotes
+        url = f'/api/live-stream/emotes/{self.ID}/1x'
+        for kwargs in ({'status': 404}, {'ctype': 'text/html'}, {'drop': True}, {'length': 999}):
+            live_emotes._failed.clear()
+            fetched, get = self.fake_get(**kwargs)
+            with mock.patch('fireshare.live_emotes.requests.get', get):
+                r = self.client.get(url)
+                self.assertEqual(r.status_code, 502, kwargs)
+                self.assertEqual(r.headers['Cache-Control'], 'public, max-age=60')
+                # Remembered: the next viewer gets 502 at once, without a fetch.
+                self.assertEqual(self.client.get(url).status_code, 502, kwargs)
+            self.assertEqual(len(fetched), 1, kwargs)
+            self.assertFalse(live_emotes.cached_path(self.ID, '1x', self.app).exists(), kwargs)
+            self.assertEqual(list(live_emotes.cache_dir(self.app).glob('*.tmp')), [], kwargs)
+        # Once RETRY_SECONDS have passed it's tried again.
+        fetched, get = self.fake_get()
+        with mock.patch('fireshare.live_emotes.requests.get', get), \
+                mock.patch.object(live_emotes, 'RETRY_SECONDS', 0):
+            self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertEqual(len(fetched), 1)
+
+    def test_save_failure_leaves_nothing_behind(self):
+        from fireshare import live_emotes
+        _, get = self.fake_get()
+        with mock.patch('fireshare.live_emotes.requests.get', get), \
+                mock.patch('fireshare.live_emotes.os.replace', side_effect=OSError('disk full')):
+            self.assertEqual(self.client.get(f'/api/live-stream/emotes/{self.ID}/1x').status_code, 502)
+        self.assertEqual(list(live_emotes.cache_dir(self.app).glob('*')), [])
+
+    def test_download_counts_failures_and_keeps_going(self):
+        from fireshare import live_emotes
+        self.login()
+        first = live_emotes.EMOTES[0][1]
+        # A failure remembered from a viewer's request is retried by the download.
+        live_emotes._failed[(first, '1x')] = time.monotonic()
+        _, good = self.fake_get()
+        _, dropped = self.fake_get(drop=True)
+
+        def get(url, **kwargs):
+            if f'/{first}/' in url:
+                return dropped(url, **kwargs)
+            return good(url, **kwargs)
+        threads = []
+        real_thread = live_emotes.threading.Thread
+
+        def thread(*args, **kwargs):
+            t = real_thread(*args, **kwargs)
+            threads.append(t)
+            return t
+        with mock.patch('fireshare.live_emotes.requests.get', get), \
+                mock.patch.object(live_emotes.threading, 'Thread', thread):
+            self.client.post('/api/live-stream/emotes/download')
+            for t in threads:
+                t.join(10)
+        total = len(live_emotes.EMOTES) * 2
+        state = self.client.get('/api/live-stream/emotes/cache').get_json()
+        self.assertEqual(state, {'cached': total - 2, 'total': total, 'running': False, 'failed': 2})
+
+    def test_download_survives_an_unexpected_error(self):
+        from fireshare import live_emotes
+        self.login()
+        first = live_emotes.EMOTES[0][1]
+        _, good = self.fake_get()
+
+        def get(url, **kwargs):
+            if f'/{first}/' in url:
+                raise RuntimeError('unexpected')
+            return good(url, **kwargs)
+        threads = []
+        real_thread = live_emotes.threading.Thread
+
+        def thread(*args, **kwargs):
+            t = real_thread(*args, **kwargs)
+            threads.append(t)
+            return t
+        with mock.patch('fireshare.live_emotes.requests.get', get), \
+                mock.patch.object(live_emotes.threading, 'Thread', thread):
+            self.client.post('/api/live-stream/emotes/download')
+            for t in threads:
+                t.join(10)
+        total = len(live_emotes.EMOTES) * 2
+        state = self.client.get('/api/live-stream/emotes/cache').get_json()
+        self.assertEqual(state, {'cached': total - 2, 'total': total, 'running': False, 'failed': 2})
+
+
 class RecordingPathsTest(LiveTestCase):
     """Each room records under its own path; a broadcast takes only its own files."""
 
@@ -1349,9 +1519,9 @@ class ChatRulesTest(LiveTestCase):
         self.assertIsNone(self.say(self.conn('guest', 'G'), 'hi again'))
 
     def test_emoji_check(self):
-        for text in ('🔥', '👍🏽', '👨‍👩‍👧', '🇺🇸 ❤️', '⭐'):
+        for text in ('🔥', '👍🏽', '👨‍👩‍👧', '🇺🇸 ❤️', '⭐', '✅ ❌ 👎', 'catJAM', 'KEKW 🔥 D:', ':tf:'):
             self.assertTrue(self.ls.is_emoji_only(text), text)
-        for text in ('hi', '🔥!', ':)', '', '1️⃣a'):
+        for text in ('hi', '🔥!', ':)', '', '1️⃣a', 'catjam', 'catJAM!', 'KEKW lol'):
             self.assertFalse(self.ls.is_emoji_only(text), text)
 
     def test_timeout_mutes_by_account_and_ban_by_ip_for_guests(self):

@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, quote
 from flask import current_app, g, jsonify, redirect, request, Response, send_file
 from flask_login import current_user
 
-from .. import db, logger, live_streaming as live, remote_storage
+from .. import db, logger, live_emotes, live_streaming as live, remote_storage
 from ..ip_whitelist import get_client_ip
 from ..models import LiveBroadcast, LiveChannel, LiveChatMessage, LiveChatRestriction, User
 from . import api
@@ -579,6 +579,52 @@ def get_vod_chat(broadcast_id):
     avatars = live.avatars_for(m.user_id for m in rows)
     return jsonify([{'id': m.id, 'at': m.offset_ms, 'name': m.name, 'role': m.role, 'text': m.text,
                      'avatar': avatars.get(m.user_id)} for m in rows])
+
+
+@api.route('/api/live-stream/emotes')
+@_requires_live
+def get_emotes():
+    """Chat's emotes: each one's code and BetterTTV id (live_emotes.py)."""
+    resp = jsonify(live_emotes.as_json())
+    # Short: the list changes with an upgrade, and should show soon after one.
+    resp.headers['Cache-Control'] = 'public, max-age=300'
+    return resp
+
+
+@api.route('/api/live-stream/emotes/<emote_id>/<size>')
+@_requires_live
+def emote_image(emote_id, size):
+    """An emote's image, fetched from BetterTTV the first time anyone asks for it
+    and kept, so viewers' browsers never reach BetterTTV. Only the emotes in
+    live_emotes.py: this is no open proxy."""
+    if emote_id not in live_emotes.IDS or size not in live_emotes.SIZES:
+        return Response(status=404)
+    path = live_emotes.fetch(emote_id, size)
+    if path is None:
+        # Not for long: the server tries BetterTTV again after RETRY_SECONDS.
+        return Response(status=502, headers={'Cache-Control': 'public, max-age=60'})
+    resp = send_file(path, mimetype='image/webp', conditional=True)
+    resp.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
+    resp.headers['X-Content-Type-Options'] = 'nosniff'
+    return resp
+
+
+@api.route('/api/live-stream/emotes/cache')
+@_requires_live
+@admin_required
+def emote_cache():
+    """How many emote images the server has, and whether a download is running."""
+    return jsonify(live_emotes.cache_state())
+
+
+@api.route('/api/live-stream/emotes/download', methods=['POST'])
+@_requires_live
+@strict_admin_required
+def download_emotes():
+    """Fetch every emote image the server doesn't have yet, in the background, so
+    none waits on BetterTTV the first time it's shown."""
+    live_emotes.start_download(current_app._get_current_object())
+    return jsonify(live_emotes.cache_state())
 
 
 @api.route('/api/live-stream/vods/<broadcast_id>/video')

@@ -11,6 +11,9 @@ import Popover from '@mui/material/Popover'
 import Switch from '@mui/material/Switch'
 import Tooltip from '@mui/material/Tooltip'
 import Dialog from '@mui/material/Dialog'
+import useMediaQuery from '@mui/material/useMediaQuery'
+import SendRoundedIcon from '@mui/icons-material/SendRounded'
+import SearchIcon from '@mui/icons-material/Search'
 import PeopleIcon from '@mui/icons-material/People'
 import ShieldIcon from '@mui/icons-material/Shield'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
@@ -19,6 +22,7 @@ import TimerOutlinedIcon from '@mui/icons-material/TimerOutlined'
 import { LiveStreamService } from '../../services'
 import { Avatar, RoleBadge, nameColors, LIVE_COLORS as C } from './liveUi'
 import { menuPaperSx, menuItemSx } from '../settings/SettingsUI'
+import { EmoteImg, MessageText, mentions, useEmotes, useEmoteCompletion } from './emotes'
 
 // The live chat. It talks to the live service over a WebSocket (/_chat/), which
 // knows who this is from a ticket Flask signs (api/live_stream.py chat_ticket):
@@ -41,9 +45,12 @@ const TIMEOUTS = [
 ]
 const RANK = { host: 3, admin: 3, mod: 2, user: 1, guest: 0 }
 const EMOJI = [
+  '✅',
+  '❌',
+  '👍',
+  '👎',
   '🔥',
   '😂',
-  '👍',
   '❤️',
   '🎉',
   '😮',
@@ -200,17 +207,21 @@ function Message({ m, me, onMod, showMenu }) {
   }
   const { color } = nameColors(m.name)
   const moderatable = canModerate(me, m)
+  // Someone else @mentioning you: a tinted background.
+  const forMe = Boolean(me?.name) && m.name !== me.name && mentions(m.text, me.name)
   return (
     <Box
+      data-mention={forMe || undefined}
       sx={{
         position: 'relative',
         display: 'flex',
-        gap: '10px',
-        px: '16px',
-        py: '7px',
+        gap: '8px',
+        px: '8px',
+        py: '5px',
         borderRadius: '8px',
-        mx: '6px',
-        '&:hover': { bgcolor: 'rgba(194, 224, 255, 0.05)' },
+        mx: '4px',
+        ...(forMe && { bgcolor: 'rgba(194, 224, 255, 0.10)' }),
+        '&:hover': { bgcolor: forMe ? 'rgba(194, 224, 255, 0.14)' : 'rgba(194, 224, 255, 0.05)' },
         '&:hover .msg-menu, & .msg-menu[aria-expanded="true"]': { opacity: 1 },
       }}
     >
@@ -220,7 +231,7 @@ function Message({ m, me, onMod, showMenu }) {
         <Box component="span" sx={{ fontWeight: 700, color, mr: '6px' }}>
           {m.name}
         </Box>
-        {m.text}
+        <MessageText text={m.text} />
       </Box>
       {showMenu && moderatable && (
         <>
@@ -412,8 +423,8 @@ function ModMenu({ room, onMod }) {
           component="label"
         >
           <Box sx={{ flex: 1 }}>
-            <Box sx={{ fontSize: 14, fontWeight: 600 }}>Emoji-only</Box>
-            <Box sx={{ fontSize: 12.5, color: C.muted }}>Messages must be emoji only.</Box>
+            <Box sx={{ fontSize: 14, fontWeight: 600 }}>Emote-only</Box>
+            <Box sx={{ fontSize: 12.5, color: C.muted }}>Messages must be emotes or emoji only.</Box>
           </Box>
           <Switch
             size="small"
@@ -515,7 +526,7 @@ function NicknameForm({ error, onPick }) {
             px: '12px',
             borderRadius: '9px',
             border: `1px solid ${error ? '#FF6373' : C.border}`,
-            bgcolor: '#071425',
+            bgcolor: '#0A1929',
             fontSize: 14,
           }}
         />
@@ -540,9 +551,26 @@ function NicknameForm({ error, onPick }) {
 function Composer({ chat, onNickname, streamerName }) {
   const [text, setText] = React.useState('')
   const [emojiAnchor, setEmojiAnchor] = React.useState(null)
+  const inputRef = React.useRef(null)
+  // Phones and tablets get a send button; everyone else presses Enter.
+  const touch = useMediaQuery('(hover: none) and (pointer: coarse)')
   const [lastSent, setLastSent] = React.useState(0)
   const [, tick] = React.useState(0)
   const { you, room } = chat
+  // People who chatted lately, latest first, for @ completion.
+  const names = React.useMemo(() => {
+    const seen = new Set()
+    const out = []
+    for (let i = chat.messages.length - 1; i >= 0 && out.length < 50; i--) {
+      const n = chat.messages[i].name
+      if (n && n !== you?.name && !chat.messages[i].system && !seen.has(n)) {
+        seen.add(n)
+        out.push(n)
+      }
+    }
+    return out
+  }, [chat.messages, you?.name])
+  const onTab = useEmoteCompletion(text, setText, inputRef, names)
   const restriction = you?.restriction
   const left = useCountdown(restriction?.kind === 'timeout' ? restriction.until : null)
   const slow = !you?.moderator && room?.slow_mode ? room.slow_mode : 0
@@ -599,81 +627,177 @@ function Composer({ chat, onNickname, streamerName }) {
       setLastSent(Date.now())
     }
   }
-  const placeholder = room.emoji_only && !you?.moderator ? 'Emoji only' : 'Say something…'
+  const insert = (code) => {
+    setText((t) => `${t}${t && !/\s$/.test(t) ? ' ' : ''}${code} `.slice(0, 300))
+    inputRef.current?.focus()
+  }
+  const placeholder = room.emoji_only && !you?.moderator ? 'Emotes and emoji only' : 'Say something…'
   return (
     <Box component="form" onSubmit={submit}>
       <Box
         sx={{
           display: 'flex',
           alignItems: 'center',
-          gap: '6px',
+          gap: '2px',
           pl: '12px',
           pr: '4px',
           height: 44,
           borderRadius: '10px',
           border: `1px solid ${C.border}`,
-          bgcolor: '#071425',
+          bgcolor: '#0A1929',
           '&:focus-within': { borderColor: '#3399FF' },
         }}
       >
         <InputBase
           value={text}
+          inputRef={inputRef}
           onChange={(e) => setText(e.target.value.slice(0, 300))}
+          onKeyDown={(e) => {
+            // Focus is back here after a pick while the picker stays open.
+            if (e.key === 'Escape' && emojiAnchor) {
+              setEmojiAnchor(null)
+              return
+            }
+            if (onTab(e)) return
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) submit(e)
+          }}
           placeholder={placeholder}
-          inputProps={{ 'aria-label': 'Chat message', maxLength: 300 }}
+          inputProps={{ 'aria-label': 'Chat message', maxLength: 300, enterKeyHint: 'send' }}
           sx={{ flex: 1, fontSize: 14.5 }}
         />
+        {slowLeft > 0 && (
+          <Tooltip title="Slow mode">
+            <Box
+              sx={{ fontSize: 12.5, fontWeight: 700, color: C.muted, px: '6px', fontVariantNumeric: 'tabular-nums' }}
+            >
+              {slowLeft}s
+            </Box>
+          </Tooltip>
+        )}
         <IconButton
           size="small"
-          aria-label="Emoji"
+          aria-label="Emotes"
           onClick={(e) => setEmojiAnchor(e.currentTarget)}
-          sx={{ color: C.muted }}
+          sx={{ color: emojiAnchor ? '#fff' : C.muted }}
         >
           <EmojiEmotionsOutlinedIcon sx={{ fontSize: 20 }} />
         </IconButton>
-        <ButtonBase
-          type="submit"
-          disabled={!text.trim() || slowLeft > 0}
-          sx={{
-            px: '12px',
-            height: 34,
-            borderRadius: '8px',
-            bgcolor: C.primary,
-            color: '#fff',
-            fontWeight: 700,
-            fontSize: 14,
-            '&.Mui-disabled': { opacity: 0.55 },
-          }}
-        >
-          {slowLeft ? `${slowLeft}s` : 'Send'}
-        </ButtonBase>
+        {touch && (
+          <IconButton
+            type="submit"
+            size="small"
+            aria-label="Send"
+            disabled={!text.trim() || slowLeft > 0}
+            sx={{ color: '#66B2FF', '&.Mui-disabled': { color: C.faint } }}
+          >
+            <SendRoundedIcon sx={{ fontSize: 20 }} />
+          </IconButton>
+        )}
       </Box>
-      <Popover
-        open={Boolean(emojiAnchor)}
-        anchorEl={emojiAnchor}
-        onClose={() => setEmojiAnchor(null)}
-        anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
-        transformOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-        slotProps={{ paper: { sx: { ...menuPaperSx, p: '8px' } } }}
-      >
-        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(8, 34px)', gap: '2px' }}>
-          {EMOJI.map((e) => (
-            <ButtonBase
-              key={e}
-              onClick={() => setText((t) => (t + e).slice(0, 300))}
-              sx={{ height: 34, borderRadius: '6px', fontSize: 20, '&:hover': { bgcolor: 'rgba(255,255,255,0.08)' } }}
-            >
-              {e}
-            </ButtonBase>
-          ))}
-        </Box>
-      </Popover>
+      <EmotePicker
+        anchor={emojiAnchor}
+        onClose={() => {
+          setEmojiAnchor(null)
+          inputRef.current?.focus()
+        }}
+        onPick={insert}
+      />
       <Box sx={{ display: 'flex', alignItems: 'center', gap: '8px', mt: '6px', fontSize: 12, color: C.faint }}>
         <span>Chatting as {you?.name}</span>
-        {room.emoji_only && <span>· Emoji-only</span>}
+        {room.emoji_only && <span>· Emote-only</span>}
         {slow > 0 && <span>· Slow mode {slow}s</span>}
       </Box>
     </Box>
+  )
+}
+
+function EmotePicker({ anchor, onClose, onPick }) {
+  const { list } = useEmotes()
+  const [query, setQuery] = React.useState('')
+  const q = query.trim().toLowerCase()
+  const emotes = q ? list.filter((e) => e.code.toLowerCase().includes(q)) : list
+  const cell = { height: 38, borderRadius: '6px', '&:hover, &:focus-visible': { bgcolor: 'rgba(255,255,255,0.08)' } }
+  const heading = {
+    px: '4px',
+    pt: '10px',
+    pb: '6px',
+    fontSize: 11.5,
+    fontWeight: 700,
+    color: C.faint,
+    letterSpacing: '0.06em',
+  }
+  return (
+    <Popover
+      open={Boolean(anchor)}
+      anchorEl={anchor}
+      onClose={onClose}
+      // A pick puts focus back in the message box, so Enter sends from there,
+      // and closing leaves it there rather than on the Emotes button.
+      disableEnforceFocus
+      disableRestoreFocus
+      TransitionProps={{ onExited: () => setQuery('') }}
+      anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
+      transformOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+      slotProps={{ paper: { sx: { ...menuPaperSx, p: '8px', width: 340, maxWidth: 'calc(100vw - 24px)' } } }}
+    >
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '6px',
+          px: '10px',
+          height: 36,
+          borderRadius: '8px',
+          border: `1px solid ${C.border}`,
+          bgcolor: '#071425',
+          '&:focus-within': { borderColor: '#3399FF' },
+        }}
+      >
+        <SearchIcon sx={{ fontSize: 18, color: C.faint }} />
+        <InputBase
+          autoFocus
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search emotes"
+          inputProps={{ 'aria-label': 'Search emotes' }}
+          sx={{ flex: 1, fontSize: 14 }}
+        />
+      </Box>
+      <Box sx={{ maxHeight: 300, overflowY: 'auto', mt: '2px' }}>
+        {list.length > 0 && (
+          <>
+            <Box sx={heading}>BETTERTTV</Box>
+            {emotes.length === 0 && (
+              <Box sx={{ px: '4px', py: '6px', fontSize: 13, color: C.muted }}>No emote matches.</Box>
+            )}
+            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(44px, 1fr))', gap: '2px' }}>
+              {emotes.map((e) => (
+                <Tooltip key={e.code} title={e.code} disableInteractive placement="top">
+                  <ButtonBase aria-label={e.code} onClick={() => onPick(e.code)} sx={cell}>
+                    <EmoteImg emote={e} sx={{ maxWidth: 40 }} />
+                  </ButtonBase>
+                </Tooltip>
+              ))}
+            </Box>
+          </>
+        )}
+        {!q && (
+          <>
+            <Box sx={heading}>EMOJI</Box>
+            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(44px, 1fr))', gap: '2px' }}>
+              {EMOJI.map((e) => (
+                <ButtonBase key={e} onClick={() => onPick(e)} sx={{ ...cell, fontSize: 22 }}>
+                  {e}
+                </ButtonBase>
+              ))}
+            </Box>
+          </>
+        )}
+      </Box>
+      <Box sx={{ px: '4px', pt: '8px', fontSize: 12, color: C.faint }}>
+        Type a code like <b>catJAM</b> in chat. Tab finishes codes and @names.
+      </Box>
+    </Popover>
   )
 }
 
@@ -713,7 +837,7 @@ export default function ChatPanel({ room, token, streamerName, live, sx }) {
     <Box
       component="aside"
       aria-label="Live chat"
-      sx={{ display: 'flex', flexDirection: 'column', bgcolor: C.chat, minHeight: 0, ...sx }}
+      sx={{ display: 'flex', flexDirection: 'column', bgcolor: C.panel, minHeight: 0, ...sx }}
     >
       <Box
         sx={{
