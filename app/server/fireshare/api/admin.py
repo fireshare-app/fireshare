@@ -837,7 +837,8 @@ def bulk_remove_crop():
             continue
         try:
             derived_dir = paths['processed'] / 'derived' / vid_id
-            was_cropped = video_info.has_crop or video_info.start_time is not None or video_info.end_time is not None
+            was_cropped = (video_info.has_crop or video_info.start_time is not None or video_info.end_time is not None
+                           or video_info.edit is not None)
             for fname in [f'{vid_id}-cropped.mp4', f'{vid_id}-480p.mp4', f'{vid_id}-720p.mp4', f'{vid_id}-1080p.mp4']:
                 f = derived_dir / fname
                 if f.exists():
@@ -845,6 +846,7 @@ def bulk_remove_crop():
             video_info.has_crop = False
             video_info.start_time = None
             video_info.end_time = None
+            video_info.edit = None
             video_info.has_480p = False
             video_info.has_720p = False
             video_info.has_1080p = False

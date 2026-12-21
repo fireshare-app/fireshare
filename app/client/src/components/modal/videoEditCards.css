@@ -1,0 +1,23 @@
+/* The video modal's cards for an edit: one while it renders, and one that says what
+   the video is (its edit, dynamic range, resolution, audio and copies). */
+.vmc{padding:14px;border-radius:10px;background:#FFFFFF08;border:1px solid #FFFFFF14;display:flex;flex-direction:column;gap:12px;color:#fff;font-family:inherit}
+.vmc.tight{gap:10px}
+.vmc .row{display:flex;align-items:center;gap:10px;min-width:0}
+.vmc .grow{flex:1;min-width:0}
+.vmc .hr{height:1px;background:#FFFFFF14;flex:none}
+.vmc .spin{width:16px;height:16px;flex:none;border-radius:50%;border:2px solid #FFFFFF33;border-top-color:#fff;animation:vmc-spin 1s linear infinite;box-sizing:border-box}
+@keyframes vmc-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.vmc .spin{animation:none}}
+.vmc .tc{font-variant-numeric:tabular-nums}
+.vmc .prog{height:6px;border-radius:3px;background:#FFFFFF1A;overflow:hidden}
+.vmc .prog i{display:block;height:100%;border-radius:3px;background:#fff;transition:width .4s ease}
+.vmc .note{font-size:12.5px;color:#FFFFFFB3;line-height:1.5}
+.vmc .obtn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:30px;padding:0 10px;border-radius:8px;border:1px solid #FFFFFF44;background:none;color:#fff;font-size:12px;font-weight:600;font-family:inherit;cursor:pointer;white-space:nowrap;text-decoration:none;flex:none}
+.vmc .obtn:hover{border-color:#FFFFFF99;background:#FFFFFF11}
+.vmc .obtn:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.vmc .obtn:disabled{opacity:.5;cursor:default}
+.vmc .hdr{display:inline-flex;align-items:center;flex:none;height:20px;padding:0 7px;border-radius:10px;border:1px solid #F0824A;color:#F0824A;font-size:10.5px;font-weight:600;letter-spacing:.02em;line-height:1;white-space:nowrap}
+.vmc .kv{display:grid;grid-template-columns:auto 1fr;gap:7px 14px;font-size:13px;margin:0}
+.vmc .kv dt{color:#FFFFFF80}
+.vmc .kv dd{margin:0;color:#E7EBF0;text-align:right;min-width:0;overflow-wrap:anywhere}
+.vmc .mic{width:18px;height:18px;fill:currentColor;flex:none}

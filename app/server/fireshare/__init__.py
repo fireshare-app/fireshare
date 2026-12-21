@@ -10,6 +10,7 @@ from flask_login import LoginManager
 from flask_cors import CORS
 from pathlib import Path
 import logging
+import datetime
 import json
 import secrets
 from sqlalchemy import event
@@ -542,6 +543,19 @@ def create_app(init_schedule=False, cli=False):
                 _ensure_drain_running(app, paths['data'])
         except Exception as e:
             logger.warning(f"Could not recover the transcode queue: {e}")
+
+    # Editor renders run in threads of the web workers, which the last run took with
+    # it: any it left queued or running failed with it. Once per server start too. The
+    # time is taken before the election: every worker that can have queued a render
+    # since passed this point after the winner, so its renders are newer.
+    before_recovery = datetime.datetime.utcnow()
+    if init_schedule and claim_sentinel("fireshare_render_recovery.lock", on_error=True):
+        try:
+            from . import edit_render
+            with app.app_context():
+                edit_render.recover_interrupted(app, before_recovery)
+        except Exception as e:
+            logger.warning(f"Could not recover the editor's renders: {e}")
 
     login_manager = LoginManager()
     login_manager.init_app(app)

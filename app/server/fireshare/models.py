@@ -1,3 +1,4 @@
+import hashlib
 import json
 import uuid as uuid_lib
 from datetime import datetime
@@ -6,6 +7,7 @@ from . import db
 from .constants import TONEMAP_OPERATORS
 from . import permissions as perms
 from . import media_codecs
+from . import video_edit
 
 class User(UserMixin, db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -228,6 +230,10 @@ class VideoInfo(db.Model):
     start_time    = db.Column(db.Float, nullable=True)
     end_time      = db.Column(db.Float, nullable=True)
     has_crop      = db.Column(db.Boolean, default=False)
+    # The editor's edit list (video_edit), as JSON, for an edit a plain crop can't
+    # express: several segments, transitions, or an audio mix. Its render is the
+    # crop file (has_crop), with start_time and end_time left empty.
+    edit          = db.Column(db.Text, nullable=True)
     # HDR sources. is_hdr is None until the stored stream tags have been checked.
     # tonemap is the operator the SDR copy is made with (None: none wanted), has_sdr
     # says the copy is in place, and sdr_error keeps the last failure for the editor.
@@ -276,10 +282,28 @@ class VideoInfo(db.Model):
         else:
             return None
 
+    @property
+    def edit_spec(self):
+        """The editor's edit list (video_edit), or None for a plain crop or none."""
+        return video_edit.load(self.edit)
+
+    @property
+    def audio_streams(self):
+        """The original's audio streams as ffprobe described them, in order."""
+        try:
+            streams = json.loads(self.info) if self.info else []
+        except ValueError:
+            return []
+        return [s for s in streams if isinstance(s, dict) and s.get("codec_type") == "audio"]
+
     def _cropped_duration(self):
-        """Return the effective duration, accounting for crop start/end times."""
+        """Return the effective duration, accounting for crop start/end times, or the
+        rendered edit's length."""
         if not self.has_crop:
             return self.duration
+        edit = self.edit_spec
+        if edit:
+            return video_edit.output_duration(edit)
         start = self.start_time or 0
         end = self.end_time if self.end_time is not None else self.duration
         return end - start
@@ -304,6 +328,8 @@ class VideoInfo(db.Model):
             "start_time": self.start_time,
             "end_time": self.end_time,
             "has_crop": self.has_crop or False,
+            # What the edit is, for the modal's summary: how many segments and joins.
+            "edit_summary": _edit_summary(self.edit_spec) if self.has_crop else None,
             "is_hdr": bool(self.is_hdr),
             "hdr_format": self.hdr_format,
             "tonemap": self.tonemap_operator,
@@ -314,6 +340,19 @@ class VideoInfo(db.Model):
 
     def __repr__(self):
         return "<VideoInfo {} {}>".format(self.video_id, self.title)
+
+
+def _edit_summary(edit):
+    """What the modal says of a rendered edit, and a version that changes with the edit,
+    for the URLs of its files: each render replaces the crop file under the same name."""
+    if not edit:
+        return None
+    return {
+        "segments": len(edit["segments"]),
+        "transitions": sum(1 for t in edit["transitions"] if t["type"] != "cut"),
+        "audio": (edit.get("audio") or {}).get("mode"),
+        "version": hashlib.sha1(video_edit.dump(edit).encode()).hexdigest()[:10],
+    }
 
 # Public ids for custom games start here. steamgriddb_id doubles as the public
 # game id everywhere (asset directory, /games/<id>, nginx alias), so a game that
@@ -1024,3 +1063,44 @@ class LiveChatRestriction(db.Model):
 
     def __repr__(self):
         return "<LiveChatRestriction {} {}>".format(self.kind, self.user_id or self.ip)
+
+
+class EditRender(db.Model):
+    """One "Save & render" from the video editor: the edit it renders, and how far it
+    has got. The editor, the renders tray and the video cards follow it from here; the
+    live progress of the step running is kept beside it in a file (edit_render.py)."""
+    __tablename__ = "edit_render"
+
+    id          = db.Column(db.Integer, primary_key=True)
+    video_id    = db.Column(db.String(32), nullable=False, index=True)
+    user_id     = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True, index=True)
+    # queued, running, done, failed or cancelled
+    status      = db.Column(db.String(16), nullable=False, default="queued", server_default="queued")
+    # The edit list rendered (video_edit), or None for the whole video.
+    spec        = db.Column(db.Text, nullable=True)
+    # The tone map operator the result plays with, or None to keep it HDR.
+    tonemap     = db.Column(db.String(16), nullable=True)
+    # auto, gpu or cpu: the encoder asked for (a retry on the CPU asks for cpu).
+    encoder     = db.Column(db.String(8), nullable=True)
+    # [{key, label, status, seconds, detail}], in the order they run.
+    steps       = db.Column(db.Text, nullable=True)
+    # The last progress of the render step: percent, fps, speed and frames.
+    progress    = db.Column(db.Text, nullable=True)
+    error       = db.Column(db.String(512), nullable=True)
+    # The end of ffmpeg's output from a failed step, for the editor's log.
+    log         = db.Column(db.Text, nullable=True)
+    # What the finished edit is: length, size and codec before and after.
+    summary     = db.Column(db.Text, nullable=True)
+    # Cleared from the tray by whoever started it.
+    dismissed   = db.Column(db.Boolean, nullable=False, default=False, server_default="0")
+    # The pid of the web worker whose thread runs it. A worker that is recycled or
+    # killed takes the thread with it; edit_render.reap finds the job that left behind.
+    worker      = db.Column(db.Integer, nullable=True)
+    created_at  = db.Column(db.DateTime(), default=datetime.utcnow)
+    started_at  = db.Column(db.DateTime(), nullable=True)
+    finished_at = db.Column(db.DateTime(), nullable=True)
+
+    ACTIVE = ("queued", "running")
+
+    def __repr__(self):
+        return "<EditRender {} {} {}>".format(self.id, self.video_id, self.status)
