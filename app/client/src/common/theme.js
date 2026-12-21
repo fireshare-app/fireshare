@@ -331,11 +331,19 @@ const theme = {
           width: 32,
           height: 20,
           padding: 0,
+          // Nested under root so these also beat MUI's size="small" variant, which
+          // otherwise brings its own thumb size and padding. 14px thumb, 3px gap on
+          // every side: 32 - 14 - 3 - 3 = 12px of travel.
           '& .MuiSwitch-switchBase': {
+            padding: 0,
             '&.Mui-checked': {
-              transform: 'translateX(11px)',
+              transform: 'translateX(12px)',
               color: '#fff',
             },
+          },
+          '& .MuiSwitch-thumb': {
+            width: 14,
+            height: 14,
           },
         },
         switchBase: {

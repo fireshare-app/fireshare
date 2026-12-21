@@ -17,6 +17,10 @@ Since gaming and Discord go hand-in-hand, Fireshare includes a dedicated Discord
 DISCORD_WEBHOOK_URL='https://discord.com/api/webhooks/123456789/abcdefghijklmnopqrstuvwxyz'
 ```
 
+### Live streams
+
+With [live streaming](./LiveStreaming.md) on, the Discord webhook can also announce streams: turn on **Settings → Live streaming → Announce streams on Discord**. Fifteen seconds after someone goes live, it posts who is live, the title and game, and a picture of the stream. See [Announcing streams on Discord](./LiveStreaming.md#announcing-streams-on-discord).
+
 ---
 
 ### Private Videos
@@ -57,7 +61,7 @@ Enter valid JSON into the "Generic Webhook JSON Payload" field on the Integratio
 
 #### Placeholders
 
-You can include details of the new video in your notification with placeholders. Put them anywhere inside a string in your JSON payload, wrapped in double square brackets, and Fireshare replaces each one with the video's value before sending.
+You can include details of the new video in your notification with placeholders. Put them anywhere inside a string in your JSON payload, wrapped in double square brackets, and Fireshare replaces each one with the video's value before sending. **Fireshare fields**, under the JSON payload on the Integrations page, lists them with an example you can start from.
 
 | Placeholder | Replaced with |
 | --- | --- |

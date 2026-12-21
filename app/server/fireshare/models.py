@@ -902,3 +902,125 @@ class RemoteObject(db.Model):
 
     def __repr__(self):
         return "<RemoteObject {} {}/{}>".format(self.media_type, self.media_id, self.name)
+
+
+class LiveChannel(db.Model):
+    """An account's live room: its stream key, who may watch, and what its next
+    stream is called. Made the first time an account that may stream (an
+    administrator, or the live_stream permission) opens its room or its key.
+
+    The stream key picks the account: OBS sends u<user id>?key=<stream_key>, so the
+    stream's MediaMTX path is live/u<user id> (live_streaming.path_for)."""
+    __tablename__ = "live_channel"
+
+    user_id        = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
+    stream_key     = db.Column(db.String(64), nullable=False, unique=True, index=True)
+    # The private room's link (/live/<username>?t=<room_token>).
+    room_token     = db.Column(db.String(32), nullable=False)
+    # Moves when who may watch changes, so viewer tickets handed out before stop working.
+    ticket_version = db.Column(db.Integer, nullable=False, default=1)
+    access         = db.Column(db.String(8), nullable=False, default='public')  # public or private
+    # What the next stream starts with. A live stream's own are on its broadcast.
+    title          = db.Column(db.String(256), nullable=True)
+    game           = db.Column(db.String(256), nullable=True)
+    game_id        = db.Column(db.Integer, db.ForeignKey('game_metadata.id', ondelete='SET NULL'), nullable=True)
+    # The streamer's choice for the next stream: keep it as a VOD or not. None
+    # follows Settings.
+    save_next      = db.Column(db.Boolean, nullable=True)
+    # Whether signed-out viewers may chat in this room. None follows Settings.
+    guests_can_chat = db.Column(db.Boolean, nullable=True)
+    created_at     = db.Column(db.DateTime(), nullable=True, default=datetime.utcnow)
+
+    user           = db.relationship("User")
+    game_meta      = db.relationship("GameMetadata")
+
+    def __repr__(self):
+        return "<LiveChannel {}>".format(self.user_id)
+
+
+class LiveBroadcast(db.Model):
+    """One live stream, from OBS connecting to it stopping, and the VOD kept of it.
+
+    The live service (live_service.py) opens a row when MediaMTX says the stream is
+    ready and closes it when the stream stops. The recording becomes a VOD under
+    <processed>/streams/vods/<id>/ unless saving was off for that stream. VODs are not
+    library videos: they live outside the video folders, so a library scan never
+    finds them, and they are listed and played only from the live room.
+
+    status: live -> processing -> ready, or discarded (not saved, or nothing was
+    recorded), or failed (the recording could not be made into a VOD).
+    """
+    __tablename__ = "live_broadcast"
+
+    id              = db.Column(db.String(32), primary_key=True)
+    status          = db.Column(db.String(16), nullable=False, default='live', index=True)
+    # Whose stream it was. Null once that account is deleted.
+    user_id         = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True, index=True)
+    title           = db.Column(db.String(256), nullable=True)
+    game            = db.Column(db.String(256), nullable=True)
+    game_id         = db.Column(db.Integer, db.ForeignKey('game_metadata.id', ondelete='SET NULL'), nullable=True)
+    started_at      = db.Column(db.DateTime(), nullable=False)
+    ended_at        = db.Column(db.DateTime(), nullable=True)
+    duration        = db.Column(db.Float, nullable=True)
+    save            = db.Column(db.Boolean, nullable=False, default=True)
+    # How long the stream was gone and came back within the end grace, in all. The
+    # VOD has no footage for those moments, so chat replay takes them off.
+    gap_ms          = db.Column(db.Integer, nullable=False, default=0)
+    # Room state while live, which moderators change from the chat.
+    emoji_only      = db.Column(db.Boolean, nullable=False, default=False)
+    slow_mode       = db.Column(db.Integer, nullable=False, default=0)
+    guests_can_chat = db.Column(db.Boolean, nullable=False, default=True)
+    views           = db.Column(db.Integer, nullable=False, default=0)
+    peak_viewers    = db.Column(db.Integer, nullable=False, default=0)
+    # Viewers times the seconds they watched, summed while live: the stream's
+    # audience in all, for /api/usage.
+    viewer_seconds  = db.Column(db.Float, nullable=False, default=0)
+    file_size       = db.Column(db.BigInteger, nullable=True)
+    width           = db.Column(db.Integer, nullable=True)
+    height          = db.Column(db.Integer, nullable=True)
+
+    user            = db.relationship("User")
+    game_meta       = db.relationship("GameMetadata")
+
+    def __repr__(self):
+        return "<LiveBroadcast {} {}>".format(self.id, self.status)
+
+
+class LiveChatMessage(db.Model):
+    """A chat message sent during a broadcast. `offset_ms` is how far into the
+    broadcast it was sent, which is where the VOD's chat replay shows it."""
+    __tablename__ = "live_chat_message"
+    __table_args__ = (db.Index('ix_live_chat_message_broadcast_offset', 'broadcast_id', 'offset_ms'),)
+
+    id           = db.Column(db.Integer, primary_key=True)
+    broadcast_id = db.Column(db.String(32), db.ForeignKey('live_broadcast.id', ondelete='CASCADE'), nullable=False)
+    offset_ms    = db.Column(db.Integer, nullable=False, default=0)
+    created_at   = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+    user_id      = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True)
+    name         = db.Column(db.String(64), nullable=False)
+    role         = db.Column(db.String(8), nullable=False, default='user')  # host, admin, mod, user, guest
+    # A guest's address, so a moderator can mute or ban them by it. Never sent to browsers.
+    ip           = db.Column(db.String(64), nullable=True)
+    text         = db.Column(db.String(500), nullable=False)
+    deleted      = db.Column(db.Boolean, nullable=False, default=False)
+
+    def __repr__(self):
+        return "<LiveChatMessage {} {}>".format(self.id, self.name)
+
+
+class LiveChatRestriction(db.Model):
+    """A chat timeout or ban, on a signed-in account or, for a guest, an IP address.
+    A timeout has an `until`; a ban has none and lasts until it is lifted."""
+    __tablename__ = "live_chat_restriction"
+
+    id         = db.Column(db.Integer, primary_key=True)
+    kind       = db.Column(db.String(8), nullable=False)  # timeout or ban
+    user_id    = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=True, index=True)
+    ip         = db.Column(db.String(64), nullable=True, index=True)
+    name       = db.Column(db.String(64), nullable=True)
+    until      = db.Column(db.DateTime(), nullable=True)
+    created_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+    created_by = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True)
+
+    def __repr__(self):
+        return "<LiveChatRestriction {} {}>".format(self.kind, self.user_id or self.ip)
