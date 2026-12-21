@@ -185,9 +185,22 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
   const canUpload = Boolean(isAdmin) || can('upload')
   const canManageLibrary = can('manage_library')
 
+  // Whether the server streams live, from /api/config. A browser's first visit has
+  // nothing cached yet, so the menu is filtered again once the request answers.
+  const [liveEnabled, setLiveEnabled] = React.useState(() => getSetting('ui_config')?.live_streaming_enabled === true)
+  React.useEffect(() => {
+    let current = true
+    loadUiConfig()
+      .then((c) => current && setLiveEnabled(c?.live_streaming_enabled === true))
+      .catch(() => {})
+    return () => {
+      current = false
+    }
+  }, [])
+
   const groups = React.useMemo(() => {
     const allowed = (item) => {
-      if (item.live && getSetting('ui_config')?.live_streaming_enabled !== true) return false
+      if (item.live && !liveEnabled) return false
       if (item.admin) return canSeeConfig
       if (item.perm === 'upload') return canUpload
       if (item.perm === 'manage_games') return canSeeFolderRules
@@ -195,7 +208,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
       return true
     }
     return GROUPS.map((g) => ({ ...g, items: g.items.filter(allowed) })).filter((g) => g.items.length)
-  }, [canSeeConfig, canUpload, canSeeFolderRules, canManageLibrary])
+  }, [canSeeConfig, canUpload, canSeeFolderRules, canManageLibrary, liveEnabled])
   const visibleKeys = React.useMemo(() => groups.flatMap((g) => g.items.map((i) => i.key)), [groups])
 
   // The page is in the address (?tab=), so a link can open one, a refresh keeps
