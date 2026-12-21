@@ -1058,6 +1058,15 @@ class EmoteTest(LiveTestCase):
                 r.close()
         self.assertEqual(fetched, [f'https://cdn.betterttv.net/emote/{self.ID}/2x.webp'])
 
+    def test_production_hands_the_image_to_nginx(self):
+        fetched, get = self.fake_get()
+        self.app.config['ENVIRONMENT'] = 'production'
+        with mock.patch('fireshare.live_emotes.requests.get', get):
+            r = self.client.get(f'/api/live-stream/emotes/{self.ID}/2x')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.headers['X-Accel-Redirect'], f'/_internal/live-emotes/{self.ID}-2x.webp')
+        self.assertEqual(r.data, b'')
+
     def test_only_listed_emotes_and_sizes(self):
         fetched, get = self.fake_get()
         with mock.patch('fireshare.live_emotes.requests.get', get):
