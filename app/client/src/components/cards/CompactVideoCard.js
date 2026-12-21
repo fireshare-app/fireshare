@@ -33,6 +33,7 @@ import MoveMediaModal from '../modal/MoveMediaModal'
 import PasswordModal from '../modal/PasswordModal'
 import CardMenu from './CardMenu'
 import SelectionCheckbox from './SelectionCheckbox'
+import RenderBadge from '../renders/RenderBadge'
 import CheckIcon from '@mui/icons-material/Check'
 import BlockIcon from '@mui/icons-material/Block'
 import _ from 'lodash'
@@ -603,6 +604,9 @@ const CompactVideoCard = ({
                 />
               </Box>
             )}
+
+            {/* While an edit of it renders */}
+            {!editMode && <RenderBadge videoId={video.video_id} />}
 
             {/* Duration badge */}
             <Box
