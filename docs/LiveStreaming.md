@@ -59,7 +59,7 @@ The stream key is yours alone: anyone with it can stream to your room. **Regener
 
 **Stream setup → Stream** sets your stream's title and game. While you're live they change the stream on now; offline they show on your room and carry into your stream when you go live.
 
-Searching for a game finds it in your library and on SteamGridDB (with a key set under **Settings → Integrations**, or `STEAMGRIDDB_API_KEY`). Picking a result brings its artwork, which shows on the room and the VOD. A name typed by hand that matches a game in your library gets its artwork too.
+The game field lists your library's games as soon as you open it. Typing narrows them and searches SteamGridDB (with a key set under **Settings → Integrations**, or `STEAMGRIDDB_API_KEY`). Picking a result brings its artwork, which shows on the room and the VOD. A name typed by hand that matches a game in your library gets its artwork too.
 
 ### Who can watch
 

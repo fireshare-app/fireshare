@@ -169,8 +169,8 @@ export default function StreamSetup({ open, onClose, room, status, onChanged }) 
             title="Game"
             description={
               game.game_id
-                ? 'Picked from the search, with its artwork.'
-                : 'Pick a search result for its artwork, or type any name.'
+                ? 'Shown with its artwork.'
+                : 'Pick one from your library or SteamGridDB for its artwork, or type any name.'
             }
             sx={underSx}
           >
