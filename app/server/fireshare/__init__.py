@@ -291,6 +291,11 @@ def create_app(init_schedule=False, cli=False):
         False if app.config['DEMO_MODE']
         else os.getenv('ENABLE_TRANSCODING', '').lower() in ('true', '1', 'yes')
     )
+    # Uploads whose index sits at the end are remuxed to put it first (util.faststart_in_place)
+    # before they're hashed. On unless set to false. Only uploads: files scanned from the
+    # video directory are never rewritten by this, so their ids stay what they were.
+    app.config['FASTSTART_UPLOADS'] = (
+        os.getenv('FASTSTART_UPLOADS', '').strip().lower() not in ('false', '0', 'no', 'off'))
     app.config['TRANSCODE_GPU'] = (
         False if os.getenv('FIRESHARE_LITE', '').lower() in ('true', '1', 'yes')
         else os.getenv('TRANSCODE_GPU', '').lower() in ('true', '1', 'yes')

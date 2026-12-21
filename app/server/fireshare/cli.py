@@ -1745,6 +1745,17 @@ def offload(due):
             remote_storage.offload_pass()
 
 
+@cli.command("faststart-library")
+def faststart_library_command():
+    """Move the index of every video in the library whose index is at the end of its
+    file to the front (a remux: nothing is re-encoded), keeping each video's id. The
+    Library tools button in Settings runs this in the background. See
+    faststart_library.py."""
+    from . import faststart_library
+    with _app_context():
+        faststart_library.run()
+
+
 @cli.command("live-service")
 def live_service_command():
     """Run live streaming's service: it follows the stream, keeps each broadcast

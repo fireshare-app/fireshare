@@ -1056,6 +1056,24 @@ def offload_due():
                 later(entry)
 
 
+def offload_video_now(video):
+    """Move one video's large files to the bucket now, without waiting out
+    S3_OFFLOAD_DELAY_MINUTES. For a job that fetches originals back one after
+    another only to rewrite them (faststart_library): left for the next offload,
+    every one of them would sit on local disk until the job ended. Waits for an
+    offload already running. Returns the bytes freed, or None when the video wasn't
+    moved; it stays on the list either way, for the next offload to finish."""
+    app = current_app._get_current_object()
+    if not enabled(app):
+        return None
+    queue('video', video.video_id, app=app)
+    lock_path = app.config['PATHS']['data'] / 'fireshare_offload.lock'
+    with open(lock_path, 'a') as lock_file:
+        fcntl.flock(lock_file, fcntl.LOCK_EX)
+        result = _offload_video(video, 0, time.time())
+    return result if isinstance(result, int) else None
+
+
 def _offload_entries(app, due, delay, now, later):
     """offload_due's work, with the lock held."""
     from . import util
