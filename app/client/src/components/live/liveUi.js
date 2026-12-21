@@ -48,8 +48,31 @@ export function nameColors(name) {
   return { bg, color }
 }
 
-export function Avatar({ name, size = 22, sx }) {
+/** A person's profile picture (`src`, when their account has one), else the coloured
+ * circle with their initial. A picture that fails to load falls back to the circle. */
+export function Avatar({ name, src, size = 22, sx }) {
   const { bg } = nameColors(name)
+  const [broken, setBroken] = React.useState(false)
+  React.useEffect(() => setBroken(false), [src])
+  if (src && !broken)
+    return (
+      <Box
+        component="img"
+        src={src}
+        alt=""
+        aria-hidden
+        onError={() => setBroken(true)}
+        sx={{
+          width: size,
+          height: size,
+          borderRadius: '50%',
+          objectFit: 'cover',
+          flexShrink: 0,
+          bgcolor: bg,
+          ...sx,
+        }}
+      />
+    )
   return (
     <Box
       component="span"

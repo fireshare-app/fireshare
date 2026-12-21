@@ -567,8 +567,9 @@ def get_vod_chat(broadcast_id):
     """The chat as it was sent, by how far into the stream each message came."""
     rows = (LiveChatMessage.query.filter_by(broadcast_id=g.vod.id, deleted=False)
             .order_by(LiveChatMessage.offset_ms, LiveChatMessage.id).all())
-    return jsonify([{'id': m.id, 'at': m.offset_ms, 'name': m.name, 'role': m.role, 'text': m.text}
-                    for m in rows])
+    avatars = live.avatars_for(m.user_id for m in rows)
+    return jsonify([{'id': m.id, 'at': m.offset_ms, 'name': m.name, 'role': m.role, 'text': m.text,
+                     'avatar': avatars.get(m.user_id)} for m in rows])
 
 
 @api.route('/api/live-stream/vods/<broadcast_id>/video')

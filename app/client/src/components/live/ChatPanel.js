@@ -214,7 +214,7 @@ function Message({ m, me, onMod, showMenu }) {
         '&:hover .msg-menu, & .msg-menu[aria-expanded="true"]': { opacity: 1 },
       }}
     >
-      <Avatar name={m.name} sx={{ mt: '1px' }} />
+      <Avatar name={m.name} src={m.avatar} sx={{ mt: '1px' }} />
       <Box sx={{ minWidth: 0, flex: 1, fontSize: 14.5, lineHeight: 1.45, color: '#E7EBF0', overflowWrap: 'anywhere' }}>
         {m.role !== 'user' && <RoleBadge role={m.role} />}
         <Box component="span" sx={{ fontWeight: 700, color, mr: '6px' }}>

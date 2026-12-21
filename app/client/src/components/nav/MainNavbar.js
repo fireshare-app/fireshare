@@ -467,14 +467,14 @@ function MainNavbar({
             height={42}
             onClick={() => navigate('/')}
             sx={{
-              pr: open ? 2 : 0,
+              pr: effectiveOpen ? 2 : 0,
               cursor: 'pointer',
               flexShrink: 0,
-              opacity: !open && logoHovered ? 0 : 1,
+              opacity: !effectiveOpen && logoHovered ? 0 : 1,
               transition: 'opacity 0.15s',
             }}
           />
-          {open && (
+          {effectiveOpen && (
             <>
               <Typography
                 variant="div"
@@ -504,7 +504,7 @@ function MainNavbar({
               </IconButton>
             </>
           )}
-          {!open && logoHovered && (
+          {!effectiveOpen && logoHovered && (
             <IconButton
               onClick={handleDrawerCollapse}
               sx={{
@@ -563,16 +563,18 @@ function MainNavbar({
                     // text node still flexes to fill even when clipped to zero
                     // width, which pushes the icon off to the left, so it is
                     // taken out of the flow and the icon is centred instead.
-                    ...(!open && {
+                    ...(!effectiveOpen && {
                       justifyContent: 'center',
                       px: 0,
                       '& .MuiListItemText-root': { display: 'none' },
                     }),
                   }}
                 >
-                  <ListItemIcon sx={{ minWidth: open ? 34 : 0, position: 'relative', '& svg': { fontSize: 21 } }}>
+                  <ListItemIcon
+                    sx={{ minWidth: effectiveOpen ? 34 : 0, position: 'relative', '& svg': { fontSize: 21 } }}
+                  >
                     {p.icon}
-                    {p.key === 'live' && liveNow && !open && (
+                    {p.key === 'live' && liveNow && !effectiveOpen && (
                       <Box
                         component="span"
                         aria-label="Live now"
@@ -596,7 +598,7 @@ function MainNavbar({
                       fontWeight: 600,
                     }}
                   />
-                  {p.key === 'live' && liveNow && open && (
+                  {p.key === 'live' && liveNow && effectiveOpen && (
                     <Box
                       component="span"
                       sx={{

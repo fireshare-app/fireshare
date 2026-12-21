@@ -202,7 +202,7 @@ function VodCard({ vod, token, streamer, canManage, onChanged, onDeleted }) {
             <Box sx={{ flex: 1 }} />
             {streamer && (
               <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#fff', fontWeight: 500 }}>
-                <Avatar name={streamer.name} size={18} />
+                <Avatar name={streamer.name} src={streamer.avatar_url} size={18} />
                 {streamer.name}
               </Box>
             )}
@@ -266,13 +266,17 @@ export default function PastStreams({
   canManage,
   action,
   onChange,
+  // Bare: just the list, for a page that gives it its own heading (a profile's tab).
+  bare = false,
 }) {
   return (
-    <Box sx={{ bgcolor: C.page, px: { xs: 2, md: 3 }, py: 3, flex: 1 }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
-        <Box sx={{ fontWeight: 700, fontSize: 17, flex: 1 }}>{title}</Box>
-        {action}
-      </Box>
+    <Box sx={bare ? undefined : { bgcolor: C.page, px: { xs: 2, md: 3 }, py: 3, flex: 1 }}>
+      {!bare && (
+        <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
+          <Box sx={{ fontWeight: 700, fontSize: 17, flex: 1 }}>{title}</Box>
+          {action}
+        </Box>
+      )}
       {processing > 0 && (
         <Box sx={{ fontSize: 13.5, color: C.muted, mb: 2 }}>
           {processing === 1 ? 'The last stream is' : `${processing} streams are`} being saved. It shows here in a

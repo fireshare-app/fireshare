@@ -7,6 +7,7 @@ import Tooltip from '@mui/material/Tooltip'
 import useMediaQuery from '@mui/material/useMediaQuery'
 import SettingsIcon from '@mui/icons-material/Settings'
 import TuneIcon from '@mui/icons-material/Tune'
+import ChatBubbleOutlineIcon from '@mui/icons-material/ChatBubbleOutline'
 import LinkIcon from '@mui/icons-material/Link'
 import PlayArrowIcon from '@mui/icons-material/PlayArrow'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
@@ -179,7 +180,7 @@ function OfflineHero({ room, streamer, game, lastVod, onWatchLast, token }) {
       }}
     >
       {game?.hero_url && <GameBackdrop src={game.hero_url} />}
-      <Avatar name={name} size={72} sx={{ fontSize: 30 }} />
+      <Avatar name={name} src={streamer?.avatar_url} size={72} sx={{ fontSize: 30 }} />
       <Box
         sx={{
           px: '9px',
@@ -301,6 +302,9 @@ export default function LiveStream() {
   const [vods, setVods] = React.useState(null)
   const [processing, setProcessing] = React.useState(0)
   const [theater, setTheater] = React.useState(false)
+  // On a phone or narrow window the chat sits under the stream and would push the
+  // past streams out of sight, so it stays closed until opened.
+  const [chatOpen, setChatOpen] = React.useState(false)
   const [setupOpen, setSetupOpen] = React.useState(false)
   const live = Boolean(status?.live)
   const elapsed = useElapsed(live ? status?.broadcast?.started_at : null)
@@ -369,7 +373,8 @@ export default function LiveStream() {
     await LiveStreamService.updateRoom(room, { save }).catch(() => loadStatus())
   }
   const lastVod = vods?.[0]
-  const showChat = !(theater && wide) && status.chat_enabled !== false
+  const chatEnabled = status.chat_enabled !== false
+  const showChat = chatEnabled && (wide ? !theater : chatOpen)
   // The stream's title, live or not: set in Stream setup, it is what the room is
   // about until it changes. A room with none set is named for its streamer.
   const title =
@@ -389,6 +394,14 @@ export default function LiveStream() {
       gameName={status.game}
       game={status.game_info}
       gameLabel={live ? 'Playing' : 'Game'}
+      actions={
+        !wide &&
+        chatEnabled && (
+          <PanelButton icon={<ChatBubbleOutlineIcon />} onClick={() => setChatOpen((o) => !o)}>
+            {chatOpen ? 'Hide chat' : 'Chat'}
+          </PanelButton>
+        )
+      }
       toolbar={
         status.can_manage && (
           <>

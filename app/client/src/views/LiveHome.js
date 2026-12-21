@@ -98,7 +98,7 @@ function StreamTile({ stream, now, onOpen }) {
         ) : (
           !hero && (
             <Box sx={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}>
-              <Avatar name={name} size={64} sx={{ fontSize: 26 }} />
+              <Avatar name={name} src={stream.streamer?.avatar_url} size={64} sx={{ fontSize: 26 }} />
             </Box>
           )
         )}
@@ -127,7 +127,7 @@ function StreamTile({ stream, now, onOpen }) {
         </Box>
       </ButtonBase>
       <Box sx={{ display: 'flex', gap: '10px', p: '12px' }}>
-        <Avatar name={name} size={36} />
+        <Avatar name={name} src={stream.streamer?.avatar_url} size={36} />
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Box
             onClick={onOpen}
@@ -173,7 +173,7 @@ function RoomRow({ room, onOpen }) {
         '&:hover': { bgcolor: C.raised },
       }}
     >
-      <Avatar name={name} size={40} />
+      <Avatar name={name} src={room.streamer?.avatar_url} size={40} />
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 700, fontSize: 15 }}>
           {name}
