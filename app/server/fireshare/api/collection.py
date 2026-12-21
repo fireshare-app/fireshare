@@ -429,6 +429,8 @@ def ordered_links(collection, include_unavailable=False, include_withheld=False)
 _INFO_FIELDS = (
     'title', 'description', 'width', 'height', 'duration', 'framerate', 'codec', 'bitrate',
     'has_480p', 'has_720p', 'has_1080p', 'start_time', 'end_time', 'has_crop',
+    # The version of an edit's render, which the page's player keys its URLs on.
+    'edit_summary',
     'is_hdr', 'hdr_format', 'tonemap', 'has_sdr', 'has_password',
 )
 

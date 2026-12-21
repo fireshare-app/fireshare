@@ -21,6 +21,7 @@ import CollectionView from './views/CollectionView'
 import FileManager from './views/FileManager'
 import Profile from './views/Profile'
 import SetupPassword from './views/SetupPassword'
+import Editor from './views/Editor'
 import darkTheme from './common/darkTheme'
 import { getSetting } from './common/utils'
 import { loadUiConfig } from './common/uiConfig'
@@ -28,6 +29,7 @@ import AuthWrapper from './components/utils/AuthWrapper'
 import LandingRoute from './components/utils/LandingRoute'
 import MainNavbar from './components/nav/MainNavbar'
 import GlobalDragDropOverlay from './components/utils/GlobalDragDropOverlay'
+import RendersTray from './components/renders/RendersTray'
 
 const muitheme = createTheme(darkTheme)
 
@@ -306,6 +308,14 @@ export default function App() {
               }
             />
             <Route
+              path="/edit/:id"
+              element={
+                <AuthWrapper redirect={'/login'}>
+                  <Editor />
+                </AuthWrapper>
+              }
+            />
+            <Route
               path="/setup-password"
               element={
                 <MainNavbar page="/setup-password" mainPadding={0} toolbar={false}>
@@ -325,6 +335,7 @@ export default function App() {
             />
           </Routes>
         </GlobalDragDropOverlay>
+        <RendersTray />
       </ThemeProvider>
     </Router>
   )

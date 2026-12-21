@@ -246,7 +246,9 @@ export const collectionVideoUrls = (collectionUuid, linkId) => {
  */
 export const getMediaVersion = (videoInfo) => {
   const parts = []
-  if (videoInfo?.has_crop) parts.push(`${videoInfo.start_time ?? 0}-${videoInfo.end_time ?? 'end'}`)
+  // An edit's render replaces the crop file too, with no start or end of its own.
+  if (videoInfo?.has_crop)
+    parts.push(videoInfo.edit_summary?.version || `${videoInfo.start_time ?? 0}-${videoInfo.end_time ?? 'end'}`)
   if (videoInfo?.has_sdr) parts.push(`sdr-${videoInfo.tonemap}`)
   return parts.join('_')
 }

@@ -689,7 +689,7 @@ def _move_into_place(tmp_path, out_path, ok):
     return False
 
 
-def create_audio_extract(source_path, out_path):
+def create_audio_extract(source_path, out_path, track=None):
     """
     Extract a tiny mono audio-only MP3 from source_path for waveform display.
     Low bitrate + mono keeps the file small so WaveSurfer loads/decodes quickly.
@@ -719,7 +719,10 @@ def create_audio_extract(source_path, out_path):
         cmd = ['ffmpeg', '-v', 'quiet', '-y', '-f', 'lavfi', '-i', 'anullsrc',
                '-t', f'{duration:.3f}', *encode]
     else:
-        cmd = ['ffmpeg', '-v', 'quiet', '-y', '-i', str(source_path), '-vn', *encode]
+        # One audio track by its number among them (the editor's audio lanes), else the
+        # one ffmpeg picks, as the video plays it.
+        pick = ['-map', f'0:a:{int(track)}'] if track is not None else []
+        cmd = ['ffmpeg', '-v', 'quiet', '-y', '-i', str(source_path), *pick, '-vn', *encode]
     logger.debug(f"$ {' '.join(cmd)}")
     result = sp.call(cmd)
     created = _move_into_place(tmp_path, out_path, result == 0)
@@ -751,8 +754,7 @@ def playback_source(video_info, processed_root):
     cropped = derived / f"{video_id}-cropped.mp4"
     if video_info.has_crop and cropped.exists():
         path = cropped
-        end = video_info.end_time if video_info.end_time is not None else duration
-        duration = max(end - (video_info.start_time or 0), 0)
+        duration = max(video_info._cropped_duration() or 0, 0)  # the crop's, or the edit's
     sdr = derived / f"{video_id}-sdr.mp4"
     if video_info.has_sdr and sdr.exists():
         path = sdr  # cut from the crop when there is one, so the length stands
@@ -762,8 +764,7 @@ def playback_source(video_info, processed_root):
         remote = remote_storage.remote_playback_source(video_info)
         if remote:
             if video_info.has_crop and not cropped.exists():
-                end = video_info.end_time if video_info.end_time is not None else (video_info.duration or 0)
-                duration = max(end - (video_info.start_time or 0), 0)
+                duration = max(video_info._cropped_duration() or 0, 0)
             path = remote
     return path, duration
 
@@ -1483,6 +1484,25 @@ class TranscodeCancelled(Exception):
     """A transcode was stopped because its should_stop said to."""
 
 
+# Who in this thread wants to hear how the ffmpeg runs of run_ffmpeg_with_progress go:
+# the editor's render job follows its steps' progress, and keeps the end of a failed
+# run's output for its log, through whichever helper started the run.
+_ffmpeg_listener = threading.local()
+
+
+@contextmanager
+def ffmpeg_listener(on_progress=None, on_finish=None):
+    """For the block, in this thread: on_progress({percent, seconds, speed, fps, frame,
+    eta}) about twice a second while an ffmpeg run of run_ffmpeg_with_progress goes,
+    and on_finish(returncode, stderr_lines) when each run ends."""
+    previous = getattr(_ffmpeg_listener, 'value', None)
+    _ffmpeg_listener.value = (on_progress, on_finish)
+    try:
+        yield
+    finally:
+        _ffmpeg_listener.value = previous
+
+
 def run_ffmpeg_with_progress(cmd, total_duration, timeout_seconds=None, data_path=None, should_stop=None):
     """
     Run an FFmpeg command with real-time progress tracking via -progress flag.
@@ -1514,12 +1534,17 @@ def run_ffmpeg_with_progress(cmd, total_duration, timeout_seconds=None, data_pat
             'editor': existing.get('editor', False),
         }
 
+    on_progress, on_finish = getattr(_ffmpeg_listener, 'value', None) or (None, None)
     process = sp.Popen(background_priority(cmd_with_progress), stdout=sp.PIPE, stderr=sp.PIPE, text=True)
     last_update = 0
+    last_listened = 0
     last_stop_check = time.time()
     speed = None
     percent = None
     current_seconds = 0
+    fps = None
+    frame = None
+    size = None
 
     # Drain stderr in a background thread to prevent pipe buffer from filling
     # and blocking ffmpeg. Collected lines are logged on failure.
@@ -1556,6 +1581,24 @@ def run_ffmpeg_with_progress(cmd, total_duration, timeout_seconds=None, data_pat
                 except ValueError:
                     pass
 
+            elif key == 'fps':
+                try:
+                    fps = float(value)
+                except ValueError:
+                    pass
+
+            elif key == 'frame':
+                try:
+                    frame = int(value)
+                except ValueError:
+                    pass
+
+            elif key == 'total_size':
+                try:
+                    size = int(value)
+                except ValueError:
+                    pass
+
             elif key == 'progress':
                 # 'continue' or 'end' - good time to update status
                 now = time.time()
@@ -1565,6 +1608,14 @@ def run_ffmpeg_with_progress(cmd, total_duration, timeout_seconds=None, data_pat
                         process.kill()
                         process.wait()
                         raise TranscodeCancelled()
+                if on_progress and percent is not None and (now - last_listened >= 0.5 or value == 'end'):
+                    last_listened = now
+                    remaining = (total_duration - current_seconds) / speed if speed and total_duration else None
+                    try:
+                        on_progress({'percent': percent, 'seconds': current_seconds, 'speed': speed,
+                                     'fps': fps, 'frame': frame, 'size': size, 'eta': remaining})
+                    except Exception as ex:
+                        logger.debug(f'ffmpeg progress listener failed: {ex}')
                 if now - last_update >= 0.5 and data_path and percent is not None:
                     # Calculate ETA: remaining time / encoding speed
                     eta_seconds = None
@@ -1600,6 +1651,11 @@ def run_ffmpeg_with_progress(cmd, total_duration, timeout_seconds=None, data_pat
         logger.warning(f"FFmpeg exited with code {process.returncode}. stderr output:")
         for line in stderr_lines[-100:]:
             logger.warning(f"  ffmpeg: {line}")
+    if on_finish:
+        try:
+            on_finish(process.returncode, stderr_lines[-80:])
+        except Exception as ex:
+            logger.debug(f'ffmpeg finish listener failed: {ex}')
 
     return process
 
@@ -1965,7 +2021,11 @@ def _default_stream_indexes(path):
     ahead of the rest and cover art last; the audio stream with the most channels, a
     default one ahead; the first of any tie.
     """
-    streams = get_media_info(path)
+    return default_stream_indexes(get_media_info(path))
+
+
+def default_stream_indexes(streams):
+    """_default_stream_indexes for streams ffprobe has already listed."""
     if not streams:
         return None
     best = {'video': (0, None), 'audio': (0, None)}
