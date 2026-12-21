@@ -15,6 +15,7 @@ A stream that drops and comes back within the live service's grace period is the
 same broadcast, and is announced once.
 """
 import json
+import re
 import subprocess
 import threading
 from datetime import datetime
@@ -32,6 +33,16 @@ FRAME_NAME = 'live.jpg'
 EMBED_COLOR = 0xE53935
 BOT_NAME = 'Fireshare'
 BOT_AVATAR = 'https://github.com/fireshare-app/fireshare/raw/develop/app/client/src/assets/logo_square.png'
+
+
+# Discord reads message content as Markdown, so a display name such as
+# "[Free Nitro](https://…)" would post a clickable link. Embed titles and author
+# names aren't Markdown, and are left as they are.
+_MARKDOWN = re.compile(r'([\\*_~`|\[\]()<>#:-])')
+
+
+def escape_markdown(text):
+    return _MARKDOWN.sub(r'\\\1', text)
 
 
 def discord_webhook(config):
@@ -91,7 +102,7 @@ def message(broadcast, user, site, has_frame):
     if has_frame:
         embed['image'] = {'url': f'attachment://{FRAME_NAME}'}
     return {
-        'content': f'**{name}** is live now',
+        'content': f'**{escape_markdown(name)}** is live now',
         'username': BOT_NAME,
         'avatar_url': BOT_AVATAR,
         'embeds': [embed],
