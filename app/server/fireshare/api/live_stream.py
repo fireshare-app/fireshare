@@ -46,17 +46,13 @@ def _token():
 
 def _find_room(name):
     """(channel, account, None) for a room the visitor may open, or (None, None, a
-    refusal). A room that isn't there and one the visitor may not open answer
-    alike, so nobody can find out which accounts stream by trying names: 404
-    without a link, 403 with a link (that doesn't open it) or behind "Require login
-    to browse"."""
-    user = _user()
+    refusal). A room that isn't there and a private one answer alike, so nobody
+    can find a private room by trying names: 404 without a link, 403 with a link
+    that doesn't open it."""
     ch, host = live.channel_by_username(name)
-    if ch is not None and live.room_access(user, ch, _token()):
+    if ch is not None and live.room_access(_user(), ch, _token()):
         return ch, host, None
-    from .decorators import browse_requires_login
-    signed_in = user is not None and getattr(user, 'is_authenticated', False)
-    if _token() or (not signed_in and browse_requires_login()):
+    if _token():
         return None, None, Response(status=403, response='This live room is private.')
     return None, None, Response(status=404, response='There is no live room here.')
 
@@ -176,10 +172,21 @@ def _channel_game(ch):
     return live.game_json(ch.game, ch.game_meta)
 
 
+def _browse_closed(user):
+    """"Require login to browse" is on and this visitor isn't signed in: they may
+    open a public room by its address, but get no lists of rooms or past streams."""
+    from .decorators import browse_requires_login
+    signed_in = user is not None and getattr(user, 'is_authenticated', False)
+    return not signed_in and browse_requires_login()
+
+
 def _visible_channels(user):
     """The rooms someone may see listed: public ones they may watch, and the
     private ones they run. A private room is reached only with its link, so it
-    is listed to no one else."""
+    is listed to no one else. Behind "Require login to browse", none to a visitor
+    who isn't signed in."""
+    if _browse_closed(user):
+        return []
     out = []
     for ch in LiveChannel.query.all():
         host = ch.user
@@ -539,12 +546,17 @@ def _vod_with_urls(b):
 @_requires_live
 def list_vods():
     """A room's VODs (room=<username>), or with no room the latest from every
-    room the visitor may see listed, for /live while nobody is live."""
+    room the visitor may see listed, for /live while nobody is live. Behind
+    "Require login to browse", a visitor who isn't signed in gets none of a public
+    room's: they came for the stream, and the list is browsing. Its private link
+    lists them, as it always has."""
     name = request.args.get('room')
     if name:
         ch, _, refusal = _find_room(name)
         if refusal is not None:
             return refusal
+        if ch.access != 'private' and _browse_closed(_user()) and not live.can_manage_room(_user(), ch):
+            return jsonify({'vods': [], 'processing': 0})
         uids, limit = [ch.user_id], 200
     else:
         uids, limit = [c.user_id for c in _visible_channels(_user())], 60
@@ -603,6 +615,13 @@ def emote_image(emote_id, size):
     if path is None:
         # Not for long: the server tries BetterTTV again after RETRY_SECONDS.
         return Response(status=502, headers={'Cache-Control': 'public, max-age=60'})
+    if current_app.config.get('ENVIRONMENT') == 'production':
+        # nginx sends the file (prod.conf, /_internal/live-emotes/), with its own
+        # headers: through the /api/ proxy, an animated emote outgrows its buffers
+        # and nginx logs a warning for every one.
+        resp = Response(status=200)
+        resp.headers['X-Accel-Redirect'] = f'/_internal/live-emotes/{path.name}'
+        return resp
     resp = send_file(path, mimetype='image/webp', conditional=True)
     resp.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
     resp.headers['X-Content-Type-Options'] = 'nosniff'
