@@ -82,6 +82,8 @@ DEFAULTS = {
     'delivery': 'direct',
     'max_viewers': 0,
     'max_streams': 0,
+    # Post to the Discord webhook (Settings > Integrations) when a room goes live.
+    'announce_discord': False,
 }
 
 # How viewers get the video. direct: low-latency HLS from this server (MediaMTX),
@@ -168,7 +170,7 @@ def settings(config=None):
             out[k] = max(0, int(out.get(k) or 0))
         except (TypeError, ValueError):
             out[k] = 0
-    for k in ('save_vods', 'keep_chat', 'chat_enabled', 'guests_can_chat', 'emoji_only'):
+    for k in ('save_vods', 'keep_chat', 'chat_enabled', 'guests_can_chat', 'emoji_only', 'announce_discord'):
         out[k] = bool(out.get(k))
     if not vods_allowed():
         out['save_vods'] = False

@@ -108,7 +108,7 @@ function BucketCheck() {
   )
 }
 
-export default function LiveStreamingPane({ draft, patch, onAlert, onOpenUsers }) {
+export default function LiveStreamingPane({ draft, saved, patch, onAlert, onOpenUsers, onOpenIntegrations }) {
   const live = draft.live_streaming || {}
   const set = (key, value) => patch('live_streaming', key, value)
   const [key, setKey] = React.useState(null)
@@ -172,6 +172,8 @@ export default function LiveStreamingPane({ draft, patch, onAlert, onOpenUsers }
   const vodsAllowed = getSetting('ui_config')?.live_vods_allowed !== false
   const saving = live.save_vods !== false
   const bucketAvailable = Boolean(key?.bucket_available)
+  // Announcing needs the Discord webhook as saved, which is what the server posts to.
+  const hasDiscord = Boolean(saved?.integrations?.discord_webhook_url)
   const fromBucket = live.delivery === 'bucket'
   const limitInput = (field, label) => (
     <TextInput
@@ -458,6 +460,25 @@ export default function LiveStreamingPane({ draft, patch, onAlert, onOpenUsers }
               options={SLOW}
             />
           </SettingRow>
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsSection title="Announcements" description="Let people know when someone goes live.">
+        <SettingsCard>
+          <SwitchRow
+            id="live-announce-discord"
+            setting="live_streaming.announce_discord"
+            title="Announce streams on Discord"
+            description="Posts to your Discord webhook 15 seconds after someone goes live, with the stream’s title, game and a picture of the stream. Private rooms aren’t announced."
+            checked={hasDiscord && live.announce_discord === true}
+            onChange={(v) => set('announce_discord', v)}
+            disabled={!hasDiscord}
+          />
+          {!hasDiscord && (
+            <SettingRow title="No Discord webhook yet" description="Add one under Integrations to announce streams.">
+              <SButton onClick={onOpenIntegrations}>Open Integrations</SButton>
+            </SettingRow>
+          )}
         </SettingsCard>
       </SettingsSection>
 

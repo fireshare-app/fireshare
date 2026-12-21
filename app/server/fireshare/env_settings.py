@@ -231,6 +231,7 @@ SETTINGS = (
     Setting(('live_streaming', 'max_viewers'), 'LIVE_MAX_VIEWERS', _parse_viewers),
     Setting(('live_streaming', 'max_streams'), 'LIVE_MAX_STREAMS', _parse_streams),
     Setting(('live_streaming', 'delivery'), 'LIVE_DELIVERY', _choice('direct', 'bucket')),
+    Setting(('live_streaming', 'announce_discord'), 'LIVE_ANNOUNCE_DISCORD', parse_bool),
 )
 
 BY_VAR = {s.var: s for s in SETTINGS}

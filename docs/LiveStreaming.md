@@ -107,6 +107,16 @@ VODs are kept under the processed directory, in `/processed/streams`, apart from
 
 `ENABLE_LIVE_VODS=false` turns VODs off for the whole server: nothing is recorded.
 
+## Announcing streams on Discord
+
+With a Discord webhook set up under **Settings → Integrations** (see [Notifications](./Notifications.md#discord)), turn on **Settings → Live streaming → Announce streams on Discord**. Until a webhook is set, the switch shows but can't be turned on.
+
+Fifteen seconds after someone goes live, if they're still live, Fireshare posts to the webhook: who is live, the stream's title and game, and a picture of the stream taken at that moment. The post links to the room when `DOMAIN` or the shareable link domain is set.
+
+- Each stream is announced once. A stream that drops and comes back within about 20 seconds is the same stream, and isn't announced again.
+- Private rooms are never announced, since the link would let anyone in the channel watch.
+- The picture is attached to the post, so it shows even when this server can't be reached from the internet.
+
 ## Delivery and how many can watch
 
 **Settings → Live streaming → Delivery** picks how viewers get the video:
@@ -141,6 +151,7 @@ To show **Live** in the sidebar only while someone is streaming, turn on **Setti
 | `LIVE_MAX_VIEWERS`        | Viewer limit                              |
 | `LIVE_MAX_STREAMS`        | Streams at once                           |
 | `LIVE_DELIVERY`           | Delivery (`direct` or `bucket`)           |
+| `LIVE_ANNOUNCE_DISCORD`   | Announce streams on Discord               |
 | `LIVE_ONLY_WHILE_STREAMING` | Show Live only while someone is streaming |
 
 [EnvironmentVariables.md](./EnvironmentVariables.md) has each one's values and default.

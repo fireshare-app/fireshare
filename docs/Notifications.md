@@ -17,6 +17,10 @@ Since gaming and Discord go hand-in-hand, Fireshare includes a dedicated Discord
 DISCORD_WEBHOOK_URL='https://discord.com/api/webhooks/123456789/abcdefghijklmnopqrstuvwxyz'
 ```
 
+### Live streams
+
+With [live streaming](./LiveStreaming.md) on, the Discord webhook can also announce streams: turn on **Settings → Live streaming → Announce streams on Discord**. Fifteen seconds after someone goes live, it posts who is live, the title and game, and a picture of the stream. See [Announcing streams on Discord](./LiveStreaming.md#announcing-streams-on-discord).
+
 ---
 
 ### Private Videos
