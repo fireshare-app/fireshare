@@ -36,6 +36,7 @@ const muitheme = createTheme(darkTheme)
 // Loaded on their own so hls.js and the chat stay out of the main bundle.
 const LiveStream = React.lazy(() => import('./views/LiveStream'))
 const LiveVod = React.lazy(() => import('./views/LiveVod'))
+const LiveChat = React.lazy(() => import('./views/LiveChat'))
 const LiveHome = React.lazy(() => import('./views/LiveHome'))
 // MainNavbar hands its child the signed-in user's props; pass them through Suspense.
 const LazyLiveStream = (props) => (
@@ -294,6 +295,17 @@ export default function App() {
                   <MainNavbar page="/live" collapsed={true} mainPadding={0} hideTopBar>
                     <LazyLiveStream />
                   </MainNavbar>
+                </AuthWrapper>
+              }
+            />
+            {/* A room's chat in a window of its own ("Pop out chat"): no sidebar, only the chat. */}
+            <Route
+              path="/live/:room/chat"
+              element={
+                <AuthWrapper>
+                  <React.Suspense fallback={null}>
+                    <LiveChat />
+                  </React.Suspense>
                 </AuthWrapper>
               }
             />

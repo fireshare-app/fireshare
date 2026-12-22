@@ -19,8 +19,10 @@ import ShieldIcon from '@mui/icons-material/Shield'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
 import EmojiEmotionsOutlinedIcon from '@mui/icons-material/EmojiEmotionsOutlined'
 import TimerOutlinedIcon from '@mui/icons-material/TimerOutlined'
+import OpenInNewIcon from '@mui/icons-material/OpenInNew'
+import OpenInNewOffIcon from '@mui/icons-material/OpenInNewOff'
 import { LiveStreamService } from '../../services'
-import { Avatar, RoleBadge, nameColors, LIVE_COLORS as C } from './liveUi'
+import { Avatar, PanelButton, RoleBadge, nameColors, LIVE_COLORS as C } from './liveUi'
 import { menuPaperSx, menuItemSx } from '../settings/SettingsUI'
 import { EmoteImg, MessageText, mentions, useEmotes, useEmoteCompletion } from './emotes'
 
@@ -801,7 +803,56 @@ function EmotePicker({ anchor, onClose, onPick }) {
   )
 }
 
-export default function ChatPanel({ room, token, streamerName, live, sx }) {
+/** In the chat's place on the room page while the chat is in its own window. */
+export function ChatPoppedOut({ onBringBack, sx }) {
+  return (
+    <Box
+      component="aside"
+      aria-label="Live chat"
+      sx={{ display: 'flex', flexDirection: 'column', bgcolor: C.panel, minHeight: 0, ...sx }}
+    >
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          height: 56,
+          px: '16px',
+          borderBottom: `1px solid ${C.rowBorder}`,
+          flexShrink: 0,
+          fontWeight: 700,
+          fontSize: 16,
+        }}
+      >
+        Live chat
+      </Box>
+      <Box
+        sx={{
+          flex: 1,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          textAlign: 'center',
+          gap: '8px',
+          p: 3,
+        }}
+      >
+        <OpenInNewIcon sx={{ fontSize: 30, color: C.muted }} />
+        <Box sx={{ fontWeight: 700, fontSize: 15.5 }}>Chat is popped out</Box>
+        <Box sx={{ fontSize: 13, color: C.muted, maxWidth: 260 }}>
+          It’s open in its own window. Closing that window brings it back here too.
+        </Box>
+        <PanelButton onClick={onBringBack} sx={{ mt: '8px' }}>
+          Bring chat back
+        </PanelButton>
+      </Box>
+    </Box>
+  )
+}
+
+/** `onPopOut` (the room page) puts a "Pop out chat" button in the header; `onPopIn`
+ * (the pop-out window) one that sends the chat back to the room. */
+export default function ChatPanel({ room, token, streamerName, live, onPopOut, onPopIn, sx }) {
   const [guestName, setGuestName] = React.useState(() => localStorage.getItem('live_guest_name'))
   const chat = useChatSocket(room, token, guestName)
   const listRef = React.useRef(null)
@@ -874,6 +925,20 @@ export default function ChatPanel({ room, token, streamerName, live, sx }) {
           </Box>
         )}
         {me?.moderator && <ModMenu room={chat.room} onMod={onMod} />}
+        {onPopOut && (
+          <Tooltip title="Pop out chat">
+            <IconButton size="small" aria-label="Pop out chat" onClick={onPopOut} sx={{ color: C.muted }}>
+              <OpenInNewIcon sx={{ fontSize: 19 }} />
+            </IconButton>
+          </Tooltip>
+        )}
+        {onPopIn && (
+          <Tooltip title="Return chat to the room">
+            <IconButton size="small" aria-label="Return chat to the room" onClick={onPopIn} sx={{ color: C.muted }}>
+              <OpenInNewOffIcon sx={{ fontSize: 19 }} />
+            </IconButton>
+          </Tooltip>
+        )}
       </Box>
       <Box
         ref={listRef}

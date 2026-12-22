@@ -3,6 +3,7 @@ import Hls from 'hls.js'
 import Box from '@mui/material/Box'
 import ButtonBase from '@mui/material/ButtonBase'
 import CircularProgress from '@mui/material/CircularProgress'
+import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined'
 import { getUrl } from '../../common/utils'
 import {
   ControlBar,
@@ -24,7 +25,10 @@ import { LIVE_COLORS as C } from './liveUi'
 
 const BEHIND_SECONDS = 4
 
-export default function LivePlayer({ playlist, viewers, theater, onTheater, quality, lowLatency = true }) {
+// `onHide` is given to the streamer watching their own room: a "Hide stream" button
+// shown with the controls. The room then takes this player away, so nothing is
+// fetched for a picture they have no use for.
+export default function LivePlayer({ playlist, viewers, theater, onTheater, onHide, quality, lowLatency = true }) {
   const wrapRef = React.useRef(null)
   const videoRef = React.useRef(null)
   const hlsRef = React.useRef(null)
@@ -193,6 +197,36 @@ export default function LivePlayer({ playlist, viewers, theater, onTheater, qual
           }}
         >
           {needsTap ? 'Click to play' : 'Click to unmute'}
+        </ButtonBase>
+      )}
+      {onHide && (
+        <ButtonBase
+          onClick={(e) => {
+            e.stopPropagation()
+            onHide()
+          }}
+          tabIndex={controls.visible ? 0 : -1}
+          sx={{
+            position: 'absolute',
+            top: 12,
+            left: 12,
+            px: '12px',
+            height: 32,
+            gap: '7px',
+            borderRadius: '8px',
+            bgcolor: 'rgba(10, 25, 41, 0.82)',
+            backdropFilter: 'blur(8px)',
+            color: '#fff',
+            fontWeight: 700,
+            fontSize: 13,
+            opacity: controls.visible ? 1 : 0,
+            transition: 'opacity .2s',
+            pointerEvents: controls.visible ? 'auto' : 'none',
+            '&:hover': { bgcolor: 'rgba(19, 47, 76, 0.95)' },
+            '& svg': { fontSize: 18 },
+          }}
+        >
+          <VisibilityOffOutlinedIcon /> Hide stream
         </ButtonBase>
       )}
       <ControlBar visible={controls.visible}>
