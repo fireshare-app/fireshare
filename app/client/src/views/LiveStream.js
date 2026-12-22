@@ -311,9 +311,14 @@ export default function LiveStream() {
   const live = Boolean(status?.live)
   const elapsed = useElapsed(live ? status?.broadcast?.started_at : null)
 
+  // The viewer ticket of the playlist this page was last given. Sent back with each
+  // poll: a viewer who is in stays in when the room fills up (they are one of the
+  // viewers it counts).
+  const ticketRef = React.useRef(null)
   const loadStatus = React.useCallback(async () => {
     try {
-      const r = await LiveStreamService.getStatus(room, token)
+      const r = await LiveStreamService.getStatus(room, token, ticketRef.current)
+      ticketRef.current = r.data.playlist ? new URLSearchParams(r.data.playlist.split('?')[1] || '').get('ticket') : null
       setStatus(r.data)
       announceLiveStatus(r.data)
     } catch (e) {
@@ -338,6 +343,7 @@ export default function LiveStream() {
   React.useEffect(() => {
     setStatus(null)
     setVods(null)
+    ticketRef.current = null
   }, [room])
 
   // Slower when the stream comes from the bucket, where the audience can be large.

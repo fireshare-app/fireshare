@@ -8,7 +8,7 @@ from datetime import datetime
 from contextlib import nullcontext
 from flask import current_app, has_app_context, request
 from fireshare import create_app, db, util, logger, permissions, remote_storage, upload_claims
-from fireshare import env_settings, processed_repair
+from fireshare import env_settings, processed_repair, video_hashes
 from fireshare.models import User, Video, VideoInfo, FolderRule, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageFolderRule, MediaFolder, Collection
 from werkzeug.security import generate_password_hash
 from pathlib import Path
@@ -729,6 +729,8 @@ def scan_videos(root):
         new_videos = []
         new_ids = set()
         hashed = 0
+        # The files whose hash is not their video's id (video_hashes).
+        other_hashes = video_hashes.known()
         for vf in video_files:
             path = str(vf.relative_to(videos_path))
             try:
@@ -740,6 +742,8 @@ def scan_videos(root):
             if video_id is None:
                 video_id = util.video_id(vf)
                 hashed += 1
+                if video_id not in rows_by_id and other_hashes.get(video_id) in rows_by_id:
+                    video_id = other_hashes[video_id]
             dirname = os.path.dirname(path)
             top_level = dirname.split(os.sep)[0] if dirname else None
             existing = rows_by_id.get(video_id)
@@ -965,8 +969,9 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, co
             path = str(video_file.relative_to(videos_path)) 
             st = video_file.stat()
             video_id = util.video_id(video_file)
-            existing = Video.query.filter_by(video_id=video_id).order_by(Video.id).first()
+            existing = video_hashes.find(video_id)
             if existing:
+                video_id = existing.video_id
                 if path == existing.path:
                     _record_scan_stats(Video, existing, st)
                 if not existing.available:

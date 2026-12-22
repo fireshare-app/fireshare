@@ -8,7 +8,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import joinedload
 from sqlalchemy.exc import IntegrityError
 
-from .. import db, logger, remote_storage, util
+from .. import db, logger, remote_storage, util, video_hashes
 from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, CustomTag, CollectionVideo, VideoWatch
 from .. import permissions as P
 from . import api
@@ -171,6 +171,7 @@ def delete_tag(tag_id):
             VideoView.query.filter_by(video_id=video.video_id).delete()
             VideoInfo.query.filter_by(video_id=video.video_id).delete()
             Video.query.filter_by(video_id=video.video_id).delete()
+            video_hashes.forget(video.video_id)
             delete_video_files(video.video_id, file_path, link_path, derived_path)
     else:
         for link in video_links:

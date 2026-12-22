@@ -9,8 +9,12 @@ const service = {
   listStreams() {
     return Api().get('/api/live-stream/streams')
   },
-  getStatus(room, token) {
-    return Api().get('/api/live-stream/status', roomParams(room, token))
+  /** `ticket` is the viewer ticket of the playlist the page is playing, if any: it
+   * shows the viewer is in already, so the viewer limit doesn't turn them out. */
+  getStatus(room, token, ticket) {
+    const config = roomParams(room, token)
+    if (ticket) config.params.ticket = ticket
+    return Api().get('/api/live-stream/status', config)
   },
   updateRoom(room, changes) {
     return Api().put('/api/live-stream/room', changes, roomParams(room))

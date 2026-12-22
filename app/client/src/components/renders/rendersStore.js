@@ -10,6 +10,9 @@ import { isActive } from '../editor/editModel'
 const RENDER_STARTED = 'fireshare:render-started'
 const NOTIFY_KEY = 'renderNotify'
 const ACTIVE_POLL_MS = 2000
+// After a request that failed some other way than by being refused (the server busy
+// or restarting, the network gone for a moment).
+const RETRY_POLL_MS = 5000
 
 let snapshot = { jobs: [], finished: null }
 const listeners = new Set()
@@ -17,6 +20,8 @@ const seen = {}
 let allowed = true
 let timer = null
 let starts = 0
+// A render was just started and no list has shown it yet.
+let expecting = false
 
 const set = (patch) => {
   snapshot = { ...snapshot, ...patch }
@@ -67,10 +72,17 @@ export const refreshRenders = async () => {
   try {
     list = (await EditorService.listRenders()).data.renders || []
     allowed = true
+    expecting = false
   } catch (err) {
-    // Signed out, or no permission to edit: nothing to show, and no polling.
-    if ([401, 403].includes(err.response?.status)) allowed = false
-    set({ jobs: [] })
+    if ([401, 403].includes(err.response?.status)) {
+      // Signed out, or no permission to edit: nothing to show, and no polling.
+      allowed = false
+      set({ jobs: [] })
+      return
+    }
+    // One request failed. The renders are still what they were: keep showing them,
+    // and ask again while one was running, or its end would never be seen.
+    if (starts > 0 && (expecting || snapshot.jobs.some(isActive))) timer = setTimeout(refreshRenders, RETRY_POLL_MS)
     return
   }
   let finished = null
@@ -88,20 +100,25 @@ export const refreshRenders = async () => {
 
 const onVisible = () => document.visibilityState === 'visible' && allowed && refreshRenders()
 
+const onStarted = () => {
+  expecting = true
+  refreshRenders()
+}
+
 /** Keep the store current while the calling component is mounted (the tray). */
 export const useRendersPolling = () => {
   React.useEffect(() => {
     starts += 1
     if (starts === 1) {
       refreshRenders()
-      window.addEventListener(RENDER_STARTED, refreshRenders)
+      window.addEventListener(RENDER_STARTED, onStarted)
       document.addEventListener('visibilitychange', onVisible)
     }
     return () => {
       starts -= 1
       if (starts === 0) {
         clearTimeout(timer)
-        window.removeEventListener(RENDER_STARTED, refreshRenders)
+        window.removeEventListener(RENDER_STARTED, onStarted)
         document.removeEventListener('visibilitychange', onVisible)
       }
     }
