@@ -288,6 +288,6 @@ ENV NVIDIA_DRIVER_CAPABILITIES=compute,utility,video,graphics
 ENV PATH=/opt/python3.14/bin:/usr/local/bin:$PATH
 
 EXPOSE 80
-# RTMP ingest for live streaming (only listening when ENABLE_LIVE_STREAMING=true)
+# RTMP ingest for live streaming (not listening when ENABLE_LIVE_STREAMING=false)
 EXPOSE 1935
 CMD ["bash", "/entrypoint.sh"]

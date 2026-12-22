@@ -82,14 +82,6 @@ function checkVideoType(file, handleAlert) {
   return false
 }
 
-function checkUploadLimit(file, handleAlert) {
-  const limitMb = getSetting('upload_limit_mb') || 0
-  if (limitMb > 0 && file.size > limitMb * 1024 * 1024) {
-    handleAlert?.({ type: 'error', message: `File exceeds the ${limitMb} MB upload limit for this demo.`, open: true })
-    return false
-  }
-  return true
-}
 import { dialogTitleSx, inputSx, labelSx, checkboxSx, helperTextSx } from '../../common/modalStyles'
 import { useMobileFullScreenDialog } from '../../common/utils'
 import logo from '../../assets/logo.png'
@@ -224,7 +216,7 @@ const UploadCard = React.forwardRef(function UploadCard(
   // dialog closes, or straight away when none of the files can be uploaded.
   const intakeFiles = (files, options = {}) => {
     onClosedRef.current = options.onClosed || null
-    const accepted = (files || []).filter((f) => checkVideoType(f, handleAlert) && checkUploadLimit(f, handleAlert))
+    const accepted = (files || []).filter((f) => checkVideoType(f, handleAlert))
     if (accepted.length === 0) {
       runOnClosed()
       return

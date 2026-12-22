@@ -14,7 +14,7 @@ from ..models import TranscodeJob, VideoInfo
 from ..transcode_qualities import enabled_heights
 from .. import permissions as P
 from . import api
-from .decorators import demo_restrict, require_perm
+from .decorators import require_perm
 
 
 # Per-worker drain thread reference and lock to protect it.
@@ -242,7 +242,6 @@ def get_transcoding_status():
 
 @api.route('/api/admin/transcoding/start', methods=["POST"])
 @require_perm(P.TRANSCODE)
-@demo_restrict
 def start_transcoding():
     """Start bulk transcoding of all videos, or queue it if already running."""
     if not current_app.config.get('ENABLE_TRANSCODING', False):
@@ -254,7 +253,6 @@ def start_transcoding():
 
 @api.route('/api/admin/transcoding/start/<video_id>', methods=["POST"])
 @require_perm(P.TRANSCODE)
-@demo_restrict
 def start_transcoding_video(video_id):
     """Start transcoding for a single video, or queue it if already running."""
     if not current_app.config.get('ENABLE_TRANSCODING', False):
@@ -266,7 +264,6 @@ def start_transcoding_video(video_id):
 
 @api.route('/api/admin/transcoding/cancel', methods=["POST"])
 @require_perm(P.TRANSCODE)
-@demo_restrict
 def cancel_transcoding():
     """Cancel the running transcode and clear all pending jobs from the queue."""
     global _transcoding_process

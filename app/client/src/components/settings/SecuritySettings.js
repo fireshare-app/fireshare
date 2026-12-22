@@ -121,18 +121,14 @@ const SecuritySettings = () => {
           title={
             <>
               Authenticator app
-              {status?.supported && (enabled ? <Pill tone="on">On</Pill> : <Pill tone="off">Off</Pill>)}
+              {status && (enabled ? <Pill tone="on">On</Pill> : <Pill tone="off">Off</Pill>)}
             </>
           }
-          description={
-            status && !status.supported
-              ? 'Two-factor authentication is turned off in demo mode.'
-              : 'Ask for a one-time code from an app like Authy, Bitwarden or Google Authenticator each time you sign in, as well as your password.'
-          }
+          description="Ask for a one-time code from an app like Authy, Bitwarden or Google Authenticator each time you sign in, as well as your password."
         >
           {!status ? (
             <CircularProgress size={22} />
-          ) : !status.supported ? null : enabled ? (
+          ) : enabled ? (
             <SButton
               variant="danger"
               onClick={() => {

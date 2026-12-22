@@ -13,7 +13,7 @@ from .. import access, db, logger, moderation, storage_usage
 from ..models import Image, ImageView, Video, VideoInfo, VideoView
 from ..cli import send_discord_webhook, send_generic_webhook, fill_webhook_placeholders, GENERIC_WEBHOOK_SAMPLE_VALUES
 from . import api
-from .decorators import admin_required, demo_restrict, strict_admin_required, browse_login_required
+from .decorators import admin_required, browse_login_required
 from .helpers import get_steamgriddb_api_key, load_config, public_base_url, share_video_source
 
 
@@ -118,11 +118,6 @@ def config():
     public_config["allow_public_game_tag"] = config.get("app_config", {}).get("allow_public_game_tag", False)
     public_config["allow_public_upload"] = config.get("app_config", {}).get("allow_public_upload", False)
     public_config["allow_public_folder_selection"] = config.get("app_config", {}).get("allow_public_folder_selection", False)
-    demo_mode = current_app.config.get('DEMO_MODE', False)
-    public_config["demo_mode"] = demo_mode
-    public_config["is_demo_user"] = (
-        demo_mode and current_user.is_authenticated and current_user.username == 'demo'
-    )
     public_config["transcoding_enabled"] = current_app.config.get('ENABLE_TRANSCODING', False)
     # The heights live transcoding offers, for the player to list the ones a video
     # has no copy of. None when it is off.
@@ -132,7 +127,7 @@ def config():
     # Whether a key is set (config.json or the env var), never the key itself:
     # the Games page uses it to tell an admin to add one when it has nothing to show.
     public_config["steamgriddb_configured"] = bool(get_steamgriddb_api_key())
-    # Whether the Live page exists (ENABLE_LIVE_STREAMING); the sidebar lists it
+    # Whether the Live page exists (not with ENABLE_LIVE_STREAMING=false); the sidebar lists it
     # only then. Whether someone is streaming comes from /api/live-stream/status.
     from .. import live_streaming
     public_config["live_streaming_enabled"] = live_streaming.enabled()
@@ -147,9 +142,6 @@ def config():
     from .. import trash
     public_config["comments_enabled"] = moderation.settings(config)['comments']
     public_config["trash_days"] = trash.retention_days()
-    limit_mb = current_app.config.get('DEMO_UPLOAD_LIMIT_MB', 0)
-    if limit_mb > 0 and current_app.config.get('DEMO_MODE'):
-        public_config["upload_limit_mb"] = limit_mb
     return public_config
 
 
@@ -279,8 +271,7 @@ def rss_feed():
 
 
 @api.route('/api/test-discord-webhook', methods=['POST'])
-@strict_admin_required
-@demo_restrict
+@admin_required
 def test_discord_webhook():
     data = request.get_json()
     webhook_url = data.get('webhook_url')
@@ -303,8 +294,7 @@ def test_discord_webhook():
 
 
 @api.route('/api/test-webhook', methods=['POST'])
-@strict_admin_required
-@demo_restrict
+@admin_required
 def test_webhook():
     data = request.get_json()
     webhook_url = data.get('webhook_url')

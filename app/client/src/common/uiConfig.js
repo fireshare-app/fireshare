@@ -16,9 +16,6 @@ export const loadUiConfig = ({ refresh = false } = {}) => {
   const request = ConfigService.getConfig().then((res) => {
     const config = res.data
     setSetting('ui_config', config)
-    setSetting('demo_mode', config.demo_mode || false)
-    setSetting('is_demo_user', config.is_demo_user || false)
-    setSetting('upload_limit_mb', config.upload_limit_mb || 0)
     return config
   })
   // A failed request is not kept, so the next caller asks again.

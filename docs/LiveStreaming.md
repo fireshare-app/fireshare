@@ -12,7 +12,7 @@ Fireshare can host live streams. Each streamer gets a room of their own at `/liv
 
 ## Turning it on
 
-Live streaming is off by default. Set `ENABLE_LIVE_STREAMING=true` on the container, and map port `1935`, where OBS sends the stream (RTMP):
+Live streaming is on by default. Map port `1935`, where OBS sends the stream (RTMP):
 
 ```yaml
 services:
@@ -21,11 +21,11 @@ services:
     ports:
       - "8080:80"
       - "1935:1935"
-    environment:
-      - ENABLE_LIVE_STREAMING=true
 ```
 
-Restart the container. **Live** appears in the sidebar, and **Settings → Live streaming** shows your stream details.
+Restart the container. **Live** is in the sidebar, and **Settings → Live streaming** shows your stream details.
+
+To turn live streaming off, set `ENABLE_LIVE_STREAMING=false` on the container. The RTMP server and the live service are then not started, and the Live page, its settings and every room are gone until it is on again.
 
 Port `1935` only takes streams in, and only with a valid stream key: viewers never use it. They watch through the same address and port as the rest of Fireshare.
 

@@ -86,6 +86,6 @@ ENV FIRESHARE_LITE=true
 ENV TRANSCODE_GPU=false
 
 EXPOSE 80
-# RTMP ingest for live streaming (only listening when ENABLE_LIVE_STREAMING=true)
+# RTMP ingest for live streaming (not listening when ENABLE_LIVE_STREAMING=false)
 EXPOSE 1935
 CMD ["bash", "/entrypoint-lite.sh"]
