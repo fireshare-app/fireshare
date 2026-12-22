@@ -103,7 +103,7 @@ class EditListTests(unittest.TestCase):
 
 def probe(path):
     out = subprocess.check_output(['ffprobe', '-v', 'quiet', '-print_format', 'json', '-show_entries',
-                                   'stream=index,codec_type,codec_name:stream_tags:format=duration', str(path)])
+                                   'stream=index,codec_type,codec_name,width,height:stream_tags:format=duration', str(path)])
     return json.loads(out)
 
 
@@ -214,6 +214,34 @@ class RenderTests(AppTestCase):
         self.assertEqual([s['in'] for s in job['edit']['segments']], [1, 6, 9.5])
         first = job['edit']['transitions'][0]
         self.assertEqual((first['type'], first['duration']), ('fade', 0.5))
+
+    def test_a_cut_before_a_transition(self):
+        job = self.job(self.render(edit((1, 3), (4, 6), (8, 10), transitions=[
+            {'type': 'cut'}, {'type': 'fade', 'duration': 0.5}]))['id'])
+        self.assertEqual(job['status'], 'done', job)
+        self.assertAlmostEqual(float(probe(self.cropped)['format']['duration']), 5.5, delta=0.1)
+
+    def size(self, path):
+        stream = next(s for s in probe(path)['streams'] if s['codec_type'] == 'video')
+        return stream['width'], stream['height']
+
+    def test_a_shape_a_speed_and_a_text(self):
+        for mode in ('fill', 'fit'):
+            spec = edit((1, 3), (4, 5), (6, 8), transitions=[{'type': 'fade', 'duration': 0.5}, {'type': 'cut'}])
+            spec['segments'][0].update(speed=0.5, focus=0.2)
+            spec['segments'][1].update(speed=4)
+            spec['segments'][2].update(speed=1.5)
+            spec.update(frame={'shape': '9:16', 'mode': mode},
+                        texts=[{'text': 'Clutch!', 'start': 0.5, 'end': 2, 'x': 0.5, 'y': 0.1},
+                               {'text': 'Boxed', 'start': 1, 'end': 3, 'back': 'box', 'fade': False}])
+            spec['transitions'][0]['duration'] = 0.1
+            job = self.job(self.render(spec)['id'])
+            self.assertEqual(job['status'], 'done', job)
+            self.assertEqual(self.size(self.cropped), (180, 320))
+            self.assertAlmostEqual(float(probe(self.cropped)['format']['duration']), 4 + 0.25 + 4 / 3 - 0.1, delta=0.15)
+            self.assertEqual([p.name for p in self.derived.glob('*text*')], [])
+            details = self.client.get(f'/api/video/details/{self.video_id}').get_json()['info']
+            self.assertEqual((details['width'], details['height'], details['original_width']), (180, 320, 320))
 
     def test_a_tone_map_change_keeps_the_edit_it_has(self):
         from fireshare import db
@@ -417,6 +445,10 @@ class RenderTests(AppTestCase):
         self.client.get(f'/api/video/{self.video_id}/filmstrip').close()
         self.assertTrue(self.editor.is_dir())
         self.assertEqual(self.client.delete(f'/api/video/delete/{self.video_id}').status_code, 200)
+        # In the trash they are kept, for a restore; deleting it for good removes them.
+        self.assertTrue(self.editor.is_dir())
+        gone = self.client.post('/api/trash/delete', json={'items': [{'type': 'video', 'id': self.video_id}]})
+        self.assertEqual([item['id'] for item in gone.get_json()['deleted']], [self.video_id])
         self.assertFalse(self.editor.exists())
 
     def test_peaks_per_track(self):

@@ -9,7 +9,6 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
-  Typography,
   Autocomplete,
   TextField,
   CircularProgress,
@@ -27,6 +26,8 @@ import LoadingSpinner from '../components/ui/LoadingSpinner'
 import LibraryEmptyState from '../components/ui/LibraryEmptyState'
 import { NoResults } from '../components/ui/EmptyState'
 import { VideoService, GameService, TagService } from '../services'
+import { deleteMedia, useRestoredTick } from '../common/trash'
+import { mediaTitle } from '../common/utils'
 import Select from 'react-select'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
 import TagChip from '../components/ui/TagChip'
@@ -73,7 +74,6 @@ const Dashboard = ({
   const [editMode, setEditMode] = React.useState(false)
   const [selectedVideos, setSelectedVideos] = React.useState(new Set())
   const lastSelectedIdRef = React.useRef(null)
-  const [deleteDialogOpen, setDeleteDialogOpen] = React.useState(false)
   const [linkGameDialogOpen, setLinkGameDialogOpen] = React.useState(false)
   const [allGames, setAllGames] = React.useState([])
   const [selectedGame, setSelectedGame] = React.useState(null)
@@ -149,11 +149,12 @@ const Dashboard = ({
   }
 
   const videoCountRef = React.useRef(0)
+  const restoredTick = useRestoredTick()
 
   React.useEffect(() => {
     fetchVideos()
     // eslint-disable-next-line
-  }, [])
+  }, [restoredTick])
 
   React.useEffect(() => {
     if (uploadTick === 0) return
@@ -298,40 +299,16 @@ const Dashboard = ({
     setSelectedVideos(newSelected)
   }
 
-  const handleDeleteClick = () => {
-    setDeleteDialogOpen(true)
-  }
-
-  const handleDeleteConfirm = async () => {
-    try {
-      const deletePromises = Array.from(selectedVideos).map((videoId) => VideoService.delete(videoId))
-      await Promise.all(deletePromises)
-
-      setAlert({
-        open: true,
-        type: 'success',
-        message: `Successfully deleted ${selectedVideos.size} video${selectedVideos.size > 1 ? 's' : ''}`,
-      })
-
-      // Refresh videos list
-      fetchVideos()
-
-      // Reset state
-      setSelectedVideos(new Set())
-      setDeleteDialogOpen(false)
-      setEditMode(false)
-    } catch (err) {
-      console.error('Error deleting videos:', err)
-      setAlert({
-        open: true,
-        type: 'error',
-        message: err.response?.data || 'Error deleting videos',
-      })
-    }
-  }
-
-  const handleDeleteCancel = () => {
-    setDeleteDialogOpen(false)
+  const handleDeleteClick = async () => {
+    const gone = await deleteMedia(
+      videos
+        .filter((v) => selectedVideos.has(v.video_id))
+        .map((v) => ({ type: 'video', id: v.video_id, title: mediaTitle(v) })),
+    )
+    if (gone.length === 0) return
+    fetchVideos()
+    setSelectedVideos(new Set())
+    setEditMode(false)
   }
 
   const handleLinkGameClick = async () => {
@@ -663,25 +640,6 @@ const Dashboard = ({
           </Grid>
         </Grid>
       </Box>
-
-      {/* Delete Confirmation Dialog */}
-      <Dialog open={deleteDialogOpen} onClose={handleDeleteCancel}>
-        <DialogTitle>
-          Delete {selectedVideos.size} Video{selectedVideos.size > 1 ? 's' : ''}?
-        </DialogTitle>
-        <DialogContent>
-          <Typography>
-            Are you sure you want to delete the selected video{selectedVideos.size > 1 ? 's' : ''}? This will
-            permanently delete the video file{selectedVideos.size > 1 ? 's' : ''}.
-          </Typography>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={handleDeleteCancel}>Cancel</Button>
-          <Button onClick={handleDeleteConfirm} variant="contained" color="error">
-            Delete
-          </Button>
-        </DialogActions>
-      </Dialog>
 
       {/* Link to Game Dialog */}
       <Dialog open={linkGameDialogOpen} onClose={handleLinkGameCancel} maxWidth="sm" fullWidth>

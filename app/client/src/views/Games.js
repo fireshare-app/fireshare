@@ -30,6 +30,7 @@ import { ConfigService, GameService } from '../services'
 import { dialogPaperSx, dialogTitleSx, helperTextSx, checkboxSx } from '../common/modalStyles'
 import { recordAssetBust, applyAssetBusts } from '../services/GameService'
 import { getGameAssetUrl } from '../common/utils'
+import { alsoDeleteVideos } from '../common/trash'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
 import EmptyState, { NoResults } from '../components/ui/EmptyState'
 import EditGameAssetsModal from '../components/modal/EditGameAssetsModal'
@@ -488,7 +489,7 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
                 sx={{ ...checkboxSx, '&.Mui-checked': { color: 'error.main' } }}
               />
             }
-            label={<Typography sx={helperTextSx}>Also delete associated videos</Typography>}
+            label={<Typography sx={helperTextSx}>{alsoDeleteVideos(selectedGames.size)}</Typography>}
           />
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2.5, pt: 1 }}>

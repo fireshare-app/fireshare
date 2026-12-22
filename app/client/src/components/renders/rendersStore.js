@@ -1,6 +1,6 @@
 import React from 'react'
 import EditorService from '../../services/EditorService'
-import { isActive } from '../editor/editModel'
+import { isActive, jobOutcome } from '../editor/editModel'
 
 // The signed-in user's renders, for the tray, the video cards and the modal, from any
 // page: one store for the whole app, which the tray starts. Polled every two seconds
@@ -49,17 +49,36 @@ const takeNotify = (jobId) => {
   }
 }
 
+/** How a finished render went, in a sentence. */
+export const jobText = (job) => {
+  const outcome = jobOutcome(job)
+  if (job.output === 'split') {
+    const saved = job.results.filter((r) => r.status === 'done').length
+    return saved === job.results.length ? `${saved} videos saved from “${job.title || 'Untitled'}”` : `${saved} of ${job.results.length} videos saved from “${job.title || 'Untitled'}”`
+  }
+  const title = job.results?.[0]?.title || job.title || 'Untitled'
+  return outcome === 'done' ? `“${title}” is ready` : job.output === 'new' ? `“${title}” wasn’t saved` : `“${title}” did not render`
+}
+
+/** Where a finished render is to be seen: the video it made, or the editor saying why not. */
+export const jobLink = (job) => {
+  if (jobOutcome(job) !== 'done') return `/edit/${job.video_id}`
+  if (job.output === 'split') return '/videos'
+  return `/watch/${job.output === 'new' ? job.results[0].video_id : job.video_id}`
+}
+
 const tell = (job) => {
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
-  const done = job.status === 'done'
+  const done = jobOutcome(job) === 'done'
+  const title = done ? 'Your edit is ready' : 'A render failed'
   try {
-    const n = new Notification(done ? 'Your edit is ready' : 'A render failed', {
-      body: `“${job.title || 'Untitled'}” ${done ? 'is ready to watch.' : 'did not render. Nothing changed.'}`,
+    const n = new Notification(job.output === 'split' ? 'Your videos are saved' : title, {
+      body: jobText(job),
       tag: `render-${job.id}`,
     })
     n.onclick = () => {
       window.focus()
-      window.location.assign(done ? `/watch/${job.video_id}` : `/edit/${job.video_id}`)
+      window.location.assign(jobLink(job))
     }
   } catch {
     // Some browsers only allow notifications from a service worker.
@@ -133,10 +152,11 @@ const subscribe = (fn) => {
 /** {jobs, finished}: the user's renders, and the one that just finished, if any. */
 export const useRenders = () => React.useSyncExternalStore(subscribe, () => snapshot)
 
-/** The video's render the cards and modal show: one queued or running, or null. */
+/** The video's render the cards and modal show: one queued or running, or null.
+ * Ones making new videos from it leave it as it is, so they aren't its own. */
 export const useVideoRender = (videoId) => {
   const { jobs } = useRenders()
-  return jobs.find((j) => j.video_id === videoId && isActive(j)) || null
+  return jobs.find((j) => j.video_id === videoId && j.output === 'replace' && isActive(j)) || null
 }
 
 export const clearFinished = () => set({ finished: null })

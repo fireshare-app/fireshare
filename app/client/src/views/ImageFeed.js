@@ -3,13 +3,7 @@ import ReactDOM from 'react-dom'
 import {
   Box,
   Grid,
-  Button,
   IconButton,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-  Typography,
   useTheme,
   useMediaQuery,
 } from '@mui/material'
@@ -22,7 +16,8 @@ import RemoveDoneIcon from '@mui/icons-material/RemoveDone'
 import Select from 'react-select'
 import ImageCards from '../components/cards/ImageCards'
 import ImageModal from '../components/modal/ImageModal'
-import { applyImageUpdate } from '../common/utils'
+import { deleteMedia, useRestoredTick } from '../common/trash'
+import { applyImageUpdate, mediaTitle } from '../common/utils'
 import { ImageService } from '../services'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
 import LibraryEmptyState from '../components/ui/LibraryEmptyState'
@@ -63,7 +58,6 @@ const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFold
   // Edit mode state
   const [editMode, setEditMode] = React.useState(false)
   const [selectedImages, setSelectedImages] = React.useState(new Set())
-  const [deleteDialogOpen, setDeleteDialogOpen] = React.useState(false)
   const theme = useTheme()
   const isMdDown = useMediaQuery(theme.breakpoints.down('md'))
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'))
@@ -94,6 +88,8 @@ const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFold
       }),
     )
   }
+
+  const restoredTick = useRestoredTick()
 
   function fetchImages() {
     const fetchFn = authenticated ? ImageService.getImages : ImageService.getPublicImages
@@ -129,7 +125,7 @@ const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFold
   React.useEffect(() => {
     fetchImages()
     // eslint-disable-next-line
-  }, [authenticated])
+  }, [authenticated, restoredTick])
 
   React.useEffect(() => {
     if (uploadTick === 0) return
@@ -311,28 +307,16 @@ const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFold
     else setSelectedImages(new Set(finalImages.map((img) => img.image_id)))
   }
 
-  const handleDeleteClick = () => setDeleteDialogOpen(true)
-  const handleDeleteCancel = () => setDeleteDialogOpen(false)
-
-  const handleDeleteConfirm = async () => {
-    try {
-      await Promise.all(Array.from(selectedImages).map((id) => ImageService.delete(id)))
-      setAlert({
-        open: true,
-        type: 'success',
-        message: `Deleted ${selectedImages.size} image${selectedImages.size > 1 ? 's' : ''}`,
-      })
-      fetchImages()
-      setSelectedImages(new Set())
-      setDeleteDialogOpen(false)
-      setEditMode(false)
-    } catch (err) {
-      setAlert({
-        open: true,
-        type: 'error',
-        message: err.response?.data || 'Error deleting images',
-      })
-    }
+  const handleDeleteClick = async () => {
+    const gone = await deleteMedia(
+      images
+        .filter((img) => selectedImages.has(img.image_id))
+        .map((img) => ({ type: 'image', id: img.image_id, title: mediaTitle(img) })),
+    )
+    if (gone.length === 0) return
+    fetchImages()
+    setSelectedImages(new Set())
+    setEditMode(false)
   }
 
   const handleNext = React.useCallback(() => {
@@ -533,24 +517,6 @@ const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFold
         </Grid>
       </Box>
 
-      {/* Delete Confirmation Dialog */}
-      <Dialog open={deleteDialogOpen} onClose={handleDeleteCancel}>
-        <DialogTitle>
-          Delete {selectedImages.size} Image{selectedImages.size > 1 ? 's' : ''}?
-        </DialogTitle>
-        <DialogContent>
-          <Typography>
-            Are you sure you want to delete the selected image{selectedImages.size > 1 ? 's' : ''}? This will
-            permanently delete the original file{selectedImages.size > 1 ? 's' : ''}.
-          </Typography>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={handleDeleteCancel}>Cancel</Button>
-          <Button onClick={handleDeleteConfirm} variant="contained" color="error">
-            Delete
-          </Button>
-        </DialogActions>
-      </Dialog>
     </>
   )
 }

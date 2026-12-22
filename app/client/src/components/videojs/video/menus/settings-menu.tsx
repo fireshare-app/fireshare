@@ -2,6 +2,7 @@
 
 import type { ComponentProps } from 'react';
 
+import { AudioMenu } from '@/components/player/AudioMenu';
 import { SourceMenu } from '@/components/player/SourceMenu';
 import { AudioTrackMenu } from '@/components/videojs/ui/audio-track-menu';
 import { CaptionsSubmenu } from '@/components/videojs/ui/captions-submenu';
@@ -17,6 +18,8 @@ export function VideoSettingsMenu(props: VideoSettingsMenuProps = {}) {
       {/* Fireshare: its separate files (original, SDR copy, transcodes) as the quality list. */}
       <SourceMenu />
       <QualityMenu />
+      {/* Fireshare: the audio tracks a video's owner offers, each a file of its own. */}
+      <AudioMenu />
       <AudioTrackMenu />
       <PlaybackRateSubmenu />
       <CaptionsSubmenu />

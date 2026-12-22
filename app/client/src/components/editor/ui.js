@@ -26,6 +26,17 @@ export const SwitchRow = ({ label, hint, on, onChange, disabled }) => (
   </div>
 )
 
+/** "Tell me when it's done", in the dialogs that start a render. */
+export const NotifyRow = ({ on, blocked, onChange }) => (
+  <SwitchRow
+    label="Tell me when it's done"
+    hint={blocked ? 'Notifications are blocked for this site in your browser settings' : "A browser notification, even if you've left this page"}
+    on={on && !blocked}
+    disabled={blocked}
+    onChange={onChange}
+  />
+)
+
 export const Note = ({ children, icon = P.info }) => (
   <div className="note">
     <Icon d={icon} />
@@ -110,6 +121,10 @@ export const trackSub = (t) => {
   const rate = t.bitrate ? `${Math.round(t.bitrate / 1000)} kb/s` : null
   return [layout, [codec, rate].filter(Boolean).join(' ')].filter(Boolean).join(' · ')
 }
+
+const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine']
+/** A small number as a word, for the middle of a sentence. */
+export const countWord = (n) => WORDS[n] || String(n)
 
 /** "Game, Microphone and Discord". */
 export const andList = (names) =>

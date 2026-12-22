@@ -1,4 +1,4 @@
-import { locate } from './editModel'
+import { cropWindow, locate, sameShape, speedOf } from './editModel'
 
 // Plays the editor's preview with no rendering: the original (or a copy of it) in two
 // <video> elements, jumping between segments and drawing each transition in CSS over
@@ -8,12 +8,20 @@ import { locate } from './editModel'
 // The sound goes through Web Audio once playback starts: each element's own track
 // (the one the original plays), or, when the edit mixes other tracks of the file,
 // each track's audio extract, kept in step with the picture. Levels, solo, muted
-// segments and crossfades are gains on those; meters read them.
+// segments and crossfades are gains on those; meters read them. Another video's segment
+// plays the sound its own file has.
 //
-// Modes: program plays the edit from the original; source plays the original whole;
+// Each element sits in a deck, which transitions move and fade as one: the video, and
+// behind it a small canvas with the blurred copy a fitted picture is shown over.
+//
+// What each element plays is one of the engine's sources, by key: '' the video being
+// edited, another video's id in a montage, 'rendered' the file the last render made.
+// Where one is gone or can't be played, its time passes with no picture.
+//
+// Modes: program plays the edit from its sources; source plays one of them whole;
 // rendered plays the file the last render made, whose time is the edit's.
-// Times: in program and rendered mode, seconds of the edit; in source mode, of the
-// original.
+// Times: in program and rendered mode, seconds of the edit; in source mode, of
+// that source.
 
 const EPS = 0.03
 const SMOOTH = 0.015
@@ -112,16 +120,23 @@ export default class PreviewEngine {
     this.wash = null
     this.active = 0
     this.deckItem = [-1, -1]
+    this.deckKey = ['', '']
+    this.deckUrl = [null, null]
+    // Where each element is to be once its file has loaded, or, for one that has none,
+    // where it would be.
+    this.pending = [null, null]
+    this.sources = {}
+    this.sourceKey = ''
+    // The shape the edit is shown in ({ratio, mode}), or null to show pictures whole.
+    this.frame = null
     this.mode = 'program'
     this.lay = { items: [], total: 0, rawTotal: 0 }
-    this.duration = 0
-    this.renderedLength = 0
     this.fps = 30
     this.t = 0
     this.playing = false
     this.rate = 1
     this.loopRange = null
-    this.src = null
+    this.lastTick = 0
     this.listeners = new Set()
     this.raf = null
     this.lastEmit = 0
@@ -142,16 +157,36 @@ export default class PreviewEngine {
 
   // ── Wiring ──────────────────────────────────────────────────────────────────
 
-  attach(videos, wash) {
+  /** `direct`: some of the files are on another origin. New elements come with it, as
+   * one whose sound is in the graph can't be taken out again. */
+  attach(videos, wash, direct = false) {
+    this.pause()
+    if (this.ctx) {
+      for (const deck of this.graph?.extracts || []) for (const el of deck) el?.pause()
+      this.ctx.close().catch(() => {})
+      this.ctx = null
+      this.graph = null
+    }
+    this.direct = direct
     this.videos = videos
     this.wash = wash
-    for (const v of videos) {
+    this.deckUrl = [null, null]
+    this.pending = [null, null]
+    videos.forEach((v, d) => {
       v.preload = 'auto'
       v.playsInline = true
       v.muted = true
       v.disablePictureInPicture = true
-    }
-    if (this.src) this.setSource(this.src, true)
+      v.addEventListener('loadedmetadata', () => {
+        if (this.pending[d] === null || !this.deckUrl[d]) return
+        v.currentTime = this.pending[d]
+        this.pending[d] = null
+        // A new file starts at the normal speed.
+        this.setPace(d)
+      })
+      for (const event of ['seeked', 'loadeddata']) v.addEventListener(event, () => this.drawBack(d))
+    })
+    this.seek(this.t)
   }
 
   subscribe(fn) {
@@ -180,6 +215,7 @@ export default class PreviewEngine {
       playing: this.playing,
       length: this.length(),
       source: loc ? loc.source : this.t,
+      sourceKey: loc ? loc.item.source || '' : this.sourceKey,
       raw: loc ? loc.raw : null,
       itemId: loc ? loc.item.id : null,
       rate: this.rate,
@@ -195,17 +231,64 @@ export default class PreviewEngine {
 
   // ── What plays ──────────────────────────────────────────────────────────────
 
-  setSource(url, force = false) {
-    if (!url || (url === this.src && !force)) return
-    this.src = url
-    const at = this.t
-    for (const v of this.videos) {
-      if (!v) continue
-      v.src = url
+  /** The files to play from: {key: {url, duration, ratio}}. */
+  setSources(sources) {
+    this.sources = sources
+    const stale = this.deckKey.some((key, d) => this.deckUrl[d] !== (sources[key]?.url || null))
+    if (stale) this.seek(this.t)
+    else this.repaint()
+  }
+
+  /** Which of them source mode plays. */
+  setSourceKey(key, at = 0) {
+    if (key === this.sourceKey) return
+    this.sourceKey = key
+    if (this.mode === 'source') this.seek(at)
+  }
+
+  setFrame(frame) {
+    this.frame = frame
+    this.repaint()
+  }
+
+  /** Put element d at second t of a source. */
+  cue(d, key, t) {
+    const v = this.videos[d]
+    const url = this.sources[key]?.url || null
+    this.deckKey[d] = key
+    if (this.deckUrl[d] !== url) {
+      this.deckUrl[d] = url
+      if (url) v.src = url
+      else v.removeAttribute('src')
       v.load()
     }
-    const first = this.videos[0]
-    if (first) first.addEventListener('loadedmetadata', () => this.seek(at), { once: true })
+    if (this.plays(d) && v.readyState >= 1) {
+      this.pending[d] = null
+      v.currentTime = t
+    } else this.pending[d] = t
+  }
+
+  /** Whether element d has a file that plays. */
+  plays(d) {
+    return Boolean(this.deckUrl[d]) && !this.videos[d].error
+  }
+
+  /** Where element d is in its source. */
+  at(d) {
+    return this.pending[d] ?? this.videos[d].currentTime
+  }
+
+  itemKey(item) {
+    return item.source || ''
+  }
+
+  pace(d) {
+    const item = this.linear() ? null : this.lay.items[this.deckItem[d]]
+    return Math.min(this.rate * (item ? speedOf(item) : 1), 16)
+  }
+
+  setPace(d) {
+    this.videos[d].playbackRate = this.pace(d)
   }
 
   setEdit(lay) {
@@ -227,13 +310,8 @@ export default class PreviewEngine {
     if (wasPlaying) this.play()
   }
 
-  setDuration(seconds, fps) {
-    this.duration = seconds || 0
+  setFps(fps) {
     if (fps) this.fps = fps
-  }
-
-  setRenderedLength(seconds) {
-    this.renderedLength = seconds || 0
   }
 
   setLoop(range) {
@@ -242,13 +320,17 @@ export default class PreviewEngine {
 
   setRate(rate) {
     this.rate = rate
-    for (const v of this.videos) if (v) v.playbackRate = rate
+    for (let d = 0; d < 2; d += 1) if (this.videos[d]) this.setPace(d)
     this.emit(true)
   }
 
   length() {
     if (this.mode === 'program') return this.lay.total
-    return this.mode === 'rendered' ? this.renderedLength || this.lay.total : this.duration
+    return this.sources[this.linearKey()]?.duration || (this.mode === 'rendered' ? this.lay.total : 0)
+  }
+
+  linearKey() {
+    return this.mode === 'rendered' ? 'rendered' : this.sourceKey
   }
 
   // ── Transport ───────────────────────────────────────────────────────────────
@@ -259,12 +341,13 @@ export default class PreviewEngine {
     const [v0, v1] = this.videos
     if (!v0 || !v1) return
     if (this.linear()) {
-      const v = this.videos[this.active]
-      v.currentTime = this.t
+      this.cue(this.active, this.linearKey(), this.t)
+      this.setPace(this.active)
       this.videos[1 - this.active].pause()
       this.deckItem = [-1, -1]
       this.paint(null)
       this.updateAudio(null)
+      if (this.playing) this.playVideo(this.active)
       this.emit(true)
       return
     }
@@ -277,25 +360,28 @@ export default class PreviewEngine {
     const d = this.active
     const o = 1 - d
     const items = this.lay.items
-    this.videos[d].currentTime = loc.source
     this.deckItem[d] = loc.item.i
+    this.cue(d, this.itemKey(loc.item), loc.source)
+    this.setPace(d)
+    if (this.playing) this.playVideo(d)
     if (loc.next) {
-      this.videos[o].currentTime = loc.next.in + Math.max(0, this.t - loc.next.progStart)
-      this.deckItem[o] = loc.next.i
-      if (this.playing) this.playVideo(this.videos[o])
+      this.load(o, loc.next, this.t)
+      if (this.playing) this.playVideo(o)
     } else {
       this.videos[o].pause()
-      const after = items[loc.item.i + 1]
-      if (after) {
-        this.videos[o].currentTime = after.in
-        this.deckItem[o] = after.i
-      } else {
-        this.deckItem[o] = -1
-      }
+      this.load(o, items[loc.item.i + 1])
     }
     this.paint(loc)
     this.updateAudio(loc)
     this.emit(true)
+  }
+
+  /** Have element d ready to play a segment from second t of the edit, or from its start. */
+  load(d, item, t = null) {
+    this.deckItem[d] = item ? item.i : -1
+    if (!item) return
+    this.cue(d, this.itemKey(item), item.in + (t === null ? 0 : Math.max(0, t - item.progStart) * speedOf(item)))
+    this.setPace(d)
   }
 
   step(frames) {
@@ -313,10 +399,11 @@ export default class PreviewEngine {
     if (this.t >= this.length() - 0.05) this.seek(this.loopRange ? this.loopRange.start : 0)
     this.ensureAudio()
     this.playing = true
-    this.playVideo(this.videos[this.active])
+    this.lastTick = 0
+    this.playVideo(this.active)
     if (this.mode === 'program') {
       const loc = locate(this.lay, this.t)
-      if (loc?.next) this.playVideo(this.videos[1 - this.active])
+      if (loc?.next) this.playVideo(1 - this.active)
     }
     this.syncExtracts()
     cancelAnimationFrame(this.raf)
@@ -332,18 +419,23 @@ export default class PreviewEngine {
     this.emit(true)
   }
 
-  playVideo(v) {
-    v.playbackRate = this.rate
-    const p = v.play()
+  playVideo(d) {
+    this.setPace(d)
+    if (!this.plays(d)) return
+    const p = this.videos[d].play()
     if (p && p.catch) p.catch(() => {})
   }
 
-  tick = () => {
+  tick = (now) => {
     if (!this.playing) return
     const items = this.lay.items
+    // One with nothing to play still takes its time.
+    const passed = this.lastTick ? (now - this.lastTick) / 1000 : 0
+    this.lastTick = now
+    for (let d = 0; d < 2; d += 1) if (!this.plays(d) && this.pending[d] !== null) this.pending[d] += this.running(d) ? passed * this.pace(d) : 0
     if (this.linear()) {
       const v = this.videos[this.active]
-      this.t = v.currentTime
+      this.t = this.at(this.active)
       const end = this.length()
       if (this.loopRange && this.t >= this.loopRange.end - 0.01) this.seek(this.loopRange.start)
       else if (v.ended || this.t >= end - EPS) {
@@ -359,7 +451,7 @@ export default class PreviewEngine {
         this.pause()
         return
       }
-      let t = item.progStart + (this.videos[d].currentTime - item.in)
+      let t = item.progStart + (this.at(d) - item.in) / speedOf(item)
       if (this.loopRange && t >= this.loopRange.end - 0.01) {
         this.seek(this.loopRange.start)
         this.raf = requestAnimationFrame(this.tick)
@@ -368,11 +460,8 @@ export default class PreviewEngine {
       const next = items[item.i + 1]
       if (next && item.outOf && item.outOf.type !== 'cut' && t >= next.progStart - EPS) {
         // Into the transition: start the next segment under this one.
-        if (this.deckItem[o] !== next.i) {
-          this.videos[o].currentTime = next.in + Math.max(0, t - next.progStart)
-          this.deckItem[o] = next.i
-        }
-        if (this.videos[o].paused) this.playVideo(this.videos[o])
+        if (this.deckItem[o] !== next.i) this.load(o, next, t)
+        if (this.videos[o].paused) this.playVideo(o)
       }
       if (t >= item.progStart + item.dur - EPS || this.videos[d].ended) {
         if (!next) {
@@ -381,21 +470,12 @@ export default class PreviewEngine {
           this.emit(true)
           return
         }
-        if (this.deckItem[o] !== next.i) {
-          this.videos[o].currentTime = next.in + Math.max(0, t - next.progStart)
-          this.deckItem[o] = next.i
-        }
-        if (this.videos[o].paused) this.playVideo(this.videos[o])
+        if (this.deckItem[o] !== next.i) this.load(o, next, t)
+        if (this.videos[o].paused) this.playVideo(o)
         this.videos[d].pause()
         this.active = o
         // Load the segment after next into the element just let go.
-        const after = items[next.i + 1]
-        if (after) {
-          this.videos[d].currentTime = after.in
-          this.deckItem[d] = after.i
-        } else {
-          this.deckItem[d] = -1
-        }
+        this.load(d, items[next.i + 1])
         t = Math.max(t, next.progStart)
       }
       this.t = clamp(t, 0, this.lay.total)
@@ -408,13 +488,103 @@ export default class PreviewEngine {
     this.raf = requestAnimationFrame(this.tick)
   }
 
+  /** Whether element d is playing its segment now: the current one, or the one a
+   * transition is bringing in. */
+  running(d) {
+    if (d === this.active) return true
+    return this.mode === 'program' && Boolean(locate(this.lay, this.t)?.next)
+  }
+
   // ── Picture ─────────────────────────────────────────────────────────────────
+
+  repaint() {
+    this.paint(this.mode === 'program' ? locate(this.lay, this.t) : null)
+  }
+
+  /** The shape of what element d shows, as width over height. */
+  ratio(d) {
+    return this.sources[this.deckKey[d]]?.ratio || 16 / 9
+  }
+
+  /** How element d's picture sits in the frame: whole, filling it, or over a blur. */
+  fit(d) {
+    if (!this.frame || this.linear() || sameShape(this.ratio(d), this.frame.ratio)) return 'whole'
+    return this.frame.mode
+  }
+
+  place(d) {
+    const v = this.videos[d]
+    const fit = this.fit(d)
+    v.style.objectFit = fit === 'fill' ? 'cover' : 'contain'
+    v.style.background = fit === 'fit' ? 'transparent' : ''
+    if (fit === 'fill') {
+      const win = cropWindow(this.ratio(d), this.frame.ratio, this.lay.items[this.deckItem[d]]?.focus)
+      const share = win.size < 1 ? ((win.x + win.y) / (1 - win.size)) * 100 : 50
+      v.style.objectPosition = win.across ? `${share.toFixed(2)}% 50%` : `50% ${share.toFixed(2)}%`
+    } else v.style.objectPosition = ''
+    this.drawBack(d)
+  }
+
+  drawBack(d) {
+    const canvas = this.videos[d]?.previousElementSibling
+    if (!canvas) return
+    const on = this.fit(d) === 'fit'
+    canvas.style.display = on ? '' : 'none'
+    if (on) this.drawCover(canvas, d, 96, Math.max(2, Math.round(96 / this.frame.ratio)))
+  }
+
+  drawCover(canvas, d, width, height) {
+    const v = this.videos[d]
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width
+      canvas.height = height
+    }
+    if (!v.videoWidth || v.readyState < 2) return
+    const win = cropWindow(v.videoWidth / v.videoHeight, width / height)
+    canvas.getContext('2d').drawImage(v, win.x * v.videoWidth, win.y * v.videoHeight, win.w * v.videoWidth, win.h * v.videoHeight, 0, 0, width, height)
+  }
+
+  /** The picture on screen as the edit frames it, on a canvas of its own; null when there
+   * is none. */
+  capture(width, height) {
+    const d = this.active
+    const v = this.videos[d]
+    if (!v?.videoWidth || v.readyState < 2) return null
+    const canvas = document.createElement('canvas')
+    const fit = this.fit(d)
+    if (fit === 'whole') {
+      canvas.width = v.videoWidth
+      canvas.height = v.videoHeight
+      canvas.getContext('2d').drawImage(v, 0, 0)
+      return canvas
+    }
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d')
+    if (fit === 'fill') {
+      const win = cropWindow(this.ratio(d), width / height, this.lay.items[this.deckItem[d]]?.focus)
+      ctx.drawImage(v, win.x * v.videoWidth, win.y * v.videoHeight, win.w * v.videoWidth, win.h * v.videoHeight, 0, 0, width, height)
+      return canvas
+    }
+    const back = document.createElement('canvas')
+    this.drawCover(back, d, 96, Math.max(2, Math.round((96 * height) / width)))
+    ctx.filter = `blur(${Math.round(width / 40)}px) brightness(.7)`
+    ctx.drawImage(back, -width * 0.05, -height * 0.05, width * 1.1, height * 1.1)
+    ctx.filter = 'none'
+    const scale = Math.min(width / v.videoWidth, height / v.videoHeight)
+    const w = v.videoWidth * scale
+    const h = v.videoHeight * scale
+    ctx.drawImage(v, (width - w) / 2, (height - h) / 2, w, h)
+    return canvas
+  }
 
   paint(loc) {
     const [v0, v1] = this.videos
     if (!v0 || !v1) return
-    const a = this.videos[this.active]
-    const b = this.videos[1 - this.active]
+    this.place(0)
+    this.place(1)
+    const a = this.videos[this.active].parentElement
+    const b = this.videos[1 - this.active].parentElement
     Object.assign(a.style, CLEAR, { zIndex: '2' })
     Object.assign(b.style, CLEAR, { visibility: 'hidden' })
     if (this.wash) Object.assign(this.wash.style, { opacity: '0' })
@@ -432,9 +602,7 @@ export default class PreviewEngine {
 
   // ── Sound ───────────────────────────────────────────────────────────────────
 
-  setAudio({ tracks, view, solo, extractUrl, direct = false }) {
-    // Fixed once the graph is built: an element routed into it can't be taken out.
-    if (!this.graph) this.direct = direct
+  setAudio({ tracks, view, solo, extractUrl }) {
     this.tracks = tracks || []
     this.audioView = view
     this.solo = solo ?? null
@@ -577,13 +745,19 @@ export default class PreviewEngine {
         deck = segOn(loc.next.i) ? (loc.item.outOf.audio !== false ? loc.progress : 1) : 0
       }
       this.ramp(g.decks[d].deckGain.gain, deck)
-      const own = this.mode === 'rendered' ? 1 : extracts ? 0 : (gains[di] ?? (this.tracks.length ? 0 : 1))
+      const foreign = this.foreign(d)
+      const own = this.mode === 'rendered' || foreign ? 1 : extracts ? 0 : (gains[di] ?? (this.tracks.length ? 0 : 1))
       if (this.direct) {
         const v = this.videos[d]
         if (v) v.volume = Math.min(1, Math.max(0, (this.muted ? 0 : this.volume) * deck * own))
       } else this.ramp(g.decks[d].ownGain.gain, own)
-      g.decks[d].trackGains.forEach((tg, index) => tg && this.ramp(tg.gain, extracts ? gains[index] ?? 0 : 0))
+      g.decks[d].trackGains.forEach((tg, index) => tg && this.ramp(tg.gain, extracts && !foreign ? gains[index] ?? 0 : 0))
     }
+  }
+
+  /** Whether element d plays another video, which the tracks and levels aren't about. */
+  foreign(d) {
+    return Boolean(this.deckKey[d]) && this.deckKey[d] !== 'rendered'
   }
 
   /** Keep each track extract heard where its element's picture is. */
@@ -596,12 +770,12 @@ export default class PreviewEngine {
       const v = this.videos[d]
       const running = !v.paused && this.playing
       g.extracts[d].forEach((el, index) => {
-        const wanted = extracts && running && gains[index] !== undefined
+        const wanted = extracts && running && !this.foreign(d) && gains[index] !== undefined
         if (!wanted) {
           if (!el.paused) el.pause()
           return
         }
-        el.playbackRate = this.rate
+        el.playbackRate = this.pace(d)
         if (Math.abs(el.currentTime - v.currentTime) > 0.15) el.currentTime = v.currentTime
         if (el.paused) el.play().catch(() => {})
       })

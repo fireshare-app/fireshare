@@ -22,6 +22,7 @@
     {% set body = video.info.description if video.info.description else '' %}
     {% set summary = (byline ~ ' — ' ~ body) if (byline and body) else (byline or body or 'Self-host your media and share with unique links.') %}
 
+    {% set card_query = ('?share=' ~ share) if share else '' %}
     <meta name="description" content="{{ summary }}">
     {% if video.uploader %}
     <meta name="author" content="{{ video.uploader.name }}">
@@ -29,11 +30,11 @@
     <link rel="apple-touch-icon" href="/logo192.png">
     <link rel="manifest" href="/manifest.json">
     <meta property="og:type" content="video" data-react-helmet="true">
-    <meta property="og:url" content="{{ domain }}/w/{{ video.video_id }}" data-react-helmet="true">
-    <meta property="og:image" content="{{ domain }}/_content/derived/{{ video.video_id }}/{{ poster_file }}" data-react-helmet="true">
+    <meta property="og:url" content="{{ domain }}{{ "/s/" ~ share if share else "/w/" ~ video.video_id }}" data-react-helmet="true">
+    <meta property="og:image" content="{{ domain }}/_content/derived/{{ video.video_id }}/{{ poster_file }}{{ card_query }}" data-react-helmet="true">
     {% if not password_protected %}
-    <meta property="og:video" content="{{ domain }}{{ video_src }}" data-react-helmet="true">
-    <meta property="og:video:secure_url" content="{{ domain }}{{ video_src }}" data-react-helmet="true">
+    <meta property="og:video" content="{{ domain }}{{ video_src }}{{ card_query }}" data-react-helmet="true">
+    <meta property="og:video:secure_url" content="{{ domain }}{{ video_src }}{{ card_query }}" data-react-helmet="true">
     <meta property="og:video:type" content="{{ video_type }}" data-react-helmet="true">
     {% endif %}
     <meta property="og:site_name" content="Fireshare" data-react-helmet="true">
@@ -48,13 +49,17 @@
     <meta property="og:video:height" content="{{ video_height }}" data-react-helmet="true">
     {% endif %}
     {% endif %}
-    <link itemprop="thumbnailUrl" href="{{ domain }}/_content/derived/{{ video.video_id }}/{{ poster_file }}">
+    <link itemprop="thumbnailUrl" href="{{ domain }}/_content/derived/{{ video.video_id }}/{{ poster_file }}{{ card_query }}">
     <title>{{ video.info.title }}</title>
 </head>
 
 <body>
     <script>
+        {% if share %}
+        window.location.href = "/watch/{{ video.video_id }}?share={{ share }}" + window.location.search.replace("?", "&");
+        {% else %}
         window.location.href = "/watch/{{ video.video_id }}" + window.location.search;
+        {% endif %}
     </script>
 </body>
 

@@ -20,6 +20,7 @@ import ImageIcon from '@mui/icons-material/Image'
 import styled from '@emotion/styled'
 import { ImageService, GameService, TagService } from '../../services'
 import { appendLastModified, getSetting, uploadErrorReason, uploadsAllowed } from '../../common/utils'
+import { foundInTrash } from '../../common/trash'
 import { dialogTitleSx, inputSx, labelSx } from '../../common/modalStyles'
 import { useMobileFullScreenDialog } from '../../common/utils'
 import { ACCEPTED_IMAGE_TYPES } from '../../common/constants'
@@ -188,6 +189,7 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
     }
     let successCount = 0
     let duplicateCount = 0
+    const inTrash = []
 
     for (let i = 0; i < pendingFiles.length; i++) {
       setUploadIndex(i)
@@ -205,6 +207,10 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
         await uploadFn(formData, (progress) => setUploadProgress(progress))
         successCount++
       } catch (err) {
+        if (err.response?.data?.error === 'in_trash') {
+          inTrash.push(err.response.data)
+          continue
+        }
         // The server keeps one copy of each image and says so with a 409.
         if (err.response?.status === 409) {
           duplicateCount++
@@ -222,13 +228,14 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
         : duplicateCount === 1
           ? ' 1 was already in the library, so it was skipped.'
           : ` ${duplicateCount} were already in the library, so they were skipped.`
+    if (inTrash.length > 0) foundInTrash(inTrash, successCount)
     if (successCount === 0 && duplicateCount > 0) {
       handleAlert({
         type: 'info',
         message:
           duplicateCount === 1
             ? 'That image is already in the library.'
-            : `All ${duplicateCount} images are already in the library.`,
+            : `${inTrash.length > 0 ? 'The other' : 'All'} ${duplicateCount} images are already in the library.`,
         open: true,
       })
     }

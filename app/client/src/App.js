@@ -8,6 +8,7 @@ import ViewImage from './views/ViewImage'
 import Dashboard from './views/Dashboard'
 import Home from './views/Home'
 import NotFound from './views/NotFound'
+import LinkEnded from './views/LinkEnded'
 import Settings from './views/Settings'
 import ImageFeed from './views/ImageFeed'
 import Games from './views/Games'
@@ -19,6 +20,7 @@ import TagVideos from './views/TagVideos'
 import Collections from './views/Collections'
 import CollectionView from './views/CollectionView'
 import FileManager from './views/FileManager'
+import Trash from './views/Trash'
 import Profile from './views/Profile'
 import SetupPassword from './views/SetupPassword'
 import Editor from './views/Editor'
@@ -30,6 +32,7 @@ import LandingRoute from './components/utils/LandingRoute'
 import MainNavbar from './components/nav/MainNavbar'
 import GlobalDragDropOverlay from './components/utils/GlobalDragDropOverlay'
 import RendersTray from './components/renders/RendersTray'
+import TrashHost from './components/trash/TrashHost'
 
 const muitheme = createTheme(darkTheme)
 
@@ -38,6 +41,7 @@ const LiveStream = React.lazy(() => import('./views/LiveStream'))
 const LiveVod = React.lazy(() => import('./views/LiveVod'))
 const LiveChat = React.lazy(() => import('./views/LiveChat'))
 const LiveHome = React.lazy(() => import('./views/LiveHome'))
+const Embed = React.lazy(() => import('./views/Embed'))
 // MainNavbar hands its child the signed-in user's props; pass them through Suspense.
 const LazyLiveStream = (props) => (
   <React.Suspense fallback={null}>
@@ -59,6 +63,19 @@ export default function App() {
   React.useEffect(() => {
     loadUiConfig().catch((err) => console.error(err))
   }, [])
+
+  // The player other sites put in their pages is on its own: no sidebar, no trays, no
+  // questions about who is signed in.
+  const embed = window.location.pathname.match(/^\/embed\/([^/]+)\/?$/)
+  if (embed)
+    return (
+      <ThemeProvider theme={muitheme}>
+        <CssBaseline />
+        <React.Suspense fallback={null}>
+          <Embed videoId={embed[1]} />
+        </React.Suspense>
+      </ThemeProvider>
+    )
 
   const drawerOpen = getSetting('drawerOpen') === undefined ? true : getSetting('drawerOpen')
 
@@ -228,6 +245,16 @@ export default function App() {
               }
             />
             <Route
+              path="/link-ended"
+              element={
+                <AuthWrapper>
+                  <MainNavbar collapsed={true} page="/watch">
+                    <LinkEnded expired />
+                  </MainNavbar>
+                </AuthWrapper>
+              }
+            />
+            <Route
               path="/images"
               element={
                 <AuthWrapper browse>
@@ -259,6 +286,16 @@ export default function App() {
                 <AuthWrapper redirect={'/login'}>
                   <MainNavbar page="/files" collapsed={!drawerOpen}>
                     <FileManager />
+                  </MainNavbar>
+                </AuthWrapper>
+              }
+            />
+            <Route
+              path="/trash"
+              element={
+                <AuthWrapper redirect={'/login'}>
+                  <MainNavbar page="/trash" collapsed={!drawerOpen} searchable searchPlaceholder="Search the trash...">
+                    <Trash />
                   </MainNavbar>
                 </AuthWrapper>
               }
@@ -348,6 +385,7 @@ export default function App() {
           </Routes>
         </GlobalDragDropOverlay>
         <RendersTray />
+        <TrashHost />
       </ThemeProvider>
     </Router>
   )

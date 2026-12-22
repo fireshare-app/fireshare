@@ -142,7 +142,8 @@ class LiveSweepScheduleTest(_SweepTestCase):
         from fireshare.schedule import init_schedule
         scheduler = init_schedule(f"sqlite:///{self.tmp}/jobs.sqlite", 0, upload_roots=[self.tmp])
         try:
-            self.assertEqual([job.id for job in scheduler.get_jobs()], ['fireshare_sweep_uploads'])
+            self.assertEqual(sorted(job.id for job in scheduler.get_jobs()),
+                             ['fireshare_purge_trash', 'fireshare_sweep_uploads'])
         finally:
             scheduler.shutdown(wait=False)
 

@@ -160,19 +160,23 @@ export function useIdleControls(playing) {
   return { visible, poke, hide: () => playing && setVisible(false) }
 }
 
-/** k/space, m, f, t, and the arrows when `onSeek` is given. Ignored while typing. */
-export function usePlayerKeys({ onToggle, onMute, onTheater, fullscreenTarget, onSeek }) {
+/** k/space, m, f, t, c when `onClip` is given, b when `onMark` is, and the arrows when `onSeek` is. Ignored
+ * while typing, and in a dialog over the player. */
+export function usePlayerKeys({ onToggle, onMute, onTheater, fullscreenTarget, onSeek, onClip, onMark }) {
   React.useEffect(() => {
     const onKey = (e) => {
       const tag = (e.target?.tagName || '').toLowerCase()
       if (tag === 'input' || tag === 'textarea' || e.target?.isContentEditable || e.metaKey || e.ctrlKey || e.altKey)
         return
+      if (e.target?.closest?.('[role="dialog"], [role="menu"]')) return
       const k = e.key.toLowerCase()
       if (k === 'k' || k === ' ') {
         e.preventDefault()
         onToggle?.()
       } else if (k === 'm') onMute?.()
       else if (k === 't') onTheater?.()
+      else if (k === 'c' && !e.repeat) onClip?.()
+      else if (k === 'b' && !e.repeat) onMark?.()
       else if (k === 'f') {
         if (document.fullscreenElement) document.exitFullscreen?.()
         else fullscreenTarget?.current?.requestFullscreen?.()
@@ -183,5 +187,5 @@ export function usePlayerKeys({ onToggle, onMute, onTheater, fullscreenTarget, o
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onToggle, onMute, onTheater, fullscreenTarget, onSeek])
+  }, [onToggle, onMute, onTheater, fullscreenTarget, onSeek, onClip, onMark])
 }

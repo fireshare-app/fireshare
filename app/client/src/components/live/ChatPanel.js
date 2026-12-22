@@ -7,24 +7,32 @@ import InputBase from '@mui/material/InputBase'
 import Menu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
 import Divider from '@mui/material/Divider'
-import Popover from '@mui/material/Popover'
-import Switch from '@mui/material/Switch'
 import Tooltip from '@mui/material/Tooltip'
-import Dialog from '@mui/material/Dialog'
 import useMediaQuery from '@mui/material/useMediaQuery'
 import SendRoundedIcon from '@mui/icons-material/SendRounded'
-import SearchIcon from '@mui/icons-material/Search'
 import PeopleIcon from '@mui/icons-material/People'
-import ShieldIcon from '@mui/icons-material/Shield'
+import BlockIcon from '@mui/icons-material/Block'
+import ClearAllIcon from '@mui/icons-material/ClearAll'
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
+import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline'
+import FlagOutlinedIcon from '@mui/icons-material/FlagOutlined'
+import PersonOutlineIcon from '@mui/icons-material/PersonOutline'
+import PollOutlinedIcon from '@mui/icons-material/PollOutlined'
+import PushPinOutlinedIcon from '@mui/icons-material/PushPinOutlined'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
 import EmojiEmotionsOutlinedIcon from '@mui/icons-material/EmojiEmotionsOutlined'
 import TimerOutlinedIcon from '@mui/icons-material/TimerOutlined'
 import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import OpenInNewOffIcon from '@mui/icons-material/OpenInNewOff'
 import { LiveStreamService } from '../../services'
+import { featureOn } from '../../common/utils'
 import { Avatar, PanelButton, RoleBadge, nameColors, LIVE_COLORS as C } from './liveUi'
 import { menuPaperSx, menuItemSx } from '../settings/SettingsUI'
-import { EmoteImg, MessageText, mentions, useEmotes, useEmoteCompletion } from './emotes'
+import EmotePicker from './EmotePicker'
+import { MessageText, mentions, useEmoteCompletion } from './emotes'
+import RestrictionsDialog from '../moderation/RestrictionsDialog'
+import { CommandHint, MarkerLine, Pinned } from './chat/parts'
+import Poll, { PollForm } from './chat/Poll'
 
 // The live chat. It talks to the live service over a WebSocket (/_chat/), which
 // knows who this is from a ticket Flask signs (api/live_stream.py chat_ticket):
@@ -45,36 +53,9 @@ const TIMEOUTS = [
   [3600, '1 hour'],
   [86400, '24 hours'],
 ]
+// How long a poll's result stays above the chat.
+const SHOW_RESULT_MS = 120000
 const RANK = { host: 3, admin: 3, mod: 2, user: 1, guest: 0 }
-const EMOJI = [
-  '✅',
-  '❌',
-  '👍',
-  '👎',
-  '🔥',
-  '😂',
-  '❤️',
-  '🎉',
-  '😮',
-  '👏',
-  '😭',
-  '💀',
-  '🙌',
-  '👀',
-  '💯',
-  '🤯',
-  '😎',
-  '🥲',
-  '⚽',
-  '🏆',
-  '🎮',
-  '👋',
-  '😅',
-  '🤝',
-  '✨',
-  '🙏',
-  '😴',
-]
 
 function chatSocketUrl(ticket) {
   const proto = window.location.protocol === 'https:' ? 'wss' : 'ws'
@@ -88,11 +69,37 @@ function canModerate(me, target) {
   return RANK[me.role] === 3 && target.role === 'mod'
 }
 
+// Dividers and small headings in this file's menus.
+const ruleSx = { my: '5px !important', mx: '4px', borderColor: 'rgba(194, 224, 255, 0.14)' }
+const menuHeadingSx = {
+  px: '10px',
+  pt: '5px',
+  pb: '3px',
+  fontSize: 11.5,
+  fontWeight: 700,
+  color: C.faint,
+  letterSpacing: '0.06em',
+}
+
+// A poll says how long it has left; when that is, by this device's clock.
+const timed = (poll) => poll && { ...poll, endsAt: Date.now() + poll.left * 1000 }
+
+const markerLine = (marker) => ({ id: `mark-${marker.id}`, marker, sent: marker.sent })
+
+/** The messages with a marker's line put in, or brought up to date. */
+function withMarker(messages, marker) {
+  const line = markerLine(marker)
+  return messages.some((m) => m.id === line.id)
+    ? messages.map((m) => (m.id === line.id ? line : m))
+    : [...messages, line].slice(-MAX_MESSAGES)
+}
+
 function useChatSocket(room, token, guestName) {
   const [state, setState] = React.useState({
     connected: false,
     messages: [],
     room: null,
+    poll: null,
     you: null,
     viewers: 0,
     chatters: 0,
@@ -140,12 +147,21 @@ function useChatSocket(room, token, guestName) {
                 ...s,
                 you: msg.you,
                 room: msg.room,
-                messages: msg.history || [],
+                poll: timed(msg.poll),
+                messages: [...(msg.history || []), ...(msg.markers || []).map(markerLine)].sort((a, b) =>
+                  a.sent < b.sent ? -1 : 1,
+                ),
                 viewers: msg.viewers ?? s.viewers,
                 chatters: msg.chatters ?? s.chatters,
               }
             case 'msg':
               return { ...s, messages: [...s.messages, msg.message].slice(-MAX_MESSAGES) }
+            case 'poll':
+              return { ...s, poll: timed(msg.poll) }
+            case 'marker':
+              return { ...s, messages: withMarker(s.messages, msg.marker) }
+            case 'unmarked':
+              return { ...s, messages: s.messages.filter((m) => m.id !== `mark-${msg.id}`) }
             case 'deleted': {
               const ids = new Set(msg.ids)
               return { ...s, messages: s.messages.filter((m) => !ids.has(m.id)) }
@@ -164,7 +180,7 @@ function useChatSocket(room, token, guestName) {
               // A new broadcast starts a fresh chat, whether the room was live (a
               // stream right after another) or offline, showing the last one's.
               const fresh = msg.room?.live && msg.room.broadcast_id && msg.room.broadcast_id !== s.room?.broadcast_id
-              return { ...s, room: msg.room, messages: fresh ? [] : s.messages }
+              return { ...s, room: msg.room, messages: fresh ? [] : s.messages, poll: fresh ? null : s.poll }
             }
             case 'you':
               return { ...s, you: msg.you }
@@ -199,16 +215,32 @@ function useChatSocket(room, token, guestName) {
     return false
   }, [])
 
-  return { ...state, send, flash, setFlash, ticketError }
+  const hidePoll = React.useCallback(() => setState((s) => ({ ...s, poll: null })), [])
+
+  return { ...state, send, hidePoll, flash, setFlash, ticketError }
 }
 
-function Message({ m, me, onMod, showMenu }) {
+function Message({ m, me, onMod, showMenu, pinned }) {
   const [anchor, setAnchor] = React.useState(null)
+  if (m.marker) return <MarkerLine marker={m.marker} />
   if (m.system) {
     return <Box sx={{ py: '6px', px: '16px', fontSize: 12.5, color: C.faint, textAlign: 'center' }}>{m.text}</Box>
   }
   const { color } = nameColors(m.name)
   const moderatable = canModerate(me, m)
+  const item = (icon, text, action, danger) => (
+    <MenuItem
+      key={text}
+      sx={menuItemSx(danger)}
+      onClick={() => {
+        setAnchor(null)
+        onMod(action)
+      }}
+    >
+      {icon}
+      {text}
+    </MenuItem>
+  )
   // Someone else @mentioning you: a tinted background.
   const forMe = Boolean(me?.name) && m.name !== me.name && mentions(m.text, me.name)
   return (
@@ -235,7 +267,7 @@ function Message({ m, me, onMod, showMenu }) {
         </Box>
         <MessageText text={m.text} />
       </Box>
-      {showMenu && moderatable && (
+      {showMenu && me?.moderator && (
         <>
           <IconButton
             className="msg-menu"
@@ -251,46 +283,29 @@ function Message({ m, me, onMod, showMenu }) {
             anchorEl={anchor}
             open={Boolean(anchor)}
             onClose={() => setAnchor(null)}
-            slotProps={{ paper: { sx: { ...menuPaperSx, minWidth: 200 } } }}
+            slotProps={{ paper: { sx: { ...menuPaperSx, minWidth: 210 } } }}
           >
-            <MenuItem
-              sx={menuItemSx()}
-              onClick={() => {
-                setAnchor(null)
-                onMod({ action: 'delete', id: m.id })
-              }}
-            >
-              Delete message
-            </MenuItem>
-            <Divider sx={{ my: '4px !important', borderColor: C.rowBorder }} />
-            <Box
-              sx={{ px: '14px', py: '4px', fontSize: 11.5, fontWeight: 700, color: C.faint, letterSpacing: '0.06em' }}
-            >
-              TIME OUT {m.role === 'guest' ? '(BY IP)' : ''}
-            </Box>
-            {TIMEOUTS.map(([seconds, label]) => (
-              <MenuItem
-                key={seconds}
-                sx={menuItemSx()}
-                onClick={() => {
-                  setAnchor(null)
-                  onMod({ action: 'timeout', id: m.id, seconds })
-                }}
-              >
-                {label}
-              </MenuItem>
-            ))}
-            <Divider sx={{ my: '4px !important', borderColor: C.rowBorder }} />
-            <MenuItem
-              sx={menuItemSx(true)}
-              onClick={() => {
-                setAnchor(null)
-                onMod({ action: 'ban', id: m.id })
-              }}
-            >
-              Ban {m.name}
-              {m.role === 'guest' ? ' (by IP)' : ''}
-            </MenuItem>
+            {item(<PushPinOutlinedIcon />, pinned ? 'Unpin message' : 'Pin message', {
+              action: pinned ? 'unpin' : 'pin',
+              id: m.id,
+            })}
+            {moderatable && [
+              item(<DeleteOutlineIcon />, 'Delete message', { action: 'delete', id: m.id }),
+              <Divider key="rule" sx={ruleSx} />,
+              <Box key="timeout" sx={menuHeadingSx}>
+                TIME OUT {m.role === 'guest' ? '(BY IP)' : ''}
+              </Box>,
+              ...TIMEOUTS.map(([seconds, label]) =>
+                item(<TimerOutlinedIcon />, label, { action: 'timeout', id: m.id, seconds }),
+              ),
+              <Divider key="rule2" sx={ruleSx} />,
+              item(
+                <BlockIcon />,
+                `Ban ${m.name}${m.role === 'guest' ? ' (by IP)' : ''}`,
+                { action: 'ban', id: m.id },
+                true,
+              ),
+            ]}
           </Menu>
         </>
       )}
@@ -324,164 +339,98 @@ function Segmented({ value, options, onChange }) {
   )
 }
 
-export function RestrictionsDialog({ open, onClose }) {
-  const [rows, setRows] = React.useState(null)
-  const load = React.useCallback(() => {
-    LiveStreamService.getRestrictions()
-      .then((r) => setRows(r.data))
-      .catch(() => setRows([]))
-  }, [])
-  React.useEffect(() => {
-    if (open) load()
-  }, [open, load])
-  const lift = async (id) => {
-    await LiveStreamService.liftRestriction(id).catch(() => {})
-    load()
-  }
-  return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      PaperProps={{ sx: { bgcolor: C.chat, border: `1px solid ${C.border}`, borderRadius: '14px', width: 420 } }}
-    >
-      <Box sx={{ p: '18px 20px 8px', fontSize: 17, fontWeight: 700 }}>Muted and banned</Box>
-      <Box sx={{ px: '20px', pb: '6px', fontSize: 13, color: C.muted }}>
-        Guests are muted and banned by IP address. Lifting one lets them chat again at once.
-      </Box>
-      <Box sx={{ px: '12px', pb: '14px', maxHeight: 360, overflowY: 'auto' }}>
-        {rows === null && <Box sx={{ p: '12px', color: C.muted, fontSize: 14 }}>Loading…</Box>}
-        {rows?.length === 0 && <Box sx={{ p: '12px', color: C.muted, fontSize: 14 }}>No one is muted or banned.</Box>}
-        {rows?.map((r) => (
-          <Box
-            key={r.id}
-            sx={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px',
-              p: '10px 8px',
-              borderTop: `1px solid ${C.rowBorder}`,
-            }}
-          >
-            <Avatar name={r.name} size={26} />
-            <Box sx={{ flex: 1, minWidth: 0 }}>
-              <Box sx={{ fontWeight: 600, fontSize: 14 }}>
-                {r.name || 'Someone'} {r.guest && <RoleBadge role="guest" />}
-              </Box>
-              <Box sx={{ fontSize: 12.5, color: C.faint }}>
-                {r.kind === 'ban' ? 'Banned' : `Timed out until ${new Date(r.until).toLocaleTimeString()}`}
-              </Box>
-            </Box>
-            {r.can_lift !== false && (
-              <ButtonBase
-                onClick={() => lift(r.id)}
-                sx={{
-                  px: '10px',
-                  height: 30,
-                  borderRadius: '7px',
-                  border: `1px solid ${C.border}`,
-                  fontSize: 13,
-                  fontWeight: 600,
-                }}
-              >
-                Lift
-              </ButtonBase>
-            )}
-          </Box>
-        ))}
-      </Box>
-    </Dialog>
-  )
-}
-
-function ModMenu({ room, onMod }) {
+/** The moderator's menu in the chat's header. Everything but the list of who is muted
+ * needs a stream that is on. */
+function ModMenu({ room, onMod, onPoll, onMark, pollOn }) {
   const [anchor, setAnchor] = React.useState(null)
+  const [slowOpen, setSlowOpen] = React.useState(false)
   const [restrictionsOpen, setRestrictionsOpen] = React.useState(false)
-  const live = room?.live
+  const live = Boolean(room?.live)
+  const close = () => {
+    setAnchor(null)
+    setSlowOpen(false)
+  }
+  const hint = (text) => (
+    <Box component="span" sx={{ ml: 'auto', pl: '18px', color: C.muted, fontSize: 12.5 }}>
+      {text}
+    </Box>
+  )
+  // `stay`: a switch, which keeps the menu open.
+  const item = (icon, text, onClick, { danger, off, stay, note, ...props } = {}) => (
+    <MenuItem
+      sx={menuItemSx(danger)}
+      disabled={off}
+      onClick={() => {
+        if (!stay) close()
+        onClick()
+      }}
+      {...props}
+    >
+      {icon}
+      {text}
+      {note && hint(note)}
+    </MenuItem>
+  )
+  const toggle = (icon, text, key) =>
+    item(icon, text, () => onMod({ action: 'set', [key]: !room[key] }), {
+      off: !live,
+      stay: true,
+      note: room?.[key] ? 'On' : 'Off',
+      role: 'menuitemcheckbox',
+      'aria-checked': Boolean(room?.[key]),
+    })
   return (
     <>
       <Tooltip title="Moderation">
         <IconButton
           size="small"
           aria-label="Moderation"
+          aria-haspopup="menu"
           onClick={(e) => setAnchor(e.currentTarget)}
           sx={{ color: anchor ? '#fff' : C.muted }}
         >
-          <ShieldIcon sx={{ fontSize: 20 }} />
+          <MoreVertIcon sx={{ fontSize: 20 }} />
         </IconButton>
       </Tooltip>
-      <Popover
+      <Menu
         open={Boolean(anchor)}
         anchorEl={anchor}
-        onClose={() => setAnchor(null)}
+        onClose={close}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-        slotProps={{ paper: { sx: { ...menuPaperSx, width: 300, p: '6px 0' } } }}
+        slotProps={{ paper: { sx: { ...menuPaperSx, minWidth: 0, width: 240 } } }}
       >
-        <Box sx={{ px: '16px', py: '8px', fontSize: 12, fontWeight: 700, color: C.faint, letterSpacing: '0.08em' }}>
-          CHAT MODES {live ? '' : '· WHEN LIVE'}
-        </Box>
-        <Box
-          sx={{ display: 'flex', alignItems: 'center', px: '16px', py: '6px', opacity: live ? 1 : 0.5 }}
-          component="label"
-        >
-          <Box sx={{ flex: 1 }}>
-            <Box sx={{ fontSize: 14, fontWeight: 600 }}>Emote-only</Box>
-            <Box sx={{ fontSize: 12.5, color: C.muted }}>Messages must be emotes or emoji only.</Box>
+        {featureOn('live_polls') &&
+          item(<PollOutlinedIcon />, 'New poll', onPoll, { off: !live || pollOn, note: live && pollOn && 'One is on' })}
+        {item(<FlagOutlinedIcon />, 'Mark this moment', onMark, { off: !live })}
+        <Divider sx={ruleSx} />
+        {item(<TimerOutlinedIcon />, 'Slow mode', () => setSlowOpen((o) => !o), {
+          off: !live,
+          stay: true,
+          note: SLOW_CHOICES.find(([v]) => v === (room?.slow_mode || 0))?.[1],
+          'aria-expanded': slowOpen,
+        })}
+        {slowOpen && live && (
+          <Box sx={{ px: '6px', pt: '4px', pb: '8px' }}>
+            <Segmented
+              value={room.slow_mode || 0}
+              options={SLOW_CHOICES}
+              onChange={(v) => onMod({ action: 'set', slow_mode: v })}
+            />
+            <Box sx={{ fontSize: 12, color: C.faint, mt: '6px', px: '4px' }}>Moderators aren’t held to it.</Box>
           </Box>
-          <Switch
-            size="small"
-            disabled={!live}
-            checked={!!room?.emoji_only}
-            onChange={(e) => onMod({ action: 'set', emoji_only: e.target.checked })}
-          />
-        </Box>
-        <Box
-          sx={{ display: 'flex', alignItems: 'center', px: '16px', py: '6px', opacity: live ? 1 : 0.5 }}
-          component="label"
-        >
-          <Box sx={{ flex: 1 }}>
-            <Box sx={{ fontSize: 14, fontWeight: 600 }}>Guests can chat</Box>
-            <Box sx={{ fontSize: 12.5, color: C.muted }}>Off: signed-in viewers only.</Box>
-          </Box>
-          <Switch
-            size="small"
-            disabled={!live}
-            checked={!!room?.guests_can_chat}
-            onChange={(e) => onMod({ action: 'set', guests_can_chat: e.target.checked })}
-          />
-        </Box>
-        <Box sx={{ px: '16px', pt: '8px', pb: '10px', opacity: live ? 1 : 0.5, pointerEvents: live ? 'auto' : 'none' }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 14, fontWeight: 600, mb: '8px' }}>
-            <TimerOutlinedIcon sx={{ fontSize: 17 }} /> Slow mode
-          </Box>
-          <Segmented
-            value={room?.slow_mode || 0}
-            options={SLOW_CHOICES}
-            onChange={(v) => onMod({ action: 'set', slow_mode: v })}
-          />
-          <Box sx={{ fontSize: 12, color: C.faint, mt: '6px' }}>Moderators aren’t held to it.</Box>
-        </Box>
-        <Divider sx={{ borderColor: C.rowBorder }} />
-        <MenuItem
-          sx={menuItemSx()}
-          onClick={() => {
-            setAnchor(null)
-            setRestrictionsOpen(true)
-          }}
-        >
-          Muted and banned…
-        </MenuItem>
-        <MenuItem
-          sx={menuItemSx(true)}
-          disabled={!live}
-          onClick={() => {
-            setAnchor(null)
-            if (window.confirm('Clear every message in the chat for everyone?')) onMod({ action: 'clear' })
-          }}
-        >
-          Clear chat
-        </MenuItem>
-      </Popover>
+        )}
+        {toggle(<EmojiEmotionsOutlinedIcon />, 'Emotes only', 'emoji_only')}
+        {toggle(<PersonOutlineIcon />, 'Guests can chat', 'guests_can_chat')}
+        <Divider sx={ruleSx} />
+        {item(<BlockIcon />, 'Muted and banned', () => setRestrictionsOpen(true))}
+        {item(
+          <ClearAllIcon />,
+          'Clear chat',
+          () => window.confirm('Clear every message in the chat for everyone?') && onMod({ action: 'clear' }),
+          { danger: true, off: !live },
+        )}
+      </Menu>
       <RestrictionsDialog open={restrictionsOpen} onClose={() => setRestrictionsOpen(false)} />
     </>
   )
@@ -554,6 +503,9 @@ function Composer({ chat, onNickname, streamerName }) {
   const [text, setText] = React.useState('')
   const [emojiAnchor, setEmojiAnchor] = React.useState(null)
   const inputRef = React.useRef(null)
+  // What was sent last, put back when the server blocks a word in it.
+  const sentRef = React.useRef('')
+  const [blocked, setBlocked] = React.useState(null)
   // Phones and tablets get a send button; everyone else presses Enter.
   const touch = useMediaQuery('(hover: none) and (pointer: coarse)')
   const [lastSent, setLastSent] = React.useState(0)
@@ -584,6 +536,11 @@ function Composer({ chat, onNickname, streamerName }) {
   })
   React.useEffect(() => {
     if (chat.flash?.code === 'slow') setLastSent(Date.now())
+    if (chat.flash?.code === 'blocked') {
+      setText((t) => t || sentRef.current)
+      setBlocked(chat.flash.text)
+      setLastSent(0)
+    }
   }, [chat.flash])
 
   if (!room?.live) {
@@ -625,6 +582,8 @@ function Composer({ chat, onNickname, streamerName }) {
     const value = text.trim()
     if (!value || slowLeft) return
     if (chat.send({ type: 'send', text: value })) {
+      sentRef.current = value
+      setBlocked(null)
       setText('')
       setLastSent(Date.now())
     }
@@ -634,8 +593,10 @@ function Composer({ chat, onNickname, streamerName }) {
     inputRef.current?.focus()
   }
   const placeholder = room.emoji_only && !you?.moderator ? 'Emotes and emoji only' : 'Say something…'
+  const command = you?.moderator && /^\/(m(a(r(k(er?)?)?)?)?)?$|^\/marker\s/i.test(text)
   return (
     <Box component="form" onSubmit={submit}>
+      {command && <CommandHint />}
       <Box
         sx={{
           display: 'flex',
@@ -645,15 +606,18 @@ function Composer({ chat, onNickname, streamerName }) {
           pr: '4px',
           height: 44,
           borderRadius: '10px',
-          border: `1px solid ${C.border}`,
+          border: `1px solid ${blocked ? '#FF7A86' : C.border}`,
           bgcolor: '#0A1929',
-          '&:focus-within': { borderColor: '#3399FF' },
+          '&:focus-within': { borderColor: blocked ? '#FF7A86' : '#3399FF' },
         }}
       >
         <InputBase
           value={text}
           inputRef={inputRef}
-          onChange={(e) => setText(e.target.value.slice(0, 300))}
+          onChange={(e) => {
+            setBlocked(null)
+            setText(e.target.value.slice(0, 300))
+          }}
           onKeyDown={(e) => {
             // Focus is back here after a pick while the picker stays open.
             if (e.key === 'Escape' && emojiAnchor) {
@@ -696,6 +660,23 @@ function Composer({ chat, onNickname, streamerName }) {
           </IconButton>
         )}
       </Box>
+      {blocked && (
+        <Box
+          role="alert"
+          sx={{
+            display: 'flex',
+            gap: '6px',
+            mt: '8px',
+            fontSize: 12.5,
+            lineHeight: 1.45,
+            color: C.danger,
+            '& svg': { fontSize: 16, mt: '1px' },
+          }}
+        >
+          <ErrorOutlineIcon />
+          {blocked}
+        </Box>
+      )}
       <EmotePicker
         anchor={emojiAnchor}
         onClose={() => {
@@ -710,96 +691,6 @@ function Composer({ chat, onNickname, streamerName }) {
         {slow > 0 && <span>· Slow mode {slow}s</span>}
       </Box>
     </Box>
-  )
-}
-
-function EmotePicker({ anchor, onClose, onPick }) {
-  const { list } = useEmotes()
-  const [query, setQuery] = React.useState('')
-  const q = query.trim().toLowerCase()
-  const emotes = q ? list.filter((e) => e.code.toLowerCase().includes(q)) : list
-  const cell = { height: 38, borderRadius: '6px', '&:hover, &:focus-visible': { bgcolor: 'rgba(255,255,255,0.08)' } }
-  const heading = {
-    px: '4px',
-    pt: '10px',
-    pb: '6px',
-    fontSize: 11.5,
-    fontWeight: 700,
-    color: C.faint,
-    letterSpacing: '0.06em',
-  }
-  return (
-    <Popover
-      open={Boolean(anchor)}
-      anchorEl={anchor}
-      onClose={onClose}
-      // A pick puts focus back in the message box, so Enter sends from there,
-      // and closing leaves it there rather than on the Emotes button.
-      disableEnforceFocus
-      disableRestoreFocus
-      TransitionProps={{ onExited: () => setQuery('') }}
-      anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
-      transformOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-      slotProps={{ paper: { sx: { ...menuPaperSx, p: '8px', width: 340, maxWidth: 'calc(100vw - 24px)' } } }}
-    >
-      <Box
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '6px',
-          px: '10px',
-          height: 36,
-          borderRadius: '8px',
-          border: `1px solid ${C.border}`,
-          bgcolor: '#071425',
-          '&:focus-within': { borderColor: '#3399FF' },
-        }}
-      >
-        <SearchIcon sx={{ fontSize: 18, color: C.faint }} />
-        <InputBase
-          autoFocus
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search emotes"
-          inputProps={{ 'aria-label': 'Search emotes' }}
-          sx={{ flex: 1, fontSize: 14 }}
-        />
-      </Box>
-      <Box sx={{ maxHeight: 300, overflowY: 'auto', mt: '2px' }}>
-        {list.length > 0 && (
-          <>
-            <Box sx={heading}>BETTERTTV</Box>
-            {emotes.length === 0 && (
-              <Box sx={{ px: '4px', py: '6px', fontSize: 13, color: C.muted }}>No emote matches.</Box>
-            )}
-            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(44px, 1fr))', gap: '2px' }}>
-              {emotes.map((e) => (
-                <Tooltip key={e.code} title={e.code} disableInteractive placement="top">
-                  <ButtonBase aria-label={e.code} onClick={() => onPick(e.code)} sx={cell}>
-                    <EmoteImg emote={e} sx={{ maxWidth: 40 }} />
-                  </ButtonBase>
-                </Tooltip>
-              ))}
-            </Box>
-          </>
-        )}
-        {!q && (
-          <>
-            <Box sx={heading}>EMOJI</Box>
-            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(44px, 1fr))', gap: '2px' }}>
-              {EMOJI.map((e) => (
-                <ButtonBase key={e} onClick={() => onPick(e)} sx={{ ...cell, fontSize: 22 }}>
-                  {e}
-                </ButtonBase>
-              ))}
-            </Box>
-          </>
-        )}
-      </Box>
-      <Box sx={{ px: '4px', pt: '8px', fontSize: 12, color: C.faint }}>
-        Type a code like <b>catJAM</b> in chat. Tab finishes codes and @names.
-      </Box>
-    </Popover>
   )
 }
 
@@ -862,6 +753,16 @@ export default function ChatPanel({ room, token, streamerName, live, onPopOut, o
     const el = listRef.current
     if (el && stick.current) el.scrollTop = el.scrollHeight
   }, [chat.messages])
+  // What stands above or below the list takes room from it as it comes and goes.
+  React.useEffect(() => {
+    const el = listRef.current
+    if (!el) return undefined
+    const keep = new ResizeObserver(() => {
+      if (stick.current) el.scrollTop = el.scrollHeight
+    })
+    keep.observe(el)
+    return () => keep.disconnect()
+  }, [])
 
   React.useEffect(() => {
     if (!chat.flash) return undefined
@@ -881,6 +782,25 @@ export default function ChatPanel({ room, token, streamerName, live, onPopOut, o
   }
 
   const onMod = (payload) => chat.send({ type: 'mod', ...payload })
+  const [writingPoll, setWritingPoll] = React.useState(false)
+  const poll = chat.poll
+  const pollOn = Boolean(poll && !poll.ended)
+  React.useEffect(() => {
+    if (pollOn) setWritingPoll(false)
+  }, [pollOn])
+  // A result makes room for the chat again after a while.
+  const { hidePoll } = chat
+  const pollEnded = poll?.ended ? poll.id : null
+  React.useEffect(() => {
+    if (!pollEnded) return undefined
+    const t = setTimeout(hidePoll, SHOW_RESULT_MS)
+    return () => clearTimeout(t)
+  }, [pollEnded, hidePoll])
+  // The pinned message: whole at first, one line while a poll is above the chat too,
+  // and as the viewer leaves it after that.
+  const pinned = chat.room?.pinned
+  const [pinSmall, setPinSmall] = React.useState(null)
+  React.useEffect(() => setPinSmall(null), [pinned?.id, Boolean(poll)]) // eslint-disable-line react-hooks/exhaustive-deps
   const isLive = chat.room ? chat.room.live : live
   const me = chat.you
 
@@ -888,7 +808,7 @@ export default function ChatPanel({ room, token, streamerName, live, onPopOut, o
     <Box
       component="aside"
       aria-label="Live chat"
-      sx={{ display: 'flex', flexDirection: 'column', bgcolor: C.panel, minHeight: 0, ...sx }}
+      sx={{ position: 'relative', display: 'flex', flexDirection: 'column', bgcolor: C.panel, minHeight: 0, ...sx }}
     >
       <Box
         sx={{
@@ -924,7 +844,15 @@ export default function ChatPanel({ room, token, streamerName, live, onPopOut, o
             Offline
           </Box>
         )}
-        {me?.moderator && <ModMenu room={chat.room} onMod={onMod} />}
+        {me?.moderator && (
+          <ModMenu
+            room={chat.room}
+            onMod={onMod}
+            onPoll={() => setWritingPoll(true)}
+            onMark={() => chat.send({ type: 'send', text: '/marker' })}
+            pollOn={pollOn}
+          />
+        )}
         {onPopOut && (
           <Tooltip title="Pop out chat">
             <IconButton size="small" aria-label="Pop out chat" onClick={onPopOut} sx={{ color: C.muted }}>
@@ -940,6 +868,29 @@ export default function ChatPanel({ room, token, streamerName, live, onPopOut, o
           </Tooltip>
         )}
       </Box>
+      {writingPoll && isLive && (
+        <PollForm
+          error={chat.flash?.code === 'poll' ? chat.flash.text : null}
+          onStart={(p) => onMod({ action: 'poll', ...p })}
+          onClose={() => setWritingPoll(false)}
+        />
+      )}
+      {isLive && pinned && (
+        <Pinned
+          pinned={pinned}
+          small={pinSmall ?? Boolean(poll)}
+          onSmall={setPinSmall}
+          onUnpin={me?.moderator ? () => onMod({ action: 'unpin' }) : undefined}
+        />
+      )}
+      {isLive && poll && (
+        <Poll
+          poll={poll}
+          onVote={(choice) => choice !== poll.mine && chat.send({ type: 'vote', poll: poll.id, choice })}
+          onEnd={me?.moderator ? () => onMod({ action: 'end_poll' }) : undefined}
+          onHide={hidePoll}
+        />
+      )}
       <Box
         ref={listRef}
         onScroll={(e) => {
@@ -963,13 +914,13 @@ export default function ChatPanel({ room, token, streamerName, live, onPopOut, o
           </Box>
         )}
         {chat.messages.map((m) => (
-          <Message key={m.id} m={m} me={me} onMod={onMod} showMenu={isLive} />
+          <Message key={m.id} m={m} me={me} onMod={onMod} showMenu={isLive} pinned={pinned?.id === m.id} />
         ))}
         {!chat.connected && (
           <Box sx={{ textAlign: 'center', fontSize: 12.5, color: C.faint, py: '8px' }}>Connecting to chat…</Box>
         )}
       </Box>
-      {chat.flash && (
+      {chat.flash && chat.flash.code !== 'blocked' && (
         <Box
           role="status"
           sx={{

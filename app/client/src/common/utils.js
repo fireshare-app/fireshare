@@ -73,6 +73,14 @@ export const useMobileFullScreenDialog = () => {
 export const getSetting = (setting) =>
   localStorage.getItem('config') && JSON.parse(localStorage.getItem('config'))[setting]
 
+/**
+ * Whether a server feature is on. A deployment can turn these off from the environment
+ * (features.py); /api/config reports them under ui_config.features. Unknown or not yet
+ * loaded reads as on, so the UI shows it and the server has the final say.
+ */
+export const featureOn = (name, uiConfig = getSetting('ui_config')) =>
+  uiConfig?.features?.[name] !== false
+
 /** Whether uploads are open: to an account that may upload when show_admin_upload is on, to anyone else when allow_public_upload is. */
 export const uploadsAllowed = (authenticated, uiConfig = getSetting('ui_config')) =>
   authenticated ? !!uiConfig?.show_admin_upload : !!uiConfig?.allow_public_upload

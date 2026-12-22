@@ -1,7 +1,7 @@
 import React from 'react'
 import Icon, { P } from './icons'
 import { useEngine } from './media'
-import { fmt, segmentName } from './editModel'
+import { fmt, segmentName, speedOf } from './editModel'
 import { getUrl } from '../../common/utils'
 
 /** The frame size that fits aspect ratio `ar` inside the stage. */
@@ -29,7 +29,7 @@ const useFit = (ref, ar) => {
  * the chosen tone map makes it, either side of a line to drag. Frames come from the
  * server, so it shows while paused. */
 const Compare = ({ engine, videoId, operator, mode }) => {
-  const { source, playing } = useEngine(engine)
+  const { source, sourceKey, playing } = useEngine(engine)
   const [split, setSplit] = React.useState(50)
   const [at, setAt] = React.useState(null)
   const [loaded, setLoaded] = React.useState({})
@@ -39,10 +39,10 @@ const Compare = ({ engine, videoId, operator, mode }) => {
     const id = setTimeout(() => setAt(Math.round(source * 10) / 10), 250)
     return () => clearTimeout(id)
   }, [source, playing])
-  if (playing || at === null) {
+  if (playing || at === null || sourceKey) {
     return (
-      <div className="e-ovl" style={{ left: '50%', bottom: 14, transform: 'translateX(-50%)' }}>
-        <span className="vchip">Pause to compare the tone map</span>
+      <div className="e-ovl note">
+        <span className="vchip">{sourceKey ? 'Go to a segment of the video being edited to compare' : 'Pause to compare the tone map'}</span>
       </div>
     )
   }
@@ -121,10 +121,15 @@ const Viewer = ({
   engine,
   videoId,
   aspect,
+  direct,
+  gone,
+  chip,
+  over,
   lay,
   colors,
   mode,
   phase,
+  renderNote,
   hdr,
   previewOptions,
   preview,
@@ -153,8 +158,8 @@ const Viewer = ({
   const [volOpen, setVolOpen] = React.useState(false)
 
   React.useEffect(() => {
-    engine.attach([v0.current, v1.current], wash.current)
-  }, [engine])
+    engine.attach([v0.current, v1.current], wash.current, direct)
+  }, [engine, direct])
 
   const editing = phase === 'editing'
   const rendered = mode === 'rendered'
@@ -163,14 +168,21 @@ const Viewer = ({
     <section className="e-viewer" aria-label="Viewer">
       <div className="e-stage" ref={stageRef}>
         <div className="e-frame" style={{ width: size.width, height: size.height }}>
-          <video ref={v0} />
-          <video ref={v1} />
+          {[v0, v1].map((ref, i) => (
+            // New elements when `direct` changes: see the engine's attach.
+            <div className="deck" key={`${i}${direct ? 'd' : ''}`}>
+              <canvas aria-hidden="true" style={{ display: 'none' }} />
+              <video ref={ref} />
+            </div>
+          ))}
           <div ref={wash} aria-hidden="true" style={{ position: 'absolute', inset: 0, zIndex: 3, opacity: 0, pointerEvents: 'none' }} />
+          {gone && <GoneCover engine={engine} clips={gone} lay={lay} />}
+          {over}
           {compare && <Compare engine={engine} videoId={videoId} operator={compare.operator} mode={compare.mode} />}
 
-          <LiveChipsLeft engine={engine} lay={lay} colors={colors} mode={mode} />
+          <LiveChipsLeft engine={engine} lay={lay} colors={colors} mode={mode} chip={chip} />
           <div className="e-ovl" style={{ right: 12, top: 12, zIndex: 7 }}>
-            {!rendered && <SourceClock engine={engine} />}
+            {!rendered && size.width >= 420 && <SourceClock engine={engine} />}
             {!rendered && previewOptions.length > 1 && (
               <span style={{ position: 'relative', display: 'inline-flex' }}>
                 <button
@@ -224,24 +236,24 @@ const Viewer = ({
             )}
           </div>
           {phase === 'done' && rendered && (
-            <div className="e-ovl" style={{ left: '50%', bottom: 14, transform: 'translateX(-50%)' }}>
-              <span className="vchip" style={{ height: 30, padding: '0 12px', fontWeight: 600 }}>
+            <div className="e-ovl note">
+              <span className="vchip">
                 <Icon d={P.check} size={16} />
                 Playing the rendered file. This is what everyone sees now.
               </span>
             </div>
           )}
           {phase === 'rendering' && !compare && (
-            <div className="e-ovl" style={{ left: '50%', bottom: 14, transform: 'translateX(-50%)' }}>
-              <span className="vchip" style={{ height: 30, padding: '0 12px', fontWeight: 600 }}>
-                Previewing your edit. Viewers see the previous version until the render finishes.
+            <div className="e-ovl note">
+              <span className="vchip">
+                {renderNote}
               </span>
             </div>
           )}
         </div>
       </div>
 
-      <div className="e-trans" aria-label="Transport" style={{ maxWidth: Math.max(size.width, 760) }}>
+      <div className="e-trans" aria-label="Transport" style={{ maxWidth: Math.max(size.width, 900) }}>
         <Clock engine={engine} />
         <span className="grow" />
         <button className="tb" type="button" aria-label="Previous segment" title="Previous segment (↑)" onClick={onPrevSegment} disabled={rendered}>
@@ -323,12 +335,25 @@ const Viewer = ({
   )
 }
 
+/** Over the picture while the playhead is in a video that has left the library. */
+const GoneCover = ({ engine, clips, lay }) => {
+  const { sourceKey, itemId } = useEngine(engine)
+  if (!clips[sourceKey]?.gone) return null
+  const name = lay.items.find((it) => it.id === itemId)?.name
+  return (
+    <div className="gonev">
+      <Icon d={P.warn} size={28} style={{ color: '#F5834A' }} />
+      <span>{name ? `“${name}”` : 'This clip’s video'} was deleted from the library</span>
+    </div>
+  )
+}
+
 /** The segment label at the top left of the picture. */
-const LiveChipsLeft = ({ engine, lay, colors, mode }) => {
+const LiveChipsLeft = ({ engine, lay, colors, mode, chip }) => {
   const s = useEngine(engine)
   const item = mode === 'program' ? lay.items.find((it) => it.id === s.itemId) : null
   return (
-    <div className="e-ovl" style={{ left: 12, top: 12 }}>
+    <div className="e-ovl" style={{ left: 12, top: 12, maxWidth: 'calc(100% - 24px)' }}>
       <span className="vchip">
         {item ? (
           <>
@@ -341,6 +366,8 @@ const LiveChipsLeft = ({ engine, lay, colors, mode }) => {
           'Source · whole file'
         )}
       </span>
+      {item && speedOf(item) !== 1 && <span className="vchip">{speedOf(item)}×</span>}
+      {chip && <span className="vchip">{chip}</span>}
     </div>
   )
 }
