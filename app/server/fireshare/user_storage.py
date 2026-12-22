@@ -96,14 +96,22 @@ def stored_bytes(user_ids=None):
     accounts in user_ids, or for every account that uploaded anything.
 
     A row's size is what the scan recorded. One no scan has sized yet is read from
-    its file."""
-    from sqlalchemy import func
+    its file. What the account put in the trash counts until it is deleted for good.
+    What someone else deleted doesn't: the account can't see it there, or make the room."""
+    from . import trash
+    with trash.included():
+        return _stored_bytes(user_ids)
+
+
+def _stored_bytes(user_ids):
+    from sqlalchemy import func, or_
     from . import db
     from .models import Image, Video
     paths = current_app.config['PATHS']
     totals = {}
     for model, root in ((Video, paths['video']), (Image, paths.get('images'))):
-        mine = [model.uploaded_by.isnot(None), model.available.is_(True)]
+        mine = [model.uploaded_by.isnot(None), model.available.is_(True),
+                or_(model.deleted_at.is_(None), model.deleted_by == model.uploaded_by)]
         if user_ids is not None:
             mine.append(model.uploaded_by.in_(list(user_ids)))
         sized = (db.session.query(model.uploaded_by, func.coalesce(func.sum(model.scan_size), 0))
@@ -112,7 +120,7 @@ def stored_bytes(user_ids=None):
             totals[user_id] = totals.get(user_id, 0) + int(size or 0)
         if not root:
             continue
-        for user_id, path in db.session.query(model.uploaded_by, model.path) \
+        for user_id, path in db.session.query(model.uploaded_by, func.coalesce(model.trash_path, model.path)) \
                 .filter(*mine, model.scan_size.is_(None)).all():
             try:
                 totals[user_id] = totals.get(user_id, 0) + os.path.getsize(os.path.join(str(root), path))

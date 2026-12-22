@@ -188,7 +188,7 @@ class LiftedRestrictionTest(LiveTestCase):
         self.assertEqual(self.check(), {'Owl': [], 'Wren': []})
 
         self.login()
-        self.assertEqual(self.client.delete(f'/api/live-stream/restrictions/{banned}').status_code, 204)
+        self.assertEqual(self.client.delete(f'/api/restrictions/{banned}').status_code, 204)
         sent = self.check()
         self.assertEqual(sent['Wren'], [])
         self.assertEqual([(m['type'], m['you']['restriction']) for m in sent['Owl']], [('you', None)])
@@ -416,8 +416,12 @@ class RemuxedUploadHashTest(AppTestCase):
         self.login()
         self.assertEqual(self.client.delete(f'/api/video/delete/{video_id}').status_code, 200)
         with self.app.app_context():
-            self.assertEqual(VideoHash.query.count(), 0)
+            # In the trash it isn't found, but can come back known by the same hashes.
             self.assertIsNone(video_hashes.find('a' * 32))
+            self.assertEqual(VideoHash.query.count(), 1)
+        self.client.post('/api/trash/empty', json={})
+        with self.app.app_context():
+            self.assertEqual(VideoHash.query.count(), 0)
 
 
 class RemuxedLibraryScanTest(AppTestCase):

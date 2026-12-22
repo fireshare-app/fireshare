@@ -595,11 +595,12 @@ def calculate_transcode_timeout(video_path, base_timeout=7200):
         logger.debug(f"Could not determine video duration, using base timeout: {base_timeout}s")
         return base_timeout
 
-def create_video_crop(source_path, out_path, start_time=None, end_time=None):
+def create_video_crop(source_path, out_path, start_time=None, end_time=None, extra=()):
     """
     Stream-copy a segment of source_path into out_path using FFmpeg.
     start_time / end_time are in seconds (float). None means file start/end.
     Uses -c copy (no re-encode) so this is fast even for large files.
+    extra are output options to add, such as library_video.unique_args().
     Returns True on success, False on failure.
     """
     out_path = Path(out_path)
@@ -612,7 +613,7 @@ def create_video_crop(source_path, out_path, start_time=None, end_time=None):
         cmd += ['-ss', str(start_time)]
     if end_time:
         cmd += ['-to', str(end_time)]
-    cmd += ['-i', str(source_path), '-c', 'copy', '-movflags', '+faststart', str(tmp_path)]
+    cmd += ['-i', str(source_path), '-c', 'copy', *extra, '-movflags', '+faststart', str(tmp_path)]
     logger.debug(f"$ {' '.join(cmd)}")
     result = sp.call(background_priority(cmd))
     if result == 0:

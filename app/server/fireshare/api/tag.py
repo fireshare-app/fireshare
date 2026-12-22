@@ -10,14 +10,13 @@ from sqlalchemy import func
 from sqlalchemy.orm import joinedload
 from sqlalchemy.exc import IntegrityError
 
-from .. import db, logger, remote_storage, util, video_hashes
-from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, CustomTag, CollectionVideo, VideoWatch, GameMetadata
+from .. import access, db, logger, remote_storage, trash, util
+from ..models import Video, VideoInfo, VideoTagLink, ImageTagLink, CustomTag, GameMetadata
 from .. import permissions as P
 from . import api
 from .decorators import require_perm, browse_login_required
 from .helpers import (
-    cancel_pending_transcode_jobs,
-    delete_video_files,
+    delete_all,
     refuse_unless_can_delete_all,
     video_tags,
     video_view_counts,
@@ -241,47 +240,20 @@ def delete_tag(tag_id):
 
     delete_videos = request.args.get('delete_videos', 'false').lower() == 'true'
 
-    video_links = VideoTagLink.query.filter_by(tag_id=tag_id).all()
-
-    orphaned_folder_ids = set()
     if delete_videos:
-        refusal = refuse_unless_can_delete_all(
-            [link.video for link in video_links if link.video is not None], 'tag'
-        )
+        videos = [link.video for link in VideoTagLink.query.filter_by(tag_id=tag_id).all()
+                  if link.video is not None]
+        refusal = refuse_unless_can_delete_all(videos, 'tag') or delete_all(videos)
         if refusal:
             return refusal
-        paths = current_app.config['PATHS']
-        for link in video_links:
-            video = link.video
-            if video is None:
-                db.session.delete(link)
-                continue
-            if video.folder_id is not None:
-                orphaned_folder_ids.add(video.folder_id)
-            file_path = paths['video'] / video.path
-            link_path = paths['processed'] / 'video_links' / f"{video.video_id}{video.extension}"
-            derived_path = paths['processed'] / 'derived' / video.video_id
-            cancel_pending_transcode_jobs(video.video_id)
-            VideoTagLink.query.filter_by(video_id=video.video_id).delete()
-            VideoGameLink.query.filter_by(video_id=video.video_id).delete()
-            CollectionVideo.query.filter_by(video_id=video.video_id).delete()
-            VideoWatch.query.filter_by(video_id=video.video_id).delete()
-            VideoView.query.filter_by(video_id=video.video_id).delete()
-            VideoInfo.query.filter_by(video_id=video.video_id).delete()
-            Video.query.filter_by(video_id=video.video_id).delete()
-            video_hashes.forget(video.video_id)
-            delete_video_files(video.video_id, file_path, link_path, derived_path)
-    else:
-        for link in video_links:
-            db.session.delete(link)
+
+    # The trash's links too: this tag's id goes to the next one made.
+    with trash.included():
+        VideoTagLink.query.filter_by(tag_id=tag_id).delete(synchronize_session=False)
+        ImageTagLink.query.filter_by(tag_id=tag_id).delete(synchronize_session=False)
 
     db.session.delete(tag)
     db.session.commit()
-
-    if delete_videos:
-        from ..models import MediaFolder
-        for folder_id in orphaned_folder_ids:
-            MediaFolder.cleanup_if_orphaned(folder_id, Video)
 
     return Response(status=200)
 
@@ -321,6 +293,9 @@ def get_tag_videos(tag_id):
 
 @api.route('/api/videos/<video_id>/tags', methods=["GET"])
 def get_video_tags(video_id):
+    info = VideoInfo.query.filter_by(video_id=video_id).first()
+    if info is not None and not access.may_open(info):
+        return Response(status=404)
     links = VideoTagLink.query.filter_by(video_id=video_id).all()
     return jsonify([l.tag.json() for l in links])
 
@@ -388,7 +363,9 @@ def bulk_assign_tag():
 
     created = 0
     new_video_ids = []
-    for video_id in data['video_ids']:
+    # Only videos there are: a selection can hold one that was deleted since.
+    there = {vid for (vid,) in db.session.query(Video.video_id).filter(Video.video_id.in_(data['video_ids']))}
+    for video_id in [vid for vid in data['video_ids'] if vid in there]:
         existing = VideoTagLink.query.filter_by(video_id=video_id, tag_id=data['tag_id']).first()
         if not existing:
             link = VideoTagLink(

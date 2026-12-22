@@ -25,6 +25,7 @@ import {
   FolderIcon,
   KeyIcon,
   LayersIcon,
+  MessageIcon,
   PanelLeftIcon,
   BroadcastIcon,
   PlayCircleIcon,
@@ -42,6 +43,7 @@ import TranscodingPane from '../components/settings/panes/TranscodingPane'
 import FolderRulesPane from '../components/settings/panes/FolderRulesPane'
 import LibraryToolsPane from '../components/settings/panes/LibraryToolsPane'
 import SecurityPane from '../components/settings/panes/SecurityPane'
+import CommentsPane from '../components/settings/panes/CommentsPane'
 import LiveStreamingPane from '../components/settings/panes/LiveStreamingPane'
 import UserManagement from '../components/settings/UserManagement'
 import UploadTokens from '../components/settings/UploadTokens'
@@ -63,6 +65,7 @@ const GROUPS = [
       { key: 'integrations', label: 'Integrations', icon: PlugIcon, admin: true },
       // Only with ENABLE_LIVE_STREAMING.
       { key: 'live', label: 'Live streaming', icon: BroadcastIcon, admin: true, live: true },
+      { key: 'comments', label: 'Comments & chat', icon: MessageIcon, admin: true },
     ],
   },
   {
@@ -101,6 +104,7 @@ const SECTION_TAB = {
   rss_config: 'integrations',
   transcoding: 'transcoding',
   live_streaming: 'live',
+  community: 'comments',
 }
 const APP_TAB = { game_suggestions: 'integrations', ignored_suggestion_games: 'integrations' }
 const LEGACY_SIDEBAR_FLAGS = new Set(SIDEBAR_PAGES.map((p) => p.legacyFlag))
@@ -485,7 +489,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
   const renderPane = () => {
     switch (activeTab) {
       case 'general':
-        return configLoaded && <GeneralPane {...paneProps} />
+        return configLoaded && <GeneralPane {...paneProps} saved={config} />
       case 'sidebar':
         return configLoaded && <SidebarPane {...paneProps} />
       case 'integrations':
@@ -551,6 +555,8 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
             />
           )
         )
+      case 'comments':
+        return configLoaded && <CommentsPane {...paneProps} onOpenUsers={() => goTo('users')} />
       case 'security':
         return <SecurityPane currentUser={currentUser} isAdmin={isAdmin} />
       case 'tokens':

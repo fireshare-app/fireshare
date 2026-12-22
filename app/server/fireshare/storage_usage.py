@@ -28,6 +28,7 @@ from contextlib import contextmanager
 from flask import Response, current_app, g, has_request_context
 
 from . import logger
+from .constants import TRASH_DIR
 
 _TTL = 60  # seconds
 # A refresh asked for within this long of the last walk gets that walk's figure:
@@ -96,8 +97,9 @@ def _remote_sizes():
     counted it there: a source brought back for a transcode run or the crop
     editor keeps its bucket copy until the next offload removes the local one,
     and the offload stores a file a moment before it removes it."""
+    from sqlalchemy import func
     from .models import RemoteObject, Video, Image
-    from . import db
+    from . import db, trash
     rows = db.session.query(RemoteObject.media_type, RemoteObject.media_id,
                             RemoteObject.name, RemoteObject.size).all()
     if not rows:
@@ -106,16 +108,24 @@ def _remote_sizes():
     roots = {'video': paths['video'], 'image': paths.get('images')}
     originals = {'video': {}, 'image': {}}
     if any(media_type == 'video' and name == 'original' for media_type, _, name, _ in rows):
-        originals['video'] = dict(db.session.query(Video.video_id, Video.path).all())
+        with trash.included():
+            originals['video'] = dict(db.session.query(
+                Video.video_id, func.coalesce(Video.trash_path, Video.path)).all())
     if any(media_type == 'image' and name == 'original' for media_type, _, name, _ in rows):
-        originals['image'] = dict(db.session.query(Image.image_id, Image.path).all())
+        with trash.included():
+            originals['image'] = dict(db.session.query(
+                Image.image_id, func.coalesce(Image.trash_path, Image.path)).all())
 
     def local_copy(media_type, media_id, name):
         if name == 'original':
             rel = originals.get(media_type, {}).get(media_id)
             root = roots.get(media_type)
             return os.path.join(str(root), rel) if rel and root else None
-        return os.path.join(str(paths['processed']), 'derived', media_id, name)
+        for folder in (('derived', media_id), (TRASH_DIR, f'video-{media_id}')):
+            path = os.path.join(str(paths['processed']), *folder, name)
+            if os.path.isfile(path):
+                return path
+        return None
 
     videos = derived = images = 0
     for media_type, media_id, name, size in rows:
@@ -135,7 +145,9 @@ def _measure():
     paths = current_app.config['PATHS']
     videos = folder_size(paths['video'])
     # The editor's files are made from the videos too, and are counted with the rest.
-    derived = folder_size(paths['processed'] / 'derived', paths['processed'] / 'editor')
+    # So are those of what is in the trash. Its originals are inside the library folders.
+    derived = folder_size(paths['processed'] / 'derived', paths['processed'] / 'editor',
+                          paths['processed'] / TRASH_DIR)
     images = folder_size(paths['images']) if paths.get('images') else 0
     remote = 0
     if current_app.config.get('S3_BUCKET'):

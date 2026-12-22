@@ -13,16 +13,14 @@ from werkzeug.security import generate_password_hash
 
 from sqlalchemy import func
 
-from .. import db, logger, remote_storage, util, video_hashes
+from .. import access, db, logger, remote_storage, trash, util
 from .. import env_settings
-from ..models import Video, VideoInfo, VideoView, GameMetadata, CustomTag, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageView, TranscodeJob, MediaFolder, RemoteObject, CollectionVideo, VideoWatch
+from ..models import Video, VideoInfo, VideoView, GameMetadata, CustomTag, VideoGameLink, Image, ImageInfo, ImageGameLink, TranscodeJob, MediaFolder, RemoteObject, CollectionVideo, VideoWatch
 from .. import permissions as perms
 from ..default_credentials import DEFAULT_CREDENTIALS_WARNING, default_credentials_in_use
 from . import api
 from .helpers import (
     MoveRefused,
-    cancel_pending_transcode_jobs,
-    delete_video_files,
     ensure_media_folder,
     folder_has_media,
     get_or_create_media_folder as _get_or_create_media_folder,
@@ -119,6 +117,8 @@ def get_or_update_config():
         live_transcode.probe_gpu_in_background(current_app._get_current_object())
         # The cache may have been turned off or made smaller.
         live_transcode.sweep_soon()
+        # What the trash no longer keeps goes now, as Settings says it will.
+        trash.purge_due()
 
         # Check if SteamGridDB API key was added and remove warning if present
         steamgrid_api_key = config.get('integrations', {}).get('steamgriddb_api_key', '')
@@ -339,8 +339,11 @@ def reset_database():
                 suggestions_file.unlink()
                 current_app.logger.info("Deleted game_suggestions.json")
 
+        # The trash keeps its videos through a reset, but not what is reset here: the
+        # games' ids go to the next ones made.
         if reset_game_links:
-            VideoGameLink.query.delete()
+            with trash.included():
+                VideoGameLink.query.delete(synchronize_session=False)
             current_app.logger.info("Deleted all video-game links")
 
         if reset_game_metadata:
@@ -349,7 +352,8 @@ def reset_database():
             current_app.logger.info("Deleted all game metadata")
 
         if reset_video_views:
-            VideoView.query.delete()
+            with trash.included():
+                VideoView.query.delete(synchronize_session=False)
             current_app.logger.info("Deleted all video views")
 
         if reset_video_metadata and not reset_videos:
@@ -539,43 +543,24 @@ def bulk_delete_files():
     if not video_ids:
         return Response(status=400, response='No video IDs provided.')
 
-    paths = current_app.config['PATHS']
-    results = {'deleted': [], 'errors': []}
+    return jsonify(_bulk_delete(Video, 'video_id', video_ids))
 
-    for vid_id in video_ids:
-        video = Video.query.filter_by(video_id=vid_id).first()
-        if not video:
-            results['errors'].append({'video_id': vid_id, 'error': 'Not found'})
+
+def _bulk_delete(model, id_name, media_ids):
+    """Delete each video or image, as its own delete route does (trash.delete)."""
+    results = {'deleted': [], 'errors': [], 'trashed': trash.retention_days() > 0}
+    for media_id in media_ids:
+        row = model.query.filter_by(**{id_name: media_id}).first()
+        if not row:
+            results['errors'].append({id_name: media_id, 'error': 'Not found'})
             continue
-
-        file_path = paths['video'] / video.path
-        link_path = paths['processed'] / 'video_links' / f"{vid_id}{video.extension}"
-        derived_path = paths['processed'] / 'derived' / vid_id
-        folder_id = video.folder_id
-
         try:
-            cancel_pending_transcode_jobs(vid_id)
-
-            VideoInfo.query.filter_by(video_id=vid_id).delete()
-            VideoGameLink.query.filter_by(video_id=vid_id).delete()
-            VideoTagLink.query.filter_by(video_id=vid_id).delete()
-            CollectionVideo.query.filter_by(video_id=vid_id).delete()
-            VideoWatch.query.filter_by(video_id=vid_id).delete()
-            VideoView.query.filter_by(video_id=vid_id).delete()
-            Video.query.filter_by(video_id=vid_id).delete()
-            video_hashes.forget(vid_id)
-            db.session.commit()
-
-            MediaFolder.cleanup_if_orphaned(folder_id, Video)
-
-            delete_video_files(vid_id, file_path, link_path, derived_path)
-
-            results['deleted'].append(vid_id)
+            trash.delete(row, by=current_user)
+            results['deleted'].append(media_id)
         except Exception as e:
             db.session.rollback()
-            results['errors'].append({'video_id': vid_id, 'error': str(e)})
-
-    return jsonify(results)
+            results['errors'].append({id_name: media_id, 'error': str(e)})
+    return results
 
 
 @api.route('/api/admin/files/bulk-move', methods=['POST'])
@@ -885,6 +870,9 @@ def bulk_set_privacy():
             if private and video_info.private is False:
                 withhold_collection_links([vid_id])
             video_info.private = bool(private)
+            if not private and video_info.link_access:
+                video_info.link_access = None
+                access.lock_poster(vid_id, False)
             db.session.commit()
             results['updated'].append(vid_id)
         except Exception as e:
@@ -984,15 +972,20 @@ def bulk_rename_files():
     return jsonify(results)
 
 
+def _known_media_ids():
+    """The id of every video and image there is, those in the trash included."""
+    with trash.included():
+        return ({v for (v,) in db.session.query(Video.video_id)}
+                | {i for (i,) in db.session.query(Image.image_id)})
+
+
 @api.route('/api/admin/files/orphaned-derived', methods=['GET'])
 @admin_required
 def get_orphaned_derived():
     """Find derived folders with no matching video or image in the DB (admin only)"""
     paths = current_app.config['PATHS']
     derived_root = paths['processed'] / 'derived'
-    known_video_ids = {v[0] for v in db.session.query(Video.video_id).all()}
-    known_image_ids = {i[0] for i in db.session.query(Image.image_id).all()}
-    known_ids = known_video_ids | known_image_ids
+    known_ids = _known_media_ids()
     orphans = []
     try:
         for entry in os.scandir(derived_root):
@@ -1020,9 +1013,7 @@ def cleanup_orphaned_derived():
     """Delete orphaned derived folders (admin only)"""
     paths = current_app.config['PATHS']
     derived_root = paths['processed'] / 'derived'
-    known_video_ids = {v[0] for v in db.session.query(Video.video_id).all()}
-    known_image_ids = {i[0] for i in db.session.query(Image.image_id).all()}
-    known_ids = known_video_ids | known_image_ids
+    known_ids = _known_media_ids()
     deleted = []
     errors = []
     try:
@@ -1144,45 +1135,7 @@ def bulk_delete_images():
     if not image_ids:
         return Response(status=400, response='No image IDs provided.')
 
-    image_directory = current_app.config.get('IMAGE_DIRECTORY')
-    paths = current_app.config['PATHS']
-    results = {'deleted': [], 'errors': []}
-
-    for img_id in image_ids:
-        img = Image.query.filter_by(image_id=img_id).first()
-        if not img:
-            results['errors'].append({'image_id': img_id, 'error': 'Not found'})
-            continue
-
-        folder_id = img.folder_id
-        try:
-            # Remove files
-            if image_directory:
-                file_path = Path(image_directory) / img.path
-                if file_path.exists() and remote_storage.is_own_original('image', img_id, file_path):
-                    file_path.unlink()
-            link_path = paths['processed'] / 'image_links' / f"{img_id}{img.extension}"
-            if link_path.exists() or link_path.is_symlink():
-                link_path.unlink()
-            derived_path = paths['processed'] / 'derived' / img_id
-            if derived_path.exists():
-                shutil.rmtree(derived_path)
-
-            # Remove DB records
-            ImageTagLink.query.filter_by(image_id=img_id).delete()
-            ImageGameLink.query.filter_by(image_id=img_id).delete()
-            ImageView.query.filter_by(image_id=img_id).delete()
-            ImageInfo.query.filter_by(image_id=img_id).delete()
-            Image.query.filter_by(image_id=img_id).delete()
-            db.session.commit()
-
-            MediaFolder.cleanup_if_orphaned(folder_id, Image)
-            results['deleted'].append(img_id)
-        except Exception as e:
-            db.session.rollback()
-            results['errors'].append({'image_id': img_id, 'error': str(e)})
-
-    return jsonify(results)
+    return jsonify(_bulk_delete(Image, 'image_id', image_ids))
 
 
 @api.route('/api/admin/image-files/bulk-move', methods=['POST'])

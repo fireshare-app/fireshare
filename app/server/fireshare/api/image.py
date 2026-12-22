@@ -10,12 +10,13 @@ from flask_login import login_required, current_user
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.sql import text
 
-from .. import db, logger, remote_storage, storage_usage, user_storage, util
+from .. import db, logger, remote_storage, storage_usage, trash, upload_claims, user_storage, util
 from ..models import Image, ImageInfo, ImageView, ImageGameLink, ImageTagLink, GameMetadata, MediaFolder
 from .. import permissions as P
 from . import api
 from .helpers import (
     MoveRefused,
+    delete_response,
     public_base_url,
     ensure_media_folder,
     home_feed_own_uploads_only,
@@ -104,6 +105,35 @@ def _duplicate_of(save_path, image_directory):
     return existing
 
 
+def _trashed_twin(save_path):
+    """The image in the trash with the same content as the upload just saved, or None."""
+    try:
+        return trash.find('image', util.image_id(Path(save_path)))
+    except OSError as e:
+        logger.warning(f"Could not hash upload {save_path} to look for it in the trash: {e}")
+        return None
+
+
+def reject_trashed_image(save_path, user):
+    """A 409 when the image just saved at save_path is in the trash, with the upload
+    removed, else None. As for videos (upload._in_trash_response)."""
+    twin = _trashed_twin(save_path)
+    if twin is None:
+        return None
+    _discard(save_path)
+    storage_usage.invalidate()
+    resp = jsonify(trash.in_trash_json([twin], user))
+    resp.status_code = 409
+    return resp
+
+
+def _discard(save_path):
+    try:
+        os.remove(save_path)
+    except OSError as e:
+        logger.warning(f"Could not remove duplicate upload {save_path}: {e}")
+
+
 def _receive_images(config, image_directory, upload_folder, title=None):
     """Save the images sent in the `file` fields into upload_folder and start their
     scans. title is given to an image only when it is the only one sent. Files
@@ -131,6 +161,7 @@ def _receive_images(config, image_directory, upload_folder, title=None):
 
     saved = 0
     duplicates = 0
+    in_trash = []
     for file, last_modified in zip(files, _client_mtimes(files)):
         if not file.filename:
             continue
@@ -141,13 +172,21 @@ def _receive_images(config, image_directory, upload_folder, title=None):
         if filetype not in SUPPORTED_IMAGE_TYPES:
             continue
         save_path = unique_media_path('image', image_directory, upload_dir, filename)
-        file.save(save_path)
+        # Claimed while it is compared with the trash: a scan that found it now would
+        # take it for the trashed image put back.
+        upload_claims.claim(save_path)
+        try:
+            file.save(save_path)
+            twin = _trashed_twin(save_path)
+            if twin is not None:
+                _discard(save_path)
+                in_trash.append(twin)
+                continue
+        finally:
+            upload_claims.release(save_path)
         existing = _duplicate_of(save_path, image_directory)
         if existing:
-            try:
-                os.remove(save_path)
-            except OSError as e:
-                logger.warning(f"Could not remove duplicate upload {save_path}: {e}")
+            _discard(save_path)
             logger.info(f"Rejected duplicate upload {save_path}: identical to image {existing.image_id} at {existing.path}")
             duplicates += 1
             continue
@@ -158,9 +197,14 @@ def _receive_images(config, image_directory, upload_folder, title=None):
                            client_mtime=last_modified)
         saved += 1
 
-    if duplicates:
+    if duplicates or in_trash:
         # Each was counted against the storage limit as it arrived.
         storage_usage.invalidate()
+    if in_trash:
+        # With how many of the others were saved, for a form that sent several at once.
+        resp = jsonify({**trash.in_trash_json(in_trash, current_user), 'saved': saved, 'duplicates': duplicates})
+        resp.status_code = 409 if saved == 0 else 201
+        return resp
     if saved == 0 and duplicates:
         return Response(status=409, response='This image is already in the library.' if duplicates == 1
                         else f'These {duplicates} images are already in the library.')
@@ -355,37 +399,7 @@ def delete_image(image_id):
     if not current_user.can_modify(img, 'delete'):
         return Response(status=403, response='You can only delete your own uploads.')
 
-    folder_id = img.folder_id
-    paths = current_app.config['PATHS']
-
-    # Remove original image file
-    image_directory = current_app.config.get('IMAGE_DIRECTORY')
-    if image_directory:
-        original_path = Path(image_directory) / img.path
-        if original_path.exists() and remote_storage.is_own_original('image', image_id, original_path):
-            original_path.unlink()
-
-    # Remove symlink
-    link_path = paths['processed'] / 'image_links' / f"{image_id}{img.extension}"
-    if link_path.exists() or link_path.is_symlink():
-        link_path.unlink()
-
-    # Remove derived data
-    derived_path = paths['processed'] / 'derived' / image_id
-    if derived_path.exists():
-        import shutil
-        shutil.rmtree(derived_path)
-
-    # Remove DB records
-    ImageTagLink.query.filter_by(image_id=image_id).delete()
-    ImageGameLink.query.filter_by(image_id=image_id).delete()
-    ImageView.query.filter_by(image_id=image_id).delete()
-    ImageInfo.query.filter_by(image_id=image_id).delete()
-    Image.query.filter_by(image_id=image_id).delete()
-    db.session.commit()
-
-    MediaFolder.cleanup_if_orphaned(folder_id, Image)
-    return Response(status=200)
+    return delete_response(img)
 
 
 @api.route('/api/image/move/<image_id>', methods=['POST'])

@@ -14,13 +14,15 @@ export const useNow = (on = true) => {
   return now
 }
 
-const since = (iso, now) => (iso ? Math.max(0, (now - new Date(iso).getTime()) / 1000) : null)
+export const since = (iso, now) => (iso ? Math.max(0, (now - new Date(iso).getTime()) / 1000) : null)
 
 /** A step's name as it waits or runs: the server names them as done. */
 export const stepTitle = (s) => {
   if (s.status === 'done' || s.status === 'failed') return s.label
   if (s.key === 'render') return s.status === 'running' ? 'Rendering the edit' : 'Render the edit'
   return s.label
+    .replace(/^Cut /, s.status === 'running' ? 'Cutting ' : 'Cut ')
+    .replace(/^Added /, s.status === 'running' ? 'Adding ' : 'Add ')
     .replace(/^Checked /, s.status === 'running' ? 'Checking ' : 'Check ')
     .replace(/^Tone mapped /, s.status === 'running' ? 'Tone mapping ' : 'Tone map ')
     .replace(/^Made /, s.status === 'running' ? 'Making ' : 'Make ')
@@ -103,7 +105,7 @@ export const RenderingPanel = ({ job, facts, onCancel, onBack, cancelling }) => 
   return (
     <>
       <div className="e-ih">
-        <h2>{queued ? 'Waiting to render' : 'Saving your edit'}</h2>
+        <h2>{queued ? 'Waiting to render' : job.output === 'new' ? 'Saving a new video' : 'Saving your edit'}</h2>
         {!queued && (
           <span className="tc" style={{ fontSize: 12, color: '#FFFFFF99' }}>
             {fmtElapsed(elapsed)} elapsed
@@ -175,8 +177,9 @@ export const RenderingPanel = ({ job, facts, onCancel, onBack, cancelling }) => 
           </div>
         )}
         <Note>
-          You can leave this page. The render keeps going on the server and the video modal shows its progress. The original file is kept, so you can
-          revert any time.
+          {job.output === 'new'
+            ? `You can leave this page. It keeps going on the server, and the new video shows up in your library when it is done. “${job.title || 'This video'}” isn’t changed.`
+            : 'You can leave this page. The render keeps going on the server and the video modal shows its progress. The original file is kept, so you can revert any time.'}
         </Note>
       </div>
       <div className="e-if">
@@ -350,8 +353,8 @@ export const FailedPanel = ({ job, facts, gpu, estimates, onRetry, onKeepEditing
         </div>
         <Steps job={job} now={Date.now()} live={false} />
         <Note>
-          Nothing changed for viewers: they still see the previous version. Your segments, transitions and audio settings are kept as a draft, so closing this
-          page loses nothing.
+          {job.output === 'new' ? `“${job.title || 'This video'}” wasn’t changed.` : 'Nothing changed for viewers: they still see the previous version.'} Your segments,
+          transitions and audio settings are kept as a draft, so closing this page loses nothing.
         </Note>
       </div>
     </>

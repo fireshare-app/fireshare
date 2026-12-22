@@ -1,10 +1,10 @@
 import React from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import './renders.css'
-import { clearFinished, refreshRenders, useRenders, useRendersPolling } from './rendersStore'
+import { clearFinished, jobLink, jobText, refreshRenders, useRenders, useRendersPolling } from './rendersStore'
 import EditorService from '../../services/EditorService'
 import { getPosterUrl } from '../../common/utils'
-import { fmtAbout, isActive, jobProgress, jobSecondsLeft } from '../editor/editModel'
+import { fmtAbout, isActive, jobOutcome, jobProgress, jobSecondsLeft } from '../editor/editModel'
 import { P } from '../editor/icons'
 
 const Svg = ({ d }) => (
@@ -27,6 +27,12 @@ const took = (job) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
+/** "Saving 2 of 3: Bridge fight". */
+const splitLine = (job) => {
+  const at = job.results.findIndex((r) => r.status === 'running')
+  return at < 0 ? 'Starting' : `Saving ${at + 1} of ${job.results.length}: ${job.results[at].title}`
+}
+
 const Row = ({ job, onDone }) => {
   const navigate = useNavigate()
   const [busy, setBusy] = React.useState(false)
@@ -40,7 +46,7 @@ const Row = ({ job, onDone }) => {
     }
   }
   const poster = getPosterUrl(job.video_id)
-  const title = job.title || 'Untitled'
+  const title = (job.output === 'new' && job.results[0].title) || job.title || 'Untitled'
   if (job.status === 'running') {
     const { percent, running, count } = jobProgress(job)
     const left = jobSecondsLeft(job, percent)
@@ -49,7 +55,7 @@ const Row = ({ job, onDone }) => {
         <span className="th" style={{ backgroundImage: `url(${poster})` }} />
         <div className="grow">
           <div className="rtt">{title}</div>
-          <div className="st">{running ? `${running.label} · step ${running.number} of ${count}` : 'Starting'}</div>
+          <div className="st">{!running ? 'Starting' : job.output === 'split' ? splitLine(job) : `${running.label} · step ${running.number} of ${count}`}</div>
           <div className="prog">
             <i style={{ width: `${percent}%` }} />
           </div>
@@ -89,7 +95,8 @@ const Row = ({ job, onDone }) => {
       </div>
     )
   }
-  const done = job.status === 'done'
+  const done = jobOutcome(job) === 'done'
+  const saved = job.output === 'split' ? job.results.filter((r) => r.status === 'done').length : 0
   return (
     <div className="rj">
       <span className="th" style={{ backgroundImage: `url(${poster})` }}>
@@ -101,17 +108,17 @@ const Row = ({ job, onDone }) => {
         <div className="rtt">{title}</div>
         {done ? (
           <div className="st">
-            Ready · {ago(job.finished_at)}
+            {job.output === 'split' ? `${saved} of ${job.results.length} saved` : 'Ready'} · {ago(job.finished_at)}
             {took(job) ? ` · took ${took(job)}` : ''}
           </div>
         ) : (
-          <div className="st bad">{job.status === 'cancelled' ? 'Stopped' : 'Failed'}: {job.error || 'the render did not finish'}</div>
+          <div className="st bad">{saved > 0 ? `${saved} of ${job.results.length} saved. ` : ''}{job.status === 'cancelled' ? 'Stopped' : 'Failed'}: {job.error || 'the render did not finish'}</div>
         )}
         <div className="acts">
           {done ? (
             <>
-              <button className="btn outl" type="button" onClick={() => navigate(`/watch/${job.video_id}`)}>
-                Watch
+              <button className="btn outl" type="button" onClick={() => navigate(jobLink(job))}>
+                {job.output === 'split' ? 'See them' : 'Watch'}
               </button>
               <button className="btn" type="button" disabled={busy} onClick={act(() => EditorService.dismissRender(job.id))}>
                 Dismiss
@@ -152,6 +159,7 @@ const RendersTray = () => {
     return () => clearTimeout(id)
   }, [finished])
 
+  const ok = finished && jobOutcome(finished) === 'done'
   const running = jobs.filter((j) => j.status === 'running').length
   const waiting = jobs.filter((j) => j.status === 'queued').length
   const ended = jobs.length - running - waiting
@@ -183,19 +191,17 @@ const RendersTray = () => {
         </section>
       )}
       {finished && !(inEditor && location.pathname === `/edit/${finished.video_id}`) && (
-        <div className={`rtoast${finished.status === 'done' ? '' : ' bad'}`} role="status">
-          <Svg d={finished.status === 'done' ? P.check : P.warn} />
-          <span>
-            “{finished.title || 'Untitled'}” {finished.status === 'done' ? 'is ready' : 'did not render'}
-          </span>
+        <div className={`rtoast${ok ? '' : ' bad'}`} role="status">
+          <Svg d={ok ? P.check : P.warn} />
+          <span>{jobText(finished)}</span>
           <button
             type="button"
             onClick={() => {
               clearFinished()
-              navigate(finished.status === 'done' ? `/watch/${finished.video_id}` : `/edit/${finished.video_id}`)
+              navigate(jobLink(finished))
             }}
           >
-            {finished.status === 'done' ? 'Watch' : 'See why'}
+            {ok ? (finished.output === 'split' ? 'See them' : 'Watch') : 'See why'}
           </button>
           <button className="x" type="button" aria-label="Close" onClick={clearFinished}>
             <Svg d={P.close} />

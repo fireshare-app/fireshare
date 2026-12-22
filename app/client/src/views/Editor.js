@@ -4,19 +4,35 @@ import '../components/editor/editor.css'
 import Icon, { P } from '../components/editor/icons'
 import Viewer from '../components/editor/Viewer'
 import Timeline from '../components/editor/Timeline'
-import { SegmentPanel, TransitionPanel } from '../components/editor/CutPanels'
+import { GonePanel, SegmentPanel, TransitionPanel } from '../components/editor/CutPanels'
+import SpeedPanel from '../components/editor/SpeedPanel'
+import FramePanel from '../components/editor/FramePanel'
+import TextPanel, { NEW_TEXT } from '../components/editor/TextPanel'
+import CropLayer from '../components/editor/CropLayer'
+import TextLayer from '../components/editor/TextLayer'
+import AddClips from '../components/editor/AddClips'
 import AudioPanel from '../components/editor/AudioPanel'
 import ColorPanel from '../components/editor/ColorPanel'
 import DetailsPanel from '../components/editor/DetailsPanel'
 import AccessPanel from '../components/editor/AccessPanel'
 import { DonePanel, FailedPanel, RenderingPanel } from '../components/editor/RenderPanels'
 import RenderConfirm from '../components/editor/RenderConfirm'
+import TopBar from '../components/editor/TopBar'
+import SaveMenu from '../components/editor/SaveMenu'
+import { SaveNewDialog, SaveSplitDialog } from '../components/editor/SaveNewDialogs'
+import { SavedNewPanel, SplitPanel } from '../components/editor/NewVideoPanels'
 import PreviewEngine from '../components/editor/previewEngine'
-import { useFilmstrip, usePeaks } from '../components/editor/media'
-import { codecName, fmtElapsed } from '../components/editor/ui'
+import { cellAt, usePeaks } from '../components/editor/media'
+import { useClips, useFilmstrips } from '../components/editor/clips'
+import { useTextImages } from '../components/editor/textImages'
+import { detailsFrom, sendDetails } from '../components/editor/details'
+import { useEditorKeys } from '../components/editor/useEditorKeys'
+import { Note, codecName } from '../components/editor/ui'
 import {
   MAX_SEGMENTS,
+  MAX_TEXTS,
   MIN_SEGMENT,
+  MIN_TEXT_TIME,
   assignColors,
   audioForServer,
   audioView,
@@ -26,51 +42,46 @@ import {
   fmt,
   fmtAbout,
   fmtShort,
+  frameSize,
   historyReducer,
   insertSegment,
   isActive,
-  segmentName,
-  jobProgress,
+  isMontage,
+  jobOutcome,
   layout,
   locate,
   moveSegment,
+  newId,
+  programTime,
   removeSegment,
+  segmentName,
+  sourceKeys,
+  speedOf,
   splitAt,
 } from '../components/editor/editModel'
-import { audioText, confirmItems, detailChanges, estimate, isWhole, previewOptions, renderedUrl } from '../components/editor/editorText'
-import DeleteVideoModal from '../components/modal/DeleteVideoModal'
+import { audioText, confirmItems, detailChanges, estimate, isPlainCrop, isWhole, montageNote, previewOptions, renderedUrl } from '../components/editor/editorText'
 import { useUploaderCandidates } from '../components/user/UploaderPicker'
 import { announceRender, notifyWhenDone, refreshRenders } from '../components/renders/rendersStore'
 import { EditorService, GameService, TagService, VideoService } from '../services'
-import Api from '../services/Api'
+import { deleteMedia } from '../common/trash'
 import { copyToClipboard, getPosterUrl, getSavedVolume, getUrl, saveVolume } from '../common/utils'
 
 const TOOLS = [
   ['cut', 'Cut', P.cut],
+  ['speed', 'Speed', P.speed],
+  ['frame', 'Frame', P.frame],
+  ['text', 'Text', P.text],
   ['audio', 'Audio', P.audio],
   ['color', 'Color', P.color],
   ['details', 'Details', P.info],
   ['access', 'Access', P.lock],
 ]
 
-const KEYS = [
-  ['Play or pause', 'Space'],
-  ['Back 5 s, stop, play faster', 'J K L'],
-  ['Step one frame', ', .'],
-  ['Mark in, mark out', 'I O'],
-  ['Add a segment from in to out', '⏎'],
-  ['Split at the playhead', 'S'],
-  ['Blade, select', 'B V'],
-  ['Delete the selection', '⌫'],
-  ['Move a segment earlier, later', '⌥← ⌥→'],
-  ['Previous, next segment', '↑ ↓'],
-  ['Undo, redo', '⌘Z ⇧⌘Z'],
-  ['Save and render', '⌘S'],
-]
-
 const PREVIEW_KEY = 'editorPreview'
 const NOTIFY_PREF = 'editorNotify'
 const draftKey = (id) => `editorDraft:${id}`
+const NO_TEXTS = []
+const TEXT_SECONDS = 3
 const DONE_FRESH_MS = 15 * 60 * 1000
 
 const store = {
@@ -92,35 +103,11 @@ const store = {
   },
 }
 
-const pad = (n) => String(n).padStart(2, '0')
-
-const detailsFrom = (video, game, tags) => {
-  let date = ''
-  let time = ''
-  if (video.recorded_at) {
-    const d = new Date(video.recorded_at)
-    date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-    time = `${pad(d.getHours())}:${pad(d.getMinutes())}`
-  }
-  return {
-    title: video.info?.title || '',
-    description: video.info?.description || '',
-    private: Boolean(video.info?.private),
-    date,
-    time,
-    uploader: video.uploader?.username ?? null,
-    tags: tags || [],
-    game: game || null,
-  }
-}
-
 /** The edit as the editor holds it: its audio as the panel shows it. */
 const toView = (edit, tracks) => ({ ...edit, audio: audioView(edit.audio, tracks) })
 const forServer = (edit, tracks) => ({ ...edit, audio: audioForServer(edit.audio, tracks) })
 const wholeEdit = (duration, tracks) =>
   toView({ segments: [{ id: 'a', name: '', in: 0, out: Math.round(duration * 1000) / 1000, audio: true }], transitions: [], audio: null }, tracks)
-
-const editingTarget = (el) => el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))
 
 const Editor = ({ authenticated, isAdmin }) => {
   const { id } = useParams()
@@ -151,6 +138,10 @@ const Editor = ({ authenticated, isAdmin }) => {
   const [tool, setTool] = React.useState('cut')
   const [selection, setSelection] = React.useState(null)
   const [view, setView] = React.useState('program')
+  // Which video the timeline's source lane shows, and source mode plays: '' this one.
+  const [shown, setShown] = React.useState('')
+  const [textId, setTextId] = React.useState(null)
+  const [adding, setAdding] = React.useState(false)
   const [marks, setMarks] = React.useState({ in: null, out: null })
   const [snap, setSnap] = React.useState(true)
   const [blade, setBlade] = React.useState(false)
@@ -161,11 +152,10 @@ const Editor = ({ authenticated, isAdmin }) => {
   const [preview, setPreview] = React.useState(() => store.get(PREVIEW_KEY, null))
   const [volume, setVolume] = React.useState(getSavedVolume)
   const [muted, setMuted] = React.useState(false)
-  const [keysOpen, setKeysOpen] = React.useState(false)
-  const [discardOpen, setDiscardOpen] = React.useState(false)
   const [confirm, setConfirm] = React.useState(null)
+  // Saving as something new: {kind: 'new' or 'split', and what openSaveAs found}.
+  const [saveAs, setSaveAs] = React.useState(null)
   const [revertOpen, setRevertOpen] = React.useState(false)
-  const [deleteOpen, setDeleteOpen] = React.useState(false)
   const [notify, setNotify] = React.useState(() => store.get(NOTIFY_PREF, true))
   const [busy, setBusy] = React.useState(false)
   const [toast, setToast] = React.useState(null)
@@ -210,7 +200,7 @@ const Editor = ({ authenticated, isAdmin }) => {
         const trk = st.audio_tracks || []
         const savedEdit = toView(st.edit, trk)
         const savedOp = st.source.is_hdr ? det.info?.tonemap || null : null
-        const d = detailsFrom(det, game, tags)
+        const d = detailsFrom(det, game, tags, st.viewer_tracks)
         setState(st)
         setVideo(det)
         setAllTags(all)
@@ -222,7 +212,7 @@ const Editor = ({ authenticated, isAdmin }) => {
         let op = savedOp
         let latest = st.render
         // A render still going: show the edit it renders.
-        if (latest && isActive(latest)) present = latest.edit ? toView(latest.edit, trk) : wholeEdit(st.source.duration, trk)
+        if (latest && isActive(latest) && latest.output === 'replace') present = latest.edit ? toView(latest.edit, trk) : wholeEdit(st.source.duration, trk)
         else {
           // A draft from before, made from the edit the video still has.
           const draft = store.get(draftKey(id))
@@ -233,20 +223,20 @@ const Editor = ({ authenticated, isAdmin }) => {
             say('Your unsaved changes from last time are back.')
           } else if (draft) store.set(draftKey(id), null)
           // A finished render from a while ago has nothing more to say here.
-          if (latest?.status === 'done' && Date.now() - new Date(latest.finished_at).getTime() > DONE_FRESH_MS) {
+          if (latest && !isActive(latest) && jobOutcome(latest) === 'done' && Date.now() - new Date(latest.finished_at).getTime() > DONE_FRESH_MS) {
             EditorService.dismissRender(latest.id).catch(() => {})
             latest = null
-          } else if (latest?.status === 'cancelled' && !latest.error?.startsWith('Stopped after')) {
+          } else if (latest && jobOutcome(latest) === 'cancelled') {
             EditorService.dismissRender(latest.id).catch(() => {})
             latest = null
-          } else if (latest?.status === 'failed' && latest.edit) present = toView(latest.edit, trk)
+          } else if (latest?.edit && !draft && jobOutcome(latest) !== 'done') present = toView(latest.edit, trk)
         }
         dispatch({ type: 'reset', edit: present })
         setTonemap(op)
         setJob(latest)
-        if (latest?.status === 'done') setView('rendered')
+        if (latest?.status === 'done' && latest.output === 'replace') setView('rendered')
         setSelection({ kind: 'seg', id: present.segments[0].id })
-        engine.setDuration(st.source.duration, st.source.fps)
+        engine.setFps(st.source.fps)
         if (st.source.is_hdr)
           VideoService.getTonemapCapabilities()
             .then((r) => !cancelled && setCaps(r.data))
@@ -274,24 +264,68 @@ const Editor = ({ authenticated, isAdmin }) => {
     colorsRef.current = assignColors(edit.segments, colorsRef.current)
     return colorsRef.current
   }, [edit])
-  const cells = useFilmstrip(id)
-  const peaks = usePeaks(id, tracks.length)
+  const montage = Boolean(edit) && isMontage(edit)
+  const keys = React.useMemo(() => (edit ? sourceKeys(edit) : ['']), [edit])
 
   const phase = !job
     ? 'editing'
     : isActive(job)
       ? 'rendering'
-      : job.status === 'done'
-        ? 'done'
-        : job.status === 'failed' || (job.status === 'cancelled' && job.error?.startsWith('Stopped after'))
-          ? 'failed'
-          : 'editing'
+      : { done: 'done', failed: 'failed' }[jobOutcome(job)] || 'editing'
+  // What the job makes: this video's version ('replace'), or new videos.
+  const output = job?.output || 'replace'
   const editing = phase === 'editing'
   const showingJob = !editing && showJob
 
   const options = React.useMemo(() => (video ? previewOptions(id, video) : []), [id, video])
   const previewKey = options.some((o) => o.key === preview) ? preview : options[0]?.key
   const previewOption = options.find((o) => o.key === previewKey)
+
+  // The videos the edit is cut from, this one as ''.
+  const others = useClips(
+    keys.filter(Boolean),
+    previewKey,
+  )
+  const clips = React.useMemo(
+    () => ({
+      ...others,
+      '': {
+        id,
+        title: video?.info?.title || 'Untitled',
+        editable: true,
+        url: previewOption?.url,
+        duration: source?.duration || 0,
+        width: source?.width || 1920,
+        height: source?.height || 1080,
+        fps: source?.fps,
+        size: source?.size,
+        is_hdr: source?.is_hdr,
+        remote: source?.remote,
+        poster: getPosterUrl(id, posterKey),
+      },
+    }),
+    [others, id, video, previewOption, source, posterKey],
+  )
+  const gone = montage ? keys.filter((k) => clips[k]?.gone) : []
+  const lane = keys.includes(shown) && !clips[shown]?.gone ? shown : ''
+  const laneClip = clips[lane]
+  const laneLength = laneClip?.duration || 0
+  const stripsById = useFilmstrips(keys.filter((k) => !clips[k]?.gone).map((k) => k || id))
+  const strips = React.useMemo(
+    () => ({ ...Object.fromEntries(Object.entries(stripsById).filter(([k]) => !clips[k]?.gone)), '': stripsById[id] || [] }),
+    [stripsById, clips, id],
+  )
+  const peaks = usePeaks(laneClip?.gone ? null : lane || id, lane ? 0 : tracks.length)
+  /** The filmstrip's picture of where a segment starts. */
+  const frameOf = (s) => cellAt(strips[s.source || ''] || [], s.in, clips[s.source || '']?.duration || 1)
+
+  // The picture as it comes out.
+  const ownRatio = clips[''].width / clips[''].height
+  const { width: outWidth, height: outHeight } = frameSize(edit, clips[''].width, clips[''].height)
+  const outSize = React.useMemo(() => ({ width: outWidth, height: outHeight }), [outWidth, outHeight])
+  const ratios = React.useMemo(() => Object.fromEntries(Object.entries(clips).map(([k, c]) => [k, c.width / c.height])), [clips])
+  const texts = edit?.texts || NO_TEXTS
+  const textImages = useTextImages(texts, outSize)
   const viewerMode = phase === 'done' && view === 'rendered' ? 'rendered' : view === 'rendered' ? 'program' : view
 
   const editChanges = edit && saved ? countChanges(saved, edit, tracks) : 0
@@ -311,7 +345,6 @@ const Editor = ({ authenticated, isAdmin }) => {
       view: edit?.audio,
       solo,
       extractUrl: (n) => `${getUrl()}/api/video/audio?id=${id}&track=${n}`,
-      direct: Boolean(state.source.remote),
     })
   }, [engine, state, tracks, edit?.audio, solo, id])
   React.useEffect(() => {
@@ -319,18 +352,39 @@ const Editor = ({ authenticated, isAdmin }) => {
   }, [engine, volume, muted])
   React.useEffect(() => {
     if (!video) return
-    if (viewerMode === 'rendered') {
-      engine.setRenderedLength(job?.summary?.after?.duration || lay.total)
-      engine.setSource(renderedUrl(id, video))
-    } else if (previewOption) engine.setSource(previewOption.url)
-  }, [engine, video, viewerMode, previewOption, id, job, lay.total])
+    const files = Object.fromEntries(Object.entries(clips).map(([k, c]) => [k, { url: c.gone ? null : c.url, duration: c.duration, ratio: c.width / c.height }]))
+    if (viewerMode === 'rendered') files.rendered = { url: renderedUrl(id, video), duration: job?.summary?.after?.duration || lay.total, ratio: outWidth / outHeight }
+    engine.setSources(files)
+  }, [engine, video, viewerMode, clips, id, job, lay.total, outWidth, outHeight])
+  // The Frame tool and the tone map's comparison show the picture whole.
+  const compareOn = editing && tool === 'color' && source?.is_hdr && tonemap ? { operator: tonemap, mode: compare } : null
+  const cropping = editing && tool === 'frame' && viewerMode === 'program' && edit?.frame?.mode === 'fill'
+  const framed = viewerMode === 'program' && !cropping && !compareOn
+  const frameMode = edit?.frame?.mode || 'fit'
+  React.useEffect(() => {
+    engine.setFrame(framed && (edit?.frame || montage) ? { ratio: outWidth / outHeight, mode: frameMode } : null)
+  }, [engine, framed, edit?.frame, montage, outWidth, outHeight, frameMode])
+  // As the edit plays into another video, the source lane follows it there.
+  const playingId = React.useRef(null)
+  React.useEffect(
+    () =>
+      engine.subscribe((now) => {
+        if (now.itemId === null || now.itemId === playingId.current) return
+        playingId.current = now.itemId
+        setShown(now.sourceKey)
+      }),
+    [engine],
+  )
+  React.useEffect(() => {
+    engine.setSourceKey(lane)
+  }, [engine, lane])
   React.useEffect(() => {
     const snap = engine.snapshot()
     let at = 0
     if (viewerMode === 'source') at = snap.source ?? 0
     else if (snap.mode === 'source') {
-      const hit = lay.items.find((it) => snap.t >= it.in && snap.t < it.out)
-      at = hit ? hit.progStart + (snap.t - hit.in) : 0
+      const hit = lay.items.find((it) => (it.source || '') === snap.sourceKey && snap.t >= it.in && snap.t < it.out)
+      at = hit ? programTime(hit, snap.t) : 0
     } else at = snap.t
     engine.setMode(viewerMode, at)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -345,13 +399,21 @@ const Editor = ({ authenticated, isAdmin }) => {
     return undefined
   }, [engine, loop, viewerMode, marks, selected])
 
+  // A selected segment's video is the one the source lane shows; marks are of one video.
+  const selectedSource = selected ? selected.source || '' : null
+  React.useEffect(() => {
+    if (selectedSource !== null) setShown(selectedSource)
+  }, [selection?.id, selectedSource])
+  React.useEffect(() => setMarks({ in: null, out: null }), [lane])
+
   // Keep the selection on something that exists.
   React.useEffect(() => {
     if (!edit) return
     if (selection?.kind === 'seg' && !edit.segments.some((s) => s.id === selection.id)) setSelection({ kind: 'seg', id: edit.segments[0].id })
+    if (textId && !(edit.texts || []).some((t) => t.id === textId)) setTextId(edit.texts?.[0]?.id || null)
     if (selection?.kind === 'tr' && selection.index >= edit.transitions.length)
       setSelection(edit.transitions.length ? { kind: 'tr', index: edit.transitions.length - 1 } : { kind: 'seg', id: edit.segments[0].id })
-  }, [edit, selection])
+  }, [edit, selection, textId])
 
   // ── The draft, kept so that closing the page loses nothing ──
   React.useEffect(() => {
@@ -385,7 +447,7 @@ const Editor = ({ authenticated, isAdmin }) => {
         const op = st.source.is_hdr ? det.info?.tonemap || null : null
         setSavedTonemap(op)
         setTonemap(op)
-        const d = detailsFrom(det, game, tags)
+        const d = detailsFrom(det, game, tags, st.viewer_tracks)
         setSavedDetails(d)
         setDetails((cur) => cur || d)
         setPosterKey(Date.now())
@@ -413,14 +475,15 @@ const Editor = ({ authenticated, isAdmin }) => {
         setJob(next)
         if (!isActive(next)) {
           refreshRenders()
-          if (next.status === 'done') {
+          if (next.status === 'done' && next.output === 'replace') {
             store.set(draftKey(id), null)
             reloadAfterRender(next)
             setShowJob(true)
-          } else if (next.status === 'cancelled' && !next.error?.startsWith('Stopped after')) {
+          } else if (jobOutcome(next) === 'cancelled') {
             EditorService.dismissRender(next.id).catch(() => {})
             setJob(null)
-            say(next.error === 'Replaced by a newer render' ? 'A newer render replaced this one.' : 'Render cancelled. Nothing changed.')
+            if (next.error === 'Replaced by a newer render') say('A newer render replaced this one.')
+            else say(next.output === 'replace' ? 'Render cancelled. Nothing changed.' : 'Stopped. Nothing was saved.')
           } else setShowJob(true)
           return
         }
@@ -457,13 +520,85 @@ const Editor = ({ authenticated, isAdmin }) => {
   const trim = (segId, side, t) => {
     const seg = edit.segments.find((s) => s.id === segId)
     if (!seg) return
-    const d = source.duration
+    const d = clips[seg.source || '']?.duration || seg.out
     const v = Math.round((side === 'in' ? Math.min(Math.max(t, 0), seg.out - MIN_SEGMENT) : Math.max(Math.min(t, d), seg.in + MIN_SEGMENT)) * 1000) / 1000
     if (v === seg[side]) return
     patchSegment(segId, { [side]: v }, `trim-${segId}-${side}`)
   }
 
   const frame = 1 / (source?.fps || 30)
+
+  // ── Speed, shape and text ──
+  const setSpeed = (segId, speed) => {
+    const next = speed === 1 ? undefined : speed
+    patchSegment(segId, { speed: next }, `speed-${segId}`)
+  }
+  const speedForAll = () => {
+    change((e) => fitTransitions({ ...e, segments: e.segments.map((s) => ({ ...s, speed: selected.speed, audio: selected.audio })) }))
+    say(`Every segment now plays at ${speedOf(selected)}×.`)
+  }
+  const setFocus = (segId, focus) => patchSegment(segId, { focus: Math.round(focus * 1000) / 1000 }, `focus-${segId}`)
+  const focusForAll = () => {
+    change((e) => ({ ...e, segments: e.segments.map((s) => ({ ...s, focus: selected.focus })) }))
+    say('Every segment is now framed the same way.')
+  }
+  const setFrame = (next) => change((e) => ({ ...e, frame: next || undefined }))
+
+  const patchText = (textKey, patch, key) =>
+    change((e) => {
+      const total = layout(e).total
+      return {
+        ...e,
+        texts: (e.texts || []).map((t) => {
+          if (t.id !== textKey) return t
+          const next = { ...t, ...patch }
+          const round = (n) => Math.round(n * 1000) / 1000
+          if (patch.start !== undefined) next.start = round(Math.min(Math.max(next.start, 0), next.end - MIN_TEXT_TIME))
+          if (patch.end !== undefined) next.end = round(Math.max(Math.min(next.end, Math.max(total, t.end)), next.start + MIN_TEXT_TIME))
+          return next
+        }),
+      }
+    }, key)
+  const addText = () => {
+    if (texts.length >= MAX_TEXTS) return
+    if (viewerMode !== 'program') setView('program')
+    engine.pause()
+    const now = engine.snapshot()
+    const start = Math.round(Math.max(0, Math.min(now.mode === 'program' ? now.t : 0, lay.total - 1)) * 1000) / 1000
+    const like = texts.find((t) => t.id === textId) || texts[texts.length - 1]
+    const style = like ? { size: like.size, color: like.color, back: like.back, fade: like.fade, x: like.x, y: like.y, align: like.align } : {}
+    const text = { ...NEW_TEXT, ...style, id: newId(), start, end: Math.round(Math.min(start + TEXT_SECONDS, lay.total) * 1000) / 1000 }
+    change((e) => ({ ...e, texts: [...(e.texts || []), text] }))
+    setTextId(text.id)
+  }
+  const removeText = (textKey) => change((e) => ({ ...e, texts: e.texts.filter((t) => t.id !== textKey) }))
+  /** Pick a text in the list or lane, with the playhead where it can be seen. */
+  const pickText = (textKey) => {
+    setTool('text')
+    setBlade(false)
+    setTextId(textKey)
+    const text = texts.find((t) => t.id === textKey)
+    const { t, mode } = engine.snapshot()
+    if (text && !(mode === 'program' && t >= text.start && t <= text.end)) seekProgram(Math.min(text.start + Math.min(0.31, (text.end - text.start) / 2), lay.total))
+  }
+
+  // ── Clips of other videos ──
+  const addClips = (picked) => {
+    let next = edit
+    let first = null
+    for (const clip of picked) {
+      const res = insertSegment(next, 0, clip.duration, null, { name: clip.title.slice(0, 80), source: clip.id })
+      if (!res) continue
+      next = res.edit
+      first = first || res.id
+    }
+    setAdding(false)
+    if (!first) return
+    change(next)
+    setSelection({ kind: 'seg', id: first })
+    setTool('cut')
+    say(`Added ${picked.length === 1 ? `“${picked[0].title}”` : `${picked.length} clips`} at the end of the edit.`)
+  }
 
   const split = (segId, t) => {
     const next = splitAt(edit, segId, t)
@@ -482,9 +617,9 @@ const Editor = ({ authenticated, isAdmin }) => {
     const snapNow = engine.snapshot()
     const t = snapNow.source
     const target =
-      (selected && t > selected.in && t < selected.out && selected) ||
+      (selected && (selected.source || '') === snapNow.sourceKey && t > selected.in && t < selected.out && selected) ||
       (snapNow.itemId && lay.items.find((it) => it.id === snapNow.itemId)) ||
-      lay.items.find((it) => t > it.in && t < it.out)
+      lay.items.find((it) => (it.source || '') === snapNow.sourceKey && t > it.in && t < it.out)
     if (target) split(target.id, t)
   }
 
@@ -500,10 +635,10 @@ const Editor = ({ authenticated, isAdmin }) => {
 
   const duplicate = () => {
     if (!selected) return
-    const res = insertSegment(edit, selected.in, selected.out, selected.i)
+    const { speed, focus, source: from, audio } = selected
+    const res = insertSegment(edit, selected.in, selected.out, selected.i, { name: selected.name ? `${selected.name} (copy)` : '', audio, speed, focus, source: from })
     if (!res) return
-    const named = { ...res.edit, segments: res.edit.segments.map((s) => (s.id === res.id ? { ...s, name: selected.name ? `${selected.name} (copy)` : '', audio: selected.audio } : s)) }
-    change(named)
+    change(res.edit)
     setSelection({ kind: 'seg', id: res.id })
   }
 
@@ -522,7 +657,7 @@ const Editor = ({ authenticated, isAdmin }) => {
       say(`An edit can have at most ${MAX_SEGMENTS} segments.`, { bad: true })
       return
     }
-    const res = insertSegment(edit, marks.in, marks.out, selected ? selected.i : null)
+    const res = insertSegment(edit, marks.in, marks.out, selected ? selected.i : null, lane ? { source: lane } : {})
     if (!res) return
     const num = res.edit.segments.findIndex((s) => s.id === res.id) + 1
     change(res.edit)
@@ -535,12 +670,19 @@ const Editor = ({ authenticated, isAdmin }) => {
     )
   }
 
+  /** The playhead in the video the source lane shows, which marks and trims are of. */
+  const laneTime = () => {
+    const now = engine.snapshot()
+    return now.sourceKey === lane ? now.source : null
+  }
   const markIn = () => {
-    const t = engine.snapshot().source
+    const t = laneTime()
+    if (t === null) return
     setMarks((m) => ({ in: t, out: m.out !== null && m.out > t ? m.out : null }))
   }
   const markOut = () => {
-    const t = engine.snapshot().source
+    const t = laneTime()
+    if (t === null) return
     setMarks((m) => ({ in: m.in !== null && m.in < t ? m.in : null, out: t }))
   }
 
@@ -561,8 +703,8 @@ const Editor = ({ authenticated, isAdmin }) => {
   }
   const seekSource = (t) => {
     if (viewerMode === 'source') return engine.seek(t)
-    const hit = lay.items.find((it) => t >= it.in && t < it.out)
-    if (hit && viewerMode === 'program') return engine.seek(hit.progStart + (t - hit.in))
+    const hit = lay.items.find((it) => (it.source || '') === lane && t >= it.in && t < it.out)
+    if (hit && viewerMode === 'program') return engine.seek(programTime(hit, t))
     setView('source')
     // The mode changes on the next render; seek after it.
     requestAnimationFrame(() => engine.seek(t))
@@ -590,7 +732,6 @@ const Editor = ({ authenticated, isAdmin }) => {
     setTonemap(savedTonemap)
     setDetails(savedDetails)
     setThumbnail(null)
-    setDiscardOpen(false)
     store.set(draftKey(id), null)
     say('Changes discarded. Undo brings back the edit.')
   }
@@ -602,70 +743,47 @@ const Editor = ({ authenticated, isAdmin }) => {
     }
     if (!editing) leaveJob()
     setTool(t)
+    if (['speed', 'frame'].includes(t) && !selected) setSelection({ kind: 'seg', id: engine.snapshot().itemId || edit.segments[0].id })
+    if (t === 'text' && !textId && texts.length) setTextId(texts[0].id)
     if (t !== 'cut') setBlade(false)
   }
 
   // ── Saving ──
   const saveDetails = async () => {
-    const d = details
-    const s = savedDetails
-    const payload = {}
-    if (d.title.trim() !== s.title.trim()) payload.title = d.title.trim() || s.title
-    if (d.description !== s.description) payload.description = d.description
-    if (d.private !== s.private) payload.private = d.private
-    if (d.date !== s.date || (d.date && d.time !== s.time)) payload.recorded_at = d.date ? `${d.date}T${d.time || '00:00'}:00` : ''
-    if (Object.keys(payload).length) await VideoService.updateDetails(id, payload)
-
-    const key = (t) => t.name.toLowerCase()
-    const before = new Set(s.tags.map(key))
-    const after = new Set(d.tags.map(key))
-    const added = d.tags.filter((t) => !before.has(key(t)))
-    const removed = s.tags.filter((t) => !after.has(key(t)))
-    const madeTags = []
-    for (const t of added) {
-      const tag = t.id ? t : (await TagService.findOrCreateTag(t.name)).data
-      await TagService.addTagToVideo(id, tag.id)
-      madeTags.push(tag)
-    }
-    for (const t of removed) await TagService.removeTagFromVideo(id, t.id)
-
-    if ((d.game?.id ?? null) !== (s.game?.id ?? null)) {
-      if (d.game) await GameService.linkVideoToGame(id, d.game.id)
-      else await GameService.unlinkVideoFromGame(id)
-    }
-    if (d.uploader !== s.uploader) await Api().post('/api/admin/files/bulk-set-uploader', { video_ids: [id], username: d.uploader })
-    if (thumbnail?.file) {
-      const form = new FormData()
-      form.append('file', thumbnail.file)
-      await VideoService.uploadCustomPoster(id, form)
-    } else if (thumbnail?.clear) await VideoService.deleteCustomPoster(id)
+    const { next, madeTags } = await sendDetails(id, details, savedDetails, thumbnail)
     if (thumbnail) {
       if (thumbnail.preview) URL.revokeObjectURL(thumbnail.preview)
       setThumbnail(null)
       setPosterKey(Date.now())
       setVideo((v) => ({ ...v, has_custom_poster: Boolean(thumbnail.file) }))
     }
-    const tags = d.tags.map((t) => (t.id ? t : madeTags.find((m) => key(m) === key(t)) || t))
-    const next = { ...d, title: payload.title ?? d.title, tags }
     setSavedDetails(next)
     setDetails(next)
     if (madeTags.length) TagService.getTags().then((r) => setAllTags(r.data || []))
-    setVideo((v) => ({ ...v, info: { ...v.info, title: next.title, description: next.description, private: next.private } }))
+    setVideo((v) => ({ ...v, info: { ...v.info, title: next.title, description: next.description, private: next.private, comments_off: next.commentsOff } }))
   }
 
-  const openConfirm = async () => {
+  /** The server's queue and speeds as they are now, for a dialog's estimates. */
+  const freshState = async () => {
     let st = state
     try {
       st = (await EditorService.getState(id)).data
-      setState((cur) => ({ ...cur, queue: st.queue, speeds: st.speeds, gpu: st.gpu, encoder_name: st.encoder_name }))
+      setState((cur) => ({ ...cur, queue: st.queue, speeds: st.speeds, gpu: st.gpu, encoder_name: st.encoder_name, room: st.room, can_save_new: st.can_save_new }))
     } catch {
       // The estimate falls back to what the editor opened with.
     }
-    setConfirm({ queue: st.queue, speeds: st.speeds, gpu: st.gpu, encoder_name: st.encoder_name, heights: st.heights })
+    return st
+  }
+
+  const openConfirm = async () => setConfirm(await freshState())
+  const openSaveAs = async (kind) => {
+    engine.pause()
+    setSaveAs({ ...(await freshState()), kind })
   }
 
   const save = async () => {
-    if (!editing || busy || !changes) return
+    if (!editing || busy || (!changes && !montage) || gone.length) return
+    if (montage) return state.can_save_new ? openSaveAs('new') : undefined
     if (mediaChanged) return openConfirm()
     setBusy(true)
     try {
@@ -679,33 +797,56 @@ const Editor = ({ authenticated, isAdmin }) => {
     return undefined
   }
 
-  const startRender = async () => {
-    setBusy(true)
+  // Asked in the click that starts a render, where browsers allow it.
+  const askToNotify = () => {
     if (notify && typeof Notification !== 'undefined' && Notification.permission === 'default') {
-      // Asked here, in the click, where browsers allow it.
       Notification.requestPermission().catch(() => {})
     }
+  }
+
+  /** Follow a job that was just queued. */
+  const follow = (started) => {
+    if (notify) notifyWhenDone(started.id)
+    setJob(started)
+    setShowJob(true)
+    setView('program')
+    announceRender()
+  }
+
+  const renderBody = () => {
+    const body = { edit: isWhole(edit, tracks, source.duration) ? null : forServer(edit, tracks), encoder: 'auto' }
+    if (source.is_hdr) body.tonemap = tonemap
+    return body
+  }
+
+  const startSaveAs = async (what) => {
+    setBusy(true)
+    askToNotify()
+    try {
+      const res = await EditorService.render(id, { ...renderBody(), ...what, output: saveAs.kind })
+      setSaveAs(null)
+      follow(res.data.render)
+    } catch (err) {
+      say(err.response?.data?.message || 'It could not be saved. Try again.', { bad: true })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const startRender = async () => {
+    setBusy(true)
+    askToNotify()
     try {
       const detailsSaved = detailList.length > 0
       if (detailsSaved) await saveDetails()
-      const body = {
-        edit: isWhole(edit, tracks, source.duration) ? null : forServer(edit, tracks),
-        encoder: 'auto',
-        detailsSaved,
-      }
-      if (source.is_hdr) body.tonemap = tonemap
-      const res = await EditorService.render(id, body)
+      const res = await EditorService.render(id, { ...renderBody(), detailsSaved })
       const started = res.data.render
       setConfirm(null)
       if (!started) {
         say('Nothing to render: the video already plays this edit.')
         return
       }
-      if (notify) notifyWhenDone(started.id)
-      setJob(started)
-      setShowJob(true)
-      setView('program')
-      announceRender()
+      follow(started)
     } catch (err) {
       say(err.response?.data?.message || 'The render could not start. Try again.', { bad: true })
     } finally {
@@ -762,6 +903,13 @@ const Editor = ({ authenticated, isAdmin }) => {
     }
   }
 
+  const deleteVideo = async () => {
+    const gone = await deleteMedia([{ type: 'video', id, title: details.title || info.title }])
+    if (gone.length === 0) return
+    store.set(draftKey(id), null)
+    navigate('/videos')
+  }
+
   const copy = (text, done = 'Link copied') =>
     copyToClipboard(text).then(
       () => say(done),
@@ -769,12 +917,8 @@ const Editor = ({ authenticated, isAdmin }) => {
     )
 
   const thumbnailFromPlayhead = () => {
-    const v = engine.videos[engine.active]
-    if (!v || !v.videoWidth) return say('Play or seek the video first.', { bad: true })
-    const canvas = document.createElement('canvas')
-    canvas.width = v.videoWidth
-    canvas.height = v.videoHeight
-    canvas.getContext('2d').drawImage(v, 0, 0)
+    const canvas = engine.capture(outWidth, outHeight)
+    if (!canvas) return say('Play or seek the video first.', { bad: true })
     const at = engine.snapshot().source
     canvas.toBlob(
       (blob) => {
@@ -794,126 +938,29 @@ const Editor = ({ authenticated, isAdmin }) => {
     else navigate(`/watch/${id}`)
   }
 
-  // ── Keyboard ──
-  const keyRef = React.useRef(null)
-  keyRef.current = (e) => {
-    if (confirm || revertOpen || deleteOpen || editingTarget(e.target)) return
-    const mod = e.metaKey || e.ctrlKey
-    const k = e.key
-    if (mod && k.toLowerCase() === 's') {
-      e.preventDefault()
-      save()
-      return
-    }
-    if (mod && k.toLowerCase() === 'z') {
-      e.preventDefault()
-      if (!editing) return
-      if (e.shiftKey) redo()
-      else undo()
-      return
-    }
-    if (mod && k.toLowerCase() === 'y') {
-      e.preventDefault()
-      if (editing) redo()
-      return
-    }
-    if (mod || (e.altKey && !['ArrowLeft', 'ArrowRight'].includes(k))) return
-    const handled = () => e.preventDefault()
-    switch (k) {
-      case ' ':
-        handled()
-        engine.toggle()
-        return
-      case 'k':
-      case 'K':
-        engine.pause()
-        engine.setRate(1)
-        return
-      case 'l':
-      case 'L':
-        if (engine.playing) engine.setRate(engine.rate >= 4 ? 4 : engine.rate * 2)
-        else {
-          engine.setRate(1)
-          engine.play()
-        }
-        return
-      case 'j':
-      case 'J':
-        engine.setRate(1)
-        engine.seek(engine.snapshot().t - 5)
-        return
-      case ',':
-        engine.step(-1)
-        return
-      case '.':
-        engine.step(1)
-        return
-      case 'Escape':
-        setKeysOpen(false)
-        setDiscardOpen(false)
-        setBlade(false)
-        return
-      case 'ArrowUp':
-        handled()
-        jumpSegment(-1)
-        return
-      case 'ArrowDown':
-        handled()
-        jumpSegment(1)
-        return
-      default:
-    }
-    if (!editing) return
-    switch (k) {
-      case 'i':
-      case 'I':
-        markIn()
-        return
-      case 'o':
-      case 'O':
-        markOut()
-        return
-      case 'Enter':
-        // Return adds the segment even while a segment on the Source lane or a mark button
-        // has focus, as clicking them gives them; any other button keeps Return.
-        if (e.target.tagName === 'BUTTON' && !e.target.closest('.src .rgn, .e-trans .mk')) return
-        handled()
-        addFromMarks()
-        return
-      case 's':
-      case 'S':
-        splitAtPlayhead()
-        return
-      case 'b':
-      case 'B':
-        setTool('cut')
-        setBlade(true)
-        return
-      case 'v':
-      case 'V':
-        setBlade(false)
-        return
-      case 'Backspace':
-      case 'Delete':
-        handled()
-        if (selection?.kind === 'seg') remove(selection.id)
-        else if (selection?.kind === 'tr') setTransition(selection.index, { type: 'cut', duration: 0 })
-        return
-      case 'ArrowLeft':
-      case 'ArrowRight':
-        if (e.altKey && selected) {
-          handled()
-          move(selected.i, selected.i + (k === 'ArrowLeft' ? -1 : 1))
-        }
-        return
-      default:
-    }
-  }
-  React.useEffect(() => {
-    const onKey = (e) => keyRef.current(e)
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  useEditorKeys({
+    engine,
+    editing,
+    dialog: Boolean(confirm || saveAs || revertOpen || adding),
+    save,
+    undo,
+    redo,
+    jump: jumpSegment,
+    markIn,
+    markOut,
+    addSegment: addFromMarks,
+    split: splitAtPlayhead,
+    blade: (on) => {
+      if (on) setTool('cut')
+      setBlade(on)
+    },
+    remove: () => {
+      if (tool === 'text') textId && removeText(textId)
+      else if (selection?.kind === 'seg') remove(selection.id)
+      else if (selection?.kind === 'tr') setTransition(selection.index, { type: 'cut', duration: 0 })
+    },
+    move: (dir) => selected && move(selected.i, selected.i + dir),
+  })
 
   // ── Rendering the page ──
   if (loadError) {
@@ -938,30 +985,40 @@ const Editor = ({ authenticated, isAdmin }) => {
   }
 
   const info = video.info || {}
-  const sub = [
+  const videosUsed = keys.filter((k) => k || edit.segments.some((s) => !s.source)).length
+  const sub = (montage ? [`${videosUsed} videos`, fmtShort(lay.total), `${outWidth}×${outHeight}`, source.fps && `${Math.round(source.fps)} fps`] : [
     `Original ${fmtShort(source.duration)}`,
     source.width && `${source.width}×${source.height}`,
     source.fps && `${Math.round(source.fps)} fps`,
     source.codec && `${codecName(source.codec)}${source.bit_depth > 8 ? ` ${source.bit_depth}-bit` : ''}`,
     source.is_hdr && (source.hdr_format === 'hlg' ? 'HLG' : 'HDR10'),
     video.uploader && `uploaded by ${video.uploader.username}`,
-  ]
+  ])
     .filter(Boolean)
     .join(' · ')
 
   const joined = edit.transitions.filter((t) => t.type !== 'cut').length
-  const prog = jobProgress(job)
+  const name = info.title || 'Untitled'
+  const folder = (video.path || '').split(/[\\/]/).slice(0, -1).pop() || null
+  const notifyRow = {
+    on: notify,
+    blocked: typeof Notification === 'undefined' || Notification.permission === 'denied',
+    onChange: (on) => {
+      setNotify(on)
+      store.set(NOTIFY_PREF, on)
+    },
+  }
   const est = confirm ? estimate({ edit, tracks, source, state: confirm, tonemap }) : null
   const failEstimates = phase === 'failed' ? { cpu: estimate({ edit, tracks, source, state, tonemap }).cpu } : {}
   const renderFacts = {
     length: lay.total,
     sourceLength: source.duration,
-    width: source.width,
-    height: source.height,
+    width: outWidth,
+    height: outHeight,
     fps: source.fps,
     madeFrom: isWhole(edit, tracks, source.duration)
       ? 'The whole original'
-      : `${edit.segments.length} segment${edit.segments.length === 1 ? '' : 's'}${joined ? `, ${joined} transition${joined === 1 ? '' : 's'}` : ''}`,
+      : `${edit.segments.length} segment${edit.segments.length === 1 ? '' : 's'}${joined ? `, ${joined} transition${joined === 1 ? '' : 's'}` : ''}${montage ? `, ${videosUsed} videos` : ''}`,
     audio: audioText(edit.audio, tracks, { short: true }),
     encoder: job?.progress?.encoder_name
       ? `${job.progress.encoder_name}${job.progress.encoder ? ` on the ${job.progress.encoder.toUpperCase()}` : ''}`
@@ -986,17 +1043,42 @@ const Editor = ({ authenticated, isAdmin }) => {
         {
           label: 'New file',
           value: est.size ? `~${est.size >= 1e9 ? `${(est.size / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(est.size / 1e6))} MB`}` : '—',
-          sub: [est.codec, source.width && `${source.width}×${source.height}`].filter(Boolean).join(', '),
+          sub: [est.codec, source.width && (isPlainCrop(edit, tracks) ? `${source.width}×${source.height}` : `${outWidth}×${outHeight}`)].filter(Boolean).join(', '),
         },
         confirm.queue > 0
           ? { label: 'Starts', value: `After ${confirm.queue}`, sub: `${confirm.queue} render${confirm.queue === 1 ? '' : 's'} ahead of it` }
           : { label: 'Starts', value: 'Now', sub: 'nothing else queued' },
       ]
     : []
-  const compareOn = editing && tool === 'color' && source.is_hdr && tonemap ? { operator: tonemap, mode: compare } : null
+
+  const selectedClip = selected ? clips[selected.source || ''] : null
+  const canMove = selected ? { earlier: selected.i > 0, later: selected.i < edit.segments.length - 1 } : {}
+  const moveSelected = (dir) => move(selected.i, selected.i + dir)
 
   let panel
-  if (showingJob && phase === 'rendering')
+  if (showingJob && output === 'split')
+    panel = (
+      <SplitPanel
+        job={job}
+        source={name}
+        segments={job.edit?.segments || edit.segments}
+        frameOf={frameOf}
+        onWatch={(videoId) => navigate(`/watch/${videoId}`)}
+        onStop={cancel}
+        stopping={busy}
+      />
+    )
+  else if (showingJob && phase === 'done' && output === 'new')
+    panel = (
+      <SavedNewPanel
+        job={job}
+        source={name}
+        folder={folder}
+        frame={(job.edit && frameOf(job.edit.segments[0])) || getPosterUrl(id, posterKey)}
+        onCopy={copy}
+      />
+    )
+  else if (showingJob && phase === 'rendering')
     panel = <RenderingPanel job={job} facts={renderFacts} onCancel={cancel} onBack={goBack} cancelling={busy} />
   else if (showingJob && phase === 'done')
     panel = <DonePanel job={job} facts={renderFacts} onWatch={() => navigate(`/watch/${id}`)} onCopyLink={() => copy(`${getUrl()}/w/${id}`)} />
@@ -1025,28 +1107,90 @@ const Editor = ({ authenticated, isAdmin }) => {
         onApplyAll={() => applyToAll(selection.index)}
       />
     )
+  else if (selected && ['cut', 'speed', 'frame'].includes(tool) && selectedClip?.gone)
+    panel = <GonePanel item={selected} count={edit.segments.length} color={colors[selected.id]} canMove={canMove} onMove={moveSelected} onDelete={() => remove(selected.id)} />
+  else if (tool === 'speed' && selected)
+    panel = (
+      <SpeedPanel
+        item={selected}
+        count={edit.segments.length}
+        color={colors[selected.id]}
+        canMove={canMove}
+        onMove={moveSelected}
+        fps={selectedClip?.fps}
+        total={lay.total}
+        onSpeed={(speed) => setSpeed(selected.id, speed)}
+        onAudio={(on) => patchSegment(selected.id, { audio: on })}
+        onApplyAll={speedForAll}
+      />
+    )
+  else if (tool === 'frame' && selected)
+    panel = (
+      <FramePanel
+        frame={edit.frame}
+        own={ownRatio}
+        size={outSize}
+        item={selected}
+        count={edit.segments.length}
+        color={colors[selected.id]}
+        ratio={ratios[selected.source || ''] || ownRatio}
+        picture={frameOf(selected) || selectedClip?.poster}
+        montage={montage}
+        onFrame={setFrame}
+        onFocus={(focus) => setFocus(selected.id, focus)}
+        onApplyAll={focusForAll}
+      />
+    )
+  else if (tool === 'text')
+    panel = (
+      <TextPanel
+        texts={texts}
+        selected={textId}
+        frame={frame}
+        undrawable={textImages[textId]?.undrawable || 0}
+        onSelect={pickText}
+        onAdd={addText}
+        onChange={patchText}
+        onDelete={removeText}
+      />
+    )
   else if (tool === 'cut' && selected)
     panel = (
       <SegmentPanel
+        before={
+          montage && selectedClip ? (
+            <a className="fromv" href={`/watch/${selectedClip.id}`} target="_blank" rel="noreferrer">
+              <img src={selectedClip.poster} alt="" />
+              <span className="grow" style={{ minWidth: 0 }}>
+                <small>From</small>
+                <b>{selectedClip.title}</b>
+              </span>
+              <span className="faint" style={{ fontSize: 12.5 }}>
+                Open
+              </span>
+            </a>
+          ) : null
+        }
+        note={montage ? <Note>{montageNote(edit, clips, outSize, source.fps, selected.source ? selectedClip : null)}</Note> : null}
         item={selected}
         count={edit.segments.length}
         color={colors[selected.id]}
         frame={frame}
-        canMove={{ earlier: selected.i > 0, later: selected.i < edit.segments.length - 1 }}
+        canMove={canMove}
         onRename={(name) => patchSegment(selected.id, { name }, `name-${selected.id}`)}
         onTrim={(side, t) => trim(selected.id, side, t)}
-        onTrimToPlayhead={(side) => trim(selected.id, side, engine.snapshot().source)}
+        onTrimToPlayhead={(side) => laneTime() !== null && trim(selected.id, side, laneTime())}
         onAudio={(on) => patchSegment(selected.id, { audio: on })}
-        onMove={(dir) => move(selected.i, selected.i + dir)}
+        onMove={moveSelected}
         onPickTransition={(index) => setSelection({ kind: 'tr', index })}
         onDuplicate={duplicate}
         canDuplicate={edit.segments.length < MAX_SEGMENTS}
-        onSplit={() => split(selected.id, engine.snapshot().source)}
+        onSplit={() => laneTime() !== null && split(selected.id, laneTime())}
         canSplit={edit.segments.length < MAX_SEGMENTS}
         onDelete={() => remove(selected.id)}
       />
     )
-  else if (tool === 'audio') panel = <AudioPanel engine={engine} tracks={tracks} view={edit.audio} solo={solo} onSolo={setSolo} onChange={setAudio} />
+  else if (tool === 'audio') panel = <AudioPanel engine={engine} tracks={tracks} view={edit.audio} solo={solo} onSolo={setSolo} onChange={setAudio} montage={montage ? name : null} />
   else if (tool === 'color')
     panel = (
       <ColorPanel
@@ -1087,6 +1231,15 @@ const Editor = ({ authenticated, isAdmin }) => {
         videoId={id}
         isPrivate={details.private}
         onPrivate={(p) => setDetails((d) => ({ ...d, private: p }))}
+        commentsOff={details.commentsOff}
+        onCommentsOff={(off) => setDetails((d) => ({ ...d, commentsOff: off }))}
+        linksOnly={Boolean(info.links_only)}
+        tracks={tracks}
+        viewerTracks={details.viewerTracks}
+        onViewerTracks={(viewerTracks) => setDetails((d) => ({ ...d, viewerTracks }))}
+        mixed={!isPlainCrop(edit, tracks)}
+        montage={isMontage(edit)}
+        keepsTracks={!isMontage(edit) && Boolean(edit.audio?.keep_originals)}
         hasPassword={Boolean(info.has_password)}
         passwordCollections={video.password_collections}
         revealedPassword={revealedPassword}
@@ -1122,13 +1275,14 @@ const Editor = ({ authenticated, isAdmin }) => {
         edit={editCard}
         onRevert={() => setRevertOpen(true)}
         reverting={busy}
-        onDelete={() => setDeleteOpen(true)}
+        onDelete={deleteVideo}
       />
     )
 
+  const showTexts = texts.length > 0 || (editing && tool === 'text')
   const timelineSummary = (
     <span className="sum">
-      Edit <b className="tc">{fmt(lay.total)}</b> from {fmtShort(source.duration)}
+      Edit <b className="tc">{fmt(lay.total)}</b> from {montage ? `${videosUsed} videos` : fmtShort(source.duration)}
       <i className="dot">·</i>
       {edit.segments.length} segment{edit.segments.length === 1 ? '' : 's'}
       <i className="dot">·</i>
@@ -1140,117 +1294,45 @@ const Editor = ({ authenticated, isAdmin }) => {
   const renderStep = phase === 'rendering' ? job.steps.find((s) => s.key === 'render') : null
   const renderedSeconds = !renderStep ? 0 : renderStep.status === 'done' ? lay.total : renderStep.status === 'running' ? job.progress?.seconds || 0 : 0
 
-  const took = job?.started_at && job?.finished_at ? (new Date(job.finished_at) - new Date(job.started_at)) / 1000 : null
-
   return (
     <div className="ed">
-      <header className="e-top">
-        <button className="e-back" type="button" onClick={goBack}>
-          <Icon d={P.back} size={18} />
-          Back
-        </button>
-        <span className="e-vsep" />
-        <img className="e-poster" src={getPosterUrl(id, posterKey)} alt="" />
-        <div className="grow">
-          <div className="e-ttl">{details.title || info.title || 'Untitled'}</div>
-          <div className="e-sub">{sub}</div>
-        </div>
-        <button className="ib2 ghost" type="button" aria-label="Undo" title="Undo (⌘Z)" onClick={undo} disabled={!editing || !hist.past.length}>
-          <Icon d={P.undo} size={20} />
-        </button>
-        <button className="ib2 ghost" type="button" aria-label="Redo" title="Redo (⇧⌘Z)" onClick={redo} disabled={!editing || !hist.future.length}>
-          <Icon d={P.redo} size={20} />
-        </button>
-        <button className={`ib2 ghost${keysOpen ? ' on' : ''}`} type="button" aria-label="Keyboard shortcuts" aria-expanded={keysOpen} onClick={() => setKeysOpen(!keysOpen)}>
-          <Icon d={P.keyboard} size={20} />
-        </button>
-        <span className="e-vsep" />
-        {phase === 'editing' && (
-          <>
-            <span className="chg">
-              <i style={changes ? undefined : { background: '#FFFFFF4D' }} />
-              {changes ? `${changes} unsaved change${changes === 1 ? '' : 's'}` : 'No unsaved changes'}
-            </span>
-            <span style={{ position: 'relative', display: 'inline-flex' }}>
-              <button className="obtn" type="button" disabled={!changes} onClick={() => setDiscardOpen(!discardOpen)} aria-expanded={discardOpen}>
-                Discard
-              </button>
-              {discardOpen && (
-                <div className="menu" role="dialog" aria-label="Discard changes" style={{ top: 44, right: 0, width: 260, padding: 12 }}>
-                  <div style={{ fontSize: 13.5, lineHeight: 1.5, color: '#E7EBF0', marginBottom: 10 }}>
-                    Go back to the saved version? Undo brings back the edit, but not the details.
-                  </div>
-                  <div className="row2" style={{ justifyContent: 'flex-end' }}>
-                    <button className="obtn sm" type="button" onClick={() => setDiscardOpen(false)}>
-                      Keep them
-                    </button>
-                    <button className="obtn sm danger" type="button" onClick={discard}>
-                      Discard {changes}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </span>
-            <button className="wbtn" type="button" onClick={save} disabled={!changes || busy}>
-              {mediaChanged ? 'Save & render' : 'Save'}
-              <kbd>⌘S</kbd>
-            </button>
-          </>
-        )}
-        {phase === 'rendering' && (
-          <>
-            <button className="chg" type="button" onClick={() => setShowJob(true)} title="Show the render">
-              <span className="ic run sm" />
-              {job.status === 'queued' ? 'Waiting to render' : `Rendering · ${prog.percent}%`}
-            </button>
-            <button className="wbtn" type="button" disabled>
-              Rendering…
-            </button>
-          </>
-        )}
-        {phase === 'done' && (
-          <>
-            <button className="chg" type="button" onClick={() => setShowJob(true)}>
-              <i />
-              {took !== null ? `Rendered in ${fmtElapsed(took)}` : 'Rendered'}
-            </button>
-            {hasEdit && (
-              <button className="obtn" type="button" onClick={() => setRevertOpen(true)} disabled={busy}>
-                Revert to original
-              </button>
-            )}
-            <button className="wbtn" type="button" onClick={() => navigate(`/watch/${id}`)}>
-              Watch it
-            </button>
-          </>
-        )}
-        {phase === 'failed' && (
-          <>
-            <button className="chg bad" type="button" onClick={() => setShowJob(true)}>
-              <i />
-              Render failed · nothing changed
-            </button>
-            <button className="obtn" type="button" onClick={leaveJob}>
-              Keep editing
-            </button>
-            <button className="wbtn" type="button" onClick={() => retry(job.encoder || 'auto')} disabled={busy}>
-              Try again
-            </button>
-          </>
-        )}
-      </header>
-
-      {keysOpen && (
-        <div className="menu" role="dialog" aria-label="Keyboard shortcuts" style={{ top: 60, right: 250, width: 320, padding: '8px 0' }}>
-          <div className="mh">Keyboard shortcuts</div>
-          {KEYS.map(([a, k]) => (
-            <div key={a} className="mi" style={{ minHeight: 30, fontSize: 13, cursor: 'default' }}>
-              <span className="grow">{a}</span>
-              <kbd>{k}</kbd>
-            </div>
-          ))}
-        </div>
-      )}
+      <TopBar
+        poster={getPosterUrl(id, posterKey)}
+        title={montage ? 'Untitled montage' : details.title || info.title || 'Untitled'}
+        sub={sub}
+        phase={phase}
+        output={output}
+        job={job}
+        changes={changes}
+        canUndo={editing && hist.past.length > 0}
+        canRedo={editing && hist.future.length > 0}
+        hasEdit={hasEdit}
+        busy={busy}
+        onBack={goBack}
+        onUndo={undo}
+        onRedo={redo}
+        onDiscard={discard}
+        onShowJob={() => setShowJob(true)}
+        onKeepEditing={leaveJob}
+        onRevert={() => setRevertOpen(true)}
+        onRetry={() => retry(job.encoder || 'auto')}
+        onGo={navigate}
+        videoId={id}
+        save={
+          <SaveMenu
+            label={montage ? 'Save as new' : mediaChanged ? 'Save & render' : 'Save'}
+            canSave={montage ? Boolean(state.can_save_new) : changes > 0}
+            canSaveNew={Boolean(state.can_save_new)}
+            segments={edit.segments.length}
+            montage={montage}
+            broken={gone.length > 0}
+            busy={busy}
+            onSave={save}
+            onSaveNew={() => openSaveAs('new')}
+            onSplit={() => openSaveAs('split')}
+          />
+        }
+      />
 
       <div className="e-body">
         <nav className="e-rail" aria-label="Editing tools">
@@ -1277,11 +1359,40 @@ const Editor = ({ authenticated, isAdmin }) => {
           <Viewer
             engine={engine}
             videoId={id}
-            aspect={source.width && source.height ? source.width / source.height : 16 / 9}
+            aspect={viewerMode === 'source' ? ratios[lane] || ownRatio : cropping || compareOn ? ratios[shown] || ownRatio : outWidth / outHeight}
+            direct={Object.values(clips).some((c) => c.remote)}
+            gone={gone.length ? clips : null}
+            chip={cropping ? edit.frame.shape : null}
+            over={
+              cropping ? (
+                <CropLayer
+                  engine={engine}
+                  lay={lay}
+                  ratios={ratios}
+                  ratio={outWidth / outHeight}
+                  onFocus={(segId, focus) => {
+                    if (selection?.id !== segId) setSelection({ kind: 'seg', id: segId })
+                    setFocus(segId, focus)
+                  }}
+                />
+              ) : framed && texts.length ? (
+                <TextLayer
+                  engine={engine}
+                  texts={texts}
+                  images={textImages}
+                  size={outSize}
+                  selected={editing && tool === 'text' ? textId : null}
+                  editable={editing && tool === 'text'}
+                  onSelect={setTextId}
+                  onChange={patchText}
+                />
+              ) : null
+            }
             lay={lay}
             colors={colors}
             mode={viewerMode}
             phase={phase}
+            renderNote={output === 'replace' ? 'Previewing your edit. Viewers see the previous version until the render finishes.' : montage ? 'Previewing your montage. The videos it’s made from stay as they are.' : `Previewing your edit. “${name}” stays as it is.`}
             hdr={source.is_hdr}
             previewOptions={options}
             preview={previewKey}
@@ -1309,7 +1420,7 @@ const Editor = ({ authenticated, isAdmin }) => {
             onNextSegment={() => jumpSegment(1)}
           />
 
-          <section className="e-tl" aria-label="Timeline">
+          <section className="e-tl" aria-label="Timeline" style={{ height: 318 + (montage ? 38 : 0) + (showTexts ? 28 : 0) }}>
             <div className="e-tlbar">
               <div className="seg2" role="group" aria-label="Timeline tool">
                 <button className={blade ? '' : 'on'} type="button" title="Select (V)" onClick={() => setBlade(false)} aria-pressed={!blade}>
@@ -1344,11 +1455,30 @@ const Editor = ({ authenticated, isAdmin }) => {
             </div>
             <Timeline
               engine={engine}
-              duration={source.duration}
+              duration={laneLength}
+              source={lane}
+              sources={keys}
+              clips={clips}
+              strips={strips}
+              texts={texts}
+              textSelected={editing && tool === 'text' ? textId : null}
+              showTexts={showTexts}
+              onText={pickText}
+              onTextChange={patchText}
+              onSource={(key) => {
+                if (clips[key]?.gone) return setSelection({ kind: 'seg', id: edit.segments.find((s) => s.source === key).id })
+                setShown(key)
+                if (viewerMode === 'source') engine.seek(0)
+              }}
+              onAddClips={() => {
+                engine.pause()
+                setAdding(true)
+              }}
+              canAddClips={editing && Boolean(state.can_save_new) && edit.segments.length < MAX_SEGMENTS}
               edit={edit}
               lay={lay}
               colors={colors}
-              cells={cells}
+              cells={strips[lane] || []}
               peaks={peaks}
               tracks={tracks.map((t) => ({ ...t, db: edit.audio?.tracks?.find((x) => x.index === t.index)?.db ?? 0 }))}
               trackAudible={(index) => {
@@ -1357,7 +1487,7 @@ const Editor = ({ authenticated, isAdmin }) => {
                 if (a.mode === 'one') return a.one === index
                 return solo !== null ? solo === index : a.tracks.find((t) => t.index === index)?.on !== false
               }}
-              tool={editing ? tool : null}
+              tool={editing && !lane ? tool : null}
               view={viewerMode}
               selection={editing ? selection : null}
               marks={marks}
@@ -1370,7 +1500,8 @@ const Editor = ({ authenticated, isAdmin }) => {
               onSelect={(sel) => {
                 if (!editing) return
                 setSelection(sel)
-                setTool('cut')
+                // A segment is what these tools are about too; a transition is the Cut tool's.
+                if (sel.kind === 'tr' || !['speed', 'frame'].includes(tool)) setTool('cut')
               }}
               onSeekSource={seekSource}
               onSeekProgram={seekProgram}
@@ -1392,17 +1523,55 @@ const Editor = ({ authenticated, isAdmin }) => {
         <RenderConfirm
           items={confirmItems({ edit, tracks, source, tonemap, tonemapChanged, details: detailList })}
           stats={confirmStats}
-          notify={notify}
-          notifyBlocked={typeof Notification === 'undefined' || Notification.permission === 'denied'}
-          onNotify={(on) => {
-            setNotify(on)
-            store.set(NOTIFY_PREF, on)
-          }}
+          notify={notifyRow}
           onCancel={() => setConfirm(null)}
           onRender={startRender}
           busy={busy}
         />
       )}
+
+      {saveAs?.kind === 'new' && (
+        <SaveNewDialog
+          source={name}
+          title={details.title.trim() || name}
+          videos={montage ? videosUsed : null}
+          isPrivate={details.private}
+          game={savedDetails.game}
+          tags={savedDetails.tags}
+          folder={folder}
+          // Its copies and SDR version are made after it is in the library.
+          est={estimate({ edit, tracks, source, state: { ...saveAs, heights: [] }, tonemap: null })}
+          plain={isPlainCrop(edit, tracks)}
+          length={lay.total}
+          sourceLength={source.duration}
+          room={saveAs.room}
+          notify={notifyRow}
+          busy={busy}
+          onCancel={() => setSaveAs(null)}
+          onSave={startSaveAs}
+        />
+      )}
+      {saveAs?.kind === 'split' && (
+        <SaveSplitDialog
+          videoId={id}
+          source={name}
+          title={details.title.trim() || name}
+          segments={edit.segments}
+          sizes={edit.segments.map((s) => estimate({ edit: { ...edit, segments: [s], transitions: [] }, tracks, source, state: saveAs, tonemap: null }).size)}
+          colors={colors}
+          frameOf={frameOf}
+          montage={montage}
+          game={savedDetails.game}
+          tags={savedDetails.tags}
+          room={saveAs.room}
+          notify={notifyRow}
+          busy={busy}
+          onCancel={() => setSaveAs(null)}
+          onSave={startSaveAs}
+        />
+      )}
+
+      {adding && <AddClips videoId={id} segments={edit.segments.length} onClose={() => setAdding(false)} onAdd={addClips} />}
 
       {revertOpen && (
         <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && setRevertOpen(false)}>
@@ -1425,19 +1594,6 @@ const Editor = ({ authenticated, isAdmin }) => {
           </div>
         </div>
       )}
-
-      <DeleteVideoModal
-        open={deleteOpen}
-        videoId={id}
-        onClose={(result) => {
-          setDeleteOpen(false)
-          if (result === 'delete') {
-            store.set(draftKey(id), null)
-            navigate('/videos')
-          }
-        }}
-        alertHandler={(a) => a.type === 'error' && say(typeof a.message === 'string' ? a.message : 'The video could not be deleted.', { bad: true })}
-      />
 
       {toast && (
         <div className={`toast${toast.bad ? ' bad' : ''}`} role="status" key={toast.key}>

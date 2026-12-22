@@ -2,6 +2,7 @@
 
 Not a test module itself (unittest discovers test*.py); the test modules import it.
 """
+import json
 import os
 import shutil
 import tempfile
@@ -85,7 +86,23 @@ class AppTestCase(unittest.TestCase):
         response = self.client.post('/api/login', json={'username': 'owner', 'password': 'secret'})
         self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
 
-    def add_video(self, content, path='clips/existing.mp4', private=False, duration=None):
+    def add_user(self, name, permissions=(), admin=False):
+        from fireshare import db
+        from fireshare.models import User
+        from werkzeug.security import generate_password_hash
+        with self.app.app_context():
+            user = User(username=name, admin=admin, permissions=json.dumps(list(permissions)),
+                        password=generate_password_hash('secret', method='pbkdf2:sha256'))
+            db.session.add(user)
+            db.session.commit()
+            return user.id
+
+    def as_user(self, name):
+        client = self.app.test_client()
+        self.assertEqual(client.post('/api/login', json={'username': name, 'password': 'secret'}).status_code, 200)
+        return client
+
+    def add_video(self, content, path='clips/existing.mp4', private=False, duration=None, title='Existing title'):
         """A video in the library whose file holds `content`; returns its id."""
         from fireshare import db, util
         from fireshare.models import Video, VideoInfo
@@ -95,7 +112,7 @@ class AppTestCase(unittest.TestCase):
         video_id = util.video_id(file_path)
         with self.app.app_context():
             db.session.add(Video(video_id=video_id, extension=file_path.suffix, path=path, available=True))
-            db.session.add(VideoInfo(video_id=video_id, title='Existing title', private=private,
+            db.session.add(VideoInfo(video_id=video_id, title=title, private=private,
                                      duration=duration))
             db.session.commit()
         return video_id

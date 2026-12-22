@@ -79,8 +79,9 @@ export function mentions(text, name) {
 }
 
 /** A message's text with every word that is exactly an emote's code (case and
- * all, as on Twitch) shown as that emote, and @mentions in bold. */
-export function MessageText({ text }) {
+ * all, as on Twitch) shown as that emote, and @mentions in bold. `word(text, key)`
+ * may draw a word some other way; null leaves it as it is. */
+export function MessageText({ text, word: draw }) {
   const { byCode } = useEmotes()
   if (!text) return text
   return String(text)
@@ -94,7 +95,7 @@ export function MessageText({ text }) {
               {word}
             </Box>
           )
-        return word
+        return draw?.(word, i) ?? word
       }
       return (
         <Tooltip
@@ -119,7 +120,7 @@ export function MessageText({ text }) {
  * `names` (people who chatted lately, latest first); Tab again goes to the next.
  * Returns a keydown handler; it calls preventDefault only when it completes
  * something, so Tab still moves focus otherwise. */
-export function useEmoteCompletion(text, setText, inputRef, names = []) {
+export function useEmoteCompletion(text, setText, inputRef, names = [], max = 300) {
   const { list } = useEmotes()
   const cycle = React.useRef(null)
   React.useEffect(() => {
@@ -152,7 +153,7 @@ export function useEmoteCompletion(text, setText, inputRef, names = []) {
       const code = c.matches[c.i]
       const head = text.slice(0, c.start) + code
       const after = c.after.startsWith(' ') ? c.after : ` ${c.after}`
-      const next = (head + after).slice(0, 300)
+      const next = (head + after).slice(0, max)
       c.text = next
       cycle.current = c
       setText(next)
@@ -160,6 +161,6 @@ export function useEmoteCompletion(text, setText, inputRef, names = []) {
       requestAnimationFrame(() => input?.setSelectionRange(pos, pos))
       return true
     },
-    [list, names, text, setText, inputRef],
+    [list, names, text, setText, inputRef, max],
   )
 }

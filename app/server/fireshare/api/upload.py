@@ -7,7 +7,7 @@ from subprocess import Popen
 from flask import current_app, jsonify, request, Response
 from flask_login import login_required, current_user
 
-from .. import chunked_upload, db, logger, remote_storage, storage_usage, upload_claims, user_storage, util
+from .. import chunked_upload, db, logger, remote_storage, storage_usage, trash, upload_claims, user_storage, util
 from ..constants import SUPPORTED_FILE_TYPES, auto_transcode_default
 from ..models import Collection, Video
 from .. import video_hashes
@@ -285,6 +285,9 @@ def _reject_duplicate(save_path, collection_id=None, uploader=None, received=Non
         return None
     existing = video_hashes.find(video_id) or video_hashes.find(received)
     if not existing:
+        trashed = trash.find_by_hash(video_id) or trash.find_by_hash(received)
+        if trashed:
+            return _in_trash_response(save_path, trashed, uploader if uploader is not None else current_user)
         if received and received != video_id:
             try:
                 video_hashes.remember(received, video_id)
@@ -300,14 +303,7 @@ def _reject_duplicate(save_path, collection_id=None, uploader=None, received=Non
     # An original moved to the S3 bucket is still in the library.
     if not existing_file.is_file() and not remote_storage.has_original('video', video_id):
         return None
-    try:
-        os.remove(save_path)
-    except OSError as e:
-        logger.warning(f"Could not remove duplicate upload {save_path}: {e}")
-    upload_claims.release(save_path)
-    # It was counted against the storage limit as it arrived, perhaps in parts
-    # over many requests; measure again rather than keep counting it.
-    storage_usage.invalidate()
+    _discard_upload(save_path)
     logger.info(f"Rejected duplicate upload {save_path}: identical to video {video_id} at {existing.path}")
     user = uploader if uploader is not None else current_user
     added_to_collection = False
@@ -335,6 +331,29 @@ def _reject_duplicate(save_path, collection_id=None, uploader=None, received=Non
     return resp
 
 
+def _discard_upload(save_path):
+    """Remove an upload that isn't kept because the library has the file."""
+    try:
+        os.remove(save_path)
+    except OSError as e:
+        logger.warning(f"Could not remove duplicate upload {save_path}: {e}")
+    upload_claims.release(save_path)
+    # It was counted against the storage limit as it arrived, perhaps in parts
+    # over many requests; measure again rather than keep counting it.
+    storage_usage.invalidate()
+
+
+def _in_trash_response(save_path, trashed, user):
+    """The 409 for an upload whose file is in the trash. Whoever may restore it is told
+    which video it is and offered that. Anyone else learns only that it was deleted, and
+    can't put it back by uploading it: an administrator may have removed it on purpose."""
+    _discard_upload(save_path)
+    logger.info(f"Rejected upload {save_path}: it is video {trashed.video_id}, which is in the trash")
+    resp = jsonify(trash.in_trash_json([trashed], user))
+    resp.status_code = 409
+    return resp
+
+
 def _may_see_existing(video, user):
     """Whether a duplicate upload's answer may say which video it duplicates.
 
@@ -350,7 +369,7 @@ def _may_see_existing(video, user):
 
 
 def _launch_scan_video(save_path, config, tag_ids=None, game_id=None, title=None, uploaded_by=None,
-                       client_mtime=None, collection_id=None):
+                       client_mtime=None, collection_id=None, source=None, copy_from=None, private=None, tonemap=None):
     """
     Launch scan-video and publish an initial transcoding-running status when
     auto-transcode is enabled so SSE subscribers can reflect upload-triggered work.
@@ -358,6 +377,11 @@ def _launch_scan_video(save_path, config, tag_ids=None, game_id=None, title=None
     and add it to the collection with collection_id.
     client_mtime is the uploader's original modified time (see
     helpers.parse_client_mtime), the recorded date when the file has none.
+
+    For a video made here rather than uploaded (library_video): source is what it was
+    made from, (kind, id, start in seconds), copy_from the video it starts out like,
+    private whether it starts private (None: as copy_from is, or the default), and
+    tonemap the operator its SDR version is made with.
     """
     paths = current_app.config['PATHS']
     data_path = paths['data']
@@ -376,6 +400,19 @@ def _launch_scan_video(save_path, config, tag_ids=None, game_id=None, title=None
         cmd.append(f"--client-mtime={float(client_mtime)}")
     if collection_id is not None:
         cmd.append(f"--collection-id={int(collection_id)}")
+    if source:
+        kind, source_id, start = source
+        cmd.append(f"--source-kind={kind}")
+        if source_id:
+            cmd.append(f"--source-id={source_id}")
+        if start is not None:
+            cmd.append(f"--source-start={float(start)}")
+    if copy_from:
+        cmd.append(f"--copy-from={copy_from}")
+    if private is not None:
+        cmd.append("--private" if private else "--public")
+    if tonemap:
+        cmd.append(f"--tonemap={tonemap}")
     scan_proc = Popen(cmd, shell=False, start_new_session=True)
     # Counted against the uploader's limit as a file from here, until its row is made.
     user_storage.settle(uploaded_by, 'video', save_path)

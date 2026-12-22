@@ -9,14 +9,11 @@ export const useEngine = (engine) => {
   return state
 }
 
-/** The original's frames from /filmstrip, cut into one image each: [] until loaded. */
-export const useFilmstrip = (videoId, frames = 40) => {
-  const [cells, setCells] = React.useState([])
-  React.useEffect(() => {
-    let cancelled = false
+/** A video's frames from /filmstrip, cut into one image each. */
+export const loadFilmstrip = (videoId, frames = 40) =>
+  new Promise((resolve, reject) => {
     const img = new Image()
     img.onload = () => {
-      if (cancelled) return
       const w = img.naturalWidth / frames
       const h = img.naturalHeight
       const canvas = document.createElement('canvas')
@@ -28,25 +25,24 @@ export const useFilmstrip = (videoId, frames = 40) => {
         ctx.drawImage(img, i * w, 0, w, h, 0, 0, canvas.width, h)
         out.push(canvas.toDataURL('image/jpeg', 0.8))
       }
-      setCells(out)
+      resolve(out)
     }
+    img.onerror = reject
     img.src = `${getUrl()}/api/video/${videoId}/filmstrip`
-    return () => {
-      cancelled = true
-    }
-  }, [videoId, frames])
-  return cells
-}
+  })
 
 /** The frame cell for source time t of a video `duration` long. */
 export const cellAt = (cells, t, duration) =>
   cells.length ? cells[Math.min(cells.length - 1, Math.max(0, Math.floor((t / Math.max(duration, 0.001)) * cells.length)))] : null
 
-/** Loudness peaks (0 to 1) of the original, or of each of its audio tracks. */
+/** Loudness peaks (0 to 1) of a video, and of each of its audio tracks when it has more
+ * than one to tell apart. */
 export const usePeaks = (videoId, trackCount) => {
   const [peaks, setPeaks] = React.useState({ main: null, tracks: [] })
   React.useEffect(() => {
     let cancelled = false
+    setPeaks({ main: null, tracks: [] })
+    if (!videoId) return undefined
     EditorService.getPeaks(videoId)
       .then((res) => !cancelled && setPeaks((p) => ({ ...p, main: res.data.peaks })))
       .catch(() => {})

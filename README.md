@@ -59,6 +59,8 @@ Cloud exists to fund the project: subscriptions pay for Fireshare's continued de
 
 - A unique link for every video and image, with Open Graph previews for Discord, Slack and other apps
 - Public, private (link-only) and password-protected media
+- [Links that expire, videos only your own links open, and a player to embed](./docs/Sharing.md) on another site
+- [Comments and reactions](./docs/Comments.md), with moderation
 - Collections: ordered playlists with cover art, per-collection access and watch progress
 - Shareable user profiles and an RSS feed of new public videos
 
@@ -73,13 +75,15 @@ Cloud exists to fund the project: subscriptions pay for Fireshare's continued de
 
 - [Adaptive quality through CPU or NVIDIA GPU transcoding](./docs/Transcoding.md), stored ahead of time or [made live](./docs/LiveTranscoding.md) as viewers watch
 - [HDR to SDR tone mapping](./docs/Transcoding.md#hdr-videos) for captures that look washed out in the browser
-- Trim clips down to the moment worth sharing, right in the browser
+- An editor in the browser: trim, cut, crop, change speed, add text, join clips into a montage, and save over the video or as a new one
+- [A choice of audio tracks](./docs/Sharing.md#audio-tracks) for captures that keep game, voice and music apart
 - View counts and a mobile-friendly player
 
 **Live streaming**
 
 - [Stream from OBS](./docs/LiveStreaming.md) to a room of your own, with about 1–3 seconds of delay, or [from your S3 bucket](./docs/LiveStreaming.md#delivery-and-how-many-can-watch) for a bigger audience
 - A room for every streamer you allow, public or behind a private link, and a Live page showing who's on
+- Clips by viewers, marked moments, polls and [lower qualities for slow connections](./docs/LiveStreaming.md#lower-qualities-for-slow-connections)
 - Live chat with moderators, timeouts and bans, emoji-only and slow modes, and optional guest chat
 - Streams saved as VODs with their chat replayed alongside, on the room and the streamer's profile
 
@@ -87,6 +91,7 @@ Cloud exists to fund the project: subscriptions pay for Fireshare's continued de
 
 - [Multiple users with per-user permissions](./docs/Users.md)
 - [Two-factor authentication and a login IP whitelist](./docs/Security.md)
+- [A trash](./docs/Trash.md) that keeps deleted videos and images for 30 days
 - [Notifications to Discord and generic webhooks](./docs/Notifications.md)
 - [S3 storage](./docs/S3Storage.md), [health checks and storage limits](./docs/Monitoring.md)
 

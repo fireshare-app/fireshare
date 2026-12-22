@@ -64,6 +64,11 @@ The admin account has no restrictions whatsoever. All limitations below apply on
 - Create image game folder rules
 - Delete image game folder rules
 
+**Community & Trash**
+- Comment on or react to videos
+- Clip streams and mark moments
+- Restore from the trash, or empty it
+
 **Transcoding**
 - Start transcoding (transcoding is disabled entirely in demo mode)
 - Start transcoding for individual videos

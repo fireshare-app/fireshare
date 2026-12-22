@@ -7,17 +7,16 @@ collection_media.py).
 """
 from flask import Response, request, send_file
 
-from .. import live_transcode, logger
+from .. import access, live_transcode, logger
 from ..models import Video
 from . import api
-from .video import _passes_password_gate
 
 
 def _video_or_error(video_id):
     video = Video.query.filter_by(video_id=video_id).first()
     if not video or not video.info:
         return None, Response(status=404)
-    if not _passes_password_gate(video.video_id):
+    if not access.may_watch(video.video_id):
         return None, Response(status=403, response='Password required')
     return video, None
 

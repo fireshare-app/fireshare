@@ -43,6 +43,7 @@ import ImageModal from '../components/modal/ImageModal'
 import UserAvatar, { gradientFor } from '../components/user/UserAvatar'
 import { dialogTitleSx, inputSx, helperTextSx } from '../common/modalStyles'
 import { applyImageUpdate, uploadsAllowed, useMobileFullScreenDialog } from '../common/utils'
+import { useRestoredTick } from '../common/trash'
 
 /** Short "how long ago" label for the profile subtext. */
 const relativeTime = (iso) => {
@@ -195,6 +196,14 @@ const Profile = ({ authenticated, can }) => {
         .catch(() => setGames([]))
     }
   }, [tab, profile, username, videos, images, games])
+
+  // Something of theirs came back from the trash.
+  const restoredTick = useRestoredTick()
+  React.useEffect(() => {
+    if (restoredTick === 0) return
+    setVideos(null)
+    setImages(null)
+  }, [restoredTick])
 
   const handleImageOpen = React.useCallback((image, options) => {
     setModalImage(image)

@@ -20,9 +20,10 @@ from urllib.parse import parse_qs, quote
 from flask import current_app, g, jsonify, redirect, request, Response, send_file
 from flask_login import current_user
 
-from .. import db, logger, live_emotes, live_streaming as live, remote_storage
+from .. import (db, live_clips, live_ladder, live_markers, live_polls, logger, live_emotes, live_streaming as live, moderation,
+                remote_storage)
 from ..ip_whitelist import get_client_ip
-from ..models import LiveBroadcast, LiveChannel, LiveChatMessage, LiveChatRestriction, User
+from ..models import LiveBroadcast, LiveChannel, LiveChatMessage, LiveMarker, User
 from . import api
 from .decorators import strict_admin_required, admin_required, demo_restrict
 
@@ -55,6 +56,16 @@ def _find_room(name):
     if _token():
         return None, None, Response(status=403, response='This live room is private.')
     return None, None, Response(status=404, response='There is no live room here.')
+
+
+def _requires_emotes(f):
+    """Where emotes are used: live chat, and the comments under videos."""
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        if not live.enabled() and not moderation.settings()['comments']:
+            return Response(status=404)
+        return f(*args, **kwargs)
+    return decorated
 
 
 def _requires_room(f):
@@ -119,7 +130,15 @@ def mediamtx_auth():
     path = body.get('path')
     protocol = body.get('protocol')
     uid = live.uid_from_path(path)
-    ch = live.channel_of(uid) if uid is not None else None
+    ch = live.channel_of(live.watched_uid(path))
+    from_here = body.get('ip') in ('127.0.0.1', '::1')
+
+    if action == 'publish' and live.size_from_path(path):
+        # A smaller size of a stream, made by the live service (live_ladder.py).
+        supplied = _supplied_key(body)
+        if from_here and supplied and secrets.compare_digest(supplied, live.relay_key()):
+            return Response(status=204)
+        return Response(status=401)
 
     if action == 'publish':
         supplied = _supplied_key(body)
@@ -135,12 +154,12 @@ def mediamtx_auth():
         logger.info(f"Live: publish accepted for {owner.username} from {body.get('ip')} over {protocol}")
         return Response(status=204)
 
-    # The live service's ffmpeg, packing a stream into the bucket for "Large
-    # audience" delivery (live_edge.py): over RTMP, from this machine, with its key.
+    # The live service's ffmpeg, packing a stream into the bucket for "Large audience"
+    # delivery (live_edge.py) or making a smaller size of it: over RTMP, from this
+    # machine, with its key.
     if action == 'read' and protocol == 'rtmp' and uid is not None:
         supplied = _supplied_key(body)
-        if (body.get('ip') in ('127.0.0.1', '::1') and supplied
-                and secrets.compare_digest(supplied, live.relay_key())):
+        if from_here and supplied and secrets.compare_digest(supplied, live.relay_key()):
             return Response(status=204)
         return Response(status=401)
 
@@ -210,7 +229,7 @@ def list_streams():
     mode = live.delivery(conf)
     states = live.paths_state()
     live_now = live.live_paths(states) if states is not None else set()
-    sessions = live.hls_sessions() if mode == 'direct' and live_now else []
+    watching = live.viewers_by_room(live.hls_sessions() if mode == 'direct' and live_now else [])
     rooms_now = (live.read_now().get('rooms') or {}) if mode == 'bucket' else {}
     streams, channels = [], []
     for ch in _visible_channels(user):
@@ -219,7 +238,7 @@ def list_streams():
         b = _open_broadcast(ch.user_id) if path in live_now else None
         if b is not None:
             viewers = (rooms_now.get(str(ch.user_id)) or 0) if mode == 'bucket' else \
-                sum(1 for x in sessions if x.get('path') == path)
+                len(watching.get(ch.user_id) or ())
             streams.append({
                 'streamer': live.streamer_json(host),
                 'title': b.title or '',
@@ -274,6 +293,8 @@ def live_stream_status():
         # False with ENABLE_LIVE_VODS=false: the room hides its "save" switch.
         'vods_allowed': live.vods_allowed(),
     }
+    if manage:
+        out['clips_by'] = live_clips.clips_by(ch)
     if manage and ch.access == 'private':
         # The streamer and administrators get in without the link, so the page
         # needs it to give them one to share.
@@ -291,9 +312,9 @@ def live_stream_status():
             viewers = (now.get('rooms') or {}).get(str(ch.user_id)) or 0
             total = now.get('viewers') or 0
         else:
-            sessions = live.hls_sessions()
-            viewers = sum(1 for x in sessions if x.get('path') == path)
-            total = len(sessions)
+            watching = live.viewers_by_room(live.hls_sessions())
+            viewers = len(watching.get(ch.user_id) or ())
+            total = sum(len(v) for v in watching.values())
     out.update({
         'server_up': mtx is not None,
         'live': is_live,
@@ -308,6 +329,10 @@ def live_stream_status():
         'game_info': live.game_json(b.game, b.game_meta) if is_live else _channel_game(ch),
     })
     if is_live:
+        # 'yes', 'signin' or null: whether this visitor gets the Clip button.
+        out['clip'] = live_clips.may_clip(user, ch, b)
+        # Whether they get the flag that marks a moment.
+        out['can_mark'] = live_markers.may_mark(role, b)
         out['broadcast'] = {
             'id': b.id,
             'started_at': _iso(b.started_at),
@@ -335,6 +360,7 @@ def live_stream_status():
                 out['playlist'] = f'/_edge/{live.stream_name_for(ch.user_id)}/index.m3u8?ticket={ticket}'
             else:
                 out['playlist'] = f'/_stream/{path}/index.m3u8?ticket={ticket}'
+            out['qualities'] = _qualities(ch.user_id, conf, mtx.get('height'))
     else:
         saved = live.save_next(ch)
         out['next'] = {
@@ -354,6 +380,44 @@ def live_stream_status():
         except (OSError, ValueError):
             webhook = ''
         out['announces'] = bool(conf.get('announce_discord') and webhook)
+    return jsonify(out)
+
+
+def _qualities(uid, conf, source_height):
+    """What the player's quality menu lists besides the stream itself, or None when no
+    smaller size is offered. `available`: False at the server's limit, unless the size is
+    being made for this room already."""
+    heights = live_ladder.offered(conf, source_height)
+    if not heights:
+        return None
+    now = live.read_now()
+    made = (now.get('sizes') or {}).get(str(uid)) or []
+    return [{'height': h, 'bitrate': live_ladder.BITRATES[h],
+             'available': h in made or not now.get('sizes_full')} for h in heights]
+
+
+@api.route('/api/live-stream/quality', methods=['POST'])
+@_requires_live
+@_requires_room
+def ask_for_quality():
+    """A viewer picked a smaller size, which is made only once someone wants it:
+    {state: ready, starting, full, failed or off}, with its playlist when ready. The page
+    asks again every second until it is."""
+    body = request.get_json(silent=True) or {}
+    ch = g.channel
+    # Only someone the room let in, which a full one doesn't.
+    if not live.check_viewer_ticket(str(body.get('ticket') or ''), ch):
+        return Response(status=403)
+    height = body.get('height')
+    conf = live.settings()
+    if height not in live_ladder.offered(conf):
+        return jsonify({'state': 'off'})
+    state = live_ladder.ask_service(ch.user_id, height) or 'failed'
+    out = {'state': state}
+    if state == 'ready':
+        out['playlist'] = (f'/_edge/{live.size_name(ch.user_id, height)}/index.m3u8'
+                           if live.delivery(conf) == 'bucket' else
+                           f'/_stream/{live.size_path(ch.user_id, height)}/index.m3u8')
     return jsonify(out)
 
 
@@ -410,7 +474,8 @@ def _pick_game(body):
 @demo_restrict
 def update_room():
     """The room's title and game, whether this stream (or, offline, the next) is
-    kept as a VOD, who may watch (public or private), and whether guests may chat. Live, title and game
+    kept as a VOD, who may watch (public or private), who may clip it, and whether guests
+    may chat. Live, title and game
     change the stream on now; offline, the next one."""
     ch = g.channel
     body = request.get_json(silent=True) or {}
@@ -437,6 +502,8 @@ def update_room():
         ch.title = str(body['title'] or '').strip()[:256] or None
     if 'game' in body:
         ch.game, ch.game_id = game_name, game.id if game is not None else None
+    if body.get('clips_by') in live_clips.CLIPS_BY:
+        ch.clips_by = body['clips_by']
     revoke = False
     if body.get('access') in ('public', 'private') and body['access'] != ch.access:
         ch.access = body['access']
@@ -491,14 +558,10 @@ def chat_ticket():
             # Read-only: a guest who hasn't picked a nickname yet can watch the chat.
             identity = {**room, 'uid': None, 'name': '~', 'role': 'guest', 'ip': ip, 'read_only': True}
         else:
-            name = live.clean_guest_name(raw)
-            if not name:
-                return Response(status=400, response='Use 1-24 letters, digits, spaces, dots, dashes or underscores.')
-            # Nor an account's display name, which is what the chat shows for it.
-            taken = User.query.filter(db.or_(db.func.lower(User.username) == name.lower(),
-                                             db.func.lower(User.display_name) == name.lower())).first()
-            if taken is not None:
-                return Response(status=409, response='That name belongs to an account here. Pick another, or sign in.')
+            try:
+                name = moderation.guest_name(raw)
+            except moderation.NameRefused as e:
+                return Response(status=e.status, response=str(e))
             identity = {**room, 'uid': None, 'name': name, 'role': 'guest', 'ip': ip}
     return jsonify({'ticket': live.chat_ticket(identity), 'path': '/_chat/'})
 
@@ -586,6 +649,13 @@ def get_vod(broadcast_id):
     out = _vod_with_urls(b, ch)
     out['can_manage'] = live.can_manage_vod(user, b)
     out['private'] = ch is not None and ch.access == 'private'
+    out['clip'] = live_clips.may_clip(user, ch)
+    out['is_mine'] = user is not None and b.user_id == user.id
+    out['markers'] = [live_markers.as_json(m) for m in live_markers.of(b.id)]
+    out['polls'] = live_polls.replay(b.id)
+    if out['clip'] == 'yes':
+        # For the size a clip of it will have.
+        out['file_size'] = b.file_size
     if out['can_manage'] and ch is not None and ch.access == 'private':
         out['room_token'] = ch.room_token
     return jsonify(out)
@@ -603,8 +673,79 @@ def get_vod_chat(broadcast_id):
                      'avatar': avatars.get(m.user_id)} for m in rows])
 
 
-@api.route('/api/live-stream/emotes')
+# ---------------------------------------------------------------------------
+# Markers: moments of a stream, on its VOD's seek bar
+# ---------------------------------------------------------------------------
+
+@api.route('/api/live-stream/markers', methods=['POST'])
 @_requires_live
+@_requires_room
+@demo_restrict
+def mark_live():
+    """Mark the moment on the caller's screen in the stream that is on: {at, behind} as
+    for a capture (api/clips.py), and an optional label."""
+    from .clips import _moment
+    ch, user = g.channel, _user()
+    b = _open_broadcast(ch.user_id)
+    if not live_markers.may_mark(live.role_for(user, ch), b):
+        return Response(status=403, response='Only the streamer and moderators can mark a moment, in a stream '
+                                             'that is being saved.')
+    body = request.get_json(silent=True)
+    body = body if isinstance(body, dict) else {}
+    offset = (_moment(body) - b.started_at).total_seconds() * 1000 - (b.gap_ms or 0)
+    try:
+        m = live_markers.add(b, offset, body.get('label'), user.id)
+    except live_markers.MarkerError as e:
+        return Response(status=409, response=str(e))
+    return jsonify(live_markers.as_json(m)), 201
+
+
+@api.route('/api/live-stream/vods/<broadcast_id>/markers', methods=['POST'])
+@_requires_live
+@_requires_vod
+@demo_restrict
+def mark_vod(broadcast_id):
+    """Add a marker to a saved stream: {at: seconds, label}."""
+    if not live.can_manage_vod(_user(), g.vod):
+        return Response(status=403)
+    body = request.get_json(silent=True)
+    try:
+        at = float(body['at'])
+        if not 0 <= at <= (g.vod.duration or 0) + 1:
+            raise ValueError
+    except (TypeError, KeyError, ValueError):
+        return Response(status=400, response="That moment isn't in the stream.")
+    try:
+        m = live_markers.add(g.vod, at * 1000, body.get('label'), _user().id)
+    except live_markers.MarkerError as e:
+        return Response(status=409, response=str(e))
+    return jsonify(live_markers.as_json(m)), 201
+
+
+@api.route('/api/live-stream/markers/<int:marker_id>', methods=['PUT', 'DELETE'])
+@_requires_live
+@demo_restrict
+def change_marker(marker_id):
+    """Rename a marker ({label}, blank for none) or remove it."""
+    m = db.session.get(LiveMarker, marker_id)
+    if m is None:
+        return Response(status=404)
+    if not live_markers.may_change(_user(), m):
+        return Response(status=403)
+    if request.method == 'DELETE':
+        db.session.delete(m)
+        db.session.commit()
+        return Response(status=204)
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or 'label' not in body:
+        return Response(status=400)
+    m.label = live_markers.clean_label(body['label'])
+    db.session.commit()
+    return jsonify(live_markers.as_json(m))
+
+
+@api.route('/api/live-stream/emotes')
+@_requires_emotes
 def get_emotes():
     """Chat's emotes: each one's code and BetterTTV id (live_emotes.py)."""
     resp = jsonify(live_emotes.as_json())
@@ -614,7 +755,7 @@ def get_emotes():
 
 
 @api.route('/api/live-stream/emotes/<emote_id>/<size>')
-@_requires_live
+@_requires_emotes
 def emote_image(emote_id, size):
     """An emote's image, fetched from BetterTTV the first time anyone asks for it
     and kept, so viewers' browsers never reach BetterTTV. Only the emotes in
@@ -661,9 +802,10 @@ def download_emotes():
 @_requires_vod
 def vod_video(broadcast_id):
     b = g.vod
-    # A player's first request starts at byte 0; seeks ask for later ranges.
+    # A player's first request starts at byte 0; seeks ask for later ranges. The clip
+    # dialog's (?for=clip) belong to a view already counted.
     rng = request.headers.get('Range', '')
-    if not rng or rng.startswith('bytes=0-'):
+    if (not rng or rng.startswith('bytes=0-')) and request.args.get('for') != 'clip':
         b.views = (b.views or 0) + 1
         db.session.commit()
     path = remote_storage.vod_local_path(b.id)
@@ -732,53 +874,8 @@ def delete_vod(broadcast_id):
 
 
 # ---------------------------------------------------------------------------
-# Moderation outside the chat: active timeouts and bans
+# Who may moderate and stream
 # ---------------------------------------------------------------------------
-
-def _requires_moderator(f):
-    """Moderators, administrators, and streamers, who moderate their own rooms.
-    Timeouts and bans apply in every room."""
-    @wraps(f)
-    def decorated(*args, **kwargs):
-        user = _user()
-        if live.role_for(user) not in live.MODERATOR_ROLES and not live.can_stream(user):
-            return Response(status=403)
-        return f(*args, **kwargs)
-    return decorated
-
-
-@api.route('/api/live-stream/restrictions')
-@_requires_live
-@_requires_moderator
-def list_restrictions():
-    now = datetime.utcnow()
-    user = _user()
-    rows = (LiveChatRestriction.query
-            .filter(db.or_(LiveChatRestriction.until.is_(None), LiveChatRestriction.until > now))
-            .order_by(LiveChatRestriction.created_at.desc()).all())
-    return jsonify([{
-        'id': r.id, 'kind': r.kind, 'name': r.name, 'guest': r.user_id is None,
-        'until': _iso(r.until), 'created_at': _iso(r.created_at),
-        # A streamer sees every one (they hold in every room) but lifts only their own.
-        'can_lift': live.may_lift(user, r),
-    } for r in rows])
-
-
-@api.route('/api/live-stream/restrictions/<int:rid>', methods=['DELETE'])
-@_requires_live
-@_requires_moderator
-def lift_restriction(rid):
-    """Lift a timeout or ban. The live service tells the chatter on its next look
-    (live_service.py _check_restrictions), a couple of seconds on."""
-    r = db.session.get(LiveChatRestriction, rid)
-    user = _user()
-    if r is not None and not live.may_lift(user, r):
-        return Response(status=403, response="You can't lift that one.")
-    if r is not None:
-        db.session.delete(r)
-        db.session.commit()
-    return Response(status=204)
-
 
 @api.route('/api/live-stream/moderators')
 @_requires_live
@@ -824,6 +921,8 @@ def _key_payload(ch):
         'obs_stream_key': f'{live.stream_name_for(ch.user_id)}?key={ch.stream_key}',
         # Whether "Large audience" delivery can be chosen: it needs the bucket.
         'bucket_available': remote_storage.enabled(),
+        # Whether smaller sizes are made on a graphics card, for "Offer lower qualities".
+        'sizes_on_gpu': live_ladder.wants_gpu(current_app),
     }
 
 

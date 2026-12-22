@@ -569,6 +569,12 @@ def create_app(init_schedule=False, cli=False):
         import threading
         from . import editor_files
         threading.Thread(target=editor_files.remove_legacy, args=(paths['processed'],), daemon=True).start()
+        from . import access
+        try:
+            with app.app_context():
+                access.lock_posters(app)
+        except Exception as e:
+            logger.warning(f"Could not check the thumbnails of videos opened only by links: {e}")
 
     login_manager = LoginManager()
     login_manager.init_app(app)

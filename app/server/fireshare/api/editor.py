@@ -8,20 +8,23 @@ does. Anything else is rendered here first, into a file beside the video's deriv
 files, while viewers keep watching the current version; only a finished render
 replaces the crop file, and the same rebuild then tone maps it and makes its copies.
 """
+import hashlib
+import io
 import json
 import os
 import subprocess as sp
 import threading
 from datetime import datetime, timedelta
 
-from flask import current_app, jsonify, request, send_file
+from flask import Response, current_app, jsonify, request, send_file
 from flask_login import current_user
 
-from .. import db, logger, util, remote_storage, video_edit, edit_render, worker_hold
+from .. import audio_tracks, db, edit_render, edit_text, library_video, logger, remote_storage, util, video_edit, worker_hold
 from .. import permissions as P
-from ..models import EditRender, Video
+from ..models import EditRender, User, Video, VideoGameLink, VideoInfo
 from . import api
 from .decorators import require_perm
+from .helpers import _id_chunks, video_tags, viewer_sees_private
 from .video import (
     _UNSET,
     _audio_extract,
@@ -67,30 +70,6 @@ def _use_gpu(encoder):
     if encoder == 'gpu':
         return True
     return bool(current_app.config.get('TRANSCODE_GPU', False))
-
-
-def _audio_tracks(info):
-    streams = info.audio_streams
-    picked = util.default_stream_indexes(json.loads(info.info) if info.info else None)
-    default_index = picked[1] if picked else None
-    tracks = []
-    for number, stream in enumerate(streams):
-        try:
-            bitrate = int(stream.get('bit_rate')) if stream.get('bit_rate') else None
-        except ValueError:
-            bitrate = None
-        tracks.append({
-            'index': number,
-            'name': video_edit.track_label(stream, number),
-            'channels': stream.get('channels'),
-            'layout': stream.get('channel_layout'),
-            'codec': stream.get('codec_name'),
-            'bitrate': bitrate,
-            'default': stream.get('index') == default_index,
-        })
-    if tracks and not any(t['default'] for t in tracks):
-        tracks[0]['default'] = True
-    return tracks
 
 
 def _speeds():
@@ -143,12 +122,15 @@ def editor_state(video_id):
         'edit': edit,
         'source': _source_facts(video, info),
         'has_edit': bool(info.edit) or info.start_time is not None or info.end_time is not None,
-        'audio_tracks': _audio_tracks(info),
+        'audio_tracks': audio_tracks.tracks(info),
+        # Those viewers may pick, or None while that is off.
+        'viewer_tracks': audio_tracks.ticked(info),
         'transitions': list(video_edit.TRANSITIONS),
         'limits': {
             'max_segments': video_edit.MAX_SEGMENTS, 'min_segment': video_edit.MIN_SEGMENT,
             'min_transition': video_edit.MIN_TRANSITION, 'max_transition': video_edit.MAX_TRANSITION,
             'min_db': video_edit.MIN_DB, 'max_db': video_edit.MAX_DB,
+            'max_texts': video_edit.MAX_TEXTS, 'max_text_length': video_edit.MAX_TEXT_LENGTH,
         },
         'gpu': gpu,
         'encoder_name': video_edit.render_encoders(hdr, gpu)[0]['video_codec'],
@@ -160,6 +142,9 @@ def editor_state(video_id):
         'heights': _wanted_heights(info, current_app.config['PATHS'], info.has_480p, info.has_720p, info.has_1080p),
         'queue': EditRender.query.filter(EditRender.status.in_(EditRender.ACTIVE)).count(),
         'render': edit_render.to_json(latest, current_app, with_log=True) if latest else None,
+        # Saving as a new video: whether the account may, and how many bytes it may take.
+        'can_save_new': current_user.can(P.UPLOAD),
+        'room': library_video.room(current_user),
     })
 
 
@@ -167,6 +152,7 @@ def _source_facts(video, info):
     """The original as the editor's header and timeline describe it."""
     stream = info.vcodec or {}
     rate = _rate_value(video_edit.source_rate(stream))
+    width, height = info.original_size
     pix_fmt = stream.get('pix_fmt') or ''
     try:
         size = (current_app.config['PATHS']['video'] / video.path).stat().st_size
@@ -180,8 +166,8 @@ def _source_facts(video, info):
     original = processed / 'video_links' / f'{video.video_id}{video.extension}'
     return {
         'duration': info.duration or 0,
-        'width': info.width,
-        'height': info.height,
+        'width': width,
+        'height': height,
         'fps': round(rate, 3) if rate else None,
         'codec': stream.get('codec_name'),
         'bit_depth': 10 if '10' in pix_fmt else (12 if '12' in pix_fmt else 8),
@@ -193,6 +179,115 @@ def _source_facts(video, info):
         # sound the browser keeps from the page's audio graph (editor previewEngine).
         'remote': not original.exists() or any(not path.exists() for path in copies),
     }
+
+
+# ── Other videos' clips ──────────────────────────────────────────────────────
+#
+# A montage takes segments from other videos of the library. One the account may edit is
+# cut from its original, like the video being edited; any other from the version viewers
+# see, so its owner's cuts stay cut.
+
+def _clip_video(video_id):
+    """(video, info, whether the current user may edit it, None) of a video a montage may
+    use: any the user could have found in the library. Else an error response last."""
+    video = Video.query.filter_by(video_id=video_id).first()
+    if not video or not video.info:
+        return None, None, False, (jsonify({'message': 'Video not found'}), 404)
+    editable = current_user.can_modify(video, 'edit')
+    if not editable and video.info.private and not viewer_sees_private():
+        return None, None, False, (jsonify({'message': 'Video not found'}), 404)
+    return video, video.info, editable, None
+
+
+def _clip_length(info, editable):
+    return (info.duration if editable else info._cropped_duration()) or 0
+
+
+def _viewer_stamp(info):
+    """Changes whenever the version viewers see does, for the files made from it."""
+    facts = (info.has_crop, info.start_time, info.end_time, info.edit, info.has_sdr, info.tonemap)
+    return hashlib.sha1(repr(facts).encode()).hexdigest()[:10]
+
+
+@api.route('/api/editor/library', methods=['GET'])
+@require_perm(P.EDIT_OWN, P.EDIT_ANY)
+def editor_library():
+    """The videos a montage may use, newest first, with what the editor's Add clips shows
+    and searches of each."""
+    query = Video.query.join(VideoInfo)
+    if not viewer_sees_private():
+        # Your own private uploads are there, as on your profile.
+        query = query.filter(VideoInfo.private.is_(False) | (Video.uploaded_by == current_user.id))
+    videos = query.all()
+    ids = [v.video_id for v in videos]
+    games = {link.video_id: link.game.name for chunk in _id_chunks(ids) for link in
+             VideoGameLink.query.filter(VideoGameLink.video_id.in_(chunk)).all() if link.game}
+    tags = video_tags(ids)
+    clips = []
+    for video in videos:
+        info = video.info
+        editable = current_user.can_modify(video, 'edit')
+        length = _clip_length(info, editable)
+        if length < video_edit.MIN_SEGMENT:
+            continue
+        when = video.recorded_at or video.created_at
+        clips.append({
+            'id': video.video_id, 'title': info.title, 'duration': length, 'editable': editable,
+            'uploader': video.uploader.display_name or video.uploader.username if video.uploader else None,
+            'date': when.isoformat() if when else None, 'game': games.get(video.video_id),
+            'tags': [tag['name'] for tag in tags.get(video.video_id, [])],
+            'is_hdr': bool(info.is_hdr) and (editable or not info.has_sdr)})
+    clips.sort(key=lambda clip: clip['date'] or '', reverse=True)
+    return jsonify({'videos': clips})
+
+
+@api.route('/api/video/<video_id>/clip-source', methods=['GET'])
+@require_perm(P.EDIT_OWN, P.EDIT_ANY)
+def clip_source(video_id):
+    """What the editor needs of another video to use it in a montage."""
+    video, info, editable, error = _clip_video(video_id)
+    if error:
+        return error
+    facts = _source_facts(video, info)
+    if not editable:
+        width, height = info.played_size
+        facts.update(duration=_clip_length(info, False), width=width, height=height,
+                     is_hdr=facts['is_hdr'] and not info.has_sdr)
+        facts['size'] = None
+    return jsonify({'video': video.json(), 'source': facts, 'editable': editable})
+
+
+def _normalized(info, raw):
+    """The edit in raw, checked; a montage's other videos must be there to be used."""
+    others = {}
+    for source in video_edit.source_ids(raw):
+        _, other, editable, error = _clip_video(source)
+        if not error:
+            others[source] = _clip_length(other, editable)
+    return video_edit.normalize(raw, info.duration, len(info.audio_streams), size=info.original_size, others=others)
+
+
+@api.route('/api/editor/text', methods=['GET'])
+@require_perm(P.EDIT_OWN, P.EDIT_ANY)
+def editor_text():
+    """A text as the render draws it, for a frame w by h pixels: the preview shows this
+    image. X-Undrawable counts the characters the font doesn't have."""
+    args = request.args
+    try:
+        style = video_edit.normalize_text_style({
+            'text': args.get('text', ''), 'color': args.get('color', '#FFFFFF'), 'back': args.get('back', 'outline'),
+            'align': args.get('align', 'center'), 'size': args.get('size', 64, type=float)})
+    except video_edit.EditError as ex:
+        return jsonify({'message': str(ex)}), 400
+    width, height = args.get('w', 1920, type=int), args.get('h', 1080, type=int)
+    if not style['text'] or not (16 <= width <= 8192 and 16 <= height <= 8192):
+        return jsonify({'message': 'There is nothing to draw'}), 400
+    out = io.BytesIO()
+    edit_text.draw(style, (width, height)).save(out, 'PNG')
+    response = Response(out.getvalue(), mimetype='image/png')
+    response.headers['Cache-Control'] = 'private, max-age=3600'
+    response.headers['X-Undrawable'] = str(len(edit_text.undrawable(style['text'])))
+    return response
 
 
 def _plan(video, info, spec, tonemap):
@@ -247,7 +342,7 @@ def _parse(info, body):
     """The edit, tone map and encoder in a render request, or an error response."""
     raw = body.get('edit')
     try:
-        spec = None if raw is None else video_edit.normalize(raw, info.duration, len(info.audio_streams))
+        spec = None if raw is None else _normalized(info, raw)
     except video_edit.EditError as ex:
         return None, None, None, (jsonify({'message': str(ex)}), 400)
     tonemap = _UNSET
@@ -266,7 +361,11 @@ def _parse(info, body):
 def start_render(video_id):
     """Render the editor's edit ({edit: the edit list, or null for the whole video;
     tonemap: an operator or null, for an HDR video; encoder: auto, gpu or cpu}).
-    Answers with the queued job, or {render: null} when nothing would change."""
+    Answers with the queued job, or {render: null} when nothing would change.
+
+    output says what it becomes: 'replace' (the default) this video's new version, 'new'
+    a new video ({title, private}), 'split' one for each segment ({titles}). The last two
+    leave this video as it is and need the permission to upload."""
     video, info, error = _editable_video(video_id)
     if error:
         return error
@@ -274,6 +373,13 @@ def start_render(video_id):
     spec, tonemap, encoder, error = _parse(info, body)
     if error:
         return error
+    output = body.get('output') or 'replace'
+    if output not in ('replace', 'new', 'split'):
+        return jsonify({'message': f'Unknown output: {output}'}), 400
+    if output != 'replace':
+        return _start_new(video, info, spec, tonemap, encoder, output, body)
+    if spec and video_edit.is_montage(spec):
+        return jsonify({'message': 'A montage has no single original to replace. Save it as a new video.'}), 400
     job = _start(video, info, spec, tonemap, encoder, details_saved=bool(body.get('details_saved')))
     if not job:
         return jsonify({'render': None})
@@ -305,7 +411,8 @@ def list_renders():
             .filter(EditRender.status.in_(EditRender.ACTIVE) | (EditRender.finished_at >= since))
             .order_by(EditRender.id.desc()).limit(12).all())
     existing = {v.video_id for v in Video.query.filter(Video.video_id.in_([j.video_id for j in jobs])).all()}
-    return jsonify({'renders': [edit_render.to_json(j, current_app) for j in jobs if j.video_id in existing]})
+    return jsonify({'renders': [edit_render.to_json(j, current_app) for j in jobs
+                               if j.video_id in existing or j.output != 'replace']})
 
 
 @api.route('/api/renders/<int:job_id>', methods=['GET'])
@@ -363,16 +470,287 @@ def retry_render(job_id):
         return jsonify({'message': f'Unknown encoder: {encoder}'}), 400
     spec = video_edit.load(job.spec)
     try:
-        spec = video_edit.normalize(spec, info.duration, len(info.audio_streams)) if spec else None
+        spec = _normalized(info, spec) if spec else None
     except video_edit.EditError as ex:
         return jsonify({'message': str(ex)}), 400
     tonemap = job.tonemap if info.is_hdr else _UNSET
+    if job.output != 'replace':
+        return _retry_new(job, video, info, spec, encoder)
     job.dismissed = True
     db.session.commit()
     new_job = _start(video, info, spec, tonemap, encoder)
     if not new_job:
         return jsonify({'render': None})
     return jsonify({'render': edit_render.to_json(new_job, current_app)}), 201
+
+
+# ── Saving as new videos ─────────────────────────────────────────────────────
+#
+# The same queue, steps and progress. Only the end differs: each file rendered goes into
+# the library (library_video.add) and the video it was cut from is left as it is.
+
+MAX_TITLE = 256
+
+
+def _new_steps(spec, results):
+    """The steps of a job making the videos in results: what is left to make of them."""
+    steps = [edit_render.step('check', 'Checked the original')]
+    for number, result in enumerate(results):
+        if result['status'] == 'done':
+            continue
+        piece = _piece(spec, result)
+        plain = video_edit.is_crop(piece)
+        if result['segment'] is None:
+            steps.append(edit_render.step('cut' if plain else 'render', 'Cut the clip' if plain else video_edit.describe(piece)))
+            steps.append(edit_render.step('library', 'Added to the library'))
+        else:
+            steps.append(edit_render.step(f'video-{number}', result['title']))
+    return steps
+
+
+def _piece(spec, result):
+    return spec if result['segment'] is None else video_edit.only(spec, result['segment'])
+
+
+def _title(value, fallback):
+    value = value.strip()[:MAX_TITLE] if isinstance(value, str) else ''
+    return value or fallback
+
+
+def _start_new(video, info, spec, tonemap, encoder, output, body):
+    """Queue a job that saves spec as a new video, or each of its segments as one."""
+    if not current_user.can(P.UPLOAD):
+        return jsonify({'message': "Your account can't upload, so it can't make new videos."}), 403
+    if spec is None:
+        spec = video_edit.normalize(video_edit.from_crop(None, None, info.duration), info.duration, len(info.audio_streams))
+    private = bool(body.get('private', info.private))
+    name = info.title or os.path.splitext(os.path.basename(video.path))[0]
+    if output == 'new':
+        wanted = [(None, _title(body.get('title'), name))]
+    else:
+        if len(spec['segments']) < 2:
+            return jsonify({'message': 'There is only one segment to save.'}), 400
+        titles = body.get('titles') if isinstance(body.get('titles'), list) else []
+        wanted = [(n, _title(titles[n] if n < len(titles) else None, segment['name'] or f'{name} ({n + 1})'))
+                  for n, segment in enumerate(spec['segments'])]
+    results = [{'title': title, 'private': private, 'segment': segment, 'status': 'queued',
+                'duration': round(video_edit.output_duration(_piece(spec, {'segment': segment})), 3)}
+               for segment, title in wanted]
+    return _queue_new(video, info, spec, tonemap, encoder, output, results)
+
+
+def _retry_new(job, video, info, spec, encoder):
+    """Make what a job couldn't, keeping what it did."""
+    if not current_user.can(P.UPLOAD):
+        return jsonify({'message': "Your account can't upload, so it can't make new videos."}), 403
+    results = [r if r['status'] == 'done' else {k: r[k] for k in ('title', 'private', 'segment', 'duration')} | {'status': 'queued'}
+               for r in json.loads(job.results)]
+    if all(r['status'] == 'done' for r in results):
+        return jsonify({'render': None})
+    return _queue_new(video, info, spec, job.tonemap if info.is_hdr else _UNSET, encoder, job.output, results, retried=job)
+
+
+def _queue_new(video, info, spec, tonemap, encoder, output, results, retried=None):
+    try:
+        library_video.check_room(current_user, _expected_size(video, info, spec, results))
+    except library_video.LibraryVideoError as ex:
+        return jsonify({'message': str(ex)}), ex.status
+    if not info.is_hdr:
+        operator = None
+    elif tonemap is _UNSET:
+        operator = info.tonemap
+    else:
+        operator = tonemap or util.TONEMAP_OFF
+    if retried is not None:
+        retried.dismissed = True
+    job = edit_render.create(video.video_id, current_user.id, video_edit.dump(spec), operator, encoder,
+                             _new_steps(spec, results), output=output, results=results)
+    app = current_app._get_current_object()
+    threading.Thread(target=worker_hold.held(_run_new), daemon=True,
+                     args=(app, job.id, video.video_id, spec, operator, encoder, current_user.id)).start()
+    return jsonify({'render': edit_render.to_json(job, current_app)}), 201
+
+
+def _expected_size(video, info, spec, results):
+    """About how many bytes the videos left to make take: their segments' share of the
+    files they are cut from."""
+    known = {None: (_source_facts(video, info)['size'] or 0, info.duration)}
+    total = 0
+    for result in results:
+        if result['status'] == 'done':
+            continue
+        for segment in _piece(spec, result)['segments']:
+            source = segment.get('source')
+            if source not in known:
+                other = Video.query.filter_by(video_id=source).first()
+                known[source] = (_source_facts(other, other.info)['size'] or 0, other.info.duration)
+            size, length = known[source]
+            total += size * min(1, (segment['out'] - segment['in']) / length) if length else 0
+    return round(total)
+
+
+def _run_new(app, job_id, video_id, spec, operator, encoder, user_id):
+    tracker = edit_render.Tracker(app, job_id)
+    try:
+        with util.video_lock(edit_render.QUEUE_LOCK):
+            if not tracker.begin():
+                return
+            with tracker.step('check'):
+                source = _open_source(app, video_id)
+                if not isinstance(source, str) and video_edit.is_montage(spec):
+                    source = _open_others(app, source, spec, operator, user_id)
+                if isinstance(source, str):
+                    tracker.fail_step('check')
+            if isinstance(source, str):
+                _end_new(tracker, source)
+                return
+            error = None
+            for number, result in enumerate(tracker.results()):
+                if result['status'] == 'done':
+                    continue
+                if tracker.stopped():
+                    break
+                tracker.set_result(number, status='running')
+                fields = _make_new(app, tracker, number, result, source, spec, operator, encoder, user_id)
+                error = fields.get('error') or error
+                tracker.set_result(number, **fields)
+            _end_new(tracker, error)
+    except Exception as ex:
+        logger.exception(f'Render {job_id} of video {video_id} failed')
+        _end_new(tracker, f'The render stopped: {ex}')
+    finally:
+        edit_render.remove_working_files(app, job_id)
+
+
+def _end_new(tracker, error=None):
+    """Finish the job by what it made: done when any of its videos were, even if some
+    failed, which its results say."""
+    results = tracker.results()
+    stopped = tracker.status(fresh=True) == 'cancelled'
+    for number, result in enumerate(results):
+        if result['status'] in ('queued', 'running'):
+            tracker.set_result(number, status='cancelled' if stopped else 'failed')
+    made = [r for r in results if r['status'] == 'done']
+    if made:
+        tracker.finish('done', error, {'after': {'duration': sum(r['duration'] for r in made)}})
+    else:
+        tracker.finish('failed', error or 'Nothing was saved.')
+
+
+def _open_source(app, video_id):
+    """What a render reads the video's original with, or why it can't be read."""
+    with app.app_context():
+        video = Video.query.filter_by(video_id=video_id).first()
+        if video is None or not video.info:
+            return 'The video was deleted while this waited.'
+        if not remote_storage.ensure_local_video(video):
+            return 'The original could not be fetched from the S3 bucket.'
+        info = video.info
+        path = app.config['PATHS']['processed'] / 'video_links' / f'{video_id}{video.extension}'
+        return _facts_of(video, info, path, info.duration, bool(info.is_hdr))
+
+
+def _facts_of(video, info, path, duration, hdr):
+    video_index, track_names, default_audio, rate, color, size = _stream_facts(path, info, hdr)
+    return {'video_id': video.video_id, 'path': path, 'duration': duration, 'hdr': hdr, 'folder': os.path.dirname(video.path),
+            'video_index': video_index, 'track_names': track_names, 'audio_tracks': len(track_names),
+            'default_audio': default_audio, 'rate': rate, 'color': color, 'size': size, 'tonemap': None,
+            'operator': info.tonemap_operator, 'assume_pq': util.stream_needs_pq_assumed(info.vcodec),
+            'timeout': util.calculate_transcode_timeout(path)}
+
+
+def _open_others(app, own, spec, operator, user_id):
+    """source with what a montage adds to it: 'others', the videos its other segments are
+    cut from, and all of them set to come out alike. HDR stays HDR only when every one of
+    them is, in the same kind; otherwise the HDR ones are tone mapped. Or why it can't be."""
+    with app.app_context():
+        user = db.session.get(User, user_id)
+        others = {}
+        for video_id in video_edit.source_ids(spec):
+            video = Video.query.filter_by(video_id=video_id).first()
+            if video is None or not video.info:
+                return 'One of the videos was deleted while this waited.'
+            info = video.info
+            if user.can_modify(video, 'edit'):
+                other = _open_source(app, video_id)
+                if isinstance(other, str):
+                    return other
+            else:
+                path, duration = util.playback_source(info, app.config['PATHS']['processed'])
+                other = _facts_of(video, info, path, duration, bool(info.is_hdr) and not info.has_sdr)
+            others[video_id] = {**other, 'mine': user.can_modify(video, 'edit')}
+        used = list(others.values()) + ([own] if any(not s.get('source') for s in spec['segments']) else [])
+        own = {**own, 'others': others, 'timeout': sum(s['timeout'] for s in used)}
+        kinds = {s['color'][1] if s['hdr'] else None for s in used}
+        if len(kinds) == 1:
+            return {**own, 'hdr': used[0]['hdr'], 'color': used[0]['color']}
+        input_args = []
+        for source in [own, *others.values()]:
+            if not source['hdr']:
+                continue
+            chosen = operator if source is own and operator in util.TONEMAP_OPERATORS else source['operator']
+            chosen = chosen or util.resolve_tonemap_default(_transcoding_settings(app.config['PATHS']).get('tonemap_default', 'auto'))
+            if not chosen:
+                return "These videos mix HDR and SDR, and this server's ffmpeg can't tone map to join them."
+            args, source['tonemap'] = util.tonemap_filter(chosen, source['assume_pq'])
+            input_args = args or input_args
+        return {**own, 'hdr': False, 'color': None, 'input_args': input_args}
+
+
+def _make_new(app, tracker, number, result, source, spec, operator, encoder, user_id):
+    """Render one of the job's videos and add it to the library. Returns what to note of
+    it: its id and size, or why it wasn't made."""
+    piece = _piece(spec, result)
+    plain = video_edit.is_crop(piece)
+    alone = result['segment'] is None
+    key = ('cut' if plain else 'render') if alone else f'video-{number}'
+    made = edit_render.working_file(app, tracker.job_id, number)
+    made.parent.mkdir(parents=True, exist_ok=True)
+    error = None
+    with tracker.step(key):
+        if plain:
+            start, end = video_edit.crop_times(piece, source['duration'])
+            # Every track, where a crop keeps only the one that plays: this file is all
+            # the new video will ever have.
+            tracks = ['-map', f"0:{source['video_index']}", '-map', '0:a?']
+            if not util.create_video_crop(source['path'], made, start, end, extra=[*tracks, *library_video.unique_args()]):
+                error = 'ffmpeg could not cut the clip; see the server log.'
+        elif not _encode(app, tracker, piece, source, made, encoder, extra=library_video.unique_args()):
+            error = tracker.last_error_line() or 'ffmpeg could not render it.'
+        if tracker.stopped():
+            made.unlink(missing_ok=True)
+            return {'status': 'cancelled'}
+        if error:
+            tracker.fail_step(key, error)
+        elif not alone:
+            fields = _add_new(app, result, source, piece, made, operator, user_id)
+            if fields['status'] == 'failed':
+                tracker.fail_step(key, fields['error'])
+            return fields
+    if error:
+        return {'status': 'failed', 'error': error}
+    with tracker.step('library'):
+        fields = _add_new(app, result, source, piece, made, operator, user_id)
+        if fields['status'] == 'failed':
+            tracker.fail_step('library', fields['error'])
+    return fields
+
+
+def _add_new(app, result, source, piece, made, operator, user_id):
+    # A piece of a montage starts with the game and tags of the video it was cut from,
+    # when the account could have copied those itself.
+    of = source.get('others', {}).get(piece['segments'][0].get('source')) if len(piece['segments']) == 1 else None
+    copied = of['video_id'] if of and of['mine'] else source['video_id']
+    with app.app_context():
+        try:
+            size = made.stat().st_size
+            video_id = library_video.add(
+                made, user=db.session.get(User, user_id), title=result['title'], folder=source['folder'],
+                source_kind='video', source_id=(of or source)['video_id'], source_start=piece['segments'][0]['in'],
+                copy_from=copied, private=result['private'], tonemap=operator if source['hdr'] else None)
+        except library_video.LibraryVideoError as ex:
+            return {'status': 'failed', 'error': str(ex)}
+        return {'status': 'done', 'video_id': video_id, 'size': size}
 
 
 # ── The job's thread ─────────────────────────────────────────────────────────
@@ -459,9 +837,10 @@ def _save_crop(app, tracker, video_id, crop, tonemap, snapshot):
                                           deferred=True, precut=precut)
 
 
-def _stream_facts(original_path, info):
+def _stream_facts(original_path, info, hdr):
     """(video stream index, audio track names, the audio track it plays, frame rate,
-    colour tags or None) of the original, as ffprobe reads it now."""
+    colour tags or None, (width, height)) of a file of the video's, as ffprobe reads it
+    now."""
     streams = util.get_media_info(original_path) or (json.loads(info.info) if info.info else [])
     picked = util.default_stream_indexes(streams)
     if not picked:
@@ -472,70 +851,95 @@ def _stream_facts(original_path, info):
     vstream = next(s for s in streams if s.get('index') == video_index)
     rate = video_edit.source_rate(vstream)
     color = None
-    if info.is_hdr:
+    if hdr:
         transfer = vstream.get('color_transfer')
         color = (vstream.get('color_primaries') or 'bt2020',
                  transfer if transfer in ('smpte2084', 'arib-std-b67') else 'smpte2084',
                  vstream.get('color_space') or 'bt2020nc')
     names = [video_edit.track_label(s, n) for n, s in enumerate(audio)]
-    return video_index, names, default_audio, rate, color
+    return video_index, names, default_audio, rate, color, video_edit.stream_size(vstream) or info.original_size
+
+
+def _encode(app, tracker, spec, source, out, encoder, extra=()):
+    """Render spec into out, with each encoder in turn until one works, reporting the
+    running step's progress. source is what _open_source found of the original. Returns
+    the encoder that made it, or None: the job was stopped, or none could."""
+    rate = source['rate']
+    length = video_edit.output_duration(spec)
+    with app.app_context():
+        use_gpu = _use_gpu(encoder)
+    drawn = _draw_texts(spec, source, out)
+    try:
+        return _encode_with(app, tracker, spec, source, out, use_gpu, rate, length, drawn, extra)
+    finally:
+        for path, _, _ in drawn:
+            path.unlink(missing_ok=True)
+
+
+def _draw_texts(spec, source, out):
+    """The edit's texts as images beside the file being made: (path, x, y) of each."""
+    frame = video_edit.frame_size(spec, source['size']) if spec.get('texts') else None
+    drawn = []
+    for number, text in enumerate(spec.get('texts', [])):
+        image = edit_text.draw(text, frame, transfer=source['color'][1] if source['color'] else None)
+        path = out.with_name(f'{out.stem}-text{number}.png')
+        image.save(path)
+        drawn.append((path, *edit_text.place(text, image, frame)))
+    return drawn
+
+
+def _encode_with(app, tracker, spec, source, out, use_gpu, rate, length, drawn, extra):
+    for candidate in video_edit.render_encoders(source['hdr'], use_gpu, source['color']):
+        out.unlink(missing_ok=True)
+        if tracker.stopped():
+            return None
+        cmd = video_edit.render_command(
+            source['path'], out, spec, video_index=source['video_index'], audio_tracks=len(source['track_names']),
+            default_audio=source['default_audio'], encoder=candidate, framerate=rate, color=source['color'],
+            track_names=source['track_names'], extra=extra, size=source['size'], others=source.get('others'),
+            tonemap=source['tonemap'], input_args=source.get('input_args', ()), text_images=drawn)
+        logger.info(f"Rendering the edit of {source['video_id']} with {candidate['name']}")
+        logger.debug(f"$ {' '.join(cmd)}")
+
+        def progress(value, kind=candidate['kind']):
+            tracker.progress({**value, 'frames': round(length * _rate_value(rate)) if rate else None,
+                              'encoder': kind})
+        try:
+            with util.ffmpeg_listener(progress, tracker.keep_log):
+                process = util.run_ffmpeg_with_progress(cmd, length, source['timeout'], None,
+                                                        should_stop=tracker.stopped)
+        except util.TranscodeCancelled:
+            return None
+        except sp.TimeoutExpired:
+            logger.error(f"Rendering the edit of {source['video_id']} timed out")
+            continue
+        if process.returncode == 0 and out.exists() and out.stat().st_size > 0:
+            last = edit_render.read_progress(app, tracker.job_id) or {}
+            tracker.save_render_progress({**last, 'percent': 100, 'encoder': candidate['kind'],
+                                          'encoder_name': candidate['video_codec']})
+            return candidate
+        logger.warning(f"Rendering the edit of {source['video_id']} with {candidate['name']} failed")
+    return None
 
 
 def _render_edit(app, tracker, video_id, spec, tonemap, snapshot, encoder):
     """Render spec into a file beside the video's derived files, then put it in place as
     the crop file. Returns the rebuild that tone maps it and makes its copies, or None
     when it did not get that far (the job is finished then)."""
-    with app.app_context():
-        video = Video.query.filter_by(video_id=video_id).first()
-        info = video.info
-        paths = app.config['PATHS']
-        original_path = paths['processed'] / 'video_links' / f'{video_id}{video.extension}'
-        derived_dir = paths['processed'] / 'derived' / video_id
-        hdr = bool(info.is_hdr)
-        with tracker.step('check'):
-            if not remote_storage.ensure_local_video(video):
-                tracker.fail_step('check')
-                tracker.finish('failed', 'The original could not be fetched from the S3 bucket. Nothing changed.')
-                return None
-            video_index, track_names, default_audio, rate, color = _stream_facts(original_path, info)
-        # From the original's length, so read once it is on local disk: for one still
-        # in the bucket ffprobe finds no file, and a long render got the flat fallback.
-        timeout = util.calculate_transcode_timeout(original_path)
-        use_gpu = _use_gpu(encoder)
+    with tracker.step('check'):
+        source = _open_source(app, video_id)
+        if isinstance(source, str):
+            tracker.fail_step('check')
+            tracker.finish('failed', f'{source} Nothing changed.')
+            return None
 
+    paths = app.config['PATHS']
+    derived_dir = paths['processed'] / 'derived' / video_id
     derived_dir.mkdir(parents=True, exist_ok=True)
     staging = derived_dir / f'{video_id}-edit.partial.mp4'
-    length = video_edit.output_duration(spec)
     with tracker.step('render', video_edit.describe(spec)):
         with util.video_lock(video_id):
-            rendered_with = None
-            for candidate in video_edit.render_encoders(hdr, use_gpu, color):
-                staging.unlink(missing_ok=True)
-                if tracker.stopped():
-                    break
-                cmd = video_edit.render_command(
-                    original_path, staging, spec, video_index=video_index, audio_tracks=len(track_names),
-                    default_audio=default_audio, encoder=candidate, framerate=rate, color=color,
-                    track_names=track_names)
-                logger.info(f"Rendering the edit of {video_id} with {candidate['name']}")
-                logger.debug(f"$ {' '.join(cmd)}")
-
-                def progress(value, kind=candidate['kind']):
-                    tracker.progress({**value, 'frames': round(length * _rate_value(rate)) if rate else None,
-                                      'encoder': kind})
-                try:
-                    with util.ffmpeg_listener(progress, tracker.keep_log):
-                        process = util.run_ffmpeg_with_progress(cmd, length, timeout, None,
-                                                                should_stop=tracker.stopped)
-                except util.TranscodeCancelled:
-                    break
-                except sp.TimeoutExpired:
-                    logger.error(f'Rendering the edit of {video_id} timed out')
-                    continue
-                if process.returncode == 0 and staging.exists() and staging.stat().st_size > 0:
-                    rendered_with = candidate
-                    break
-                logger.warning(f"Rendering the edit of {video_id} with {candidate['name']} failed")
+            rendered_with = _encode(app, tracker, spec, source, staging, encoder)
 
             if rendered_with is None:
                 staging.unlink(missing_ok=True)
@@ -545,10 +949,6 @@ def _render_edit(app, tracker, video_id, spec, tonemap, snapshot, encoder):
                     tracker.fail_step('render', tracker.last_error_line())
                     tracker.finish('failed', 'ffmpeg could not render the edit. Nothing changed.')
                 return None
-            last = edit_render.read_progress(app, tracker.job_id) or {}
-            tracker.save_render_progress({**last, 'percent': 100, 'encoder': rendered_with['kind'],
-                                          'encoder_name': rendered_with['video_codec']})
-
             # Put the render in place, unless the video was changed some other way or the
             # job stopped while it rendered.
             with app.app_context():
@@ -559,8 +959,8 @@ def _render_edit(app, tracker, video_id, spec, tonemap, snapshot, encoder):
                     tracker.finish('cancelled', 'Cancelled. Nothing changed.' if tracker.stopped() else
                                    'The video was changed some other way while this rendered. Nothing changed.')
                     return None
-                heights = _wanted_heights(info, paths, info.has_480p, info.has_720p, info.has_1080p)
-                if tonemap is not _UNSET and hdr:
+                had = info.has_480p, info.has_720p, info.has_1080p
+                if tonemap is not _UNSET and source['hdr']:
                     info.tonemap = tonemap or util.TONEMAP_OFF
                     info.sdr_error = None
                 info.start_time = None
@@ -570,6 +970,7 @@ def _render_edit(app, tracker, video_id, spec, tonemap, snapshot, encoder):
                 _reset_derived_videos(video_id, info, derived_dir)
                 os.replace(staging, derived_dir / f'{video_id}-cropped.mp4')
                 info.has_crop = True
+                heights = _wanted_heights(info, paths, *had)  # of what plays now, which may have another shape
                 db.session.commit()
                 tracker.live = True
                 return _rebuild_derived_async(video, paths, heights, None, None, _thumbnail_skip(),
@@ -594,23 +995,29 @@ def filmstrip(video_id):
     timeline: _FILMSTRIP_FRAMES frames side by side, each _FILMSTRIP_SIZE, taken at
     the middle of each equal stretch of the video. An HDR video's frames are tone
     mapped, so they look as the editor shows it. Made on first request and kept, with
-    the video's editor files: it shows what was cut out, so viewers are never served it."""
-    video, info, error = _editable_video(video_id)
+    the video's editor files: it shows what was cut out, so viewers are never served it.
+    An account that can't edit the video, using it in a montage, gets one of the version
+    viewers see."""
+    video, info, editable, error = _clip_video(video_id)
     if error:
         return error
     paths = current_app.config['PATHS']
     editor_dir = _editor_dir(video)
-    out = editor_dir / 'filmstrip.jpg'
+    out = editor_dir / ('filmstrip.jpg' if editable else f'filmstrip-v{_viewer_stamp(info)}.jpg')
     if not out.exists():
-        source = paths['processed'] / 'video_links' / f'{video.video_id}{video.extension}'
-        if not source.exists():
-            source = remote_storage.media_source(source, 'video', video.video_id, 'original')
-        duration = info.duration or 0
+        if editable:
+            source = paths['processed'] / 'video_links' / f'{video.video_id}{video.extension}'
+            if not source.exists():
+                source = remote_storage.media_source(source, 'video', video.video_id, 'original')
+            duration = info.duration or 0
+        else:
+            source, duration = util.playback_source(info, paths['processed'])
+            _drop_old(editor_dir, 'filmstrip-v*.jpg')
         if duration <= 0:
             return jsonify({'message': 'The video has no known length'}), 400
         editor_dir.mkdir(parents=True, exist_ok=True)
         tonemap = None
-        if info.is_hdr:
+        if info.is_hdr and (editable or not info.has_sdr):
             tonemap = info.tonemap_operator or util.resolve_tonemap_default(
                 _transcoding_settings(paths).get('tonemap_default', 'auto'))
         made = _make_filmstrip(source, out, duration, tonemap, info) or (tonemap and _make_filmstrip(source, out, duration, None, info))
@@ -619,6 +1026,24 @@ def filmstrip(video_id):
     response = send_file(out, mimetype='image/jpeg', conditional=True)
     response.headers['Cache-Control'] = 'private, max-age=86400'
     return response
+
+
+def _drop_old(folder, pattern):
+    for path in folder.glob(pattern) if folder.is_dir() else ():
+        path.unlink(missing_ok=True)
+
+
+def _viewer_extract(video, info):
+    """_audio_extract of the version viewers see."""
+    folder = _editor_dir(video)
+    path = folder / f'{video.video_id}-audio-v{_viewer_stamp(info)}.mp3'
+    if not path.exists():
+        folder.mkdir(parents=True, exist_ok=True)
+        _drop_old(folder, f'{video.video_id}-audio-v*')
+        source, _ = util.playback_source(info, current_app.config['PATHS']['processed'])
+        if not util.create_audio_extract(source, path):
+            return None
+    return path
 
 
 def _make_filmstrip(source, out, duration, tonemap, info):
@@ -667,21 +1092,22 @@ def audio_peaks(video_id):
     """The loudness of the uncut original across its length, for the timeline's
     waveform: {peaks: _PEAK_BARS numbers from 0 to 1, the loudest sample in each equal
     stretch}. ?track=n is that audio track alone. Read from the audio extract, so the
-    browser decodes none of it; made on first request and kept beside it."""
-    video, info, error = _editable_video(video_id)
+    browser decodes none of it; made on first request and kept beside it. As with the
+    filmstrip, one who can't edit the video gets those of the version viewers see."""
+    video, info, editable, error = _clip_video(video_id)
     if error:
         return error
-    track = request.args.get('track')
+    track = request.args.get('track') if editable else None
     if track is not None:
         if not track.isdigit() or int(track) >= max(len(info.audio_streams), 1):
             return jsonify({'message': 'No such audio track'}), 404
         track = int(track)
-    extract = _audio_extract(video, track)
+    extract = _audio_extract(video, track) if editable else _viewer_extract(video, info)
     if extract is None:
         return jsonify({'message': 'ffmpeg could not read the audio; see the server log'}), 500
     out = extract.with_name(extract.stem + '-peaks.json')
     if not out.exists():
-        peaks = _read_peaks(extract, info.duration or 0)
+        peaks = _read_peaks(extract, _clip_length(info, editable))
         if peaks is None:
             return jsonify({'message': 'ffmpeg could not read the audio; see the server log'}), 500
         tmp = out.with_name(f'{out.stem}.{os.urandom(4).hex()}.json')

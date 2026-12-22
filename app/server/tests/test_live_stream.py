@@ -1907,13 +1907,13 @@ class ReviewFixesTest(LiveTestCase):
             db.session.commit()
             own, other_mod, user, streamer = (r.id for r in rows)
         self.login_as('plain')
-        self.assertEqual(self.client.get('/api/live-stream/restrictions').status_code, 403)
-        self.assertEqual(self.client.delete(f'/api/live-stream/restrictions/{user}').status_code, 403)
+        self.assertEqual(self.client.get('/api/restrictions').get_json(), [])
+        self.assertEqual(self.client.delete(f'/api/restrictions/{user}').status_code, 403)
         self.logout()
         self.login_as('mod')
-        self.assertEqual(self.client.delete(f'/api/live-stream/restrictions/{own}').status_code, 403)
-        self.assertEqual(self.client.delete(f'/api/live-stream/restrictions/{other_mod}').status_code, 403)
-        self.assertEqual(self.client.delete(f'/api/live-stream/restrictions/{user}').status_code, 204)
+        self.assertEqual(self.client.delete(f'/api/restrictions/{own}').status_code, 403)
+        self.assertEqual(self.client.delete(f'/api/restrictions/{other_mod}').status_code, 403)
+        self.assertEqual(self.client.delete(f'/api/restrictions/{user}').status_code, 204)
         self.logout()
         # A streamer moderates their own room. Timeouts hold in every room, so they
         # see every one but lift only those they made, not a moderator's or an
@@ -1925,15 +1925,15 @@ class ReviewFixesTest(LiveTestCase):
             db.session.commit()
             hers, admins = hers.id, admins.id
         self.login_as('alice')
-        listed = {r['id']: r['can_lift'] for r in self.client.get('/api/live-stream/restrictions').get_json()}
+        listed = {r['id']: r['can_lift'] for r in self.client.get('/api/restrictions').get_json()}
         self.assertEqual((listed[hers], listed[admins], listed[other_mod]), (True, False, False))
-        self.assertEqual(self.client.delete(f'/api/live-stream/restrictions/{streamer}').status_code, 403)
-        self.assertEqual(self.client.delete(f'/api/live-stream/restrictions/{admins}').status_code, 403)
-        self.assertEqual(self.client.delete(f'/api/live-stream/restrictions/{other_mod}').status_code, 403)
-        self.assertEqual(self.client.delete(f'/api/live-stream/restrictions/{hers}').status_code, 204)
+        self.assertEqual(self.client.delete(f'/api/restrictions/{streamer}').status_code, 403)
+        self.assertEqual(self.client.delete(f'/api/restrictions/{admins}').status_code, 403)
+        self.assertEqual(self.client.delete(f'/api/restrictions/{other_mod}').status_code, 403)
+        self.assertEqual(self.client.delete(f'/api/restrictions/{hers}').status_code, 204)
         self.logout()
         self.login()
-        self.assertEqual(self.client.delete(f'/api/live-stream/restrictions/{own}').status_code, 204)
+        self.assertEqual(self.client.delete(f'/api/restrictions/{own}').status_code, 204)
 
     def test_a_reconnect_within_the_grace_is_taken_off_chat_offsets(self):
         from fireshare import live_service
