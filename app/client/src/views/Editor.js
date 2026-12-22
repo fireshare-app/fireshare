@@ -22,8 +22,8 @@ import SaveMenu from '../components/editor/SaveMenu'
 import { SaveNewDialog, SaveSplitDialog } from '../components/editor/SaveNewDialogs'
 import { SavedNewPanel, SplitPanel } from '../components/editor/NewVideoPanels'
 import PreviewEngine from '../components/editor/previewEngine'
-import { cellAt, usePeaks } from '../components/editor/media'
-import { useClips, useFilmstrips } from '../components/editor/clips'
+import { cellAt, useTrackPeaks } from '../components/editor/media'
+import { useClips, useFilmstrips, usePeaks } from '../components/editor/clips'
 import { useTextImages } from '../components/editor/textImages'
 import { detailsFrom, sendDetails } from '../components/editor/details'
 import { useEditorKeys } from '../components/editor/useEditorKeys'
@@ -310,12 +310,15 @@ const Editor = ({ authenticated, isAdmin }) => {
   const lane = keys.includes(shown) && !clips[shown]?.gone ? shown : ''
   const laneClip = clips[lane]
   const laneLength = laneClip?.duration || 0
-  const stripsById = useFilmstrips(keys.filter((k) => !clips[k]?.gone).map((k) => k || id))
+  const present = keys.filter((k) => !clips[k]?.gone).map((k) => k || id)
+  const stripsById = useFilmstrips(present)
+  const peaksById = usePeaks(present)
   const strips = React.useMemo(
     () => ({ ...Object.fromEntries(Object.entries(stripsById).filter(([k]) => !clips[k]?.gone)), '': stripsById[id] || [] }),
     [stripsById, clips, id],
   )
-  const peaks = usePeaks(laneClip?.gone ? null : lane || id, lane ? 0 : tracks.length)
+  const trackPeaks = useTrackPeaks(lane ? null : id, tracks.length)
+  const peaks = React.useMemo(() => ({ ...peaksById, '': peaksById[id] }), [peaksById, id])
   /** The filmstrip's picture of where a segment starts. */
   const frameOf = (s) => cellAt(strips[s.source || ''] || [], s.in, clips[s.source || '']?.duration || 1)
 
@@ -1481,6 +1484,7 @@ const Editor = ({ authenticated, isAdmin }) => {
               colors={colors}
               cells={strips[lane] || []}
               peaks={peaks}
+              trackPeaks={trackPeaks}
               tracks={tracks.map((t) => ({ ...t, db: edit.audio?.tracks?.find((x) => x.index === t.index)?.db ?? 0 }))}
               trackAudible={(index) => {
                 const a = edit.audio
