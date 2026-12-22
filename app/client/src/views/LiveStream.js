@@ -13,11 +13,14 @@ import PlayArrowIcon from '@mui/icons-material/PlayArrow'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import LockIcon from '@mui/icons-material/Lock'
 import FiberManualRecordIcon from '@mui/icons-material/FiberManualRecord'
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined'
+import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined'
 import { LiveStreamService } from '../services'
 import { copyToClipboard } from '../common/utils'
 import { announceLiveStatus } from '../common/liveStatus'
 import LivePlayer from '../components/live/LivePlayer'
-import ChatPanel from '../components/live/ChatPanel'
+import ChatPanel, { ChatPoppedOut } from '../components/live/ChatPanel'
+import { useChatPopout } from '../components/live/chatPopout'
 import PastStreams from '../components/live/PastStreams'
 import StreamSetup from '../components/live/StreamSetup'
 import StreamHeader from '../components/live/StreamHeader'
@@ -39,6 +42,9 @@ import {
 
 const STATUS_POLL_MS = 5000
 const CHAT_WIDTH = 400
+// The streamer's choice not to be sent their own stream, kept for this browser so
+// a reload mid-stream doesn't start it playing again.
+const HIDE_OWN_KEY = 'live_hide_own_stream'
 
 function ShareRow({ url }) {
   const [copied, setCopied] = React.useState(false)
@@ -155,6 +161,38 @@ function RoomFull({ max }) {
         {max ? `This stream allows ${max} viewers at once. ` : ''}You’ll get in automatically when a spot opens. The
         chat is open in the meantime.
       </Box>
+    </Box>
+  )
+}
+
+/** In place of the player for a streamer who hid their own stream. There is no
+ * player behind it: nothing of the stream is fetched until they show it again. */
+function StreamHidden({ onShow }) {
+  return (
+    <Box
+      sx={{
+        width: '100%',
+        aspectRatio: { xs: '4 / 3', sm: '16 / 9' },
+        maxHeight: 'calc(100vh - 170px)',
+        background: 'radial-gradient(ellipse at 50% 35%, #0E2A4A 0%, #050E1A 55%, #000 100%)',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        textAlign: 'center',
+        px: 2,
+        gap: '10px',
+      }}
+    >
+      <VisibilityOffOutlinedIcon sx={{ fontSize: 34, color: C.muted }} />
+      <Box sx={{ fontSize: { xs: 20, sm: 26 }, fontWeight: 900 }}>Your stream is hidden</Box>
+      <Box sx={{ fontSize: 14, color: C.muted, maxWidth: 440 }}>
+        You’re still live and viewers see it as usual. It just isn’t being played back to you, and the chat works as
+        before.
+      </Box>
+      <PanelButton icon={<VisibilityOutlinedIcon />} onClick={onShow} sx={{ mt: '8px' }}>
+        Show stream
+      </PanelButton>
     </Box>
   )
 }
@@ -308,6 +346,10 @@ export default function LiveStream() {
   // past streams out of sight, so it stays closed until opened.
   const [chatOpen, setChatOpen] = React.useState(false)
   const [setupOpen, setSetupOpen] = React.useState(false)
+  const [hideOwn, setHideOwn] = React.useState(() => localStorage.getItem(HIDE_OWN_KEY) === '1')
+  const popout = useChatPopout(room, token)
+  // No pop-out on phones and tablets, where it would only be another tab.
+  const touch = useMediaQuery('(hover: none) and (pointer: coarse)')
   const live = Boolean(status?.live)
   const elapsed = useElapsed(live ? status?.broadcast?.started_at : null)
 
@@ -383,6 +425,29 @@ export default function LiveStream() {
   const lastVod = vods?.[0]
   const chatEnabled = status.chat_enabled !== false
   const showChat = chatEnabled && (wide ? !theater : chatOpen)
+  // Only the room's own streamer hides it: they are the one sending it. Anyone
+  // else here, an administrator included, came to watch.
+  const streamHidden = Boolean(status.is_host) && hideOwn
+  const setHidden = (hidden) => {
+    if (hidden) localStorage.setItem(HIDE_OWN_KEY, '1')
+    else localStorage.removeItem(HIDE_OWN_KEY)
+    setHideOwn(hidden)
+    // Theater mode is left from the player's bar, which goes with the player.
+    if (hidden) setTheater(false)
+  }
+  const chat = (sx) =>
+    popout.popped ? (
+      <ChatPoppedOut onBringBack={popout.close} sx={sx} />
+    ) : (
+      <ChatPanel
+        room={room}
+        token={token}
+        live={live}
+        streamerName={streamer?.name}
+        onPopOut={touch ? undefined : popout.open}
+        sx={sx}
+      />
+    )
   // The stream's title, live or not: set in Stream setup, it is what the room is
   // about until it changes. A room with none set is named for its streamer.
   const title =
@@ -449,6 +514,8 @@ export default function LiveStream() {
     <Box sx={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
       {live && status.full ? (
         <RoomFull max={status.max_viewers} />
+      ) : live && streamHidden ? (
+        <StreamHidden onShow={() => setHidden(false)} />
       ) : live ? (
         <LivePlayer
           playlist={status.playlist}
@@ -456,6 +523,7 @@ export default function LiveStream() {
           viewers={status.viewers}
           theater={theater}
           onTheater={wide ? () => setTheater((t) => !t) : undefined}
+          onHide={status.is_host ? () => setHidden(true) : undefined}
         />
       ) : (
         <OfflineHero
@@ -471,15 +539,7 @@ export default function LiveStream() {
       )}
       {info}
       {dialogs}
-      {!wide && showChat && (
-        <ChatPanel
-          room={room}
-          token={token}
-          live={live}
-          streamerName={streamer?.name}
-          sx={{ height: 480, borderTop: `1px solid ${C.rowBorder}` }}
-        />
-      )}
+      {!wide && showChat && chat({ height: popout.popped ? 260 : 480, borderTop: `1px solid ${C.rowBorder}` })}
       <PastStreams
         vods={vods}
         processing={processing}
@@ -503,15 +563,7 @@ export default function LiveStream() {
   return (
     <Box sx={{ display: 'flex', height: '100vh', bgcolor: C.page }}>
       <Box sx={{ flex: 1, minWidth: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>{main}</Box>
-      {showChat && (
-        <ChatPanel
-          room={room}
-          token={token}
-          live={live}
-          streamerName={streamer?.name}
-          sx={{ width: CHAT_WIDTH, flexShrink: 0, borderLeft: `1px solid ${C.rowBorder}`, height: '100vh' }}
-        />
-      )}
+      {showChat && chat({ width: CHAT_WIDTH, flexShrink: 0, borderLeft: `1px solid ${C.rowBorder}`, height: '100vh' })}
     </Box>
   )
 }
