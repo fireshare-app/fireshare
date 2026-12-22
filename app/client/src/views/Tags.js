@@ -15,6 +15,7 @@ import {
   DialogContent,
   DialogActions,
   FormControlLabel,
+  Autocomplete,
   Popover,
   TextField,
   useTheme,
@@ -27,7 +28,9 @@ import AddIcon from '@mui/icons-material/Add'
 import LocalOfferIcon from '@mui/icons-material/LocalOffer'
 import { useNavigate } from 'react-router-dom'
 import { SketchPicker } from 'react-color'
-import { TagService } from '../services'
+import { GameService, TagService } from '../services'
+import { TAG_COLORS, randomTagColor } from '../common/tagColors'
+import { tagSections } from '../common/tagGroups'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
 import { getPosterUrl } from '../common/utils'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
@@ -92,6 +95,11 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
   const [newTagColor, setNewTagColor] = React.useState('#1a3a5c')
   const [colorPickerAnchorEl, setColorPickerAnchorEl] = React.useState(null)
   const [editingTag, setEditingTag] = React.useState(null)
+  // The game the tag in the dialog belongs to, or null for a general tag.
+  const [newTagGame, setNewTagGame] = React.useState(null)
+  const [games, setGames] = React.useState([])
+  // Why the last save was refused (the name is taken), shown under the name.
+  const [tagError, setTagError] = React.useState('')
   const [toolbarTarget, setToolbarTarget] = React.useState(null)
   const [alert, setAlert] = React.useState({ open: false })
   const navigate = useNavigate()
@@ -129,6 +137,37 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
       searchContainer.style.display = editMode && isMdDown ? 'none' : ''
     }
   }, [editMode, isMdDown])
+
+  // The games a tag can be put under, for the dialog.
+  React.useEffect(() => {
+    if (!canManageTags) return
+    GameService.getGames()
+      .then((res) => setGames([...(res.data || [])].sort((a, b) => (a.name || '').localeCompare(b.name || ''))))
+      .catch(() => setGames([]))
+  }, [canManageTags])
+
+  const sections = React.useMemo(() => tagSections(filteredTags), [filteredTags])
+
+  const closeTagDialog = () => {
+    setNewTagDialogOpen(false)
+    setColorPickerAnchorEl(null)
+  }
+
+  // A new tag starts on one of the suggested colours, picked at random.
+  const openNewTagDialog = () => {
+    setEditingTag(null)
+    setNewTagName('')
+    setNewTagColor(randomTagColor(tags))
+    setNewTagGame(null)
+    setTagError('')
+    setNewTagDialogOpen(true)
+  }
+
+  // The server's reason for refusing a tag, e.g. that its name is taken.
+  const tagErrorMessage = (err, fallback) => {
+    const data = err.response?.data
+    return (typeof data === 'string' ? data : data?.error) || fallback
+  }
 
   const handleEditModeToggle = () => {
     setEditMode(!editMode)
@@ -186,15 +225,12 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
   const handleCreateTag = async () => {
     if (!newTagName.trim()) return
     try {
-      await TagService.createTag({ name: newTagName.trim(), color: newTagColor })
+      await TagService.createTag({ name: newTagName.trim(), color: newTagColor, game_id: newTagGame?.id ?? null })
       loadTags()
-      setNewTagDialogOpen(false)
-      setEditingTag(null)
-      setNewTagName('')
-      setNewTagColor(DEFAULT_TAG_COLOR)
-      setColorPickerAnchorEl(null)
+      closeTagDialog()
     } catch (err) {
       console.error('Error creating tag:', err)
+      setTagError(tagErrorMessage(err, 'The tag could not be created.'))
     }
   }
 
@@ -203,6 +239,8 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
     setEditingTag(tag)
     setNewTagName(tag.name || '')
     setNewTagColor(tag.color || DEFAULT_TAG_COLOR)
+    setNewTagGame(tag.game ? games.find((g) => g.id === tag.game.id) || tag.game : null)
+    setTagError('')
     setNewTagDialogOpen(true)
   }
 
@@ -210,15 +248,16 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
     if (editingTag) {
       if (!newTagName.trim()) return
       try {
-        await TagService.updateTag(editingTag.id, { name: newTagName.trim(), color: newTagColor })
+        await TagService.updateTag(editingTag.id, {
+          name: newTagName.trim(),
+          color: newTagColor,
+          game_id: newTagGame?.id ?? null,
+        })
         loadTags()
-        setNewTagDialogOpen(false)
-        setEditingTag(null)
-        setNewTagName('')
-        setNewTagColor(DEFAULT_TAG_COLOR)
-        setColorPickerAnchorEl(null)
+        closeTagDialog()
       } catch (err) {
         console.error('Error updating tag:', err)
+        setTagError(tagErrorMessage(err, 'The tag could not be saved.'))
       }
     } else {
       handleCreateTag()
@@ -270,7 +309,7 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
               <Button
                 variant="outlined"
                 startIcon={<AddIcon />}
-                onClick={() => setNewTagDialogOpen(true)}
+                onClick={openNewTagDialog}
                 sx={{
                   height: 38,
                   width: 120,
@@ -314,178 +353,195 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
                   ? 'Tags group related videos so they’re easy to find. Create one, then add it to any video.'
                   : 'Tags group related videos so they’re easy to find. None have been made yet.'
               }
-              primaryAction={
-                canManageTags
-                  ? { label: 'New tag', icon: AddIcon, onClick: () => setNewTagDialogOpen(true) }
-                  : undefined
-              }
+              primaryAction={canManageTags ? { label: 'New tag', icon: AddIcon, onClick: openNewTagDialog } : undefined}
             />
           ) : (
             <NoResults query={searchText} />
           )
         ) : (
-          <Grid container spacing={1.5}>
-            {[...filteredTags]
-              .sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }))
-              .map((tag, index) => {
-                const isSelected = selectedTags.has(tag.id)
-                const color = normalizeTagColor(tag.color || '#1a3a5c')
+          sections.map((section) => (
+            <Box key={section.key} sx={{ '&:not(:last-of-type)': { mb: 4 } }}>
+              {section.title && (
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5 }}>
+                  {section.game?.icon_url && (
+                    <img
+                      src={section.game.icon_url}
+                      alt=""
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none'
+                      }}
+                      style={{ width: 22, height: 22, objectFit: 'contain', borderRadius: 4 }}
+                    />
+                  )}
+                  <Typography sx={{ fontWeight: 700, fontSize: 16, color: 'white' }}>{section.title}</Typography>
+                  <Typography sx={{ fontSize: 13, color: '#FFFFFF80' }}>
+                    {section.tags.length} tag{section.tags.length !== 1 ? 's' : ''}
+                  </Typography>
+                </Box>
+              )}
+              <Grid container spacing={1.5}>
+                {section.tags.map((tag, index) => {
+                  const isSelected = selectedTags.has(tag.id)
+                  const color = normalizeTagColor(tag.color || '#1a3a5c')
 
-                return (
-                  <Grid item xs={12} sm={6} md={4} lg={3} xl={2} key={tag.id}>
-                    <motion.div
-                      initial={{ opacity: 0, y: 16 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.25, delay: index * 0.035 }}
-                    >
-                      <Box
-                        onClick={() => handleTagClick(tag.id)}
-                        sx={{
-                          position: 'relative',
-                          height: 140,
-                          borderRadius: 2,
-                          overflow: 'hidden',
-                          cursor: 'pointer',
-                          border: isSelected ? '3px solid' : '2px solid',
-                          borderColor: cardBorderColor(color),
-                          ...(!tag.preview_video_id && { bgcolor: `${color}44` }),
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: 0.25,
-                          py: 2,
-                          transition: 'transform 0.2s ease, box-shadow 0.2s ease',
-                          '&:hover': {
-                            transform: 'scale(1.03)',
-                            boxShadow: `inset 0 0 0 1px ${cardBorderColor(color)}, 0 8px 32px #00000088, 0 4px 20px ${color}44`,
-                            '& .tag-edit-btn': { opacity: 1 },
-                          },
-                          boxShadow: `inset 0 0 0 1px ${cardBorderColor(color)}, 0 4px 16px #00000066`,
-                        }}
+                  return (
+                    <Grid item xs={12} sm={6} md={4} lg={3} xl={2} key={tag.id}>
+                      <motion.div
+                        initial={{ opacity: 0, y: 16 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.25, delay: index * 0.035 }}
                       >
-                        {tag.preview_video_id && (
-                          <>
-                            <Box
-                              sx={{
-                                position: 'absolute',
-                                inset: 0,
-                                backgroundImage: `url(${getPosterUrl(tag.preview_video_id)})`,
-                                backgroundSize: 'cover',
-                                backgroundPosition: 'center',
-                                filter: 'saturate(0.25)',
-                                zIndex: 0,
-                              }}
-                            ></Box>
-                            <Box
-                              sx={{
-                                position: 'absolute',
-                                inset: 0,
-                                bgcolor: color,
-                                mixBlendMode: 'multiply',
-                                zIndex: 0,
-                              }}
-                            ></Box>
-                            <Box
-                              sx={{
-                                position: 'absolute',
-                                inset: 0,
-                                bgcolor: '#00000077',
-                                zIndex: 0,
-                              }}
-                            ></Box>
-                          </>
-                        )}
-                        {editMode && (
-                          <Checkbox
-                            checked={isSelected}
-                            onChange={(e) => {
-                              e.stopPropagation()
-                              handleTagSelect(tag.id)
-                            }}
-                            sx={{
-                              position: 'absolute',
-                              top: 8,
-                              left: 8,
-                              zIndex: 2,
-                              color: 'white',
-                              bgcolor: '#00000080',
-                              borderRadius: '4px',
-                              '&.Mui-checked': { color: 'primary.main' },
-                            }}
-                          />
-                        )}
-                        {!editMode && (
-                          <IconButton
-                            className="tag-edit-btn"
-                            onClick={(e) => handleOpenEditTag(e, tag)}
-                            size="small"
-                            sx={{
-                              position: 'absolute',
-                              top: 6,
-                              right: 6,
-                              zIndex: 2,
-                              opacity: 0,
-                              transition: 'opacity 0.2s ease',
-                              bgcolor: '#00000080',
-                              color: 'white',
-                              '&:hover': { bgcolor: '#000000BB' },
-                            }}
-                          >
-                            <EditIcon fontSize="small" />
-                          </IconButton>
-                        )}
                         <Box
+                          onClick={() => handleTagClick(tag.id)}
                           sx={{
                             position: 'relative',
-                            zIndex: 1,
+                            height: 140,
+                            borderRadius: 2,
+                            overflow: 'hidden',
+                            cursor: 'pointer',
+                            border: isSelected ? '3px solid' : '2px solid',
+                            borderColor: cardBorderColor(color),
+                            ...(!tag.preview_video_id && { bgcolor: `${color}44` }),
                             display: 'flex',
-                            flexDirection: 'column',
                             alignItems: 'center',
+                            justifyContent: 'center',
                             gap: 0.25,
-                            px: 2,
-                            width: '100%',
+                            py: 2,
+                            transition: 'transform 0.2s ease, box-shadow 0.2s ease',
+                            '&:hover': {
+                              transform: 'scale(1.03)',
+                              boxShadow: `inset 0 0 0 1px ${cardBorderColor(color)}, 0 8px 32px #00000088, 0 4px 20px ${color}44`,
+                              '& .tag-edit-btn': { opacity: 1 },
+                            },
+                            boxShadow: `inset 0 0 0 1px ${cardBorderColor(color)}, 0 4px 16px #00000066`,
                           }}
                         >
-                          <Typography
+                          {tag.preview_video_id && (
+                            <>
+                              <Box
+                                sx={{
+                                  position: 'absolute',
+                                  inset: 0,
+                                  backgroundImage: `url(${getPosterUrl(tag.preview_video_id)})`,
+                                  backgroundSize: 'cover',
+                                  backgroundPosition: 'center',
+                                  filter: 'saturate(0.25)',
+                                  zIndex: 0,
+                                }}
+                              ></Box>
+                              <Box
+                                sx={{
+                                  position: 'absolute',
+                                  inset: 0,
+                                  bgcolor: color,
+                                  mixBlendMode: 'multiply',
+                                  zIndex: 0,
+                                }}
+                              ></Box>
+                              <Box
+                                sx={{
+                                  position: 'absolute',
+                                  inset: 0,
+                                  bgcolor: '#00000077',
+                                  zIndex: 0,
+                                }}
+                              ></Box>
+                            </>
+                          )}
+                          {editMode && (
+                            <Checkbox
+                              checked={isSelected}
+                              onChange={(e) => {
+                                e.stopPropagation()
+                                handleTagSelect(tag.id)
+                              }}
+                              sx={{
+                                position: 'absolute',
+                                top: 8,
+                                left: 8,
+                                zIndex: 2,
+                                color: 'white',
+                                bgcolor: '#00000080',
+                                borderRadius: '4px',
+                                '&.Mui-checked': { color: 'primary.main' },
+                              }}
+                            />
+                          )}
+                          {!editMode && (
+                            <IconButton
+                              className="tag-edit-btn"
+                              onClick={(e) => handleOpenEditTag(e, tag)}
+                              size="small"
+                              sx={{
+                                position: 'absolute',
+                                top: 6,
+                                right: 6,
+                                zIndex: 2,
+                                opacity: 0,
+                                transition: 'opacity 0.2s ease',
+                                bgcolor: '#00000080',
+                                color: 'white',
+                                '&:hover': { bgcolor: '#000000BB' },
+                              }}
+                            >
+                              <EditIcon fontSize="small" />
+                            </IconButton>
+                          )}
+                          <Box
                             sx={{
-                              fontWeight: 800,
-                              fontSize:
-                                tag.name.length <= 4
-                                  ? 40
-                                  : tag.name.length <= 6
-                                    ? 32
-                                    : tag.name.length <= 8
-                                      ? 26
-                                      : tag.name.length <= 10
-                                        ? 20
-                                        : 17,
-                              color: 'white',
-                              textAlign: 'center',
-                              lineHeight: 1.2,
-                              fontFamily: '"Montserrat",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif',
+                              position: 'relative',
+                              zIndex: 1,
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'center',
+                              gap: 0.25,
+                              px: 2,
                               width: '100%',
                             }}
                           >
-                            {tag.name.replace(/_/g, ' ')}
-                          </Typography>
-                          <Typography
-                            sx={{
-                              fontSize: 13,
-                              color: '#FFFFFFB3',
-                              textAlign: 'center',
-                              textTransform: 'uppercase',
-                              letterSpacing: '0.08em',
-                            }}
-                          >
-                            {tag.video_count ?? 0} video{tag.video_count !== 1 ? 's' : ''}
-                          </Typography>
+                            <Typography
+                              sx={{
+                                fontWeight: 800,
+                                fontSize:
+                                  tag.name.length <= 4
+                                    ? 40
+                                    : tag.name.length <= 6
+                                      ? 32
+                                      : tag.name.length <= 8
+                                        ? 26
+                                        : tag.name.length <= 10
+                                          ? 20
+                                          : 17,
+                                color: 'white',
+                                textAlign: 'center',
+                                lineHeight: 1.2,
+                                fontFamily:
+                                  '"Montserrat",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif',
+                                width: '100%',
+                              }}
+                            >
+                              {tag.name.replace(/_/g, ' ')}
+                            </Typography>
+                            <Typography
+                              sx={{
+                                fontSize: 13,
+                                color: '#FFFFFFB3',
+                                textAlign: 'center',
+                                textTransform: 'uppercase',
+                                letterSpacing: '0.08em',
+                              }}
+                            >
+                              {tag.video_count ?? 0} video{tag.video_count !== 1 ? 's' : ''}
+                            </Typography>
+                          </Box>
                         </Box>
-                      </Box>
-                    </motion.div>
-                  </Grid>
-                )
-              })}
-          </Grid>
+                      </motion.div>
+                    </Grid>
+                  )
+                })}
+              </Grid>
+            </Box>
+          ))
         )}
 
         {/* Delete Confirmation Dialog */}
@@ -527,10 +583,7 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
         {/* Create / Edit Tag Dialog */}
         <Dialog
           open={newTagDialogOpen}
-          onClose={() => {
-            setNewTagDialogOpen(false)
-            setColorPickerAnchorEl(null)
-          }}
+          onClose={closeTagDialog}
           TransitionProps={{ onExited: () => setEditingTag(null) }}
           PaperProps={{ sx: dialogPaperSx }}
         >
@@ -543,12 +596,49 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
               <TextField
                 autoFocus
                 value={newTagName}
-                onChange={(e) => setNewTagName(e.target.value)}
+                onChange={(e) => {
+                  setNewTagName(e.target.value)
+                  setTagError('')
+                }}
                 onKeyDown={(e) => e.key === 'Enter' && handleSaveTag()}
                 fullWidth
+                error={Boolean(tagError)}
+                helperText={tagError || undefined}
                 sx={inputSx}
                 inputProps={{ maxLength: 12 }}
               />
+            </Box>
+            <Box>
+              <Typography sx={labelSx}>Game (optional)</Typography>
+              <Autocomplete
+                options={games}
+                value={newTagGame}
+                onChange={(_, game) => setNewTagGame(game)}
+                getOptionLabel={(game) => game.name || ''}
+                isOptionEqualToValue={(option, value) => option.id === value.id}
+                noOptionsText="No games in the library yet"
+                renderOption={(props, game) => (
+                  <Box component="li" {...props} key={game.id} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    {game.icon_url && (
+                      <img
+                        src={game.icon_url}
+                        alt=""
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none'
+                        }}
+                        style={{ width: 20, height: 20, objectFit: 'contain', borderRadius: 3 }}
+                      />
+                    )}
+                    {game.name}
+                  </Box>
+                )}
+                renderInput={(params) => (
+                  <TextField {...params} size="small" placeholder="General: not tied to a game" sx={inputSx} />
+                )}
+              />
+              <Typography sx={{ mt: 0.75, fontSize: 12, color: '#FFFFFF80' }}>
+                Tags for a game are listed first when you tag one of its clips.
+              </Typography>
             </Box>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
               <Typography sx={labelSx}>Color</Typography>
@@ -574,6 +664,8 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
             >
               <SketchPicker
                 color={newTagColor}
+                presetColors={TAG_COLORS}
+                disableAlpha
                 onChangeComplete={(color) => setNewTagColor(color.hex)}
                 styles={{
                   default: {
@@ -587,13 +679,7 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
             </Popover>
           </DialogContent>
           <DialogActions>
-            <Button
-              onClick={() => {
-                setNewTagDialogOpen(false)
-                setColorPickerAnchorEl(null)
-              }}
-              sx={{ borderRadius: '8px', color: 'white', borderColor: 'white' }}
-            >
+            <Button onClick={closeTagDialog} sx={{ borderRadius: '8px', color: 'white', borderColor: 'white' }}>
               Cancel
             </Button>
             <Button

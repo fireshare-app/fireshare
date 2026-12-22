@@ -4,6 +4,7 @@ import React from 'react'
 import { Autocomplete, Box, Chip, TextField, Typography } from '@mui/material'
 import { inputSx, labelSx } from '../../common/modalStyles'
 import { TagService } from '../../services'
+import { tagOptionProps } from '../../common/tagGroups'
 
 const splitTagInput = (raw) =>
   raw
@@ -39,7 +40,8 @@ const chipSx = (tag) => ({
   '& .MuiChip-deleteIcon': { color: '#FFFFFF66', '&:hover': { color: 'white' } },
 })
 
-export default function UploadTagField({ allTags, value, onChange, input, onInputChange, disabled = false }) {
+// gameId is the game picked for the upload, whose tags are listed first.
+export default function UploadTagField({ allTags, value, onChange, input, onInputChange, gameId, disabled = false }) {
   return (
     <Box>
       <Typography sx={labelSx}>Tags</Typography>
@@ -47,7 +49,10 @@ export default function UploadTagField({ allTags, value, onChange, input, onInpu
         multiple
         freeSolo
         disabled={disabled}
-        options={allTags.filter((t) => !value.find((s) => s.id === t.id))}
+        {...tagOptionProps(
+          allTags.filter((t) => !value.find((s) => s.id === t.id)),
+          gameId,
+        )}
         getOptionLabel={(o) => (typeof o === 'string' ? o : o.name)}
         value={value}
         inputValue={input}

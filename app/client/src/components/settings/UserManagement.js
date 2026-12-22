@@ -188,6 +188,49 @@ function AccessCell({ user }) {
   )
 }
 
+// What the account's uploads take up, against its limit when it has one. The bar
+// turns amber from 90% and red when full, as the sidebar's disk indicator does.
+function StorageCell({ user }) {
+  const storage = user.storage
+  if (!storage) return null
+  const percent = storage.used_percent
+  const barColor = percent == null || percent < 90 ? '#2684FF' : percent < 100 ? C.warn : C.danger
+  return (
+    <>
+      <Box sx={{ fontSize: 13.5, color: C.soft, whiteSpace: 'nowrap' }}>
+        {storage.used_pretty}
+        {storage.limit_pretty && (
+          <Box component="span" sx={{ color: C.muted }}>
+            {' '}
+            / {storage.limit_pretty}
+          </Box>
+        )}
+      </Box>
+      {storage.limit_pretty ? (
+        <Box
+          role="progressbar"
+          aria-label={`Storage used by ${user.name || user.username}`}
+          aria-valuenow={Math.min(100, Math.round(percent))}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          sx={{
+            mt: '7px',
+            height: 4,
+            maxWidth: 110,
+            borderRadius: 2,
+            bgcolor: 'rgba(194, 224, 255, 0.12)',
+            overflow: 'hidden',
+          }}
+        >
+          <Box sx={{ height: '100%', width: `${Math.min(100, percent)}%`, bgcolor: barColor }} />
+        </Box>
+      ) : (
+        <Box sx={{ ...subSx, color: C.faint }}>No limit</Box>
+      )}
+    </>
+  )
+}
+
 function SignInCell({ user }) {
   if (user.status === 'invited') {
     const expires = parseUtc(user.invite_expires_at)
@@ -313,6 +356,9 @@ function UserRow({ user, menuOpen, onMenu, onNewLink, onEnable }) {
         <AccessCell user={user} />
       </Box>
       <Box component="td" sx={{ ...tdSx, ...rowBg }}>
+        <StorageCell user={user} />
+      </Box>
+      <Box component="td" sx={{ ...tdSx, ...rowBg }}>
         <SignInCell user={user} />
       </Box>
       <Box component="td" sx={{ ...tdSx, ...rowBg, textAlign: 'right' }}>
@@ -404,6 +450,8 @@ const UserManagement = () => {
     password: '',
     requireChange: true,
   })
+  // The limit accounts get when none is set on them ("5.0 GB"), or null for none.
+  const [defaultStorageLimit, setDefaultStorageLimit] = React.useState(null)
   const [newPassword, setNewPassword] = React.useState('')
   const [requireChange, setRequireChange] = React.useState(true)
 
@@ -414,6 +462,7 @@ const UserManagement = () => {
       setUsers(data.users || [])
       setPermissionList(data.permissions || [])
       setPresets(data.presets || [])
+      setDefaultStorageLimit(data.default_storage_limit_pretty || null)
     } catch (err) {
       setAlert({ open: true, type: 'error', message: 'Could not load the user list.' })
     }
@@ -498,6 +547,15 @@ const UserManagement = () => {
     setBusy(false)
   }
 
+  // The storage limit the edit dialog holds, as the server takes it: null for the
+  // default, 0 for no limit, else a number of GB. undefined when it isn't a size.
+  const editedStorageLimit = (u) => {
+    if (u.storageMode === 'default') return null
+    if (u.storageMode === 'unlimited') return 0
+    const gb = Number(u.storageGb)
+    return u.storageGb !== '' && Number.isFinite(gb) && gb > 0 ? gb : undefined
+  }
+
   const saveEdit = async () => {
     setBusy(true)
     try {
@@ -505,10 +563,11 @@ const UserManagement = () => {
         admin: editUser.admin,
         permissions: editUser.admin ? [] : editUser.permissions,
         display_name: editUser.display_name,
+        storage_limit_gb: editedStorageLimit(editUser),
       })
       setEditUser(null)
       await load()
-      setAlert({ open: true, type: 'success', message: 'Access updated.' })
+      setAlert({ open: true, type: 'success', message: 'Account updated.' })
     } catch (err) {
       fail(err, 'Could not update that user.')
     }
@@ -692,19 +751,22 @@ const UserManagement = () => {
           <Box component="table" sx={{ ...tableSx, minWidth: 680 }}>
             <thead>
               <tr>
-                <Box component="th" scope="col" sx={{ ...thSx, width: '32%' }}>
+                <Box component="th" scope="col" sx={{ ...thSx, width: '28%' }}>
                   User
                 </Box>
-                <Box component="th" scope="col" sx={{ ...thSx, width: '22%' }}>
+                <Box component="th" scope="col" sx={{ ...thSx, width: '19%' }}>
                   Access
                 </Box>
-                <Box component="th" scope="col" sx={{ ...thSx, width: '22%' }}>
+                <Box component="th" scope="col" sx={{ ...thSx, width: '17%' }}>
+                  Storage
+                </Box>
+                <Box component="th" scope="col" sx={{ ...thSx, width: '18%' }}>
                   Last signed in
                 </Box>
                 <Box
                   component="th"
                   scope="col"
-                  sx={{ ...thSx, width: '24%', textAlign: 'right', position: 'relative' }}
+                  sx={{ ...thSx, width: '18%', textAlign: 'right', position: 'relative' }}
                 >
                   <Box component="span" sx={visuallyHidden}>
                     Actions
@@ -730,7 +792,7 @@ const UserManagement = () => {
                 <tr>
                   <Box
                     component="td"
-                    colSpan={4}
+                    colSpan={5}
                     sx={{ ...tdSx, py: '28px', textAlign: 'center', color: C.muted, fontSize: 13.5 }}
                   >
                     {needle ? `No one matches “${query.trim()}”.` : 'No one here.'}
@@ -787,8 +849,15 @@ const UserManagement = () => {
         <MenuAction
           action="edit"
           icon={<SlidersIcon />}
-          label="Change access"
-          onClick={() => setEditUser({ ...menuUser })}
+          label="Access and storage"
+          onClick={() =>
+            menuUser &&
+            setEditUser({
+              ...menuUser,
+              storageMode: menuUser.storage?.limit_source || 'default',
+              storageGb: menuUser.storage?.limit_gb ? String(menuUser.storage.limit_gb) : '',
+            })
+          }
         />
         <MenuAction
           action="password"
@@ -996,7 +1065,9 @@ const UserManagement = () => {
                 onClick={createUser}
                 variant="contained"
                 disabled={
-                  busy || !form.username.trim() || (form.mode === 'password' && form.password.length < PASSWORD_MIN_LENGTH)
+                  busy ||
+                  !form.username.trim() ||
+                  (form.mode === 'password' && form.password.length < PASSWORD_MIN_LENGTH)
                 }
               >
                 {busy ? 'Creating…' : 'Create user'}
@@ -1014,7 +1085,7 @@ const UserManagement = () => {
         maxWidth="sm"
         PaperProps={{ sx: dialogPaperSx }}
       >
-        <DialogTitle sx={dialogTitleSx}>Access for @{editUser?.username}</DialogTitle>
+        <DialogTitle sx={dialogTitleSx}>Access and storage for @{editUser?.username}</DialogTitle>
         <DialogContent>
           {editUser && (
             <Stack spacing={2.5} sx={{ mt: 1 }}>
@@ -1066,6 +1137,50 @@ const UserManagement = () => {
                   ))}
                 </Box>
               )}
+
+              <Box>
+                <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: '#B2BAC2', mb: 1 }}>STORAGE LIMIT</Typography>
+                <ToggleButtonGroup
+                  size="small"
+                  exclusive
+                  aria-label="Storage limit"
+                  value={editUser.storageMode}
+                  onChange={(_, v) => v && setEditUser((u) => ({ ...u, storageMode: v }))}
+                  sx={{ flexWrap: 'wrap' }}
+                >
+                  <ToggleButton value="default">Default</ToggleButton>
+                  <ToggleButton value="unlimited">No limit</ToggleButton>
+                  <ToggleButton value="custom">Custom</ToggleButton>
+                </ToggleButtonGroup>
+                {editUser.storageMode === 'custom' && (
+                  <TextField
+                    type="number"
+                    label="Limit in GB"
+                    value={editUser.storageGb}
+                    onChange={(e) => setEditUser((u) => ({ ...u, storageGb: e.target.value }))}
+                    inputProps={{ min: 0, step: 'any', inputMode: 'decimal' }}
+                    size="small"
+                    autoFocus
+                    sx={{ ...inputSx, display: 'block', mt: 2, width: 180 }}
+                  />
+                )}
+                <Typography sx={{ mt: 1.25, fontSize: 12.5, lineHeight: 1.5, color: '#B2BAC2' }}>
+                  {editUser.storageMode === 'default' &&
+                    (editUser.admin
+                      ? 'Administrators have no limit unless one is set here.'
+                      : defaultStorageLimit
+                        ? `The default for accounts, now ${defaultStorageLimit}. Change it in Settings > General.`
+                        : 'No default limit is set, so this account has none. Set one in Settings > General.')}
+                  {editUser.storageMode === 'unlimited' && 'This account can upload whatever the server has room for.'}
+                  {editUser.storageMode === 'custom' &&
+                    'Counts the videos and images this account uploaded. Uploads past it are refused.'}
+                </Typography>
+                {editUser.storage && (
+                  <Typography sx={{ mt: 0.5, fontSize: 12.5, color: '#8A9BAD' }}>
+                    Using {editUser.storage.used_pretty} now.
+                  </Typography>
+                )}
+              </Box>
             </Stack>
           )}
         </DialogContent>
@@ -1073,7 +1188,11 @@ const UserManagement = () => {
           <Button onClick={() => setEditUser(null)} sx={{ color: '#B2BAC2' }}>
             Cancel
           </Button>
-          <Button onClick={saveEdit} variant="contained" disabled={busy}>
+          <Button
+            onClick={saveEdit}
+            variant="contained"
+            disabled={busy || (editUser && editedStorageLimit(editUser) === undefined)}
+          >
             {busy ? 'Saving…' : 'Save'}
           </Button>
         </DialogActions>
@@ -1115,7 +1234,11 @@ const UserManagement = () => {
           <Button onClick={() => setPasswordUser(null)} sx={{ color: '#B2BAC2' }}>
             Cancel
           </Button>
-          <Button onClick={submitPassword} variant="contained" disabled={busy || newPassword.length < PASSWORD_MIN_LENGTH}>
+          <Button
+            onClick={submitPassword}
+            variant="contained"
+            disabled={busy || newPassword.length < PASSWORD_MIN_LENGTH}
+          >
             {busy ? 'Saving…' : 'Set password'}
           </Button>
         </DialogActions>

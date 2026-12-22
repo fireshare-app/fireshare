@@ -22,6 +22,7 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import { VideoService, GameService, TagService } from '../../services'
 import Api from '../../services/Api'
 import GameSearch from '../game/GameSearch'
+import { tagOptionProps } from '../../common/tagGroups'
 import DateField from './DateField'
 import { UploaderSelect, useUploaderCandidates } from '../user/UploaderPicker'
 import { labelSx, inputSx, rowBoxSx, dialogPaperSx } from '../../common/modalStyles'
@@ -94,13 +95,17 @@ const LinkedGameField = ({ game, onLink, onUnlink, alertHandler }) => {
   )
 }
 
-const TagsField = ({ localTags, allTags, tagInput, setTagInput, setLocalTags, inputSx }) => (
+const TagsField = ({ localTags, allTags, gameId, tagInput, setTagInput, setLocalTags, inputSx }) => (
   <Autocomplete
     multiple
     freeSolo
     componentsProps={{ root: { sx: { '& .MuiAutocomplete-tag': { my: 0.25 } } } }}
     sx={{ '& .MuiOutlinedInput-root': { gap: 0.5 } }}
-    options={allTags.filter((t) => !localTags.find((lt) => lt.id === t.id))}
+    // Grouped by game once any tag has one, with this video's game first.
+    {...tagOptionProps(
+      allTags.filter((t) => !localTags.find((lt) => lt.id === t.id)),
+      gameId,
+    )}
     getOptionLabel={(o) => (typeof o === 'string' ? o : o.name)}
     value={localTags}
     inputValue={tagInput}
@@ -509,6 +514,7 @@ const UpdateDetailsModal = ({
             <TagsField
               localTags={localTags}
               allTags={allTags}
+              gameId={linkedGame?.id}
               tagInput={tagInput}
               setTagInput={setTagInput}
               setLocalTags={setLocalTags}
