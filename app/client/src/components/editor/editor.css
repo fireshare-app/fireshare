@@ -71,7 +71,8 @@
 .ed .e-center{flex:1;min-width:0;display:flex;flex-direction:column}
 .ed .e-viewer{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:14px 20px 8px;gap:10px;min-width:0;container-type:inline-size}
 .ed .e-stage{flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center}
-.ed .e-frame{position:relative;border-radius:6px;overflow:hidden;background:#000;box-shadow:0 0 0 1px #FFFFFF14,0 18px 40px #00000080;flex:none}
+/* isolate: the overlays' z-indexes stay inside the frame, under the top bar's menus. */
+.ed .e-frame{position:relative;isolation:isolate;border-radius:6px;overflow:hidden;background:#000;box-shadow:0 0 0 1px #FFFFFF14,0 18px 40px #00000080;flex:none}
 .ed .e-frame video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
 .ed .e-frame .cmp{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
 .ed .e-ovl{position:absolute;display:flex;gap:6px;align-items:center;z-index:6}
