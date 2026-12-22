@@ -63,7 +63,7 @@ const GROUPS = [
       { key: 'users', label: 'Users', icon: UsersIcon, admin: true },
       { key: 'sidebar', label: 'Sidebar', icon: PanelLeftIcon, admin: true },
       { key: 'integrations', label: 'Integrations', icon: PlugIcon, admin: true },
-      // Only with ENABLE_LIVE_STREAMING.
+      // Not with ENABLE_LIVE_STREAMING=false.
       { key: 'live', label: 'Live streaming', icon: BroadcastIcon, admin: true, live: true },
       { key: 'comments', label: 'Comments & chat', icon: MessageIcon, admin: true },
     ],

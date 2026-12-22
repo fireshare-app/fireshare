@@ -132,7 +132,7 @@ def config():
     # Whether a key is set (config.json or the env var), never the key itself:
     # the Games page uses it to tell an admin to add one when it has nothing to show.
     public_config["steamgriddb_configured"] = bool(get_steamgriddb_api_key())
-    # Whether the Live page exists (ENABLE_LIVE_STREAMING); the sidebar lists it
+    # Whether the Live page exists (not with ENABLE_LIVE_STREAMING=false); the sidebar lists it
     # only then. Whether someone is streaming comes from /api/live-stream/status.
     from .. import live_streaming
     public_config["live_streaming_enabled"] = live_streaming.enabled()

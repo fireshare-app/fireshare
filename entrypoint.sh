@@ -222,9 +222,12 @@ fi
 # The live service follows the stream, keeps each broadcast as a VOD under
 # $PROCESSED_DIRECTORY/streams (outside the video folders, so scans never see it)
 # and serves the chat on 127.0.0.1:5005, behind nginx's /_chat/.
-# The same values Flask takes (live_streaming.enabled): true, 1 or yes, any case.
-LIVE_FLAG=$(printf '%s' "${ENABLE_LIVE_STREAMING:-}" | tr '[:upper:]' '[:lower:]')
-if [ "$LIVE_FLAG" = "true" ] || [ "$LIVE_FLAG" = "1" ] || [ "$LIVE_FLAG" = "yes" ]; then
+# On unless ENABLE_LIVE_STREAMING turns it off. The same values Flask takes
+# (live_streaming.enabled): false, 0, no or off, any case.
+LIVE_FLAG=$(printf '%s' "${ENABLE_LIVE_STREAMING:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
+if [ "$LIVE_FLAG" = "false" ] || [ "$LIVE_FLAG" = "0" ] || [ "$LIVE_FLAG" = "no" ] || [ "$LIVE_FLAG" = "off" ]; then
+    log "Live streaming is off (ENABLE_LIVE_STREAMING)"
+else
     section "Live Streaming"
     gosu appuser mkdir -p "$PROCESSED_DIRECTORY/streams/rec" "$PROCESSED_DIRECTORY/streams/vods"
     export MTX_PATHDEFAULTS_RECORDPATH="$PROCESSED_DIRECTORY/streams/rec/%path/%Y-%m-%d_%H-%M-%S-%f%z"
