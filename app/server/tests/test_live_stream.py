@@ -27,7 +27,22 @@ OFF = {'ready': False, 'ready_time': None, 'tracks': [], 'inbound_bytes': 0}
 OWNER = 1  # the admin account AppTestCase makes
 
 
+class LiveStreamDefaultTest(AppTestCase):
+    def test_live_streaming_is_on_when_the_variable_is_not_set(self):
+        self.assertNotIn('ENABLE_LIVE_STREAMING', os.environ)
+        self.assertTrue(self.client.get('/api/config').get_json()['live_streaming_enabled'])
+
+    def test_only_a_falsy_value_turns_it_off(self):
+        from fireshare import live_streaming
+        for value, on in (('', True), ('true', True), ('1', True), ('anything', True),
+                          ('false', False), ('FALSE', False), (' off ', False), ('0', False), ('no', False)):
+            with mock.patch.dict(os.environ, {'ENABLE_LIVE_STREAMING': value}):
+                self.assertEqual(live_streaming.enabled(), on, value)
+
+
 class LiveStreamOffTest(AppTestCase):
+    env = {'ENABLE_LIVE_STREAMING': 'false'}
+
     def test_everything_is_404_while_live_streaming_is_off(self):
         self.login()
         self.assertEqual(self.client.post(HOOK, json={'action': 'read'}).status_code, 404)

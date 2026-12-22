@@ -142,8 +142,8 @@ services:
     image: shaneisrael/fireshare:latest-lite
     ports:
       - "8080:80"
-      # Only with ENABLE_LIVE_STREAMING=true: where OBS sends streams. See docs/LiveStreaming.md
-      # - "1935:1935"
+      # Where OBS sends live streams. See docs/LiveStreaming.md
+      - "1935:1935"
     volumes:
       - /path/to/data:/data
       - /path/to/processed:/processed
@@ -230,7 +230,6 @@ Most settings are managed from **Settings** in the app. Deployment-level options
 | [Notifications](./docs/Notifications.md)                  | Discord and webhook notifications for new videos              |
 | [S3 storage](./docs/S3Storage.md)                         | Keeping media in an S3-compatible bucket                      |
 | [Monitoring](./docs/Monitoring.md)                        | Health checks and storage limits                              |
-| [Demo mode](./docs/DEMO_MODE.md)                          | Running a public demo instance                                |
 
 ### Supported video formats
 

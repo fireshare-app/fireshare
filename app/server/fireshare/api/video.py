@@ -42,7 +42,7 @@ from .helpers import (
     video_view_counts,
     viewer_sees_private,
 )
-from .decorators import demo_restrict, require_perm, browse_login_required
+from .decorators import require_perm, browse_login_required
 
 
 def _download_name():
@@ -1042,7 +1042,6 @@ def get_videos_by_date(date):
 
 @api.route('/api/video/delete/<id>', methods=["DELETE"])
 @require_perm(P.DELETE_OWN, P.DELETE_ANY)
-@demo_restrict
 def delete_video(id):
     video = Video.query.filter_by(video_id=id).first()
     if video and not current_user.can_modify(video, 'delete'):
@@ -1054,7 +1053,6 @@ def delete_video(id):
 
 @api.route('/api/video/move/<id>', methods=['POST'])
 @require_perm(P.EDIT_OWN, P.EDIT_ANY)
-@demo_restrict
 def move_video(id):
     _mv = Video.query.filter_by(video_id=id).first()
     if _mv and not current_user.can_modify(_mv, 'edit'):

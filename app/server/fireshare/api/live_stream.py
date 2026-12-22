@@ -1,7 +1,7 @@
 """Live streaming's routes: the rooms, their VODs, stream keys and private links.
 
-See live_streaming.py for how the pieces fit. Everything here answers 404 unless
-ENABLE_LIVE_STREAMING is true, which is also what makes entrypoint.sh start
+See live_streaming.py for how the pieces fit. Everything here answers 404 while
+ENABLE_LIVE_STREAMING is false, which is also what keeps entrypoint.sh from starting
 MediaMTX and the live service.
 
 Every account that may stream has a room, /live/<username>, named here by
@@ -25,7 +25,7 @@ from .. import (db, features, live_clips, live_ladder, live_markers, live_polls,
 from ..ip_whitelist import get_client_ip
 from ..models import LiveBroadcast, LiveChannel, LiveChatMessage, LiveMarker, User
 from . import api
-from .decorators import strict_admin_required, admin_required, demo_restrict
+from .decorators import admin_required
 
 
 def _requires_live(f):
@@ -473,7 +473,6 @@ def _pick_game(body):
 @_requires_live
 @_requires_room
 @_requires_room_manager
-@demo_restrict
 def update_room():
     """The room's title and game, whether this stream (or, offline, the next) is
     kept as a VOD, who may watch (public or private), who may clip it, and whether guests
@@ -529,7 +528,6 @@ def get_room_link():
 @_requires_live
 @_requires_room
 @_requires_room_manager
-@demo_restrict
 def regenerate_room_link():
     ch = g.channel
     token = live.regenerate_room_token(ch)
@@ -682,7 +680,6 @@ def get_vod_chat(broadcast_id):
 @api.route('/api/live-stream/markers', methods=['POST'])
 @_requires_live
 @_requires_room
-@demo_restrict
 def mark_live():
     """Mark the moment on the caller's screen in the stream that is on: {at, behind} as
     for a capture (api/clips.py), and an optional label."""
@@ -705,7 +702,6 @@ def mark_live():
 @api.route('/api/live-stream/vods/<broadcast_id>/markers', methods=['POST'])
 @_requires_live
 @_requires_vod
-@demo_restrict
 def mark_vod(broadcast_id):
     """Add a marker to a saved stream: {at: seconds, label}."""
     if not live.can_manage_vod(_user(), g.vod):
@@ -726,7 +722,6 @@ def mark_vod(broadcast_id):
 
 @api.route('/api/live-stream/markers/<int:marker_id>', methods=['PUT', 'DELETE'])
 @_requires_live
-@demo_restrict
 def change_marker(marker_id):
     """Rename a marker ({label}, blank for none) or remove it."""
     m = db.session.get(LiveMarker, marker_id)
@@ -791,7 +786,7 @@ def emote_cache():
 
 @api.route('/api/live-stream/emotes/download', methods=['POST'])
 @_requires_live
-@strict_admin_required
+@admin_required
 def download_emotes():
     """Fetch every emote image the server doesn't have yet, in the background, so
     none waits on BetterTTV the first time it's shown."""
@@ -840,7 +835,6 @@ def vod_poster(broadcast_id):
 
 @api.route('/api/live-stream/vods/<broadcast_id>', methods=['PUT'])
 @_requires_live
-@demo_restrict
 def update_vod(broadcast_id):
     b = _vod_or_404(broadcast_id)
     if b is None:
@@ -859,7 +853,6 @@ def update_vod(broadcast_id):
 
 @api.route('/api/live-stream/vods/<broadcast_id>', methods=['DELETE'])
 @_requires_live
-@demo_restrict
 def delete_vod(broadcast_id):
     b = db.session.get(LiveBroadcast, broadcast_id)
     if b is None or b.status == 'live':
@@ -939,7 +932,6 @@ def get_live_stream_key():
 @api.route('/api/live-stream/key', methods=['POST'])
 @_requires_live
 @_requires_streamer
-@demo_restrict
 def regenerate_live_stream_key():
     live.regenerate_stream_key(g.channel)
     # Whoever is streaming with the old key is disconnected now.
@@ -949,8 +941,7 @@ def regenerate_live_stream_key():
 
 @api.route('/api/live-stream/bucket-check', methods=['POST'])
 @_requires_live
-@strict_admin_required
-@demo_restrict
+@admin_required
 def bucket_check():
     """For "Large audience" delivery: put a small object in the bucket and hand
     back a short link to it. Settings fetches it from the browser, which shows

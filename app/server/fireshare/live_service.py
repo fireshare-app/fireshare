@@ -1,5 +1,5 @@
 """The live service: `fireshare live-service`, started by entrypoint.sh beside
-MediaMTX when ENABLE_LIVE_STREAMING is true.
+MediaMTX unless ENABLE_LIVE_STREAMING is false.
 
 One asyncio process, for every room at once, that
 - watches MediaMTX for streams going live and stopping, opening and closing the

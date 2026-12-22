@@ -196,7 +196,7 @@ export function LockNote({ lock, sx }) {
   )
 }
 
-// Disables every control inside it, as the demo-mode fieldset around a page does.
+// A fieldset disables every control inside it.
 const lockedFieldsetSx = { border: 0, p: 0, m: 0, minWidth: 0, display: 'contents' }
 
 /**
@@ -255,7 +255,7 @@ export function SettingRow({ title, description, children, htmlFor, icon, nested
   )
 }
 
-/** An on/off switch. A real button with role="switch", so a disabled fieldset (demo mode) disables it too. */
+/** An on/off switch. A real button with role="switch", so a disabled fieldset disables it too. */
 export function SettingSwitch({ checked, onChange, id, label, disabled }) {
   return (
     <Box

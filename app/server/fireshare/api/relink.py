@@ -30,7 +30,7 @@ from ..jsonfile import write_json_atomic
 from ..models import Video, Image, MediaFolder
 from .. import permissions as P
 from . import api
-from .decorators import demo_restrict, json_body, require_perm
+from .decorators import json_body, require_perm
 from .scan import _get_or_create_media_folder
 
 # Same exclusions the library scan applies.
@@ -247,7 +247,6 @@ def relink_status():
 
 @api.route('/api/manual/relink/scan', methods=['POST'])
 @require_perm(P.MANAGE_LIBRARY)
-@demo_restrict
 def relink_scan():
     """Start hashing in the background. Poll /api/manual/relink/status for the plan."""
     with _state_lock():
@@ -269,7 +268,6 @@ def relink_scan():
 
 @api.route('/api/manual/relink/apply', methods=['POST'])
 @require_perm(P.MANAGE_LIBRARY)
-@demo_restrict
 @json_body
 def relink_apply():
     """Point the chosen missing records at the files the scan found for them."""

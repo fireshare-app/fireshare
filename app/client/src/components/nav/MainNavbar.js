@@ -72,7 +72,6 @@ const UPLOAD_LABEL_SX = {
 }
 const minimizedDrawerWidth = 57
 const CARD_SIZE = 300
-const DEMO_BANNER_HEIGHT = 34
 
 // Pages that have no controls of their own in the top bar. On desktop the app
 // bar and the spacer that reserves room for it are both dropped, so the content
@@ -749,71 +748,13 @@ function MainNavbar({
       </Box>
     </Box>
   )
-  const isDemoUser = getSetting('is_demo_user')
-  const demoMode = getSetting('demo_mode')
-  const showDemoBanner = (isDemoUser || (demoMode && !authenticated)) && page !== '/login'
-
   return (
     <Box sx={{ display: 'flex', height: '100%', overflow: 'hidden' }}>
-      {showDemoBanner && (
-        <Box
-          sx={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            right: 0,
-            height: DEMO_BANNER_HEIGHT,
-            bgcolor: '#1a1200',
-            borderBottom: '1px solid rgba(255, 152, 0, 0.3)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 1.5,
-            zIndex: (theme) => theme.zIndex.drawer - 1,
-          }}
-        >
-          <Box
-            sx={{
-              px: 0.75,
-              py: 0.1,
-              bgcolor: 'rgba(255, 152, 0, 0.15)',
-              border: '1px solid rgba(255, 152, 0, 0.3)',
-              borderRadius: '4px',
-              fontFamily: 'monospace',
-              fontSize: '0.65rem',
-              fontWeight: 700,
-              letterSpacing: '0.08em',
-              color: '#FFB74D',
-              userSelect: 'none',
-            }}
-          >
-            DEMO
-          </Box>
-          <Typography sx={{ fontSize: '0.75rem', color: 'rgba(255, 200, 120, 0.7)', letterSpacing: '0.02em' }}>
-            Some actions are disabled
-            {!authenticated && (
-              <>
-                {' — sign in with '}
-                <Box component="span" sx={{ fontFamily: 'monospace', fontWeight: 700, color: '#FFB74D' }}>
-                  demo
-                </Box>
-                {' / '}
-                <Box component="span" sx={{ fontFamily: 'monospace', fontWeight: 700, color: '#FFB74D' }}>
-                  demo
-                </Box>
-              </>
-            )}
-          </Typography>
-        </Box>
-      )}
       {page !== '/login' && page !== '/watch' && showTopBar && (
         <AppBar
           position="fixed"
           open={open}
-          sx={{
-            backgroundColor: '#0A1929D0',
-            top: showDemoBanner ? DEMO_BANNER_HEIGHT : 0,
-          }}
+          sx={{ backgroundColor: '#0A1929D0' }}
         >
           <Toolbar sx={{ backgroundColor: 'rgba(0,0,0,0)', gap: 1 }}>
             <IconButton
@@ -920,15 +861,7 @@ function MainNavbar({
           </Drawer>
           <IconDrawer
             variant="permanent"
-            sx={{
-              display: { xs: 'none', sm: 'block' },
-              ...(showDemoBanner && {
-                '& .MuiDrawer-paper': {
-                  top: DEMO_BANNER_HEIGHT,
-                  height: `calc(100% - ${DEMO_BANNER_HEIGHT}px)`,
-                },
-              }),
-            }}
+            sx={{ display: { xs: 'none', sm: 'block' } }}
             open={open}
           >
             {drawer}
@@ -957,7 +890,6 @@ function MainNavbar({
           }),
         }}
       >
-        {showDemoBanner && <Box sx={{ height: DEMO_BANNER_HEIGHT, flexShrink: 0 }} />}
         {toolbar && page !== '/watch' && showTopBar && <Toolbar />}
         <SnackbarAlert
           severity={alert.type}
@@ -997,9 +929,9 @@ function MainNavbar({
           initialState={setupInitial}
           onClose={() => setSetupOpen(false)}
           onUploadFiles={handleSetupUpload}
-          onFinish={() => {
+          onFinish={(path) => {
             setSetupOpen(false)
-            navigate('/')
+            navigate(path || '/')
           }}
         />
       )}

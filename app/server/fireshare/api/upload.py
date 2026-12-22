@@ -28,20 +28,12 @@ from . import transcoding as _transcoding_mod
 
 
 def _check_upload_size(file_size_bytes, check_quota=True):
-    """A 413 Response if the file exceeds DEMO_UPLOAD_LIMIT_MB, a 507 if it would
-    take the uploader past their own storage limit (user_storage) or the library
-    past STORAGE_LIMIT_GB, else None.
+    """A 507 Response if the file would take the uploader past their own storage
+    limit (user_storage) or the library past STORAGE_LIMIT_GB, else None.
 
     Chunked routes pass check_quota=False and count each chunk with
     _check_chunk_room instead.
     """
-    if current_app.config.get('DEMO_MODE'):
-        limit_mb = current_app.config.get('DEMO_UPLOAD_LIMIT_MB', 0)
-        if limit_mb and limit_mb > 0 and file_size_bytes > limit_mb * 1024 * 1024:
-            return Response(
-                status=413,
-                response=f'File exceeds the {limit_mb} MB upload limit for this demo.',
-            )
     if check_quota:
         return user_storage.reserve(file_size_bytes) or storage_usage.reserve(file_size_bytes)
     return None

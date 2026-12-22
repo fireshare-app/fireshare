@@ -1821,10 +1821,10 @@ def faststart_library_command():
 def live_service_command():
     """Run live streaming's service: it follows the stream, keeps each broadcast
     as a VOD, and serves the chat. entrypoint.sh starts it with MediaMTX when
-    ENABLE_LIVE_STREAMING is true."""
+    live streaming is on (it is unless ENABLE_LIVE_STREAMING is false)."""
     from . import live_service, live_streaming
     if not live_streaming.enabled():
-        logger.info("Live streaming is off (ENABLE_LIVE_STREAMING is not true); nothing to run.")
+        logger.info("Live streaming is off (ENABLE_LIVE_STREAMING); nothing to run.")
         return
     app = create_app(cli=True)
     live_service.run(app)

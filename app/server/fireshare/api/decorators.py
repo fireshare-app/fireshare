@@ -5,20 +5,6 @@ from flask_login import current_user, login_required
 from .. import env_settings
 
 
-def demo_restrict(f):
-    """Block the decorated endpoint when the logged-in user is the demo account."""
-    @wraps(f)
-    def decorated(*args, **kwargs):
-        if (
-            current_app.config.get('DEMO_MODE')
-            and current_user.is_authenticated
-            and current_user.username == 'demo'
-        ):
-            return Response(status=403, response='This action is disabled in demo mode.')
-        return f(*args, **kwargs)
-    return decorated
-
-
 _browse_setting_cache = {'mtime': None, 'value': None}
 
 
@@ -69,27 +55,7 @@ def browse_login_required(empty=None):
 
 
 def admin_required(f):
-    """Require an administrator.
-
-    Preserves the demo-mode bypass the inline checks in api/admin.py have always
-    had, so the read-only demo instance keeps working as it does today. Anything
-    that must never be reachable by the demo account uses strict_admin_required.
-    """
-    @wraps(f)
-    @login_required
-    def decorated(*args, **kwargs):
-        if not current_user.admin and not current_app.config.get('DEMO_MODE'):
-            return Response(status=403, response='Admin access required.')
-        return f(*args, **kwargs)
-    return decorated
-
-
-def strict_admin_required(f):
-    """Require a real administrator, with no demo-mode bypass.
-
-    Used for user management: the demo account is not an admin, and must not be
-    able to create accounts or change anyone's permissions.
-    """
+    """Require an administrator."""
     @wraps(f)
     @login_required
     def decorated(*args, **kwargs):

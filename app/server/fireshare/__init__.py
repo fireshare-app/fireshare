@@ -249,8 +249,6 @@ def create_app(init_schedule=False, cli=False):
     app.config['ADMIN_USERNAME'] = os.getenv('ADMIN_USERNAME')
     app.config['ADMIN_PASSWORD'] = os.getenv('ADMIN_PASSWORD')
     app.config['DISABLE_ADMINCREATE'] = env_bool("DISABLE_ADMINCREATE")
-    app.config['DEMO_MODE'] = os.getenv('DEMO_MODE', '').lower() in ('true', '1', 'yes')
-    app.config['DEMO_UPLOAD_LIMIT_MB'] = int(os.getenv('DEMO_UPLOAD_LIMIT_MB', '0') or '0')
     try:
         app.config['STORAGE_LIMIT_GB'] = float(os.getenv('STORAGE_LIMIT_GB', '0') or '0')
     except ValueError:
@@ -287,10 +285,7 @@ def create_app(init_schedule=False, cli=False):
     if app.config['S3_ADDRESSING_STYLE'] not in ('auto', 'path', 'virtual'):
         logger.error("FATAL: S3_ADDRESSING_STYLE must be auto, path or virtual")
         sys.exit(1)
-    app.config['ENABLE_TRANSCODING'] = (
-        False if app.config['DEMO_MODE']
-        else os.getenv('ENABLE_TRANSCODING', '').lower() in ('true', '1', 'yes')
-    )
+    app.config['ENABLE_TRANSCODING'] = os.getenv('ENABLE_TRANSCODING', '').lower() in ('true', '1', 'yes')
     # Uploads whose index sits at the end are remuxed to put it first (util.faststart_in_place)
     # before they're hashed. On unless set to false. Only uploads: files scanned from the
     # video directory are never rewritten by this, so their ids stay what they were.
@@ -503,17 +498,6 @@ def create_app(init_schedule=False, cli=False):
     # every scan ran it several times over, rewriting the file each time.
     if not cli or not (paths['data'] / 'config.json').exists():
         update_config(paths['data'] / 'config.json')
-
-    if app.config['DEMO_MODE'] and not cli:
-        _demo_config_path = paths['data'] / 'config.json'
-        with open(_demo_config_path, 'r+') as _f:
-            _cfg = json.load(_f)
-            _cfg.setdefault('app_config', {})['allow_public_upload'] = True
-            _cfg.setdefault('app_config', {})['allow_public_folder_selection'] = True
-            _cfg.setdefault('app_config', {})['allow_public_game_tag'] = True
-            _f.seek(0)
-            json.dump(_cfg, _f, indent=2)
-            _f.truncate()
 
     db.init_app(app)
     migrate.init_app(app, db)
@@ -799,33 +783,6 @@ def create_app(init_schedule=False, cli=False):
             # Fireshare.
             if log_startup_warnings and default_credentials_in_use():
                 logger.warning(DEFAULT_CREDENTIALS_WARNING)
-            # Remove the non-admin demo account when DEMO_MODE is off.
-            if not app.config['DEMO_MODE']:
-                stale_demo = _User.query.filter_by(username='demo', admin=False).first()
-                if stale_demo:
-                    from . import account_rows
-                    account_rows.forget(stale_demo.id)
-                    db.session.delete(stale_demo)
-                    db.session.commit()
-            # In DEMO_MODE, ensure a separate non-admin demo account exists.
-            # If the admin was previously named 'demo' (old demo mode behavior) and no
-            # explicit ADMIN_USERNAME is configured, rename it to 'admin' first.
-            if app.config['DEMO_MODE']:
-                # Local admins only, for the same reason as the adoption query above.
-                admin = (_User.query
-                         .filter(_User.admin == True, _User.password.isnot(None))
-                         .first())
-                if admin and admin.username == 'demo' and not app.config['ADMIN_USERNAME']:
-                    admin.username = 'admin'
-                    db.session.commit()
-                if not _User.query.filter_by(username='demo').first():
-                    demo_user = _User(
-                        username='demo',
-                        password=generate_password_hash('demo', method='pbkdf2:sha256'),
-                        admin=False,
-                    )
-                    db.session.add(demo_user)
-                    db.session.commit()
             # Accounts deleted by earlier versions left rows naming them, which the
             # next account given that id would take over (account_rows). Clear them,
             # once per server start.

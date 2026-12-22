@@ -9,8 +9,7 @@ import json
 
 from apptest import AppTestCase
 
-# Every route that admits administrators only, with the demo-mode exception that
-# admin_required keeps (see api/decorators.py).
+# Every route that admits administrators only (admin_required, api/decorators.py).
 ADMIN_ROUTES = [
     ('GET', '/api/admin/files'),
     ('POST', '/api/admin/files/bulk-delete'),
@@ -36,19 +35,6 @@ ADMIN_ROUTES = [
     ('POST', '/api/admin/image-files/bulk-set-uploader'),
     ('GET', '/api/admin/uploaders'),
 ]
-
-# Of those, the ones the demo account may never use, admin bypass or not.
-DEMO_RESTRICTED = {
-    '/api/admin/files/bulk-delete',
-    '/api/admin/files/bulk-move',
-    '/api/admin/files/bulk-remove-transcodes',
-    '/api/admin/files/cleanup-orphaned-derived',
-    '/api/admin/image-files/bulk-delete',
-    '/api/admin/image-files/bulk-move',
-    '/api/admin/files/bulk-set-uploader',
-    '/api/admin/image-files/bulk-set-uploader',
-}
-
 
 class _AccountsTest(AppTestCase):
     def add_user(self, username, password='hunter22', admin=False):
@@ -90,34 +76,6 @@ class AdminGateTest(_AccountsTest):
         for method, route in ADMIN_ROUTES:
             with self.subTest(route=route):
                 self.assertNotIn(self.call(method, route).status_code, (401, 403))
-
-
-class DemoModeGateTest(_AccountsTest):
-    """The read-only demo instance lets any signed-in account through the admin
-    gate, and demo_restrict then turns the demo account away from what changes things."""
-
-    def setUp(self):
-        super().setUp()
-        self.app.config['DEMO_MODE'] = True
-
-    def test_a_member_gets_past_the_gate(self):
-        self.add_user('member')
-        self.login_as('member')
-        for method, route in ADMIN_ROUTES:
-            with self.subTest(route=route):
-                self.assertNotIn(self.call(method, route).status_code, (401, 403))
-
-    def test_the_demo_account_is_kept_from_changes(self):
-        self.add_user('demo')
-        self.login_as('demo')
-        for method, route in ADMIN_ROUTES:
-            with self.subTest(route=route):
-                response = self.call(method, route)
-                if route in DEMO_RESTRICTED:
-                    self.assertEqual(response.status_code, 403)
-                    self.assertEqual(response.get_data(as_text=True), 'This action is disabled in demo mode.')
-                else:
-                    self.assertNotIn(response.status_code, (401, 403))
 
 
 class _FolderRoutesTest(AppTestCase):
