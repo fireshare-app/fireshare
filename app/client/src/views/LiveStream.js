@@ -483,6 +483,13 @@ export default function LiveStream() {
       <PastStreams
         vods={vods}
         processing={processing}
+        // With ENABLE_LIVE_VODS=false nothing new is ever kept, so the usual
+        // "kept here when it ends" would be a promise the server can't keep.
+        emptyText={
+          status.vods_allowed === false
+            ? 'Saving streams is turned off on this server, so streams aren’t kept when they end.'
+            : undefined
+        }
         token={shareToken}
         streamer={streamer}
         canManage={status.can_manage}
