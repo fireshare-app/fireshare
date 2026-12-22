@@ -1,4 +1,5 @@
 import React from 'react'
+import { useLocation } from 'react-router-dom'
 import Box from '@mui/material/Box'
 import ButtonBase from '@mui/material/ButtonBase'
 import Tooltip from '@mui/material/Tooltip'
@@ -322,22 +323,29 @@ export function vodUrl(id, token) {
   return `${window.location.origin}/live/vod/${id}${token ? `?t=${encodeURIComponent(token)}` : ''}`
 }
 
-/** A private room's token from the address (?t=), kept for this tab, per room, so
- * links inside the room keep it. Without a room (a VOD's page, before it knows
- * its room) the one used last. */
+/** A private room's token from the address (?t=). On a room's page it is kept for
+ * this tab under that room's name, so the room still opens once the address has
+ * lost it. A page that isn't a room's (a VOD's) takes the address's and nothing
+ * else: a token kept from one room must never go out to another room's page, or
+ * onto the links copied from it. */
 export function useRoomToken(room) {
-  const key = room ? `live_room_token:${String(room).toLowerCase()}` : null
-  const [token, setToken] = React.useState(() => readToken(key))
-  React.useEffect(() => setToken(readToken(key)), [key])
-  return token
+  const { search } = useLocation()
+  return React.useMemo(() => readRoomToken(room, search), [room, search])
 }
 
-function readToken(key) {
-  const fromUrl = new URLSearchParams(window.location.search).get('t')
+function readRoomToken(room, search) {
+  const key = room ? `live_room_token:${String(room).toLowerCase()}` : null
+  const fromUrl = new URLSearchParams(search).get('t')
   if (fromUrl) {
     if (key) sessionStorage.setItem(key, fromUrl)
-    sessionStorage.setItem('live_room_token', fromUrl)
     return fromUrl
   }
-  return (key ? sessionStorage.getItem(key) : sessionStorage.getItem('live_room_token')) || null
+  return (key && sessionStorage.getItem(key)) || null
+}
+
+/** The token to put on a room's links, and its VODs': a private room's, and none
+ * for a public one, whatever the address carried. `own` is the room's token as
+ * the server gives it to its streamer and administrators, who get in without. */
+export function linkToken(isPrivate, own, fromAddress) {
+  return isPrivate ? own || fromAddress || null : null
 }

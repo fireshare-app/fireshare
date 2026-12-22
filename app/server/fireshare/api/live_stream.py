@@ -476,16 +476,16 @@ def chat_ticket():
     ch = g.channel
     user = _user()
     ip = get_client_ip()
+    room = {'ch': ch.user_id, 'v': ch.ticket_version}
     if user is not None:
-        identity = {'ch': ch.user_id, 'uid': user.id, 'name': live.display_name(user)[:64],
+        identity = {**room, 'uid': user.id, 'name': live.display_name(user)[:64],
                     'role': live.role_for(user, ch), 'ip': ip}
     else:
         body = request.get_json(silent=True) or {}
         raw = body.get('name')
         if raw is None:
             # Read-only: a guest who hasn't picked a nickname yet can watch the chat.
-            identity = {'ch': ch.user_id, 'uid': None, 'name': '~', 'role': 'guest', 'ip': ip,
-                        'read_only': True}
+            identity = {**room, 'uid': None, 'name': '~', 'role': 'guest', 'ip': ip, 'read_only': True}
         else:
             name = live.clean_guest_name(raw)
             if not name:
@@ -495,7 +495,7 @@ def chat_ticket():
                                              db.func.lower(User.display_name) == name.lower())).first()
             if taken is not None:
                 return Response(status=409, response='That name belongs to an account here. Pick another, or sign in.')
-            identity = {'ch': ch.user_id, 'uid': None, 'name': name, 'role': 'guest', 'ip': ip}
+            identity = {**room, 'uid': None, 'name': name, 'role': 'guest', 'ip': ip}
     return jsonify({'ticket': live.chat_ticket(identity), 'path': '/_chat/'})
 
 
@@ -527,14 +527,19 @@ def _requires_vod(f):
     return decorated
 
 
-def _room_query():
+def _room_query(ch):
+    """?t=<token> for the media links of a VOD in a private room, when the visitor
+    came with that room's link. Only ever on that room's own VODs: a link that is
+    copied or shared must not carry another room's private link with it, nor any
+    token onto a public room's."""
     token = _token()
-    return f'?t={quote(token)}' if token else ''
+    return f'?t={quote(token)}' if live.opens_private_room(ch, token) else ''
 
 
-def _vod_with_urls(b):
+def _vod_with_urls(b, ch):
+    """A VOD as the API gives it. `ch` is its room, or None when its account is gone."""
     out = live.vod_json(b)
-    q = _room_query()
+    q = _room_query(ch)
     out['video_url'] = f'/api/live-stream/vods/{b.id}/video{q}'
     out['poster_url'] = f'/api/live-stream/vods/{b.id}/poster{q}'
     out['chat_count'] = LiveChatMessage.query.filter_by(broadcast_id=b.id, deleted=False).count()
@@ -557,14 +562,15 @@ def list_vods():
             return refusal
         if ch.access != 'private' and _browse_closed(_user()) and not live.can_manage_room(_user(), ch):
             return jsonify({'vods': [], 'processing': 0})
-        uids, limit = [ch.user_id], 200
+        rooms, limit = {ch.user_id: ch}, 200
     else:
-        uids, limit = [c.user_id for c in _visible_channels(_user())], 60
+        rooms, limit = {c.user_id: c for c in _visible_channels(_user())}, 60
+    uids = list(rooms)
     vods = (LiveBroadcast.query.filter(LiveBroadcast.status == 'ready', LiveBroadcast.user_id.in_(uids))
             .order_by(LiveBroadcast.started_at.desc()).limit(limit).all())
     pending = LiveBroadcast.query.filter(LiveBroadcast.status == 'processing',
                                          LiveBroadcast.user_id.in_(uids)).count()
-    return jsonify({'vods': [_vod_with_urls(b) for b in vods], 'processing': pending})
+    return jsonify({'vods': [_vod_with_urls(b, rooms.get(b.user_id)) for b in vods], 'processing': pending})
 
 
 @api.route('/api/live-stream/vods/<broadcast_id>')
@@ -573,7 +579,7 @@ def list_vods():
 def get_vod(broadcast_id):
     b, ch = g.vod, g.channel
     user = _user()
-    out = _vod_with_urls(b)
+    out = _vod_with_urls(b, ch)
     out['can_manage'] = live.can_manage_vod(user, b)
     out['private'] = ch is not None and ch.access == 'private'
     if out['can_manage'] and ch is not None and ch.access == 'private':

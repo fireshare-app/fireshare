@@ -431,8 +431,16 @@ def room_access(user, ch, token=None):
     if ch is None:
         return False
     if ch.access == 'private':
-        return bool(token) and secrets.compare_digest(str(token), ch.room_token)
+        return opens_private_room(ch, token)
     return True
+
+
+def opens_private_room(ch, token):
+    """Whether `token` is this private room's link. Compared as bytes, in constant
+    time; compare_digest refuses text that isn't ASCII, which a visitor can send."""
+    if ch is None or ch.access != 'private' or not token:
+        return False
+    return secrets.compare_digest(str(token).encode(), ch.room_token.encode())
 
 
 def revoke_viewers(ch=None):
@@ -520,8 +528,10 @@ CHAT_TICKET_MAX_AGE = 120
 
 def chat_ticket(identity):
     """Signed identity the browser hands the chat server when it connects:
-    {ch, uid, name, role, ip}, where ch is the room's channel. Short-lived, since
-    it is used once, at connect."""
+    {ch, v, uid, name, role, ip}, where ch is the room's channel and v its
+    ticket_version when the ticket was made. Short-lived, since it is used once, at
+    connect; and no good once who may watch the room changes (chat_ticket_current),
+    so a viewer the change shut out can't reconnect with one they got just before."""
     return _serializer('live-chat').dumps(identity)
 
 
@@ -531,9 +541,17 @@ def read_chat_ticket(ticket, app):
     except (BadSignature, SignatureExpired):
         return None
     if (not isinstance(data, dict) or data.get('role') not in ROLES or not data.get('name')
-            or not isinstance(data.get('ch'), int)):
+            or not isinstance(data.get('ch'), int) or not isinstance(data.get('v'), int)):
         return None
     return data
+
+
+def chat_ticket_current(identity):
+    """Whether a chat ticket was made under the room's access as it is now. Read from
+    the database when the socket connects, since a ticket is good for two minutes
+    and a room made private, or given a new link, shuts its viewers out at once."""
+    ch = channel_of(identity['ch'])
+    return ch is not None and identity.get('v') == ch.ticket_version
 
 
 GUEST_NAME_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9 _.-]{0,22}[A-Za-z0-9_]$|^[A-Za-z0-9]$')
@@ -820,15 +838,17 @@ def recording_segments(path, started_at, ended_at, app=None):
     return [p for _, _, p in sorted(picked)]
 
 
-def finalize(broadcast_id):
+def finalize(broadcast_id, path=None):
     """Make a broadcast's recording into its VOD, or drop it when it isn't to be
-    kept. Runs in an app context, after the broadcast has ended."""
+    kept. Runs in an app context, after the broadcast has ended. `path` is where it
+    streamed, when the caller knows: a broadcast whose account was deleted while it
+    was live no longer says (account_rows)."""
     from .models import LiveBroadcast
     from . import remote_storage
     b = db.session.get(LiveBroadcast, broadcast_id)
     if b is None or b.status not in ('processing', 'live'):
         return
-    segments = recording_segments(broadcast_path(b), b.started_at, b.ended_at)
+    segments = recording_segments(path or broadcast_path(b), b.started_at, b.ended_at)
     if not segments and b.user_id is not None:
         # A stream the single-streamer version was still recording when the server
         # was upgraded: the upgrade gave it its streamer, but its files are where

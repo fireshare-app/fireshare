@@ -562,6 +562,14 @@ def create_app(init_schedule=False, cli=False):
         except Exception as e:
             logger.warning(f"Could not recover the editor's renders: {e}")
 
+    # Earlier versions kept the editor's working files in derived/, which nginx serves
+    # to anyone who may watch the video (editor_files). Delete what they left, once per
+    # server start and off the startup path, since it lists every video's folder.
+    if init_schedule and claim_sentinel("fireshare_editor_files.lock"):
+        import threading
+        from . import editor_files
+        threading.Thread(target=editor_files.remove_legacy, args=(paths['processed'],), daemon=True).start()
+
     login_manager = LoginManager()
     login_manager.init_app(app)
 
@@ -789,6 +797,8 @@ def create_app(init_schedule=False, cli=False):
             if not app.config['DEMO_MODE']:
                 stale_demo = _User.query.filter_by(username='demo', admin=False).first()
                 if stale_demo:
+                    from . import account_rows
+                    account_rows.forget(stale_demo.id)
                     db.session.delete(stale_demo)
                     db.session.commit()
             # In DEMO_MODE, ensure a separate non-admin demo account exists.
@@ -810,6 +820,16 @@ def create_app(init_schedule=False, cli=False):
                     )
                     db.session.add(demo_user)
                     db.session.commit()
+            # Accounts deleted by earlier versions left rows naming them, which the
+            # next account given that id would take over (account_rows). Clear them,
+            # once per server start.
+            if init_schedule and claim_sentinel("fireshare_account_rows.lock"):
+                try:
+                    from . import account_rows
+                    account_rows.sweep()
+                except Exception as e:
+                    db.session.rollback()
+                    logger.warning(f"Could not clear the rows deleted accounts left: {e}")
         except OperationalError:
             pass  # tables don't exist yet (e.g. during flask db upgrade), skip init
 
