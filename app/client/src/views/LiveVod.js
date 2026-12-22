@@ -28,6 +28,7 @@ import {
   longDate,
   vodUrl,
   useRoomToken,
+  linkToken,
   roomPath,
   LIVE_COLORS as C,
 } from '../components/live/liveUi'
@@ -208,14 +209,20 @@ export default function LiveVod() {
       .catch(() => setMessages([]))
   }, [id, token])
 
+  // The token for this VOD's room and the links copied here: its private room's
+  // link, and nothing when the room is public, whatever the address carried. The
+  // streamer and administrators watch a private room's VODs without the link, so
+  // theirs comes with the VOD.
+  const shareToken = linkToken(vod?.private, vod?.room_token, token)
+
   // The rest of the same room's past streams, once the VOD says whose it is.
   const room = vod?.streamer?.username
   React.useEffect(() => {
     if (!room) return
-    LiveStreamService.listVods(room, token)
+    LiveStreamService.listVods(room, shareToken)
       .then((r) => setOthers(r.data.vods.filter((v) => v.id !== id).slice(0, 6)))
       .catch(() => setOthers([]))
-  }, [room, id, token])
+  }, [room, id, shareToken])
 
   // Throttled: the replay doesn't need every timeupdate.
   const lastTime = React.useRef(0)
@@ -246,9 +253,6 @@ export default function LiveVod() {
   if (!vod) return <Box sx={{ minHeight: '100vh', bgcolor: C.page }} />
 
   const showChat = wide ? !chatHidden && !theater : replayOpen
-  // The streamer and administrators watch a private room's VODs without its link,
-  // so theirs comes with the VOD, for the links they copy.
-  const shareToken = vod.room_token || token
   const url = vodUrl(vod.id, shareToken)
   const seek = (t) => playerRef.current?.seek(t)
 

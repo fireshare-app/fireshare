@@ -94,11 +94,13 @@ EDGE_PATH_RE = re.compile(r'^/edge/u([1-9][0-9]{0,9})/index\.m3u8$')
 
 
 class Conn:
-    __slots__ = ('ws', 'ch', 'uid', 'name', 'role', 'ip', 'read_only', 'last_sent', 'recent')
+    __slots__ = ('ws', 'ch', 'v', 'uid', 'name', 'role', 'ip', 'read_only', 'last_sent', 'recent')
 
     def __init__(self, ws, ident):
         self.ws = ws
         self.ch = ident['ch']
+        # The room's ticket_version the connection was let in under.
+        self.v = ident.get('v')
         self.uid = ident.get('uid')
         self.name = ident['name']
         self.role = ident['role']
@@ -259,10 +261,10 @@ class LiveService:
             db.session.commit()
             self.finalizer.submit(self._finalize, b.id)
 
-    def _finalize(self, broadcast_id):
+    def _finalize(self, broadcast_id, path=None):
         with self.app.app_context():
             try:
-                live.finalize(broadcast_id)
+                live.finalize(broadcast_id, path)
             except Exception as e:
                 db.session.rollback()
                 logger.error(f"Live: making the VOD of broadcast {broadcast_id} failed: {e}")
@@ -334,7 +336,9 @@ class LiveService:
         b.status = 'processing'
         db.session.commit()
         logger.info(f"Live: stream ended in room u{room.uid}, broadcast {b.id}")
-        self.finalizer.submit(self._finalize, b.id)
+        # With the room's path: the broadcast no longer names its account if that
+        # was deleted while it streamed.
+        self.finalizer.submit(self._finalize, b.id, room.path)
 
     def _tick_room(self, room, mtx, conf, mode, sessions):
         """One room's share of a tick: its broadcast, its packager and its viewers.
@@ -453,14 +457,21 @@ class LiveService:
     def _check_gate(self):
         """Close the chat of everyone but the room's streamer and administrators
         when who may watch it changes (the room made private, a new private link).
-        Their pages reconnect, and Flask checks them again for the new ticket."""
+        Their pages reconnect, and Flask checks them again for the new ticket. A
+        room whose account was deleted is closed to everyone."""
         versions = live.ticket_versions()
         if self.gate is not None and versions != self.gate:
             old = self.gate
             for c in list(self.conns):
-                if c.role in ('host', 'admin'):
+                now = versions.get(c.ch)
+                if now is None:
+                    # The room is gone, with its account: nobody stays, its streamer included.
+                    asyncio.ensure_future(c.ws.close(4403, 'access changed'))
                     continue
-                if versions.get(c.ch) != old.get(c.ch):
+                if c.role in ('host', 'admin') or c.v == now:
+                    # Let in under the rule as it is now (handle checked the ticket).
+                    continue
+                if now != old.get(c.ch):
                     asyncio.ensure_future(c.ws.close(4403, 'access changed'))
         self.gate = versions
         self.versions = versions
@@ -704,13 +715,23 @@ class LiveService:
             await ws.close(4401, 'ticket')
             return
         conn = Conn(ws, ident)
-        room = self.room(conn.ch)
+        current = False
         with self.app.app_context():
             try:
-                hello = {'type': 'hello', 'you': self.you(conn), 'room': self.room_state(room),
-                         'history': self.history(room), **(room.last_counts or {'viewers': 0, 'chatters': 0})}
+                # The ticket says who they were let in as; whether the room still
+                # lets them in is asked now. _check_gate only closes the sockets open
+                # when access changes, and a ticket from just before would open another.
+                current = live.chat_ticket_current(ident)
+                if current:
+                    room = self.room(conn.ch)
+                    hello = {'type': 'hello', 'you': self.you(conn), 'room': self.room_state(room),
+                             'history': self.history(room),
+                             **(room.last_counts or {'viewers': 0, 'chatters': 0})}
             finally:
                 db.session.remove()
+        if not current:
+            await ws.close(4403, 'access changed')
+            return
         self.conns.add(conn)
         try:
             await self.send(conn, hello)

@@ -26,6 +26,7 @@ from .video import (
     _UNSET,
     _audio_extract,
     _editable_video,
+    _editor_dir,
     _rebuild_derived_async,
     _reset_derived_videos,
     _save_crop_and_tonemap,
@@ -541,13 +542,14 @@ def filmstrip(video_id):
     """Frames from across the uncut original in one JPEG strip, for the editor's
     timeline: _FILMSTRIP_FRAMES frames side by side, each _FILMSTRIP_SIZE, taken at
     the middle of each equal stretch of the video. An HDR video's frames are tone
-    mapped, so they look as the editor shows it. Made on first request and kept."""
+    mapped, so they look as the editor shows it. Made on first request and kept, with
+    the video's editor files: it shows what was cut out, so viewers are never served it."""
     video, info, error = _editable_video(video_id)
     if error:
         return error
     paths = current_app.config['PATHS']
-    derived_dir = paths['processed'] / 'derived' / video.video_id
-    out = derived_dir / 'filmstrip.jpg'
+    editor_dir = _editor_dir(video)
+    out = editor_dir / 'filmstrip.jpg'
     if not out.exists():
         source = paths['processed'] / 'video_links' / f'{video.video_id}{video.extension}'
         if not source.exists():
@@ -555,7 +557,7 @@ def filmstrip(video_id):
         duration = info.duration or 0
         if duration <= 0:
             return jsonify({'message': 'The video has no known length'}), 400
-        derived_dir.mkdir(parents=True, exist_ok=True)
+        editor_dir.mkdir(parents=True, exist_ok=True)
         tonemap = None
         if info.is_hdr:
             tonemap = info.tonemap_operator or util.resolve_tonemap_default(

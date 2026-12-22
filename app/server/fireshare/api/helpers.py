@@ -381,6 +381,10 @@ def delete_video_files(video_id, file_path, link_path, derived_path):
     elif had_derived:
         logger.info(f"Deleted derived directory: {derived_path}")
 
+    # The editor's files, which are kept beside derived/ rather than in it.
+    from .. import editor_files
+    editor_files.remove_video(derived_path.parent.parent, video_id)
+
     try:
         # Its live-transcoded segments, and any running ffmpeg making more.
         from .. import live_transcode
