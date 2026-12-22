@@ -93,10 +93,11 @@ def _alive(pid):
 
 
 def _went_live(job):
-    """Whether the job had put its new cut in place before it stopped: a step after
-    the render had started."""
+    """Whether the job had put its new cut in place before it stopped: its render step
+    was done (the step ends with the old cut replaced), or a step after it had started."""
     steps = json.loads(job.steps) if job.steps else []
-    return any(s['key'] in ('tonemap', 'poster', 'copies') and s['status'] != 'queued' for s in steps)
+    return any((s['key'] == 'render' and s['status'] == 'done')
+               or (s['key'] in ('tonemap', 'poster', 'copies') and s['status'] != 'queued') for s in steps)
 
 
 def _interrupt(app, job, why):

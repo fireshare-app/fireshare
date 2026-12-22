@@ -319,8 +319,12 @@ def live_stream_status():
             'views': b.views,
             'tracks': mtx.get('tracks') or [],
         }
-        # The viewer limit counts everyone watching any room.
-        if live.room_full(total, role, conf):
+        # The viewer limit counts everyone watching any room, this viewer included
+        # once they are in. Their page sends back the ticket it plays with, so the
+        # poll of someone already watching isn't refused the room they fill.
+        held = request.args.get('ticket')
+        watching = bool(held) and live.check_viewer_ticket(held, ch)
+        if live.room_full(total, role, conf, watching=watching):
             # No playlist, so no way in: the page says the room is full and keeps
             # asking, so the viewer gets in when someone leaves.
             out['full'] = True
@@ -764,6 +768,8 @@ def list_restrictions():
 @_requires_live
 @_requires_moderator
 def lift_restriction(rid):
+    """Lift a timeout or ban. The live service tells the chatter on its next look
+    (live_service.py _check_restrictions), a couple of seconds on."""
     r = db.session.get(LiveChatRestriction, rid)
     user = _user()
     if r is not None and not live.may_lift(user, r):

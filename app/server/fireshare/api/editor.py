@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 from flask import current_app, jsonify, request, send_file
 from flask_login import current_user
 
-from .. import db, logger, util, remote_storage, video_edit, edit_render
+from .. import db, logger, util, remote_storage, video_edit, edit_render, worker_hold
 from .. import permissions as P
 from ..models import EditRender, Video
 from . import api
@@ -166,7 +166,7 @@ def editor_state(video_id):
 def _source_facts(video, info):
     """The original as the editor's header and timeline describe it."""
     stream = info.vcodec or {}
-    rate = _rate_value(stream.get('r_frame_rate') or stream.get('avg_frame_rate'))
+    rate = _rate_value(video_edit.source_rate(stream))
     pix_fmt = stream.get('pix_fmt') or ''
     try:
         size = (current_app.config['PATHS']['video'] / video.path).stat().st_size
@@ -236,7 +236,10 @@ def _start(video, info, spec, tonemap, encoder, details_saved=False):
                              final_tonemap, encoder, steps, details_saved=details_saved)
     app = current_app._get_current_object()
     args = (app, job.id, video.video_id, spec, crop, tonemap, edit_changes, _snapshot(info), encoder)
-    threading.Thread(target=_run_job, args=args, daemon=True).start()
+    # The job's thread lives in this worker, and the editor asks this server about it
+    # every second: held, so those requests can't bring on the worker's max_requests
+    # restart and end the render with it (worker_hold.py).
+    threading.Thread(target=worker_hold.held(_run_job), args=args, daemon=True).start()
     return job
 
 
@@ -391,14 +394,16 @@ def _run_job(app, job_id, video_id, spec, crop, tonemap, edit_changes, snapshot,
                 # plays, with only the tone map changed, keeps its render: the rebuild
                 # tone maps it, as for a crop.
                 render = edit_changes and spec is not None and not video_edit.is_crop(spec)
-                if render:
+                if render or edit_changes:
                     rebuild = None
                 else:
-                    rebuild = _save_crop_and_tonemap(video, info, app.config['PATHS'],
-                                                     crop=crop if edit_changes else _UNSET, tonemap=tonemap,
+                    # Only the tone map changes: the cut stays as it is.
+                    rebuild = _save_crop_and_tonemap(video, info, app.config['PATHS'], tonemap=tonemap,
                                                      job=tracker, deferred=True)
             if render:
                 rebuild = _render_edit(app, tracker, video_id, spec, tonemap, snapshot, encoder)
+            elif edit_changes:
+                rebuild = _save_crop(app, tracker, video_id, crop, tonemap, snapshot)
             if rebuild:
                 rebuild()  # sees the job to its end
             elif tracker.status(fresh=True) == 'running' and not tracker.live:
@@ -406,6 +411,52 @@ def _run_job(app, job_id, video_id, spec, crop, tonemap, edit_changes, snapshot,
     except Exception as ex:
         logger.exception(f'Render {job_id} of video {video_id} failed')
         tracker.finish('failed', f'The render stopped: {ex}')
+
+
+def _save_crop(app, tracker, video_id, crop, tonemap, snapshot):
+    """Save a plain crop ((start, end), or (None, None) for the whole video) in place of
+    the cut the video plays now. The new clip is cut first, beside the video's files,
+    and only once it exists is the old cut (which may be an edit's render) deleted and
+    the new times saved: a job that fails or is cancelled before then changes nothing,
+    as with _render_edit. Returns the rebuild that puts the clip in place, tone maps it
+    and makes its copies, or None when it did not get that far (the job is finished
+    then)."""
+    with app.app_context():
+        video = Video.query.filter_by(video_id=video_id).first()
+        paths = app.config['PATHS']
+        original_path = paths['processed'] / 'video_links' / f'{video_id}{video.extension}'
+        derived_dir = paths['processed'] / 'derived' / video_id
+        with tracker.step('check'):
+            if not remote_storage.ensure_local_video(video):
+                tracker.fail_step('check')
+                tracker.finish('failed', 'The original could not be fetched from the S3 bucket. Nothing changed.')
+                return None
+
+    start, end = crop
+    # The staging file a stopped job's reaper clears (edit_render._drop_staging).
+    staging = derived_dir / f'{video_id}-edit.partial.mp4'
+    with tracker.step('render'):
+        precut = None
+        if start is not None or end is not None:
+            derived_dir.mkdir(parents=True, exist_ok=True)
+            with util.video_lock(video_id):
+                staging.unlink(missing_ok=True)
+                if not tracker.stopped() and not util.create_video_crop(original_path, staging, start, end):
+                    staging.unlink(missing_ok=True)
+                    tracker.fail_step('render')
+                    tracker.finish('failed', 'ffmpeg could not cut the clip; see the server log. Nothing changed.')
+                    return None
+            precut = staging
+        with app.app_context():
+            video = Video.query.filter_by(video_id=video_id).first()
+            info = video.info if video else None
+            if not info or _snapshot(info) != snapshot or tracker.stopped():
+                staging.unlink(missing_ok=True)
+                tracker.finish('cancelled', 'Cancelled. Nothing changed.' if tracker.stopped() else
+                               'The video was changed some other way while this ran. Nothing changed.')
+                return None
+            return _save_crop_and_tonemap(video, info, paths, crop=crop, tonemap=tonemap, job=tracker,
+                                          deferred=True, precut=precut)
 
 
 def _stream_facts(original_path, info):
@@ -419,9 +470,7 @@ def _stream_facts(original_path, info):
     audio = [s for s in streams if s.get('codec_type') == 'audio']
     default_audio = next((n for n, s in enumerate(audio) if s.get('index') == audio_index), 0)
     vstream = next(s for s in streams if s.get('index') == video_index)
-    rate = vstream.get('r_frame_rate') or vstream.get('avg_frame_rate')
-    if not rate or rate.startswith('0/') or rate.endswith('/0'):
-        rate = None
+    rate = video_edit.source_rate(vstream)
     color = None
     if info.is_hdr:
         transfer = vstream.get('color_transfer')
@@ -443,13 +492,15 @@ def _render_edit(app, tracker, video_id, spec, tonemap, snapshot, encoder):
         original_path = paths['processed'] / 'video_links' / f'{video_id}{video.extension}'
         derived_dir = paths['processed'] / 'derived' / video_id
         hdr = bool(info.is_hdr)
-        timeout = util.calculate_transcode_timeout(original_path)
         with tracker.step('check'):
             if not remote_storage.ensure_local_video(video):
                 tracker.fail_step('check')
                 tracker.finish('failed', 'The original could not be fetched from the S3 bucket. Nothing changed.')
                 return None
             video_index, track_names, default_audio, rate, color = _stream_facts(original_path, info)
+        # From the original's length, so read once it is on local disk: for one still
+        # in the bucket ffprobe finds no file, and a long render got the flat fallback.
+        timeout = util.calculate_transcode_timeout(original_path)
         use_gpu = _use_gpu(encoder)
 
     derived_dir.mkdir(parents=True, exist_ok=True)

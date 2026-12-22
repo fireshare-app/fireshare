@@ -13,7 +13,7 @@ from werkzeug.security import generate_password_hash
 
 from sqlalchemy import func
 
-from .. import db, logger, remote_storage, util
+from .. import db, logger, remote_storage, util, video_hashes
 from .. import env_settings
 from ..models import Video, VideoInfo, VideoView, GameMetadata, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageView, TranscodeJob, MediaFolder, RemoteObject, CollectionVideo, VideoWatch
 from .. import permissions as perms
@@ -562,6 +562,7 @@ def bulk_delete_files():
             VideoWatch.query.filter_by(video_id=vid_id).delete()
             VideoView.query.filter_by(video_id=vid_id).delete()
             Video.query.filter_by(video_id=vid_id).delete()
+            video_hashes.forget(vid_id)
             db.session.commit()
 
             MediaFolder.cleanup_if_orphaned(folder_id, Video)
