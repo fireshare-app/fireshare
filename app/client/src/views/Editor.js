@@ -1235,6 +1235,7 @@ const Editor = ({ authenticated, isAdmin }) => {
         onCommentsOff={(off) => setDetails((d) => ({ ...d, commentsOff: off }))}
         linksOnly={Boolean(info.links_only)}
         tracks={tracks}
+        audioTracksAllowed={state?.viewer_tracks_allowed !== false}
         viewerTracks={details.viewerTracks}
         onViewerTracks={(viewerTracks) => setDetails((d) => ({ ...d, viewerTracks }))}
         mixed={!isPlainCrop(edit, tracks)}

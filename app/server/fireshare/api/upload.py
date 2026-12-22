@@ -331,6 +331,21 @@ def _reject_duplicate(save_path, collection_id=None, uploader=None, received=Non
     return resp
 
 
+# What ffprobe may open an upload as: MP4/M4V, MOV, and WebM/Matroska. A file named like a
+# video but holding a playlist (ffconcat, HLS, DASH) is none of these, so it is refused
+# before the scan runs ffmpeg on it and follows it to other files (GHSA-ccq4-hh84-9v79).
+_UPLOAD_FORMATS = 'mov,matroska'
+
+
+def _reject_unreadable(save_path):
+    """None when the just-saved upload is really an MP4, MOV or WebM video; otherwise
+    delete it, free its claim, and return a 400 response. Whatever the name says."""
+    if util.get_media_info(save_path, formats=_UPLOAD_FORMATS):
+        return None
+    _discard_upload(save_path)
+    return Response(status=400, response='This file is not an MP4, MOV or WebM video.')
+
+
 def _discard_upload(save_path):
     """Remove an upload that isn't kept because the library has the file."""
     try:
@@ -468,6 +483,9 @@ def _receive_upload(config, upload_folder, collection_id=None):
     os.makedirs(upload_directory, exist_ok=True)
     save_path = _new_video_path(paths, upload_directory, filename)
     file.save(save_path)
+    unreadable = _reject_unreadable(save_path)
+    if unreadable:
+        return unreadable
     received = _faststart_upload(save_path)
     duplicate = _reject_duplicate(save_path, collection_id, received=received)
     if duplicate:
@@ -536,6 +554,9 @@ def _receive_chunked_upload(config, upload_folder, collection_id=None, name_in_f
     if response is not None:
         return response
 
+    unreadable = _reject_unreadable(save_path)
+    if unreadable:
+        return unreadable
     received = _faststart_upload(save_path)
     duplicate = _reject_duplicate(save_path, collection_id, received=received)
     if duplicate:

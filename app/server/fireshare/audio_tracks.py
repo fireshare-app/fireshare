@@ -26,7 +26,7 @@ from pathlib import Path
 
 from flask import current_app
 
-from . import logger, remote_storage, util, video_edit
+from . import features, logger, remote_storage, util, video_edit
 from .constants import DEFAULT_CONFIG
 
 DIR = 'audio-tracks'
@@ -102,7 +102,7 @@ def offered(info):
     """What the player's Audio menu lists: [{index, name, default}], the one that plays by
     itself first. Empty when there is nothing to choose."""
     picks = ticked(info)
-    if not picks:
+    if not picks or not features.enabled('audio_tracks'):
         return []
     every = tracks(info)
     edit = info.edit_spec if info.has_crop else None

@@ -532,16 +532,20 @@ def _segment_audio(graph, input_index, segment, edit, audio_tracks, default_audi
         graph.append(f"{''.join(parts)}amix=inputs={len(parts)}:duration=longest:normalize=0[{label}]")
 
 
-def _join(graph, labels, lengths, transitions, kind, prefix):
+def _join(graph, labels, lengths, transitions, kind, prefix, timebase=None):
     """Join the streams in labels (each lengths[i] seconds) with the transitions, as
-    video (kind 'v') or audio (kind 'a'). Returns the output's label."""
+    video (kind 'v') or audio (kind 'a'). Returns the output's label. timebase is the
+    video streams' own, when they were held to a frame rate."""
+    # concat always answers in microseconds, and an xfade after it refuses a next
+    # segment in any other time base: put what it joined back in the segments' own.
+    rebase = f',settb={timebase}' if timebase and kind == 'v' else ''
     current, total = labels[0], lengths[0]
     for number, transition in enumerate(transitions):
         nxt = labels[number + 1]
         out = f'{prefix}{number}'
         overlap = transition['duration']
         if transition['type'] == 'cut':
-            graph.append(f"[{current}][{nxt}]concat=n=2:v={1 if kind == 'v' else 0}:a={1 if kind == 'a' else 0}[{out}]")
+            graph.append(f"[{current}][{nxt}]concat=n=2:v={1 if kind == 'v' else 0}:a={1 if kind == 'a' else 0}{rebase}[{out}]")
         elif kind == 'v':
             offset = max(total - overlap, 0)
             graph.append(f"[{current}][{nxt}]xfade=transition={transition['type']}:duration={overlap:.6f}:"
@@ -664,7 +668,10 @@ def render_command(source, out_path, edit, *, video_index, audio_tracks, default
                    segment.get('focus', 0.5), pixel)
         else:
             graph.append(f'{stream}format={pixel}[v{index}]')
-    video_out = _join(graph, [f'v{i}' for i in range(len(lengths))], lengths, edit['transitions'], 'v', 'vj')
+    # fps leaves each segment in a time base of one frame.
+    timebase = '/'.join(reversed(framerate.split('/'))) if rate and has_transition else None
+    video_out = _join(graph, [f'v{i}' for i in range(len(lengths))], lengths, edit['transitions'], 'v', 'vj',
+                      timebase=timebase)
     for number, (text, (_, x, y)) in enumerate(zip(edit.get('texts', []), text_images)):
         # Its colours are written in the video's own matrix, or they come out a little off.
         matrix = 'bt2020' if color else 'bt709'

@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from flask import jsonify, redirect, request
 from flask_login import current_user, login_required
 
-from .. import access, db, live_clips
+from .. import access, db, features, live_clips
 from ..models import ShareLink, Video
 from . import api
 from .helpers import post_held_webhooks, withhold_collection_links
@@ -36,6 +36,11 @@ def _own_video(video_id):
     return video, None
 
 
+def _off():
+    """The answer while share links are off for the server (ENABLE_SHARE_LINKS)."""
+    return jsonify({'message': 'Share links are turned off on this server.', 'code': 'off'}), 403
+
+
 def _link_json(link):
     state = 'off' if link.revoked_at else 'expired' if link.expires_at <= datetime.utcnow() else 'on'
     return {
@@ -50,7 +55,9 @@ def _sharing_json(video):
     """The links still working first, newest first in each part."""
     links = ShareLink.query.filter_by(video_id=video.video_id).order_by(ShareLink.id.desc()).all()
     links = sorted((_link_json(link) for link in links), key=lambda link: link['state'] != 'on')
-    return {'links': links, 'links_only': video.info.links_only, 'private': bool(video.info.private)}
+    return {'links': links, 'links_only': video.info.links_only, 'private': bool(video.info.private),
+            # False with ENABLE_SHARE_LINKS=false: no new links, and no switching to them only.
+            'allowed': features.enabled('share_links')}
 
 
 @api.route('/s/<token>')
@@ -80,6 +87,8 @@ def create_share_link(video_id):
     video, error = _own_video(video_id)
     if error:
         return error
+    if not features.enabled('share_links'):
+        return _off()
     body = request.get_json(silent=True) or {}
     now = datetime.utcnow()
     try:
@@ -133,6 +142,9 @@ def set_link_access(video_id):
     wanted = (request.get_json(silent=True) or {}).get('access')
     if wanted not in ('links', 'anyone'):
         return jsonify({'message': 'access must be links or anyone'}), 400
+    # Opening a video again always works: nobody is left with one they can't reach.
+    if wanted == 'links' and not video.info.links_only and not features.enabled('share_links'):
+        return _off()
     info, published = video.info, False
     if wanted == 'links' and not info.links_only:
         info.link_access = 'links-p' if info.private else 'links'

@@ -70,13 +70,21 @@ def moderates(user, video):
                                  or video.uploaded_by == user.id)
 
 
-def may_delete(user, comment, video, author):
+def is_own(user, comment, own=()):
+    """Whether this visitor wrote the comment: the account that did, or the guest whose
+    browser did (`own`, the ids its session remembers writing)."""
+    if user is not None:
+        return comment.user_id == user.id
+    return comment.user_id is None and comment.id in own
+
+
+def may_delete(user, comment, video, author, own=()):
     """Their own, or any as a moderator; but only an administrator or the uploader deletes
     an administrator's."""
+    if is_own(user, comment, own):
+        return True
     if user is None:
         return False
-    if comment.user_id == user.id:
-        return True
     if not moderates(user, video):
         return False
     return user.admin or video.uploaded_by == user.id or not (author is not None and author.admin)
@@ -160,13 +168,14 @@ def add(video, user, ip, text, parent_id=None, guest_name=None):
     return c
 
 
-def edit(comment, video, user, text):
-    """Change one's own comment."""
-    if user is None or comment.user_id != user.id:
+def edit(comment, video, user, text, ip=None, own=()):
+    """Change one's own comment. A guest changes the ones their browser wrote (`own`),
+    while guests may still comment."""
+    if not is_own(user, comment, own):
         raise CommentError('You can only edit your own comments.', 'forbidden', 403)
     if state_of(video) != 'on':
         raise CommentError('Comments are off for this video.', 'off', 409)
-    if writer_state(user, None):
+    if writer_state(user, None if user else ip):
         raise CommentError('You can’t comment right now.', 'restricted', 403)
     text = _checked_text(user, video, text)
     if text != comment.text:
@@ -214,7 +223,7 @@ def count(video_id):
     return VideoComment.query.filter_by(video_id=video_id, deleted=False).count()
 
 
-def _as_json(c, video, user, authors):
+def _as_json(c, video, user, authors, own=()):
     out = {'id': c.id, 'parent_id': c.parent_id, 'at': _iso(c.created_at)}
     if c.deleted:
         return {**out, 'deleted': True}
@@ -227,8 +236,8 @@ def _as_json(c, video, user, authors):
         'avatar_url': author.avatar_url() if author else None,
         'role': role,
         'uploader': author is not None and author.id == video.uploaded_by,
-        'can_edit': user is not None and c.user_id == user.id,
-        'can_delete': may_delete(user, c, video, author),
+        'can_edit': is_own(user, c, own),
+        'can_delete': may_delete(user, c, video, author, own),
         'can_restrict': may_restrict(user, c, video, author),
     }
 
@@ -243,11 +252,11 @@ def author_of(comment):
     return _with_authors([comment]).get(comment.user_id)
 
 
-def one_json(c, video, user):
-    return _as_json(c, video, user, _with_authors([c]))
+def one_json(c, video, user, own=()):
+    return _as_json(c, video, user, _with_authors([c]), own)
 
 
-def page(video, user, oldest=False, after=None):
+def page(video, user, oldest=False, after=None, own=()):
     """A page of a video's threads, newest first unless `oldest`, each with its replies
     in the order they were written. `after` is the last thread of the page before.
     Returns (threads, whether there are more)."""
@@ -259,9 +268,9 @@ def page(video, user, oldest=False, after=None):
     replies = VideoComment.query.filter(VideoComment.parent_id.in_([c.id for c in rows])) \
         .order_by(VideoComment.id).all() if rows else []
     authors = _with_authors(rows + replies)
-    threads = {c.id: {**_as_json(c, video, user, authors), 'replies': []} for c in rows}
+    threads = {c.id: {**_as_json(c, video, user, authors, own), 'replies': []} for c in rows}
     for r in replies:
-        threads[r.parent_id]['replies'].append(_as_json(r, video, user, authors))
+        threads[r.parent_id]['replies'].append(_as_json(r, video, user, authors, own))
     return list(threads.values()), more
 
 

@@ -264,6 +264,7 @@ export default function StreamSetup({ open, onClose, room, status, onChanged }) 
           )}
         </Group>
 
+        {status?.clips_allowed !== false && (
         <Group
           title="Clips"
           where={
@@ -294,6 +295,7 @@ export default function StreamSetup({ open, onClose, room, status, onChanged }) 
             />
           </SettingRow>
         </Group>
+        )}
 
         <Group title="Chat">
           <SwitchRow

@@ -159,11 +159,37 @@ class WritingTest(CommentsTestCase):
         self.say(None, status=409, name='Mika')
         c = self.say(None, name='Owl', environ=GUEST)
         self.assertEqual((c['name'], c['role'], c['username'], c['can_edit'], c['can_delete']),
-                         ('Owl', 'guest', None, False, False))
+                         ('Owl', 'guest', None, True, True))
         # Their address is kept for moderating, and told to nobody.
         self.assertEqual(self.listed_ip(c['id']), '10.0.0.5')
         self.assertNotIn('10.0.0.5', json.dumps(self.listed('owner')))
-        self.assertEqual(self.as_(None).delete(f"/api/comments/{c['id']}").status_code, 403)
+
+    def test_a_guest_changes_what_their_browser_wrote(self):
+        self.set_community(guests_can_comment=True)
+        c = self.say(None, name='Owl', environ=GUEST)
+        url = f"/api/comments/{c['id']}"
+        # Another browser at the same address isn't them, nor is an account.
+        other = self.app.test_client()
+        self.assertEqual(other.put(url, json={'text': 'mine now'}, environ_base=GUEST).status_code, 403)
+        self.assertEqual(other.delete(url, environ_base=GUEST).status_code, 403)
+        self.assertEqual(self.as_('kestrel').put(url, json={'text': 'mine now'}).status_code, 403)
+        mine = {x['id']: (x['can_edit'], x['can_delete']) for x in self.listed()['comments']}
+        self.assertEqual(mine[c['id']], (True, True))
+        theirs = other.get(f'/api/video/{V}/comments', environ_base=GUEST).get_json()['comments']
+        self.assertEqual([(x['can_edit'], x['can_delete']) for x in theirs], [(False, False)])
+        r = self.as_(None).put(url, json={'text': 'fixed'}, environ_base=GUEST)
+        self.assertEqual((r.status_code, r.get_json()['text'], r.get_json()['edited']), (200, 'fixed', True))
+        # Not once guests may no longer comment, nor while they are banned; deleting stays.
+        self.set_community(guests_can_comment=False)
+        self.assertEqual(self.as_(None).put(url, json={'text': 'again'}, environ_base=GUEST).status_code, 403)
+        self.set_community(guests_can_comment=True)
+        again = self.say(None, name='Owl', environ={'REMOTE_ADDR': '10.0.0.6'})
+        stopped = self.as_('mod').post(f"/api/comments/{again['id']}/restrict", json={'seconds': 600})
+        self.assertEqual(stopped.status_code, 200)
+        self.assertEqual(self.as_(None).put(f"/api/comments/{again['id']}", json={'text': 'x'},
+                                            environ_base={'REMOTE_ADDR': '10.0.0.6'}).status_code, 403)
+        self.assertEqual(self.as_(None).delete(f"/api/comments/{again['id']}",
+                                               environ_base={'REMOTE_ADDR': '10.0.0.6'}).status_code, 204)
 
     def listed_ip(self, cid):
         with self.app.app_context():
@@ -304,6 +330,8 @@ class ModeratingTest(CommentsTestCase):
         self.restrict('mod', by_admin, status=403, ban=True)
         self.restrict('mika', by_uploader, status=403, ban=True)
         self.restrict('kestrel', by_uploader, status=403, ban=True)
+        # A moderator's reach covers everyone but administrators, uploaders on their own
+        # videos included (V is mika's).
         self.restrict('mod', by_uploader, seconds=600)
         self.restrict('owner', by_mod, seconds=600)
         # A moderator can't be stopped by what was put on them before, nor lift it.

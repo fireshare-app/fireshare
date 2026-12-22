@@ -2,7 +2,7 @@
 banned, which they share with live chat."""
 from functools import wraps
 
-from flask import g, jsonify, request, Response
+from flask import g, jsonify, request, Response, session
 from flask_login import current_user
 
 from .. import access, comments, db, live_streaming as live, moderation
@@ -14,6 +14,25 @@ from .decorators import demo_restrict
 
 def _user():
     return current_user._get_current_object() if current_user.is_authenticated else None
+
+
+# A guest has no account to own a comment, so their browser's session remembers the ones
+# it wrote: they can edit and delete those until the session ends or they clear cookies.
+_GUEST_COMMENTS = 'guest_comments'
+_GUEST_COMMENTS_KEPT = 100
+
+
+def _own():
+    """The ids of the comments this browser wrote as a guest; none for an account."""
+    if current_user.is_authenticated:
+        return frozenset()
+    kept = session.get(_GUEST_COMMENTS)
+    return frozenset(n for n in kept if isinstance(n, int)) if isinstance(kept, list) else frozenset()
+
+
+def _remember_own(comment):
+    if comment.user_id is None:
+        session[_GUEST_COMMENTS] = (sorted(_own()) + [comment.id])[-_GUEST_COMMENTS_KEPT:]
 
 
 def _refusals(f):
@@ -74,7 +93,7 @@ def list_comments():
     after = request.args.get('after', type=int)
     out = {'state': state, 'comments': [], 'more': False}
     if state == 'on':
-        out['comments'], out['more'] = comments.page(video, user, request.args.get('sort') == 'oldest', after)
+        out['comments'], out['more'] = comments.page(video, user, request.args.get('sort') == 'oldest', after, _own())
         out['total'] = comments.count(video.video_id)
         out['stopped'] = comments.writer_state(user, ip)
     if after is None:
@@ -91,7 +110,8 @@ def list_comments():
 def add_comment():
     body, user = _body(), _user()
     c = comments.add(g.video, user, get_client_ip(), body.get('text'), body.get('parent_id'), body.get('name'))
-    return jsonify(comments.one_json(c, g.video, user)), 201
+    _remember_own(c)
+    return jsonify(comments.one_json(c, g.video, user, _own())), 201
 
 
 @api.route('/api/comments/<int:comment_id>', methods=['PUT'])
@@ -99,15 +119,15 @@ def add_comment():
 @_on_comment
 @_refusals
 def edit_comment():
-    comments.edit(g.comment, g.video, _user(), _body().get('text'))
-    return jsonify(comments.one_json(g.comment, g.video, _user()))
+    comments.edit(g.comment, g.video, _user(), _body().get('text'), get_client_ip(), _own())
+    return jsonify(comments.one_json(g.comment, g.video, _user(), _own()))
 
 
 @api.route('/api/comments/<int:comment_id>', methods=['DELETE'])
 @demo_restrict
 @_on_comment
 def delete_comment():
-    if not comments.may_delete(_user(), g.comment, g.video, comments.author_of(g.comment)):
+    if not comments.may_delete(_user(), g.comment, g.video, comments.author_of(g.comment), _own()):
         return Response(status=403, response="You can't delete that comment.")
     comments.remove(g.comment)
     return Response(status=204)

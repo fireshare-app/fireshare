@@ -139,6 +139,9 @@ def config():
     # Whether streams may be kept as VODs (ENABLE_LIVE_VODS): Settings hides the
     # VOD options when they may not.
     public_config["live_vods_allowed"] = live_streaming.vods_allowed()
+    # The features a deployment turned off (features.py): the pages hide them.
+    from .. import features
+    public_config["features"] = features.all_features()
     # How many days deleted media stays in the trash; 0 when it is deleted for good.
     # Deleting asks first only then.
     from .. import trash

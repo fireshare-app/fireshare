@@ -152,6 +152,10 @@ const RendersTray = () => {
   const navigate = useNavigate()
   const [min, setMin] = React.useState(false)
   const inEditor = location.pathname.startsWith('/edit/')
+  // A live room keeps its chat, and the box to write in, where the tray sits: there it
+  // moves beside the chat (renders.css), and a popped-out chat has no tray at all.
+  const inLiveRoom = /^\/live\/[^/]+(\/[^/]+)?\/?$/.test(location.pathname)
+  const inChatWindow = /^\/live\/(?!vod\/)[^/]+\/chat\/?$/.test(location.pathname)
 
   React.useEffect(() => {
     if (!finished) return undefined
@@ -169,8 +173,8 @@ const RendersTray = () => {
 
   return (
     <>
-      {!inEditor && jobs.length > 0 && (
-        <section className="rtray" aria-label="Renders">
+      {!inEditor && !inChatWindow && jobs.length > 0 && (
+        <section className={`rtray${inLiveRoom ? ' beside-chat' : ''}`} aria-label="Renders">
           <div className="rhd">
             <h2>Renders</h2>
             <span className="pill">{pill}</span>

@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, quote
 from flask import current_app, g, jsonify, redirect, request, Response, send_file
 from flask_login import current_user
 
-from .. import (db, live_clips, live_ladder, live_markers, live_polls, logger, live_emotes, live_streaming as live, moderation,
+from .. import (db, features, live_clips, live_ladder, live_markers, live_polls, logger, live_emotes, live_streaming as live, moderation,
                 remote_storage)
 from ..ip_whitelist import get_client_ip
 from ..models import LiveBroadcast, LiveChannel, LiveChatMessage, LiveMarker, User
@@ -295,6 +295,8 @@ def live_stream_status():
     }
     if manage:
         out['clips_by'] = live_clips.clips_by(ch)
+        # False with ENABLE_LIVE_CLIPS=false: the room hides "Who can clip".
+        out['clips_allowed'] = features.enabled('live_clips')
     if manage and ch.access == 'private':
         # The streamer and administrators get in without the link, so the page
         # needs it to give them one to share.

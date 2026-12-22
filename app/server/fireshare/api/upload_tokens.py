@@ -54,7 +54,7 @@ from .helpers import (
     with_default_folder,
 )
 from .image import SUPPORTED_IMAGE_TYPES, _launch_scan_image, reject_trashed_image
-from .upload import (_check_chunk_room, _check_upload_size, _launch_scan_video, _parse_chunk_numbers,
+from .upload import (_check_chunk_room, _check_upload_size, _launch_scan_video, _reject_unreadable, _parse_chunk_numbers,
                      _faststart_upload, _parse_upload_metadata, _positive_int, _reject_duplicate)
 
 # Identifies a Fireshare upload token on sight, the way `ghp_` does for GitHub.
@@ -510,6 +510,9 @@ def _finish_upload(plan, save_path, token_user):
                            tag_ids=plan['tag_ids'], title=plan['title'],
                            uploaded_by=token_user.id, client_mtime=plan['client_mtime'])
     else:
+        unreadable = _reject_unreadable(save_path)
+        if unreadable:
+            return unreadable
         received = _faststart_upload(save_path)
         # A video already in the library is still added to the collection asked for.
         duplicate = _reject_duplicate(save_path, plan['collection_id'], uploader=token_user, received=received)

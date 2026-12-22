@@ -62,6 +62,7 @@ const AccessPanel = ({
   onCommentsOff,
   linksOnly,
   tracks,
+  audioTracksAllowed = true,
   viewerTracks,
   onViewerTracks,
   mixed,
@@ -187,7 +188,7 @@ const AccessPanel = ({
             on={!commentsOff}
             onChange={(on) => onCommentsOff(!on)}
           />
-          {tracks.length > 1 && (
+          {audioTracksAllowed && tracks.length > 1 && (
             <TrackChoice
               tracks={tracks}
               picked={viewerTracks}

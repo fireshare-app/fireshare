@@ -25,6 +25,7 @@ import TimerOutlinedIcon from '@mui/icons-material/TimerOutlined'
 import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import OpenInNewOffIcon from '@mui/icons-material/OpenInNewOff'
 import { LiveStreamService } from '../../services'
+import { featureOn } from '../../common/utils'
 import { Avatar, PanelButton, RoleBadge, nameColors, LIVE_COLORS as C } from './liveUi'
 import { menuPaperSx, menuItemSx } from '../settings/SettingsUI'
 import EmotePicker from './EmotePicker'
@@ -399,7 +400,8 @@ function ModMenu({ room, onMod, onPoll, onMark, pollOn }) {
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
         slotProps={{ paper: { sx: { ...menuPaperSx, minWidth: 0, width: 240 } } }}
       >
-        {item(<PollOutlinedIcon />, 'New poll', onPoll, { off: !live || pollOn, note: live && pollOn && 'One is on' })}
+        {featureOn('live_polls') &&
+          item(<PollOutlinedIcon />, 'New poll', onPoll, { off: !live || pollOn, note: live && pollOn && 'One is on' })}
         {item(<FlagOutlinedIcon />, 'Mark this moment', onMark, { off: !live })}
         <Divider sx={ruleSx} />
         {item(<TimerOutlinedIcon />, 'Slow mode', () => setSlowOpen((o) => !o), {

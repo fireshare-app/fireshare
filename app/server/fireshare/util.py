@@ -366,9 +366,16 @@ def video_id(path: Path, mb=16):
         file_header = f.read(int(1024*1024*mb))
     return xxhash.xxh3_128_hexdigest(file_header)
 
-def get_media_info(path):
+def get_media_info(path, formats=None):
+    """The streams of a media file as ffprobe reports them, or None. `formats` limits what
+    ffprobe may open the file as, e.g. 'mov,matroska' for MP4/MOV/WebM, so a file whose
+    name lies about its type (an ffconcat/HLS/DASH playlist named .mp4) is refused instead
+    of followed to the files it points at (GHSA-ccq4-hh84-9v79)."""
     try:
-        cmd = ['ffprobe', '-v', 'quiet', '-print_format', 'json', '-show_entries', 'stream', str(path)]
+        cmd = ['ffprobe', '-v', 'quiet', '-print_format', 'json', '-show_entries', 'stream']
+        if formats:
+            cmd += ['-format_whitelist', formats]
+        cmd.append(str(path))
         logger.debug(f"$ {' '.join(cmd)}")
         data = json.loads(sp.check_output(cmd).decode('utf-8'))
         return data['streams']

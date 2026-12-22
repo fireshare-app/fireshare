@@ -58,7 +58,7 @@ from datetime import datetime, timedelta
 from http import HTTPStatus
 from urllib.parse import parse_qs, urlsplit
 
-from . import (db, logger, live_announce, live_clips, live_emotes, live_ladder, live_markers, live_polls,
+from . import (db, features, logger, live_announce, live_clips, live_emotes, live_ladder, live_markers, live_polls,
                live_streaming as live, moderation)
 from .live_edge import Edge, PUMP_SECONDS, new_pool, sweep
 
@@ -904,6 +904,8 @@ class LiveService:
         if action == 'poll':
             if not live.settings()['chat_enabled']:
                 return self._refuse('off', 'Chat is turned off.')
+            if not features.enabled('live_polls'):
+                return self._refuse('poll', 'Polls are turned off on this server.')
             try:
                 poll = live_polls.start(b, self.offset_ms(room, b), msg.get('question'), msg.get('options'),
                                         msg.get('seconds'), conn.uid)
