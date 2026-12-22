@@ -9,7 +9,7 @@ from flask_login import current_user, login_required
 from .. import db, live_clips, logger, trash
 from ..models import GameMetadata, ImageGameLink, User, Video, VideoGameLink
 from . import api
-from .decorators import admin_required, demo_restrict, json_body
+from .decorators import admin_required, json_body
 from .helpers import _id_chunks, image_view_counts, video_view_counts
 
 # The most items one request may name.
@@ -126,7 +126,6 @@ def get_trash_poster(kind_name, media_id):
 
 @api.route('/api/media/delete', methods=['POST'])
 @login_required
-@demo_restrict
 @json_body
 def delete_media():
     """Delete videos and images: {items: [{type, id}], for_good: bool}: what the account
@@ -159,7 +158,6 @@ def delete_media():
 
 @api.route('/api/trash/restore', methods=['POST'])
 @login_required
-@demo_restrict
 @json_body
 def restore_from_trash():
     """Put items back in the library. Body: {items: [{type, id}]}."""
@@ -193,7 +191,6 @@ def _purge(rows, errors):
 
 @api.route('/api/trash/delete', methods=['POST'])
 @login_required
-@demo_restrict
 @json_body
 def delete_from_trash():
     """Delete items for good. Body: {items: [{type, id}]}."""
@@ -205,7 +202,6 @@ def delete_from_trash():
 
 @api.route('/api/trash/empty', methods=['POST'])
 @login_required
-@demo_restrict
 @json_body
 def empty_trash():
     """Delete everything in the trash for good, as the page lists it: an administrator's

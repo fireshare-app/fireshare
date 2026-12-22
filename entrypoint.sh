@@ -95,21 +95,6 @@ done
 rm -f "$DATA_DIRECTORY"/*.lock 2>/dev/null || true
 rm -f "$DATA_DIRECTORY/jobs.sqlite" 2>/dev/null || true
 
-# ── Demo mode ─────────────────────────────────────────────────────────────────
-DEMO_MODE=${DEMO_MODE:-false}
-DEMO_MODE_DELETE_ALL=${DEMO_MODE_DELETE_ALL:-false}
-if [ "$DEMO_MODE" = "true" ] && [ "$DEMO_MODE_DELETE_ALL" = "true" ]; then
-    section "Demo Reset"
-    log "DEMO_MODE_DELETE_ALL — wiping all data"
-    for dir in "$DATA_DIRECTORY" "$PROCESSED_DIRECTORY" "$VIDEO_DIRECTORY" "$IMAGE_DIRECTORY"; do
-        if [ -n "$dir" ] && [ -d "$dir" ]; then
-            log "Wiping $dir"
-            find "$dir" -mindepth 1 -delete
-        fi
-    done
-    log "Wipe complete"
-fi
-
 # ── Analytics injection ───────────────────────────────────────────────────────
 if [ -n "$ANALYTICS_TRACKING_SCRIPT" ]; then
     section "Analytics"

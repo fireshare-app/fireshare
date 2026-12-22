@@ -11,7 +11,7 @@ from flask import current_app, jsonify, request
 from flask_login import current_user
 
 from . import api
-from .decorators import json_body, strict_admin_required
+from .decorators import json_body, admin_required
 from ..default_credentials import uses_default_password
 from ..jsonfile import write_json_atomic
 
@@ -68,14 +68,14 @@ def _with_account_facts(state):
 
 
 @api.route('/api/admin/setup', methods=['GET'])
-@strict_admin_required
+@admin_required
 def get_setup_state():
     state = normalize_setup_state(_read_config().get('setup_wizard'))
     return jsonify(_with_account_facts(state))
 
 
 @api.route('/api/admin/setup', methods=['PUT'])
-@strict_admin_required
+@admin_required
 @json_body
 def update_setup_state():
     body = request.json_body

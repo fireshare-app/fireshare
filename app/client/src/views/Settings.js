@@ -158,7 +158,6 @@ function useWidth(ref) {
 const SIDE_BY_SIDE_MIN = 860
 
 const Settings = ({ isAdmin, currentUser, can = () => false }) => {
-  const demoMode = getSetting('is_demo_user')
   const [alert, setAlert] = React.useState({ open: false })
   const [config, setConfig] = React.useState()
   const [updatedConfig, setUpdatedConfig] = React.useState({})
@@ -572,22 +571,17 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
       busy={saving}
       onDiscard={handleDiscard}
       onSave={handleSave}
-      saveDisabled={discordInvalid || demoMode}
+      saveDisabled={discordInvalid}
       hint={discordInvalid ? 'fix the Discord webhook URL to save' : null}
       floating={listMode}
     />
   )
 
-  // Demo accounts can look but not change anything. A disabled fieldset
-  // disables every control inside it, the Settings switches included. Settings the
-  // server locks (config.locked) are disabled one by one, with a note saying why.
+  // Settings the server locks (config.locked) are disabled one by one, with a note
+  // saying why.
   const pane = (
     <SettingLocksContext.Provider value={config?.locked || NO_LOCKS}>
-      <Box
-        component="fieldset"
-        disabled={Boolean(demoMode)}
-        sx={{ border: 0, p: 0, m: 0, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}
-      >
+      <Box sx={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
         {renderPane()}
       </Box>
     </SettingLocksContext.Provider>

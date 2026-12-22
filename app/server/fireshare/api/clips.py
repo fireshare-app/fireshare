@@ -8,7 +8,7 @@ from flask_login import current_user, login_required
 from .. import access, db, live_clips, live_streaming as live, library_video, remote_storage
 from ..models import LiveBroadcast, LiveChatMessage, Video, VideoInfo
 from . import api
-from .decorators import demo_restrict, json_body
+from .decorators import json_body
 from .helpers import video_view_counts, viewer_sees_private
 from .live_stream import (_browse_closed, _open_broadcast, _pick_game, _requires_live, _requires_room,
                           _requires_vod, _token, _user)
@@ -59,7 +59,6 @@ def _capture_json(capture):
 @api.route('/api/live-stream/captures', methods=['POST'])
 @_requires_live
 @_requires_room
-@demo_restrict
 @json_body
 def make_capture():
     """Keep the last 90 seconds of the stream that is on, before the moment the viewer
@@ -123,7 +122,6 @@ def _make_clip(b, ch, source, duration, size, *, kind, stream_start):
 @api.route('/api/live-stream/captures/<capture_id>/clip', methods=['POST'])
 @_requires_live
 @login_required
-@demo_restrict
 @json_body
 def clip_capture(capture_id):
     """Save part of a capture. It works after the stream has ended, and after whoever
@@ -146,7 +144,6 @@ def clip_capture(capture_id):
 @api.route('/api/live-stream/vods/<broadcast_id>/clip', methods=['POST'])
 @_requires_live
 @_requires_vod
-@demo_restrict
 @json_body
 def clip_vod(broadcast_id):
     b, ch = g.vod, g.channel

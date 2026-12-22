@@ -9,7 +9,6 @@ from .. import access, comments, db, live_streaming as live, moderation
 from ..ip_whitelist import get_client_ip
 from ..models import LiveChatRestriction, Video, VideoComment
 from . import api
-from .decorators import demo_restrict
 
 
 def _user():
@@ -104,7 +103,6 @@ def list_comments():
 
 
 @api.route('/api/video/<video_id>/comments', methods=['POST'])
-@demo_restrict
 @_on_video
 @_refusals
 def add_comment():
@@ -115,7 +113,6 @@ def add_comment():
 
 
 @api.route('/api/comments/<int:comment_id>', methods=['PUT'])
-@demo_restrict
 @_on_comment
 @_refusals
 def edit_comment():
@@ -124,7 +121,6 @@ def edit_comment():
 
 
 @api.route('/api/comments/<int:comment_id>', methods=['DELETE'])
-@demo_restrict
 @_on_comment
 def delete_comment():
     if not comments.may_delete(_user(), g.comment, g.video, comments.author_of(g.comment), _own()):
@@ -134,7 +130,6 @@ def delete_comment():
 
 
 @api.route('/api/comments/<int:comment_id>/restrict', methods=['POST'])
-@demo_restrict
 @_on_comment
 @_refusals
 def restrict_commenter():
@@ -150,7 +145,6 @@ def restrict_commenter():
 
 
 @api.route('/api/video/<video_id>/reactions', methods=['PUT'])
-@demo_restrict
 @_on_video
 @_refusals
 def react():

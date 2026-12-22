@@ -35,7 +35,7 @@ from .helpers import (
     viewer_sees_private,
     with_default_folder,
 )
-from .decorators import demo_restrict, require_perm, browse_login_required
+from .decorators import require_perm, browse_login_required
 
 
 # Without the dot, as a filename's extension is compared below.
@@ -391,7 +391,6 @@ def update_image_details(image_id):
 
 @api.route('/api/image/delete/<image_id>', methods=['DELETE'])
 @require_perm(P.DELETE_OWN, P.DELETE_ANY)
-@demo_restrict
 def delete_image(image_id):
     img = Image.query.filter_by(image_id=image_id).first()
     if not img:
@@ -404,7 +403,6 @@ def delete_image(image_id):
 
 @api.route('/api/image/move/<image_id>', methods=['POST'])
 @require_perm(P.EDIT_OWN, P.EDIT_ANY)
-@demo_restrict
 def move_image(image_id):
     img = Image.query.filter_by(image_id=image_id).first()
     if not img:
