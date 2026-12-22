@@ -37,6 +37,8 @@ const eyebrowStyle = {
   textTransform: 'uppercase',
   color: '#66B2FF',
 }
+// Tall enough for the Sharing step, the longest, to show without scrolling.
+const DIALOG_HEIGHT = 620
 const headingStyle = { margin: '0 0 8px', fontSize: 24, fontWeight: 800, lineHeight: 1.25 }
 const leadStyle = (marginBottom) => ({
   margin: `0 0 ${marginBottom}px`,
@@ -247,7 +249,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
   const fullSize = useMediaQuery('(min-width:808px)')
   // The pipe-smoking wizard on the top edge needs the dialog's full width below him
   // and his own height free above it.
-  const showWizard = useMediaQuery(`(min-width:808px) and (min-height:${560 + 48 + PIPE_WIZARD_HEADROOM}px)`)
+  const showWizard = useMediaQuery(`(min-width:808px) and (min-height:${DIALOG_HEIGHT + 48 + PIPE_WIZARD_HEADROOM}px)`)
   const [steps] = React.useState(() => wizardSteps(initialState))
   const keys = steps.map((s) => s.key)
   const [pos, setPos] = React.useState(() => resumePosition(initialState, steps))
@@ -266,6 +268,9 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
   // Sharing, game artwork, Discord
   const [privacy, setPrivacy] = React.useState('link')
   const [publicUpload, setPublicUpload] = React.useState(false)
+  const [uploadsPublic, setUploadsPublic] = React.useState(false)
+  const [commentsOn, setCommentsOn] = React.useState(false)
+  const [guestComments, setGuestComments] = React.useState(false)
   const [domain, setDomain] = React.useState('')
   const [steamGridKey, setSteamGridKey] = React.useState('')
   const [discordUrl, setDiscordUrl] = React.useState('')
@@ -290,6 +295,9 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
         const config = res.data || {}
         setPrivacy(config.app_config?.require_login_to_browse ? 'login' : 'link')
         setPublicUpload(Boolean(config.app_config?.allow_public_upload))
+        setUploadsPublic(config.app_config?.video_defaults?.private === false)
+        setCommentsOn(config.community?.comments !== false)
+        setGuestComments(config.community?.guests_can_comment === true)
         setDomain(config.ui_config?.shareable_link_domain || '')
         setSteamGridKey(config.integrations?.steamgriddb_api_key || '')
         setDiscordUrl(config.integrations?.discord_webhook_url || '')
@@ -441,7 +449,12 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
             ...config.app_config,
             require_login_to_browse: privacy === 'login',
             allow_public_upload: publicUpload,
+            // One choice for videos and images, as in Settings → General.
+            video_defaults: { ...config.app_config?.video_defaults, private: !uploadsPublic },
+            image_defaults: { ...config.app_config?.image_defaults, private: !uploadsPublic },
           }
+          // Not offered while comments are off, so not changed either.
+          if (commentsOn) config.community = { ...config.community, guests_can_comment: guestComments }
           config.ui_config = { ...config.ui_config, shareable_link_domain: domain.trim().replace(/\/+$/, '') }
         })
         completeStep()
@@ -792,6 +805,75 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
     )
   }
 
+  const switchRow = ({ id, title, description, lock, checked, onChange, first }) => (
+    <div
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: '16px',
+        padding: '2px 6px 2px 14px',
+        borderTop: first ? 0 : '1px solid #FFFFFF14',
+      }}
+    >
+      <span style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+        <span id={`${id}-label`} style={{ fontSize: 14, fontWeight: 600 }}>
+          {title}
+        </span>
+        <span style={{ fontSize: 13, color: '#B2BAC2' }}>{description}</span>
+        {lockLine(lock)}
+      </span>
+      <Box
+        component="button"
+        type="button"
+        role="switch"
+        aria-checked={checked ? 'true' : 'false'}
+        aria-labelledby={`${id}-label`}
+        disabled={Boolean(locks[lock])}
+        onClick={() => onChange(!checked)}
+        sx={{
+          width: 52,
+          height: 44,
+          flexShrink: 0,
+          padding: 0,
+          border: 0,
+          background: 'transparent',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          cursor: 'pointer',
+          borderRadius: '8px',
+          '&:focus-visible': { outline: '2px solid #3399FF' },
+          '&:disabled': { cursor: 'default', opacity: 0.6 },
+        }}
+      >
+        <span
+          style={{
+            width: 40,
+            height: 22,
+            boxSizing: 'border-box',
+            padding: 2,
+            borderRadius: 11,
+            background: checked ? '#3399FF' : '#FFFFFF33',
+            display: 'flex',
+            transition: 'background-color 0.15s',
+          }}
+        >
+          <span
+            style={{
+              width: 18,
+              height: 18,
+              borderRadius: '50%',
+              background: '#FFFFFF',
+              transform: checked ? 'translateX(18px)' : 'translateX(0)',
+              transition: 'transform 0.15s',
+            }}
+          />
+        </span>
+      </Box>
+    </div>
+  )
+
   const sharing = (
     <div>
       {eyebrow()}
@@ -815,73 +897,33 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
         </div>
         <div style={{ marginTop: 8 }}>{lockLine('app_config.require_login_to_browse')}</div>
       </fieldset>
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '16px',
-          padding: '10px 6px 10px 14px',
-          border: '1px solid #FFFFFF1A',
-          borderRadius: '10px',
-          marginBottom: 16,
-        }}
-      >
-        <span style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-          <span id="wiz-up-label" style={{ fontSize: 14, fontWeight: 600 }}>
-            Let visitors upload media
-          </span>
-          <span style={{ fontSize: 13, color: '#B2BAC2' }}>Friends can add videos and images without an account.</span>
-          {lockLine('app_config.allow_public_upload')}
-        </span>
-        <Box
-          component="button"
-          type="button"
-          role="switch"
-          aria-checked={publicUpload ? 'true' : 'false'}
-          aria-labelledby="wiz-up-label"
-          disabled={Boolean(locks['app_config.allow_public_upload'])}
-          onClick={() => setPublicUpload(!publicUpload)}
-          sx={{
-            width: 52,
-            height: 44,
-            flexShrink: 0,
-            padding: 0,
-            border: 0,
-            background: 'transparent',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            cursor: 'pointer',
-            borderRadius: '8px',
-            '&:focus-visible': { outline: '2px solid #3399FF' },
-            '&:disabled': { cursor: 'default', opacity: 0.6 },
-          }}
-        >
-          <span
-            style={{
-              width: 40,
-              height: 22,
-              boxSizing: 'border-box',
-              padding: 2,
-              borderRadius: 11,
-              background: publicUpload ? '#3399FF' : '#FFFFFF33',
-              display: 'flex',
-              transition: 'background-color 0.15s',
-            }}
-          >
-            <span
-              style={{
-                width: 18,
-                height: 18,
-                borderRadius: '50%',
-                background: '#FFFFFF',
-                transform: publicUpload ? 'translateX(18px)' : 'translateX(0)',
-                transition: 'transform 0.15s',
-              }}
-            />
-          </span>
-        </Box>
+      <div style={{ border: '1px solid #FFFFFF1A', borderRadius: '10px', marginBottom: 16 }}>
+        {switchRow({
+          id: 'wiz-public',
+          title: 'Make new uploads public',
+          description: 'Off, each upload stays private until you make it public.',
+          lock: 'app_config.video_defaults.private',
+          checked: uploadsPublic,
+          onChange: setUploadsPublic,
+          first: true,
+        })}
+        {switchRow({
+          id: 'wiz-up',
+          title: 'Let visitors upload media',
+          description: 'Friends can add videos and images without an account.',
+          lock: 'app_config.allow_public_upload',
+          checked: publicUpload,
+          onChange: setPublicUpload,
+        })}
+        {commentsOn &&
+          switchRow({
+            id: 'wiz-guest-comments',
+            title: 'Let visitors comment',
+            description: 'Signed-out visitors comment under a nickname.',
+            lock: 'community.guests_can_comment',
+            checked: guestComments,
+            onChange: setGuestComments,
+          })}
       </div>
       <div style={fieldStyle}>
         <label htmlFor="wiz-domain" style={labelStyle}>
@@ -1208,6 +1250,14 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
     </div>
   )
 
+  const liveEnabled = getSetting('ui_config')?.live_streaming_enabled === true
+
+  // Close the wizard as finished and open another page instead of the library.
+  const leaveTo = (path) => {
+    persist('finish')
+    onFinish(path)
+  }
+
   const finish = (
     <div>
       <span
@@ -1265,6 +1315,29 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
           )
         })}
       </ul>
+      <p style={{ ...labelStyle, margin: '20px 0 8px' }}>More to explore</p>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+        <Btn height={36} fontSize={13} sx={{ padding: '0 14px' }} onClick={() => leaveTo('/settings?tab=users')}>
+          Invite people
+        </Btn>
+        {liveEnabled ? (
+          <Btn height={36} fontSize={13} sx={{ padding: '0 14px' }} onClick={() => leaveTo('/settings?tab=live')}>
+            Set up live streaming
+          </Btn>
+        ) : (
+          <Btn
+            href="https://github.com/fireshare-app/fireshare/blob/main/docs/LiveStreaming.md"
+            target="_blank"
+            rel="noopener noreferrer"
+            height={36}
+            fontSize={13}
+            sx={{ padding: '0 14px', color: '#FFFFFF', '&:hover': { color: '#FFFFFF' } }}
+          >
+            Turn on live streaming
+            <ExternalIcon />
+          </Btn>
+        )}
+      </div>
     </div>
   )
 
@@ -1442,7 +1515,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
           variant="primary"
           onClick={() => {
             persist('finish')
-            onFinish()
+            onFinish('/')
           }}
         >
           Go to my library
@@ -1485,7 +1558,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
         sx: {
           width: 760,
           maxWidth: 'calc(100% - 48px)',
-          height: 560,
+          height: DIALOG_HEIGHT,
           maxHeight: showWizard ? `calc(100% - ${48 + PIPE_WIZARD_HEADROOM}px)` : 'calc(100% - 48px)',
           m: 3,
           ...(showWizard && { mt: `${24 + PIPE_WIZARD_HEADROOM}px` }),

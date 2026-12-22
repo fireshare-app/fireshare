@@ -997,9 +997,9 @@ function MainNavbar({
           initialState={setupInitial}
           onClose={() => setSetupOpen(false)}
           onUploadFiles={handleSetupUpload}
-          onFinish={() => {
+          onFinish={(path) => {
             setSetupOpen(false)
-            navigate('/')
+            navigate(path || '/')
           }}
         />
       )}
