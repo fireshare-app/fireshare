@@ -3,6 +3,7 @@ import { Autocomplete, Box, IconButton, TextField, Typography } from '@mui/mater
 import CloseIcon from '@mui/icons-material/Close'
 import GameSearch from '../game/GameSearch'
 import TagChip from '../ui/TagChip'
+import { tagOptionProps } from '../../common/tagGroups'
 import { inputSx, labelSx, rowBoxSx } from './MediaModalShell'
 
 // Edit-mode fields the video and image modals share.
@@ -55,8 +56,9 @@ export const GameField = ({ game, onLinked, onUnlink, onError }) => (
 )
 
 // Tags as chips with a box to add more. Typing a name that doesn't exist yet
-// creates it; a comma adds several at once.
-export const TagsField = ({ tags, allTags, onAdd, onRemove }) => {
+// creates it; a comma adds several at once. gameId is the media's game, whose tags
+// are listed first.
+export const TagsField = ({ tags, allTags, gameId, onAdd, onRemove }) => {
   const [inputValue, setInputValue] = React.useState('')
   const findTag = (name) => allTags.find((t) => t.name.toLowerCase() === name.toLowerCase())
 
@@ -68,7 +70,11 @@ export const TagsField = ({ tags, allTags, onAdd, onRemove }) => {
         freeSolo
         componentsProps={{ root: { sx: { '& .MuiAutocomplete-tag': { my: 0.25 } } } }}
         sx={{ '& .MuiOutlinedInput-root': { gap: 0.5 } }}
-        options={allTags.filter((t) => !tags.find((existing) => existing.id === t.id))}
+        // Grouped by game once any tag has one, with this media's game first.
+        {...tagOptionProps(
+          allTags.filter((t) => !tags.find((existing) => existing.id === t.id)),
+          gameId,
+        )}
         getOptionLabel={(option) => (typeof option === 'string' ? option : option.name)}
         value={tags}
         inputValue={inputValue}

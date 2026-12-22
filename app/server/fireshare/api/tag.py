@@ -1,3 +1,5 @@
+import random
+import re
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -9,7 +11,7 @@ from sqlalchemy.orm import joinedload
 from sqlalchemy.exc import IntegrityError
 
 from .. import db, logger, remote_storage, util, video_hashes
-from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, CustomTag, CollectionVideo, VideoWatch
+from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, CustomTag, CollectionVideo, VideoWatch, GameMetadata
 from .. import permissions as P
 from . import api
 from .decorators import require_perm, browse_login_required
@@ -37,6 +39,71 @@ def _regenerate_boomerang_bg(video_id, extension, processed_directory):
             derived_path.mkdir(parents=True)
         util.create_boomerang_preview(video_path, out_path)
     threading.Thread(target=run, daemon=True).start()
+
+
+# The colours a new tag is given one of when it is made without one (typed into a
+# tag field rather than made on the Tags page), and the ones the Tags page's colour
+# picker suggests (client: common/tagColors.js).
+TAG_COLORS = (
+    '#E5484D', '#F76B15', '#FFB224', '#46A758', '#12A594', '#00A2C7',
+    '#3E63DD', '#6E56CF', '#8E4EC6', '#D6409F', '#E93D82', '#978365',
+)
+_HEX_COLOR = re.compile(r'^#[0-9a-fA-F]{6}$')
+
+
+def _random_tag_color():
+    """One of TAG_COLORS, from those no tag has yet while there are any, so the
+    first dozen tags each get their own."""
+    used = {(color or '').upper() for (color,) in db.session.query(CustomTag.color).distinct()}
+    unused = [c for c in TAG_COLORS if c.upper() not in used]
+    return random.choice(unused or TAG_COLORS)
+
+
+def _clean_color(value):
+    """(colour, None) for a '#RRGGBB' colour or None for none, else (None, a 400)."""
+    if value is None or value == '':
+        return None, None
+    if not isinstance(value, str) or not _HEX_COLOR.match(value):
+        return None, Response(status=400, response='Tag color must be a hex color like #3E63DD.')
+    return value, None
+
+
+def _clean_game_id(value):
+    """(game id, None) for a game in the library or None for no game, else
+    (None, a 400)."""
+    if value is None or value == '':
+        return None, None
+    try:
+        game_id = int(value)
+    except (TypeError, ValueError):
+        game_id = None
+    if isinstance(value, bool) or game_id is None or not db.session.get(GameMetadata, game_id):
+        return None, Response(status=400, response='That game is not in the library.')
+    return game_id, None
+
+
+def _tag_named(name, exclude_id=None):
+    """The tag with this name whatever its case, or None. Compared here rather
+    than in the query: SQLite's lower() only knows A to Z, so "Ärger" and "ärger"
+    would pass as two names."""
+    wanted = name.casefold()
+    for tag_id, tag_name in db.session.query(CustomTag.id, CustomTag.name):
+        if tag_id != exclude_id and (tag_name or '').casefold() == wanted:
+            return db.session.get(CustomTag, tag_id)
+    return None
+
+
+def _name_taken(existing):
+    """The 409 for renaming a tag to a name another tag has."""
+    shown = existing.name.replace('_', ' ')
+    return Response(status=409, response=f'A tag named "{shown}" already exists.')
+
+
+def _duplicate_tag(existing):
+    """The 409 for a tag name that is taken. It carries the tag that has it, which
+    tag fields use in place of the one they meant to make (TagService.findOrCreateTag)."""
+    shown = existing.name.replace('_', ' ')
+    return jsonify(existing.json() | {'error': f'A tag named "{shown}" already exists.'}), 409
 
 
 @api.route('/api/tags', methods=["GET"])
@@ -87,13 +154,24 @@ def create_tag():
     if len(name) > 12:
         return Response(status=400, response='Tag name must be 12 characters or fewer.')
 
-    existing = CustomTag.query.filter_by(name=name).first()
+    if not name:
+        return Response(status=400, response='Tag name is required.')
+    color, error = _clean_color(data.get('color'))
+    if error:
+        return error
+    game_id, error = _clean_game_id(data.get('game_id'))
+    if error:
+        return error
+
+    # Whatever its case: "Clutch" beside "clutch" reads as the same tag twice.
+    existing = _tag_named(name)
     if existing:
-        return jsonify(existing.json()), 409
+        return _duplicate_tag(existing)
 
     tag = CustomTag(
         name=name,
-        color=data.get('color'),
+        color=color or _random_tag_color(),
+        game_id=game_id,
         created_at=datetime.utcnow(),
         updated_at=datetime.utcnow(),
     )
@@ -104,10 +182,10 @@ def create_tag():
         # Another request made a tag by this name after the check above, as when the
         # same name is sent twice at once. Answer as if it had been there all along.
         db.session.rollback()
-        existing = CustomTag.query.filter_by(name=name).first()
+        existing = _tag_named(name)
         if not existing:
             raise
-        return jsonify(existing.json()), 409
+        return _duplicate_tag(existing)
     return jsonify(tag.json()), 201
 
 
@@ -123,14 +201,34 @@ def update_tag(tag_id):
         new_name = data['name'].strip().replace(' ', '_')
         if len(new_name) > 12:
             return Response(status=400, response='Tag name must be 12 characters or fewer.')
-        conflict = CustomTag.query.filter(CustomTag.name == new_name, CustomTag.id != tag_id).first()
+        if not new_name:
+            return Response(status=400, response='Tag name is required.')
+        # Only a name that changes is checked, so a tag from before names were
+        # compared whatever their case can still have its colour or game changed.
+        conflict = new_name != tag.name and _tag_named(new_name, exclude_id=tag_id)
         if conflict:
-            return Response(status=409, response='Tag name already exists.')
+            return _name_taken(conflict)
         tag.name = new_name
     if 'color' in data:
-        tag.color = data['color']
+        color, error = _clean_color(data['color'])
+        if error:
+            return error
+        tag.color = color
+    if 'game_id' in data:
+        game_id, error = _clean_game_id(data['game_id'])
+        if error:
+            return error
+        tag.game_id = game_id
     tag.updated_at = datetime.utcnow()
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError:
+        # Another request took the name between the check and the save.
+        db.session.rollback()
+        conflict = _tag_named(data.get('name', '').strip().replace(' ', '_'), exclude_id=tag_id)
+        if not conflict:
+            raise
+        return _name_taken(conflict)
     return jsonify(tag.json())
 
 

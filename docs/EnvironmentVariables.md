@@ -100,6 +100,7 @@ Every setting on the Settings pages (the ones Fireshare keeps in `data/config.js
 | `SHAREABLE_LINK_DOMAIN` | `ui_config.shareable_link_domain` | General → Share link domain | an address, e.g. `clips.example.com` | *(empty)* | locks |
 | `SHOW_ADMIN_UPLOAD` | `ui_config.show_admin_upload` | General → Show the upload card | true / false | `true` | locks |
 | `ADMIN_UPLOAD_FOLDER_NAME` | `app_config.admin_upload_folder_name` | General → Upload folder | a folder name (no `/`) | `uploads` | locks |
+| `DEFAULT_USER_STORAGE_LIMIT_GB` | `app_config.default_user_storage_limit_gb` | General → Storage limit per account | a number of GB, `0` for no limit | `0` | locks |
 | `ALLOW_PUBLIC_UPLOAD` | `app_config.allow_public_upload` | General → Allow public uploads | true / false | `true` | locks |
 | `PUBLIC_UPLOAD_FOLDER_NAME` | `app_config.public_upload_folder_name` | General → Public upload folder | a folder name (no `/`) | `public uploads` | locks |
 | `ALLOW_PUBLIC_FOLDER_SELECTION` | `app_config.allow_public_folder_selection` | General → Let visitors choose a folder | true / false | `true` | locks |

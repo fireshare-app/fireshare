@@ -19,6 +19,10 @@ DEFAULT_CONFIG = {
     "require_login_to_browse": False,
     "public_upload_folder_name": "public uploads",
     "admin_upload_folder_name": "uploads",
+    # How much each account's uploads may take up, in GiB, unless a limit is set on
+    # the account itself (Settings > Users). 0: no limit. Administrators are
+    # outside it.
+    "default_user_storage_limit_gb": 0,
     # Suggest a game for videos with none, from the folder or file name. Off: scans
     # make no suggestions and the ones already made aren't shown.
     "game_suggestions": True,

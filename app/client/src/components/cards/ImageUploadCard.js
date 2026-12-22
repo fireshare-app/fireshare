@@ -438,6 +438,7 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
 
           <UploadTagField
             allTags={allTags}
+            gameId={selectedGame?.id}
             value={selectedTags}
             onChange={setSelectedTags}
             input={tagInput}

@@ -99,6 +99,17 @@ def _parse_days(raw):
     return days
 
 
+def _parse_gigabytes(raw):
+    """A size in GiB, 0 (no limit) or more. Fractions are fine: 0.5 is 512 MB."""
+    try:
+        size = float(raw.strip())
+    except ValueError:
+        raise ValueError(f"'{raw.strip()}' is not a number of GB")
+    if size < 0 or size != size or size == float('inf'):
+        raise ValueError(f"'{raw.strip()}' is not 0 or more")
+    return size
+
+
 def _parse_slow_mode(raw):
     """Seconds between a viewer's chat messages: 0 (off), 3, 10, 30 or 60."""
     cleaned = raw.strip()
@@ -185,6 +196,7 @@ SETTINGS = (
     Setting(('ui_config', 'shareable_link_domain'), 'SHAREABLE_LINK_DOMAIN', _parse_text),
     Setting(('ui_config', 'show_admin_upload'), 'SHOW_ADMIN_UPLOAD', parse_bool),
     Setting(('app_config', 'admin_upload_folder_name'), 'ADMIN_UPLOAD_FOLDER_NAME', _parse_folder_name),
+    Setting(('app_config', 'default_user_storage_limit_gb'), 'DEFAULT_USER_STORAGE_LIMIT_GB', _parse_gigabytes),
     Setting(('app_config', 'allow_public_upload'), 'ALLOW_PUBLIC_UPLOAD', parse_bool),
     Setting(('app_config', 'public_upload_folder_name'), 'PUBLIC_UPLOAD_FOLDER_NAME', _parse_folder_name),
     Setting(('app_config', 'allow_public_folder_selection'), 'ALLOW_PUBLIC_FOLDER_SELECTION', parse_bool),

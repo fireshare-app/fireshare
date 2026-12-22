@@ -6,12 +6,12 @@ from datetime import datetime
 from pathlib import Path
 
 from sqlalchemy.orm import joinedload
-from flask import current_app, jsonify, request, Response, send_file
+from flask import current_app, g, has_request_context, jsonify, request, Response, send_file
 from flask_login import login_required, current_user
 
 from .. import db, env_settings, logger, util, video_hashes
 from ..jsonfile import write_json_atomic
-from ..models import Video, VideoInfo, VideoView, GameMetadata, VideoGameLink, Image, ImageInfo, ImageGameLink, ImageView, CUSTOM_GAME_ID_BASE
+from ..models import Video, VideoInfo, VideoView, GameMetadata, CustomTag, VideoGameLink, Image, ImageInfo, ImageGameLink, ImageView, CUSTOM_GAME_ID_BASE
 from ..steamgrid import SteamGridDBClient
 from .. import permissions as P
 from . import api
@@ -234,6 +234,18 @@ def _listed_games_filter():
         .where(ImageInfo.private.is_(False))
     )
     return or_(has_public_video, has_public_image)
+
+
+def tag_game_visible(game):
+    """Whether a tag's JSON may name its game to this viewer. A viewer who can't
+    see private media is told only of games the Games list shows them: a tag must
+    not give away a game whose media is all private."""
+    if not has_request_context() or viewer_sees_private():
+        return True
+    seen = g.setdefault('tag_game_visible', {})
+    if game.id not in seen:
+        seen[game.id] = bool(game_is_listed(game))
+    return seen[game.id]
 
 
 def game_is_listed(game):
@@ -649,6 +661,9 @@ def delete_game(steamgriddb_id):
             logger.info(f"Deleted game assets directory: {game_assets_dir}")
         except OSError as e:
             logger.error(f"Error deleting game assets for {steamgriddb_id}: {e}")
+
+    # Its tags stay, as general ones.
+    CustomTag.query.filter_by(game_id=game.id).update({'game_id': None})
 
     # Delete game from database
     db.session.delete(game)

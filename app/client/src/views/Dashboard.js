@@ -44,6 +44,7 @@ import {
 } from '../common/constants'
 import TagFilter, { hasAllTags, useTagFilter } from '../components/nav/TagFilter'
 import { inputSx, dialogPaperSx, dialogTitleSx } from '../common/modalStyles'
+import { tagOptionProps } from '../common/tagGroups'
 
 const Dashboard = ({
   authenticated,
@@ -767,7 +768,7 @@ const Dashboard = ({
             freeSolo
             componentsProps={{ root: { sx: { '& .MuiAutocomplete-tag': { my: 0.25 } } } }}
             sx={{ ...inputSx, '& .MuiOutlinedInput-root': { ...inputSx['& .MuiOutlinedInput-root'], gap: 0.5 } }}
-            options={allTags.filter((t) => !selectedTagsForBulk.find((s) => s.id === t.id))}
+            {...tagOptionProps(allTags.filter((t) => !selectedTagsForBulk.find((s) => s.id === t.id)))}
             getOptionLabel={(option) => (typeof option === 'string' ? option : option.name)}
             value={selectedTagsForBulk}
             inputValue={tagInputValueBulk}
