@@ -52,23 +52,27 @@ def step(key, label, status='queued', detail=None):
     return {'key': key, 'label': label, 'status': status, 'seconds': None, 'detail': detail}
 
 
-def create(video_id, user_id, spec_json, tonemap, encoder, steps, details_saved=False):
-    """A new queued job. Any job still queued or running for the same video is
-    cancelled: the newer edit replaces it, as a second save replaced the first. Finished
-    ones are put away, so neither the editor nor the tray offers a version the video no
-    longer plays."""
+def create(video_id, user_id, spec_json, tonemap, encoder, steps, details_saved=False,
+           output='replace', results=None):
+    """A new queued job. Any job still queued or running that replaces the same video is
+    cancelled by one that does too: the newer edit replaces it, as a second save replaced
+    the first. Ones making new videos all run. Finished ones are put away, so neither the
+    editor nor the tray offers a version the video no longer plays."""
     for older in EditRender.query.filter(EditRender.video_id == video_id,
                                          EditRender.dismissed.is_(False)).all():
-        older.dismissed = True
         if older.status in EditRender.ACTIVE:
+            if output != 'replace' or older.output != 'replace':
+                continue
             older.status = 'cancelled'
             older.error = 'Replaced by a newer render'
             older.finished_at = datetime.utcnow()
+        older.dismissed = True
     if details_saved:
         steps = [step('save', 'Saved details, tags and access', 'done')] + steps
         steps[0]['seconds'] = 0.1
     job = EditRender(video_id=video_id, user_id=user_id, status='queued', spec=spec_json, tonemap=tonemap,
-                     encoder=encoder, steps=json.dumps(steps), created_at=datetime.utcnow(), worker=os.getpid())
+                     encoder=encoder, steps=json.dumps(steps), created_at=datetime.utcnow(), worker=os.getpid(),
+                     output=output, results=json.dumps(results) if results else None)
     db.session.add(job)
     db.session.commit()
     return job
@@ -103,6 +107,22 @@ def _went_live(job):
 def _interrupt(app, job, why):
     job.status = 'failed'
     job.finished_at = datetime.utcnow()
+    if job.output != 'replace':
+        # The videos it had already made are in the library, and stay.
+        results = json.loads(job.results) if job.results else []
+        for r in results:
+            if r['status'] != 'done':
+                r['status'] = 'failed'
+        job.results = json.dumps(results)
+        job.error = f'{why} before this finished.'
+        steps = json.loads(job.steps) if job.steps else []
+        for s in steps:
+            if s['status'] == 'running':
+                s['status'] = 'failed'
+        job.steps = json.dumps(steps)
+        clear_progress(app, job.id)
+        remove_working_files(app, job.id)
+        return
     job.error = (f'{why} after the new cut went live. Its copies may be missing; the next scan makes them.'
                  if _went_live(job) else f'{why} before this finished. Nothing changed.')
     steps = json.loads(job.steps) if job.steps else []
@@ -120,6 +140,21 @@ def _drop_staging(app, video_id):
         (app.config['PATHS']['processed'] / 'derived' / video_id / f'{video_id}-edit.partial.mp4').unlink(missing_ok=True)
     except (OSError, KeyError):
         pass
+
+
+def working_file(app, job_id, number=0):
+    """Where a job making a new video writes it: outside the library, on the disk the
+    processed files are on, in a folder nothing is served from."""
+    return Path(app.config['PATHS']['processed']) / 'editor' / 'renders' / f'{job_id}-{number}.mp4'
+
+
+def remove_working_files(app, job_id):
+    folder = working_file(app, job_id).parent
+    try:
+        for path in folder.glob(f'{job_id}-*'):
+            path.unlink(missing_ok=True)
+    except OSError as ex:
+        logger.debug(f'Could not clear the files of render {job_id}: {ex}')
 
 
 def reap(app):
@@ -159,6 +194,8 @@ def to_json(job, app, with_log=False):
         'id': job.id,
         'video_id': job.video_id,
         'title': info.title if info else None,
+        'output': job.output,
+        'results': _results_json(job),
         'status': job.status,
         'tonemap': job.tonemap,
         'encoder': job.encoder,
@@ -178,6 +215,14 @@ def to_json(job, app, with_log=False):
     if with_log:
         data['log'] = job.log
     return data
+
+
+def _results_json(job):
+    """The videos a job makes, each with whether it is still in the library."""
+    results = json.loads(job.results) if job.results else []
+    made = [r['video_id'] for r in results if r.get('video_id')]
+    there = {row[0] for row in db.session.query(Video.video_id).filter(Video.video_id.in_(made))} if made else set()
+    return [{**r, 'gone': bool(r.get('video_id')) and r['video_id'] not in there} for r in results]
 
 
 def _iso(value):
@@ -245,6 +290,19 @@ class Tracker:
                 steps.append({**step(key, fields.get('label', key)), **fields})
             job.steps = json.dumps(steps)
         self._update(change)
+
+    def set_result(self, number, **fields):
+        """Note how one of the videos the job makes is getting on."""
+        def change(job):
+            results = json.loads(job.results) if job.results else []
+            results[number].update(fields)
+            job.results = json.dumps(results)
+        self._update(change)
+
+    def results(self):
+        with self.app.app_context():
+            job = self._job()
+            return json.loads(job.results) if job and job.results else []
 
     def step_status(self, key):
         with self.app.app_context():

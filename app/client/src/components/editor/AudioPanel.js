@@ -23,7 +23,7 @@ const useLevels = (engine) => {
   return levels
 }
 
-const AudioPanel = ({ engine, tracks, view, solo, onSolo, onChange }) => {
+const AudioPanel = ({ engine, tracks, view, solo, onSolo, onChange, montage }) => {
   const levels = useLevels(engine)
   const many = tracks.length > 1
   const mix = view.mode === 'mix' || !many
@@ -64,6 +64,7 @@ const AudioPanel = ({ engine, tracks, view, solo, onSolo, onChange }) => {
         </span>
       </div>
       <div className="e-ib">
+        {montage && <Note>These are the tracks of “{montage}”. Clips of other videos play their own sound.</Note>}
         {many && (
           <div className="sec">
             <div className="lbl" style={{ margin: 0 }}>
@@ -190,7 +191,7 @@ const AudioPanel = ({ engine, tracks, view, solo, onSolo, onChange }) => {
           </div>
         )}
 
-        {many && (
+        {many && !montage && (
           <>
             <div className="hr2" />
             <SwitchRow

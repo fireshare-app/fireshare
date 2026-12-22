@@ -1,7 +1,7 @@
 import React from 'react'
 import Icon, { P } from './icons'
 import { WaveCanvas, cellAt, useEngine, useWidth } from './media'
-import { MIN_SEGMENT, fmt, fmtShort, rulerStep, segmentName, transitionLabel } from './editModel'
+import { MIN_SEGMENT, MIN_TEXT_TIME, fmt, fmtShort, fromRaw, programTime, rulerStep, segmentName, speedOf, toRaw, transitionLabel } from './editModel'
 
 // The filmstrip's frames are 16:9; a lane shows as many as fit at that shape.
 const FRAME_ASPECT = 16 / 9
@@ -21,30 +21,98 @@ const level = (peak, db = 0) => (peak > 0 ? Math.min(1, Math.max(0, (20 * Math.l
 
 /** The playheads: on the ruler and source lane at the source time, and on the edit lane
  * at the edit's time. Their own component, so only they move as the video plays. */
-const Playheads = ({ engine, duration, rawTotal, scrollRef, follow }) => {
+const Playheads = ({ engine, sourceKey, duration, rawTotal, scrollRef, follow, editTop }) => {
   const s = useEngine(engine)
+  const here = s.sourceKey === sourceKey
   const srcPct = (s.source / Math.max(duration, 0.001)) * 100
   const rawPct = s.raw === null ? null : (s.raw / Math.max(rawTotal, 0.001)) * 100
   // Keep the playhead in view while it plays on a zoomed timeline.
   React.useEffect(() => {
     const el = scrollRef.current
-    if (!el || !follow || !s.playing) return
+    if (!el || !follow || !s.playing || !here) return
     const x = (srcPct / 100) * el.scrollWidth
     if (x < el.scrollLeft + 40 || x > el.scrollLeft + el.clientWidth - 40) el.scrollLeft = x - el.clientWidth / 3
-  }, [srcPct, s.playing, follow, scrollRef])
+  }, [srcPct, s.playing, follow, scrollRef, here])
   return (
     <>
-      <span className="ph" style={{ left: `${srcPct}%`, top: 2, height: 24 + 104 - 6 }} />
+      {here && <span className="ph" style={{ left: `${srcPct}%`, top: 2, height: 24 + 104 - 6 }} />}
       {rawPct !== null && (
-        <span className="ph" style={{ left: `calc(${rawPct}% * var(--seqw))`, top: 24 + 104 + 14 + 4 - 6, height: 96 + 10 }} />
+        <span className="ph" style={{ left: `calc(${rawPct}% * var(--seqw))`, top: editTop - 6, height: 96 + 10 }} />
       )}
     </>
+  )
+}
+
+/** The texts, each where and for as long as it shows, on the scale of the cards below. */
+const TextLane = ({ lay, texts, selected, readOnly, onSelect, onChange, onSeek }) => {
+  const lane = React.useRef(null)
+  const pct = (t) => (toRaw(lay, t) / Math.max(lay.rawTotal, 0.001)) * 100
+  const start = (e, text, part) => {
+    if (e.button !== 0 || readOnly) return
+    e.preventDefault()
+    e.stopPropagation()
+    onSelect(text.id)
+    const r = lane.current.getBoundingClientRect()
+    const at = (ev) => fromRaw(lay, (Math.min(Math.max(ev.clientX - r.left, 0), r.width) / r.width) * lay.rawTotal)
+    const from = at(e)
+    let moved = false
+    const move = (ev) => {
+      const by = at(ev) - from
+      if (!moved && Math.abs(ev.clientX - e.clientX) < 3) return
+      moved = true
+      const length = text.end - text.start
+      if (part === 'start') onChange(text.id, { start: Math.min(text.start + by, text.end - MIN_TEXT_TIME) }, `text-start-${text.id}`)
+      else if (part === 'end') onChange(text.id, { end: Math.max(text.end + by, text.start + MIN_TEXT_TIME) }, `text-end-${text.id}`)
+      else {
+        const next = Math.min(Math.max(text.start + by, 0), Math.max(lay.total - length, 0))
+        onChange(text.id, { start: next, end: next + length }, `text-slide-${text.id}`)
+      }
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      if (!moved) onSeek(Math.min(text.start + Math.min(0.31, (text.end - text.start) / 2), lay.total))
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+  return (
+    <div className="txlane" ref={lane}>
+      {!texts.length && <span className="txhint">Text you add shows here</span>}
+      {texts.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          className={t.id === selected ? 'on' : ''}
+          style={{ left: `${pct(t.start)}%`, width: `${Math.max(pct(Math.min(t.end, lay.total)) - pct(t.start), 0.4)}%` }}
+          aria-label={`Text ${t.text.trim() || 'with nothing in it'}, ${fmt(t.start)} to ${fmt(t.end)}`}
+          onPointerDown={(e) => start(e, t, 'all')}
+          onClick={(e) => e.detail === 0 && onSelect(t.id)}
+        >
+          <Icon d={P.text} size={13} />
+          <span>{t.text.trim() || 'Empty text'}</span>
+          {!readOnly && (
+            <>
+              <i className="tl" onPointerDown={(e) => start(e, t, 'start')} />
+              <i className="tr" onPointerDown={(e) => start(e, t, 'end')} />
+            </>
+          )}
+        </button>
+      ))}
+    </div>
   )
 }
 
 const Timeline = ({
   engine,
   duration,
+  source,
+  sources,
+  clips,
+  strips,
+  texts,
+  textSelected,
+  showTexts,
   edit,
   lay,
   colors,
@@ -70,6 +138,11 @@ const Timeline = ({
   onSplitAt,
   onAddSegment,
   canAdd,
+  onAddClips,
+  canAddClips,
+  onSource,
+  onText,
+  onTextChange,
 }) => {
   const scrollRef = React.useRef(null)
   const srcRef = React.useRef(null)
@@ -82,6 +155,9 @@ const Timeline = ({
   const D = Math.max(duration, 0.001)
   const pct = (t) => (t / D) * 100
   const audioTool = tool === 'audio' && tracks.length > 1
+  // The source lane shows one video at a time: the segments cut from it.
+  const onLane = lay.items.filter((it) => (it.source || '') === source)
+  const montage = sources.length > 1
 
   // ── Ruler ──
   const step = rulerStep(duration, laneWidth || 800)
@@ -96,7 +172,7 @@ const Timeline = ({
     const r = srcRef.current.getBoundingClientRect()
     return Math.min(Math.max(((clientX - r.left) / r.width) * duration, 0), duration)
   }
-  const sorted = lay.items.slice().sort((a, b) => a.in - b.in)
+  const sorted = onLane.slice().sort((a, b) => a.in - b.in)
   const gaps = []
   let last = 0
   for (const it of sorted) {
@@ -119,10 +195,12 @@ const Timeline = ({
   }
 
   const snapPoints = (exceptId) => {
-    const pts = [0, duration, engine.snapshot().source]
+    const now = engine.snapshot()
+    const pts = [0, duration]
+    if (now.sourceKey === source) pts.push(now.source)
     if (marks.in !== null) pts.push(marks.in)
     if (marks.out !== null) pts.push(marks.out)
-    for (const it of lay.items) if (it.id !== exceptId) pts.push(it.in, it.out)
+    for (const it of onLane) if (it.id !== exceptId) pts.push(it.in, it.out)
     return pts
   }
 
@@ -150,15 +228,15 @@ const Timeline = ({
   const colorAt = React.useCallback(
     (frac) => {
       const t = frac * duration
-      const hit = lay.items.find((it) => t >= it.in && t <= it.out)
+      const hit = lay.items.find((it) => (it.source || '') === source && t >= it.in && t <= it.out)
       return hit ? [colors[hit.id], true] : ['rgba(255,255,255,.2)', false]
     },
-    [lay, colors, duration],
+    [lay, colors, duration, source],
   )
   const mainHeight = React.useCallback((v, inside) => Math.round(5 + level(v) * (inside ? 34 : 24)), [])
   const trackColor = (index) => (frac) => {
     const t = frac * duration
-    const hit = lay.items.find((it) => t >= it.in && t <= it.out)
+    const hit = onLane.find((it) => t >= it.in && t <= it.out)
     return hit && trackAudible(index) ? [colors[hit.id], true] : ['rgba(255,255,255,.28)', false]
   }
   const laneH = Math.max(14, Math.floor(60 / Math.max(tracks.length, 1)))
@@ -181,20 +259,43 @@ const Timeline = ({
   // The edit lane is narrower than the source lane by the Add segment button.
   const seqShare = laneWidth ? Math.max(0, (laneWidth - 130) / laneWidth) : 1
 
+  const rows = showTexts ? { gridTemplateRows: '24px 104px 10px 32px 112px' } : undefined
+
   return (
+    <>
+    {montage && (
+      <div className="srctabs" role="tablist" aria-label="Videos in this montage">
+        {sources.map((key) => {
+          const clip = clips[key]
+          const on = key === source
+          return (
+            <button key={key || 'own'} type="button" role="tab" aria-selected={on} className={`${on ? 'on' : ''}${clip?.gone ? ' gone' : ''}`} onClick={() => onSource(key)}>
+              {clip?.gone ? <Icon d={P.warn} size={15} /> : <img src={clip?.poster} alt="" />}
+              <span>{(clip?.gone && lay.items.find((it) => it.source === key)?.name) || clip?.title || '…'}</span>
+              <em>{lay.items.filter((it) => (it.source || '') === key).length}</em>
+            </button>
+          )
+        })}
+        <button type="button" className="add" onClick={onAddClips} disabled={!canAddClips}>
+          <Icon d={P.plus} size={16} />
+          Add clips
+        </button>
+      </div>
+    )}
     <div className="e-lanes">
-      <div className="lanecol">
+      <div className="lanecol" style={rows}>
         <div />
         <div className="lh">
-          Source<span>{fmtShort(duration)} · the whole file</span>
+          Source<span>{fmtShort(duration)} · {montage ? `${sources.indexOf(source) + 1} of ${sources.length}` : 'the whole file'}</span>
         </div>
         <div />
+        {showTexts && <div className="lh">Text</div>}
         <div className="lh">
           Edit<span>{fmt(lay.total)} · in this order</span>
         </div>
       </div>
       <div className="lscroll" ref={scrollRef}>
-        <div className="linner" style={{ width: `${zoom * 100}%`, '--seqw': seqShare }}>
+        <div className="linner" style={{ width: `${zoom * 100}%`, '--seqw': seqShare, ...rows }}>
           <div className="ruler" aria-hidden="true" onPointerDown={(e) => scrub(e, onSeekSource)}>
             {ticks.map((k) => (
               <span key={k.t} className="tick" style={{ left: `${pct(k.t)}%`, height: k.major ? 10 : 5 }}>
@@ -210,8 +311,7 @@ const Timeline = ({
               if (e.target !== e.currentTarget && !e.target.closest('.strip,.wave,.trlanes')) return
               if (blade) {
                 const t = timeAt(e.clientX)
-                const hit = lay.items.find((it) => it.id === selId && t > it.in && t < it.out) ||
-                  lay.items.find((it) => t > it.in && t < it.out)
+                const hit = onLane.find((it) => it.id === selId && t > it.in && t < it.out) || onLane.find((it) => t > it.in && t < it.out)
                 if (hit) onSplitAt(hit.id, t)
                 return
               }
@@ -247,7 +347,7 @@ const Timeline = ({
             {gaps.map(([a, b]) => (
               <span key={`${a}-${b}`} className="dim" style={{ left: `${pct(a)}%`, width: `${pct(b - a)}%`, background: dimBg }} />
             ))}
-            {lay.items.map((it) => {
+            {onLane.map((it) => {
               const sel = it.id === selId
               const c = colors[it.id]
               return (
@@ -266,7 +366,7 @@ const Timeline = ({
                       return
                     }
                     onSelect({ kind: 'seg', id: it.id })
-                    if (view === 'program') onSeekProgram(it.progStart + Math.min(t - it.in, it.dur - 0.001))
+                    if (view === 'program') onSeekProgram(programTime(it, t))
                     else onSeekSource(t)
                   }}
                 >
@@ -303,6 +403,9 @@ const Timeline = ({
 
           <div />
 
+          {showTexts && (
+            <TextLane lay={lay} texts={texts} selected={textSelected} readOnly={readOnly} onSelect={onText} onChange={onTextChange} onSeek={onSeekProgram} />
+          )}
           <div className="seqwrap">
             <div className="seq" ref={seqRef}>
               {lay.items.map((it, i) => {
@@ -316,6 +419,9 @@ const Timeline = ({
                   .filter(Boolean)
                   .join(' ')
                 const cardWidth = (laneWidth * seqShare * it.dur) / Math.max(lay.total, 0.001)
+                const clip = clips[it.source || '']
+                const pace = speedOf(it) === 1 ? null : `${speedOf(it)}×`
+                const silent = it.audio === false
                 return (
                   <button
                     key={it.id}
@@ -349,7 +455,7 @@ const Timeline = ({
                   >
                     <span className="th">
                       <span className="thf" aria-hidden="true">
-                        {framesAt(cells, it.in, it.out, frameCount(cardWidth, CARD_THUMB_H), duration).map((c, k) => (
+                        {framesAt(strips[it.source || ''] || [], it.in, it.out, frameCount(cardWidth, CARD_THUMB_H), clip?.duration || 1).map((c, k) => (
                           <i key={k} style={frameStyle(c)} />
                         ))}
                       </span>
@@ -358,7 +464,14 @@ const Timeline = ({
                         {it.num}
                       </span>
                       <Icon d={P.grip} className="mic grip" size={18} />
-                      {it.audio === false && <Icon d={P.mutedSpeaker} className="mic muteic" />}
+                      {(pace || silent || montage) && (
+                        <span className={`cardtag${montage ? ' src2' : ''}${clip?.gone ? ' bad' : ''}`}>
+                          {clip?.gone && <Icon d={P.warn} size={12} />}
+                          {pace && <b>{pace}</b>}
+                          {silent && <Icon d={P.mutedSpeaker} size={13} />}
+                          {montage && <span>{clip?.title || '…'}</span>}
+                        </span>
+                      )}
                       {rendering && (
                         <>
                           <span className="rdim" style={{ width: `${100 - prog}%` }} />
@@ -387,16 +500,31 @@ const Timeline = ({
                 </button>
               ))}
             </div>
-            <button className="addseg" type="button" onClick={onAddSegment} disabled={!canAdd} title="Add a segment from the in and out marks (⏎)">
-              <Icon d={P.plus} size={20} />
-              Add segment<span>from in and out</span>
-            </button>
+            <div className="addcol">
+              <button className="addseg" type="button" onClick={onAddSegment} disabled={!canAdd} title="Add a segment from the in and out marks (⏎)">
+                <Icon d={P.plus} size={18} />
+                Add segment
+              </button>
+              <button className="addseg" type="button" onClick={onAddClips} disabled={!canAddClips} title={canAddClips ? 'Add other videos from your library' : 'Needs the Upload permission, as the result is a new video'}>
+                <Icon d={P.library} size={17} />
+                Add clips
+              </button>
+            </div>
           </div>
 
-          <Playheads engine={engine} duration={duration} rawTotal={lay.rawTotal} scrollRef={scrollRef} follow={zoom > 1} />
+          <Playheads
+            engine={engine}
+            sourceKey={source}
+            duration={duration}
+            rawTotal={lay.rawTotal}
+            scrollRef={scrollRef}
+            follow={zoom > 1}
+            editTop={24 + 104 + 4 + (showTexts ? 10 + 32 : 14)}
+          />
         </div>
       </div>
     </div>
+    </>
   )
 }
 

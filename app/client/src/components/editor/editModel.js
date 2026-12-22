@@ -4,6 +4,10 @@
 //
 //   { segments: [{ id, name, in, out, audio }], transitions: [{ type, duration, audio }],
 //     audio: null | { mode, tracks: [{ index, on, db }], one, loudnorm, keep_originals } }
+//
+// and, only when used: frame: { shape, mode }, texts: [{ id, text, x, y, align, size, color,
+// back, start, end, fade }], and on a segment speed, focus and source (another video's id,
+// which makes the edit a montage).
 
 export const MIN_SEGMENT = 0.5
 export const MIN_TRANSITION = 0.1
@@ -11,6 +15,13 @@ export const MAX_TRANSITION = 5
 export const MIN_DB = -30
 export const MAX_DB = 12
 export const MAX_SEGMENTS = 50
+export const MAX_TEXTS = 30
+export const MAX_TEXT_LENGTH = 300
+export const MIN_TEXT_TIME = 0.1
+export const SPEEDS = [0.25, 0.5, 0.75, 1, 1.5, 2, 4]
+/** The shapes an edit can be given, as width over height. */
+export const SHAPES = { '16:9': 16 / 9, '9:16': 9 / 16, '1:1': 1, '4:5': 4 / 5 }
+const MAX_SIDE = 2160
 
 // Each segment keeps its colour wherever it moves, picked from these in turn.
 export const SEGMENT_COLORS = ['#3399FF', '#B48CFF', '#F0A04A', '#F06FA8', '#4FD1C5', '#F5D04A', '#7CC4FF', '#FF8A80']
@@ -75,7 +86,40 @@ export const dbText = (v) => (v === 0 ? '0.0 dB' : `${v > 0 ? '+' : '−'}${Math
 
 export const newId = () => Math.random().toString(36).slice(2, 10)
 
-export const segmentLength = (s) => s.out - s.in
+export const speedOf = (s) => s.speed || 1
+/** How long a segment plays, at its speed. */
+export const segmentLength = (s) => (s.out - s.in) / speedOf(s)
+/** Whether nothing is done to a segment but cutting it from the video. */
+export const isPlainSegment = (s) => s.audio !== false && speedOf(s) === 1 && !s.source
+
+// ── The picture ──────────────────────────────────────────────────────────────
+
+const near = (a, b) => Math.abs(a / b - 1) < 0.01
+export const sameShape = near
+/** The shape in SHAPES a picture of this width over height has, or null. */
+export const shapeOf = (ratio) => Object.keys(SHAPES).find((k) => near(SHAPES[k], ratio)) || null
+
+/** The size the edit of a video this large comes out at, as the server works it out. */
+export const frameSize = (edit, width, height) => {
+  const even = (n) => Math.round(n / 2) * 2
+  if (!edit?.frame) return { width: Math.floor(width / 2) * 2, height: Math.floor(height / 2) * 2 }
+  const shape = SHAPES[edit.frame.shape]
+  const side = Math.min(width, height, MAX_SIDE)
+  return shape >= 1 ? { width: even(side * shape), height: even(side) } : { width: even(side), height: even(side / shape) }
+}
+
+/** The part of a picture (of shape `from`) that fills a frame (of shape `to`) around its
+ * focus, as shares of the picture. */
+export const cropWindow = (from, to, focus = 0.5) => {
+  const across = from >= to
+  const size = across ? to / from : from / to
+  const start = Math.min(Math.max(focus - size / 2, 0), 1 - size)
+  return across ? { across, size, x: start, y: 0, w: size, h: 1 } : { across, size, x: 0, y: start, w: 1, h: size }
+}
+
+export const isMontage = (edit) => edit.segments.some((s) => s.source)
+/** The videos an edit takes segments from, '' for the one being edited, which is first. */
+export const sourceKeys = (edit) => ['', ...new Set(edit.segments.map((s) => s.source).filter(Boolean))]
 
 /** Where each segment plays: its place in the edit (progStart), its place in the strip
  * of cards laid end to end (rawStart), and the transition into and out of it. */
@@ -114,11 +158,22 @@ export const locate = (lay, t) => {
   return {
     item,
     offset,
-    source: item.in + offset,
+    source: item.in + offset * speedOf(item),
     raw: item.rawStart + offset,
     next: inTransition ? next : null,
     progress: inTransition ? Math.min(1, (t - overlapStart) / item.outOf.duration) : 0,
   }
+}
+
+/** Where second t of a segment's video plays in the edit. */
+export const programTime = (item, t) => item.progStart + Math.min(Math.max((t - item.in) / speedOf(item), 0), Math.max(item.dur - 0.001, 0))
+
+/** A time of the edit as a place in the strip of cards laid end to end, and back. The two
+ * differ by the transitions, which overlap the cards. */
+export const toRaw = (lay, t) => (t >= lay.total ? lay.rawTotal : (locate(lay, t)?.raw ?? 0))
+export const fromRaw = (lay, raw) => {
+  const item = lay.items.findLast((it) => raw >= it.rawStart) || lay.items[0]
+  return item ? Math.min(item.progStart + Math.max(raw - item.rawStart, 0), lay.total) : 0
 }
 
 /** The longest a transition between segments a and b may be: half the shorter one. */
@@ -131,6 +186,8 @@ export const fitTransitions = (edit) => {
   const transitions = edit.transitions.map((t, i) => {
     if (t.type === 'cut') return t
     const max = maxTransition(edit.segments[i], edit.segments[i + 1])
+    // Too short, sped up, for any overlap at all.
+    if (Math.min(segmentLength(edit.segments[i]), segmentLength(edit.segments[i + 1])) / 2 < MIN_TRANSITION) return { type: 'cut', duration: 0, audio: true }
     return t.duration > max ? { ...t, duration: max } : t
   })
   return { ...edit, transitions }
@@ -165,10 +222,24 @@ export const audioForServer = (view, tracks) => {
   return view
 }
 
+const segmentKey = (s) => ({
+  id: s.id,
+  name: (s.name || '').trim(),
+  in: round3(s.in),
+  out: round3(s.out),
+  audio: s.audio !== false,
+  speed: speedOf(s) === 1 ? undefined : speedOf(s),
+  focus: (s.focus ?? 0.5) === 0.5 ? undefined : round3(s.focus),
+  source: s.source || undefined,
+})
+const textKey = (t) => JSON.stringify([t.text, t.x, t.y, t.align, t.size, t.color, t.back, round3(t.start), round3(t.end), t.fade !== false])
+
 /** The edit as the server would keep it, for comparing two edits. */
 export const canonical = (edit, tracks) =>
   JSON.stringify({
-    segments: edit.segments.map((s) => ({ id: s.id, name: (s.name || '').trim(), in: round3(s.in), out: round3(s.out), audio: s.audio !== false })),
+    segments: edit.segments.map(segmentKey),
+    frame: edit.frame ? [edit.frame.shape, edit.frame.mode] : undefined,
+    texts: edit.texts?.length ? edit.texts.map(textKey) : undefined,
     transitions: edit.transitions.map((t) =>
       t.type === 'cut' ? { type: 'cut' } : { type: t.type, duration: round3(t.duration), audio: t.audio !== false },
     ),
@@ -176,8 +247,8 @@ export const canonical = (edit, tracks) =>
   })
 
 /** How many things differ between two edits, for the "unsaved changes" chip: each
- * segment added, removed, trimmed, renamed or muted, the order, each transition, and
- * the audio settings. */
+ * segment added, removed, trimmed, renamed, muted, sped up or moved in the frame, the
+ * order, each transition, the shape, each text, and the audio settings. */
 export const countChanges = (saved, edit, tracks) => {
   let n = 0
   const before = Object.fromEntries(saved.segments.map((s) => [s.id, s]))
@@ -185,7 +256,7 @@ export const countChanges = (saved, edit, tracks) => {
   for (const s of edit.segments) {
     const b = before[s.id]
     if (!b) n += 1
-    else if (round3(b.in) !== round3(s.in) || round3(b.out) !== round3(s.out) || (b.name || '') !== (s.name || '') || (b.audio !== false) !== (s.audio !== false)) n += 1
+    else if (JSON.stringify(segmentKey(b)) !== JSON.stringify(segmentKey(s))) n += 1
   }
   for (const s of saved.segments) if (!after[s.id]) n += 1
   const kept = edit.segments.filter((s) => before[s.id]).map((s) => s.id)
@@ -197,6 +268,11 @@ export const countChanges = (saved, edit, tracks) => {
   for (const [pair, key] of pairs(edit)) {
     if ((savedPairs[pair] ?? 'cut') !== key && !(savedPairs[pair] === undefined && key === 'cut')) n += 1
   }
+  if ((saved.frame?.shape || '') !== (edit.frame?.shape || '') || (saved.frame && edit.frame && saved.frame.mode !== edit.frame.mode)) n += 1
+  const textsBefore = Object.fromEntries((saved.texts || []).map((t) => [t.id, textKey(t)]))
+  const textsNow = Object.fromEntries((edit.texts || []).map((t) => [t.id, textKey(t)]))
+  for (const [id, key] of Object.entries(textsNow)) if (textsBefore[id] !== key) n += 1
+  for (const id of Object.keys(textsBefore)) if (!textsNow[id]) n += 1
   if (JSON.stringify(audioForServer(saved.audio, tracks)) !== JSON.stringify(audioForServer(edit.audio, tracks))) n += 1
   return n
 }
@@ -237,10 +313,10 @@ export const moveSegment = (edit, from, to) => {
 }
 
 /** The edit with a new segment from source time a to b, after position `after` (the end
- * when null). */
-export const insertSegment = (edit, a, b, after = null) => {
+ * when null). `extra` is what else it has: its name, or the video it is from. */
+export const insertSegment = (edit, a, b, after = null, extra = {}) => {
   if (edit.segments.length >= MAX_SEGMENTS || b - a < MIN_SEGMENT) return null
-  const seg = { id: newId(), name: '', in: round3(a), out: round3(b), audio: true }
+  const seg = { id: newId(), name: '', audio: true, ...extra, in: round3(a), out: round3(b) }
   const at = after === null ? edit.segments.length : after + 1
   const segments = [...edit.segments.slice(0, at), seg, ...edit.segments.slice(at)]
   const transitions = edit.transitions.slice()
@@ -328,15 +404,17 @@ export const rulerStep = (duration, widthPx, minPx = 90) => {
 
 /** The overall share done of a render job, 0 to 100, and its running step. Each step
  * counts for about the time it takes; the encoding ones most. */
-const STEP_WEIGHTS = { save: 0, check: 2, render: 64, tonemap: 18, poster: 3, copies: 13 }
+const STEP_WEIGHTS = { save: 0, check: 2, render: 64, cut: 8, library: 4, tonemap: 18, poster: 3, copies: 13 }
+// A job saving each segment as its own video has a step for each (video-0, video-1).
+const stepWeight = (s) => (s.key.startsWith('video-') ? 64 : (STEP_WEIGHTS[s.key] ?? 5))
 export const jobProgress = (job) => {
   const steps = job?.steps || []
-  const total = steps.reduce((sum, s) => sum + (STEP_WEIGHTS[s.key] ?? 5), 0) || 1
+  const total = steps.reduce((sum, s) => sum + stepWeight(s), 0) || 1
   let done = 0
   let running = null
   steps.forEach((s, i) => {
-    const w = STEP_WEIGHTS[s.key] ?? 5
-    if (s.status === 'done' || s.status === 'skipped') done += w
+    const w = stepWeight(s)
+    if (s.status === 'done' || s.status === 'failed' || s.status === 'skipped') done += w
     else if (s.status === 'running') {
       running = { ...s, number: i + 1 }
       const pct = job.progress?.percent
@@ -353,6 +431,16 @@ export const jobSecondsLeft = (job, percent) => {
   const elapsed = (Date.now() - new Date(job.started_at).getTime()) / 1000
   if (elapsed <= 0) return null
   return (elapsed / percent) * (100 - percent)
+}
+
+/** What a render came to: 'done', 'failed', or 'cancelled' with nothing to show for it.
+ * One that saves several videos has done what it could even when stopped or when some
+ * failed, and says so itself. */
+export const jobOutcome = (job) => {
+  const results = job.output === 'replace' ? [] : job.results || []
+  if (results.some((r) => r.status === 'failed')) return 'failed'
+  if (job.status === 'cancelled') return results.some((r) => r.status === 'done') ? 'done' : job.error?.startsWith('Stopped after') ? 'failed' : 'cancelled'
+  return job.status
 }
 
 export const isActive = (job) => job && (job.status === 'queued' || job.status === 'running')

@@ -3,6 +3,8 @@ import json
 import uuid as uuid_lib
 from datetime import datetime
 from flask_login import UserMixin
+from sqlalchemy import event
+from sqlalchemy.orm import with_loader_criteria
 from . import db
 from .constants import TONEMAP_OPERATORS
 from . import permissions as perms
@@ -194,6 +196,21 @@ class Video(db.Model):
     # None for anonymous public uploads and for anything scanned off disk before
     # profiles existed. Cleared (never cascaded) when the uploader is deleted.
     uploaded_by = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True, index=True)
+    # Where a video made in Fireshare came from: 'video' (saved from another video in
+    # the editor), 'vod' or 'live' (a clip of a stream); the id of that video or
+    # broadcast; and where in it this one starts, in seconds. None for the rest.
+    source_kind  = db.Column(db.String(16), nullable=True)
+    source_id    = db.Column(db.String(32), nullable=True, index=True)
+    source_start = db.Column(db.Float, nullable=True)
+    # Whose stream it is a clip of. Kept here so they are still credited, and can still
+    # delete it, once the stream itself is gone.
+    source_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True, index=True)
+    # Set while it is in the trash (trash.py): when, by whom, and where its file waits,
+    # from the media folder (None: the file was in the bucket, or already missing).
+    # Rows with deleted_at are left out of every query (_hide_trashed below).
+    deleted_at = db.Column(db.DateTime(), nullable=True, index=True)
+    deleted_by = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
+    trash_path = db.Column(db.String(2048), nullable=True)
 
     info      = db.relationship("VideoInfo", back_populates="video", uselist=False, lazy="joined")
     uploader  = db.relationship("User", lazy="joined", foreign_keys=[uploaded_by])
@@ -251,8 +268,32 @@ class VideoInfo(db.Model):
     # two comes last posts them and clears it.
     webhook_pending = db.Column(db.Boolean, default=False)
     webhook_awaiting_transcodes = db.Column(db.Boolean, default=False)
+    # The owner turned comments off for this video.
+    comments_off  = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
+    # The tracks of the recording its owner lets viewers pick, besides the one that plays
+    # by itself: a JSON list of their numbers. None: no choice (audio_tracks).
+    viewer_tracks = db.Column(db.String(200), nullable=True)
+    # Set while only ShareLinks open it ("Only links I create"), besides those who may
+    # edit it or see private media: 'links' when it was on the feed before, 'links-p'
+    # when it was private already. Counts only with `private` (links_only).
+    link_access   = db.Column(db.String(8), nullable=True)
 
     video       = db.relationship("Video", back_populates="info", uselist=False, lazy="joined")
+
+    @property
+    def edit_summary_version(self):
+        return (_edit_summary(self.edit_spec) or {}).get('version')
+
+    @property
+    def offered_tracks(self):
+        from . import audio_tracks
+        return audio_tracks.offered(self) if self.viewer_tracks else []
+
+    @property
+    def links_only(self):
+        """Whether its own link is closed, and only a ShareLink opens it to visitors. A
+        video anyone finds on the feed never is, however it came to be public."""
+        return bool(self.link_access and self.private)
 
     @property
     def vcodec(self):
@@ -311,14 +352,35 @@ class VideoInfo(db.Model):
         end = self.end_time if self.end_time is not None else self.duration
         return end - start
 
+    @property
+    def played_size(self):
+        """The (width, height) of what plays: the original's, unless an edit gave the
+        video another shape."""
+        edit = self.edit_spec if self.has_crop else None
+        size = self.original_size
+        return video_edit.frame_size(edit, size) if edit and edit.get('frame') and all(size) else (self.width, self.height)
+
+    @property
+    def original_size(self):
+        """The original's (width, height), turned the way it plays."""
+        try:
+            size = video_edit.stream_size(self.vcodec)
+        except (IndexError, TypeError, ValueError, KeyError):
+            size = None
+        return size or (self.width, self.height)
+
     def json(self):
         stream = self.vcodec
+        width, height = self.played_size
         return {
             "title": self.title,
             "description": self.description,
             "private": self.private,
-            "width": self.width,
-            "height": self.height,
+            "width": width,
+            "height": height,
+            # The original's own size, for the editor.
+            "original_width": self.width,
+            "original_height": self.height,
             "duration": round(self._cropped_duration()) if self.duration else 0,
             "framerate": self.framerate,
             # What the player needs to ask the browser whether the source will
@@ -339,6 +401,10 @@ class VideoInfo(db.Model):
             "has_sdr": self.has_sdr or False,
             "sdr_error": self.sdr_error,
             "has_password": bool(self.password_hash),
+            "comments_off": bool(self.comments_off),
+            "links_only": self.links_only,
+            # The tracks the player's Audio menu lists; none for most videos.
+            "audio_tracks": self.offered_tracks,
         }
 
     def __repr__(self):
@@ -588,6 +654,10 @@ class Image(db.Model):
     folder_id     = db.Column(db.Integer, db.ForeignKey("media_folder.id"), nullable=True)
     # See Video.uploaded_by.
     uploaded_by   = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True, index=True)
+    # See Video.deleted_at.
+    deleted_at    = db.Column(db.DateTime(), nullable=True, index=True)
+    deleted_by    = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
+    trash_path    = db.Column(db.String(2048), nullable=True)
 
     info          = db.relationship("ImageInfo", back_populates="image", uselist=False, lazy="joined")
     uploader      = db.relationship("User", lazy="joined", foreign_keys=[uploaded_by])
@@ -981,6 +1051,8 @@ class LiveChannel(db.Model):
     save_next      = db.Column(db.Boolean, nullable=True)
     # Whether signed-out viewers may chat in this room. None follows Settings.
     guests_can_chat = db.Column(db.Boolean, nullable=True)
+    # Who may clip this room's streams: 'me', 'uploaders' or 'nobody'. None: uploaders.
+    clips_by       = db.Column(db.String(12), nullable=True)
     created_at     = db.Column(db.DateTime(), nullable=True, default=datetime.utcnow)
 
     user           = db.relationship("User")
@@ -1034,6 +1106,10 @@ class LiveBroadcast(db.Model):
     file_size       = db.Column(db.BigInteger, nullable=True)
     width           = db.Column(db.Integer, nullable=True)
     height          = db.Column(db.Integer, nullable=True)
+    # The chat message pinned above the chat, a LiveChatMessage's id.
+    pinned_message_id = db.Column(db.Integer, nullable=True)
+    # Who pinned it, by name.
+    pinned_by       = db.Column(db.String(64), nullable=True)
 
     user            = db.relationship("User")
     game_meta       = db.relationship("GameMetadata")
@@ -1126,6 +1202,11 @@ class EditRender(db.Model):
     # The pid of the web worker whose thread runs it. A worker that is recycled or
     # killed takes the thread with it; edit_render.reap finds the job that left behind.
     worker      = db.Column(db.Integer, nullable=True)
+    # What the render becomes: 'replace' (this video's edit), 'new' (a new video) or
+    # 'split' (a new video for each segment); and the videos to make, as JSON:
+    # [{title, private, segment, status, duration, size, video_id, error}].
+    output      = db.Column(db.String(8), nullable=False, default="replace", server_default="replace")
+    results     = db.Column(db.Text, nullable=True)
     created_at  = db.Column(db.DateTime(), default=datetime.utcnow)
     started_at  = db.Column(db.DateTime(), nullable=True)
     finished_at = db.Column(db.DateTime(), nullable=True)
@@ -1134,3 +1215,170 @@ class EditRender(db.Model):
 
     def __repr__(self):
         return "<EditRender {} {} {}>".format(self.id, self.video_id, self.status)
+
+
+class VideoComment(db.Model):
+    """A comment under a video, or a reply to one (parent_id; one level deep)."""
+    __tablename__ = "video_comment"
+
+    id         = db.Column(db.Integer, primary_key=True)
+    video_id   = db.Column(db.String(32), db.ForeignKey("video.video_id"), nullable=False, index=True)
+    parent_id  = db.Column(db.Integer, db.ForeignKey("video_comment.id"), nullable=True, index=True)
+    # None for a guest, and once the account is deleted. The name it was sent under stays.
+    user_id    = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True, index=True)
+    name       = db.Column(db.String(64), nullable=False)
+    # A guest's address, so a moderator can time out or ban them. Never sent to browsers.
+    ip         = db.Column(db.String(64), nullable=True)
+    text       = db.Column(db.String(2000), nullable=False)
+    created_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+    edited_at  = db.Column(db.DateTime(), nullable=True)
+    # A deleted comment that has replies keeps its place, without its text.
+    deleted    = db.Column(db.Boolean, nullable=False, default=False, server_default="0")
+
+    def __repr__(self):
+        return "<VideoComment {} on {}>".format(self.id, self.video_id)
+
+
+class VideoReaction(db.Model):
+    """One person's reaction to a video. An account has a user_id; a guest has a
+    visitor, made from their address (comments.visitor_id)."""
+    __tablename__ = "video_reaction"
+    __table_args__ = (
+        db.UniqueConstraint("video_id", "kind", "user_id", name="uq_video_reaction_user"),
+        db.UniqueConstraint("video_id", "kind", "visitor", name="uq_video_reaction_visitor"),
+    )
+
+    id         = db.Column(db.Integer, primary_key=True)
+    video_id   = db.Column(db.String(32), db.ForeignKey("video.video_id"), nullable=False, index=True)
+    kind       = db.Column(db.String(16), nullable=False)
+    user_id    = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True, index=True)
+    visitor    = db.Column(db.String(64), nullable=True)
+    created_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+
+    def __repr__(self):
+        return "<VideoReaction {} {}>".format(self.video_id, self.kind)
+
+
+class ShareLink(db.Model):
+    """A link to a video that stops working at expires_at, or once it is revoked."""
+    __tablename__ = "share_link"
+
+    id             = db.Column(db.Integer, primary_key=True)
+    token          = db.Column(db.String(64), nullable=False, unique=True, index=True)
+    video_id       = db.Column(db.String(32), db.ForeignKey("video.video_id"), nullable=False, index=True)
+    created_by     = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True, index=True)
+    name           = db.Column(db.String(100), nullable=True)
+    created_at     = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+    expires_at     = db.Column(db.DateTime(), nullable=False)
+    revoked_at     = db.Column(db.DateTime(), nullable=True)
+    views          = db.Column(db.Integer, nullable=False, default=0, server_default="0")
+    last_viewed_at = db.Column(db.DateTime(), nullable=True)
+
+    def __repr__(self):
+        return "<ShareLink {} to {}>".format(self.id, self.video_id)
+
+
+class LiveMarker(db.Model):
+    """A moment marked in a stream. offset_ms is on the same clock as
+    LiveChatMessage.offset_ms."""
+    __tablename__ = "live_marker"
+    __table_args__ = (db.Index('ix_live_marker_broadcast_offset', 'broadcast_id', 'offset_ms'),)
+
+    id           = db.Column(db.Integer, primary_key=True)
+    broadcast_id = db.Column(db.String(32), db.ForeignKey('live_broadcast.id', ondelete='CASCADE'), nullable=False)
+    offset_ms    = db.Column(db.Integer, nullable=False, default=0)
+    label        = db.Column(db.String(100), nullable=True)
+    user_id      = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True)
+    created_at   = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+
+    def __repr__(self):
+        return "<LiveMarker {} {}>".format(self.broadcast_id, self.offset_ms)
+
+
+class LivePoll(db.Model):
+    """A poll in a stream's chat. options is a JSON list of the answers' texts."""
+    __tablename__ = "live_poll"
+    __table_args__ = (db.Index('ix_live_poll_broadcast_offset', 'broadcast_id', 'offset_ms'),)
+
+    id           = db.Column(db.Integer, primary_key=True)
+    broadcast_id = db.Column(db.String(32), db.ForeignKey('live_broadcast.id', ondelete='CASCADE'), nullable=False)
+    offset_ms    = db.Column(db.Integer, nullable=False, default=0)
+    question     = db.Column(db.String(200), nullable=False)
+    options      = db.Column(db.Text, nullable=False)
+    created_by   = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True)
+    created_at   = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+    ends_at      = db.Column(db.DateTime(), nullable=False)
+    # Set when it is over, early or on time.
+    closed_at    = db.Column(db.DateTime(), nullable=True)
+
+    def __repr__(self):
+        return "<LivePoll {} {}>".format(self.id, self.broadcast_id)
+
+
+class LivePollVote(db.Model):
+    """One vote: an account's (user_id), or a guest address's (ip)."""
+    __tablename__ = "live_poll_vote"
+    __table_args__ = (
+        db.UniqueConstraint("poll_id", "user_id", name="uq_live_poll_vote_user"),
+        db.UniqueConstraint("poll_id", "ip", name="uq_live_poll_vote_ip"),
+    )
+
+    id         = db.Column(db.Integer, primary_key=True)
+    poll_id    = db.Column(db.Integer, db.ForeignKey('live_poll.id', ondelete='CASCADE'), nullable=False, index=True)
+    user_id    = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True)
+    ip         = db.Column(db.String(64), nullable=True)
+    # Which option, counted from 0.
+    choice     = db.Column(db.Integer, nullable=False)
+    created_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+
+    def __repr__(self):
+        return "<LivePollVote {} {}>".format(self.poll_id, self.choice)
+
+
+# ---------------------------------------------------------------------------
+# The trash
+# ---------------------------------------------------------------------------
+
+# Every table that holds something about one video, or one image, by its id. Deleting
+# one for good clears these (trash.purge), and while it is in the trash their rows are
+# hidden along with it. A test fails when a table with such a column is missing.
+VIDEO_ROWS = (VideoInfo, VideoGameLink, VideoTagLink, CollectionVideo, VideoWatch, VideoView,
+              VideoComment, VideoReaction, ShareLink)
+IMAGE_ROWS = (ImageInfo, ImageGameLink, ImageTagLink, ImageView)
+
+# Set in the session's info while trashed rows are wanted (trash.included).
+TRASH_INCLUDED = 'trash_included'
+
+
+def _trash_criteria():
+    """What hides trashed rows, as statement options: on Video and Image their own
+    deleted_at, and on the tables above, a look at which ids are in the trash."""
+    options = []
+    for model, id_name, children in ((Video, 'video_id', VIDEO_ROWS), (Image, 'image_id', IMAGE_ROWS)):
+        # The plain table, not the model: this look must not be filtered itself.
+        table = model.__table__
+        in_trash = db.select(table.c[id_name]).where(table.c.deleted_at.isnot(None))
+        options.append(with_loader_criteria(model, model.deleted_at.is_(None), include_aliases=True))
+        options.extend(with_loader_criteria(child, getattr(child, id_name).not_in(in_trash), include_aliases=True)
+                       for child in children)
+    return options
+
+
+_TRASH_CRITERIA = _trash_criteria()
+
+
+@event.listens_for(db.session, 'do_orm_execute')
+def _hide_trashed(state):
+    """Leave what is in the trash out of every query: selects, counts, joins, loaded
+    relationships, and bulk updates and deletes. One rule here, because a query that
+    forgot it would show a deleted video. Code that needs trashed rows says so with
+    trash.included().
+
+    A cleanup that deletes files "nothing in the database uses" must say so: hidden
+    rows would look like no rows."""
+    if not state.is_orm_statement or not (state.is_select or state.is_update or state.is_delete):
+        return
+    # Reloading a row the session already has (after a commit) goes by its key.
+    if state.is_column_load or state.session.info.get(TRASH_INCLUDED):
+        return
+    state.statement = state.statement.options(*_TRASH_CRITERIA)

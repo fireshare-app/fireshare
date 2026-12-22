@@ -2,44 +2,43 @@ import React, { useRef } from 'react'
 import { saveProgress, getResumeTime, markFinished } from '../common/videoProgress'
 import { useWatchReporter } from '../common/watchSync'
 import { useLocation, useParams } from 'react-router-dom'
-import { Button, CircularProgress, Divider, IconButton, TextField, Tooltip, Typography, Box } from '@mui/material'
+import { Button, CircularProgress, Divider, TextField, Typography, Box } from '@mui/material'
 import { Helmet } from 'react-helmet'
-import ContentCopyIcon from '@mui/icons-material/ContentCopy'
-import AccessTimeIcon from '@mui/icons-material/AccessTime'
 import LockIcon from '@mui/icons-material/Lock'
 import VideocamOffIcon from '@mui/icons-material/VideocamOff'
-import SnackbarAlert from '../components/alert/SnackbarAlert'
 import NotFound from './NotFound'
+import LinkEnded from './LinkEnded'
+import ShareButton from '../components/share/ShareButton'
+import ShareDialog from '../components/share/ShareDialog'
 import { VideoService, GameService } from '../services'
-import { getServedBy, getUrl, getPublicWatchUrl, copyToClipboard, getVideoSources } from '../common/utils'
+import { plural } from '../common/trash'
+import { LIVE_COLORS as C } from '../components/live/liveUi'
+import { getServedBy, getUrl, getVideoSources } from '../common/utils'
 import { loadUiConfig } from '../common/uiConfig'
 import VideoJSPlayer from '../components/player/VideoJSPlayer'
 import UploaderMention from '../components/user/UploaderMention'
+import ClipSource from '../components/live/clips/ClipSource'
+import ChatBubbleOutlineIcon from '@mui/icons-material/ChatBubbleOutline'
+import ButtonBase from '@mui/material/ButtonBase'
+import useMediaQuery from '@mui/material/useMediaQuery'
+import Comments from '../components/comments/Comments'
+import Reactions, { pillSx } from '../components/comments/Reactions'
+import useComments from '../components/comments/useComments'
 
 const URL = getUrl()
-const PURL = getPublicWatchUrl()
 const SERVED_BY = getServedBy()
 const APP_ORIGIN = window.location.origin
 
-const actionBtnSx = {
-  color: '#FFFFFFB3',
-  bgcolor: '#FFFFFF0D',
-  border: '1px solid #FFFFFF1A',
-  borderRadius: '8px',
-  p: 1,
-  '&:hover': { bgcolor: '#FFFFFF1A', color: 'white' },
-}
-
-const rowBoxSx = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 0.5,
-  bgcolor: '#FFFFFF0D',
-  border: '1px solid #FFFFFF26',
-  borderRadius: '8px',
-  px: 1.5,
-  py: 1,
-}
+// The player fills what the first screen has left; on a phone it is as tall as the video.
+const stageSx = (info) => ({
+  position: 'relative',
+  width: '100%',
+  bgcolor: '#000',
+  flex: { xs: 'none', sm: '1 1 auto' },
+  minHeight: 0,
+  aspectRatio: { xs: `${info?.width || 16} / ${info?.height || 9}`, sm: 'auto' },
+  maxHeight: { xs: '75vh', sm: 'none' },
+})
 
 function useQuery() {
   const { search } = useLocation()
@@ -51,6 +50,8 @@ const Watch = ({ authenticated }) => {
   const { id } = useParams()
   const query = useQuery()
   const time = query.get('t')
+  // Set by a link that expires: the server opens the video, and counts its view, for it.
+  const share = query.get('share')
   const [details, setDetails] = React.useState(null)
   const [notFound, setNotFound] = React.useState(false)
   const [views, setViews] = React.useState()
@@ -58,6 +59,9 @@ const Watch = ({ authenticated }) => {
   const [selectedGame, setSelectedGame] = React.useState(null)
   const [gamePillColor, setGamePillColor] = React.useState(null)
   const [unlocked, setUnlocked] = React.useState(false)
+  const phone = useMediaQuery((theme) => theme.breakpoints.down('sm'))
+  const comments = useComments(id, unlocked)
+  const commentsRef = useRef(null)
   const [passwordInput, setPasswordInput] = React.useState('')
   const [passwordError, setPasswordError] = React.useState(null)
   const [passwordLoading, setPasswordLoading] = React.useState(false)
@@ -67,22 +71,26 @@ const Watch = ({ authenticated }) => {
 
   const videoPlayerRef = useRef(null)
   const lastSavedRef = useRef(0)
+  const pageRef = useRef(null)
   // Signed-in accounts also keep their place on the server, so collections show
   // what they have watched on any device.
   const watchReporter = useWatchReporter(id, details?.info?.duration, Boolean(authenticated && unlocked))
-  const [alert, setAlert] = React.useState({ open: false })
+  // Where the player was when Share was pressed, while its dialog is open.
+  const [sharing, setSharing] = React.useState(null)
+  const [linksOnly, setLinksOnly] = React.useState(false)
 
   React.useEffect(() => {
     async function fetch() {
       try {
-        const resp = (await VideoService.getDetails(id)).data
+        const resp = (await VideoService.getDetails(id, share)).data
         const videoViews = (await VideoService.getViews(id)).data
         setDetails(resp)
+        setLinksOnly(Boolean(resp.info?.links_only))
         setViews(videoViews)
         setUnlocked(authenticated || !resp.info?.has_password || resp.info?.session_unlocked === true)
         if (!resp.info?.duration || resp.info?.duration < 10) {
           setViewAdded(true)
-          VideoService.addView(id).catch((err) => console.error(err))
+          VideoService.addView(id, share).catch((err) => console.error(err))
         }
         try {
           const gameData = (await GameService.getVideoGame(id)).data
@@ -91,7 +99,10 @@ const Watch = ({ authenticated }) => {
           setSelectedGame(null)
         }
       } catch (err) {
-        if (err.response && err.response.status === 404) {
+        const reason = err.response?.status === 403 && err.response.data?.reason
+        if (reason) {
+          setNotFound({ closed: reason })
+        } else if (err.response && err.response.status === 404) {
           setNotFound({
             icon: VideocamOffIcon,
             title: 'Video not found',
@@ -193,20 +204,17 @@ const Watch = ({ authenticated }) => {
     return 0
   }
 
-  const copyTimestamp = () => {
-    const currentTime = getCurrentTime()
-    copyToClipboard(`${PURL}${details?.video_id}?t=${currentTime}`)
-    setAlert({
-      type: 'info',
-      message: 'Time stamped link copied to clipboard',
-      open: true,
-    })
+  // A time in a comment: the player goes there, and back into view.
+  const seek = (seconds) => {
+    videoPlayerRef.current?.currentTime?.(seconds)
+    videoPlayerRef.current?.play?.()
+    pageRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
   const handleTimeUpdate = (e) => {
     if (!viewAdded && e.playedSeconds >= 10) {
       setViewAdded(true)
-      VideoService.addView(id).catch((err) => console.error(err))
+      VideoService.addView(id, share).catch((err) => console.error(err))
     }
     const now = Date.now()
     if (now - lastSavedRef.current > 5000) {
@@ -236,14 +244,12 @@ const Watch = ({ authenticated }) => {
     }
   }
 
+  if (notFound?.closed) return <LinkEnded expired={notFound.closed === 'expired'} videoId={id} authenticated={authenticated} />
   if (notFound) return <NotFound {...notFound} />
   if (!details) return null
 
   return (
     <>
-      <SnackbarAlert severity={alert.type} open={alert.open} setOpen={(open) => setAlert({ ...alert, open })}>
-        {alert.message}
-      </SnackbarAlert>
       {/*
         Every child here has to be a plain element: react-helmet reads each
         child's `type` as a tag name, and a Fragment's type is a Symbol, which
@@ -279,15 +285,15 @@ const Watch = ({ authenticated }) => {
         {!details?.info?.has_password && <meta property="og:video:height" content={details?.info?.height} />}
         <meta property="og:site_name" content="Fireshare" />
       </Helmet>
-      <div style={{ display: 'flex', height: '100vh', flexDirection: 'column' }}>
+      <Box ref={pageRef} sx={{ display: 'flex', height: { xs: 'auto', sm: '100vh' }, flexDirection: 'column' }}>
         {unlocked ? (
           <Box
-            style={{ flex: '1 1 auto', minHeight: 0, width: '100%', position: 'relative', backgroundColor: '#000' }}
-            sx={{ '& > div': { borderRadius: 0 } }}
+            sx={{ ...stageSx(details.info), '& > div': { borderRadius: 0 } }}
           >
             {sources && (
               <VideoJSPlayer
                 sources={sources}
+                audio={{ videoId: id, tracks: details.info?.audio_tracks }}
                 hardwareFallback={uiConfig?.hardware_decode_fallback !== false}
                 poster={getPosterUrl()}
                 autoplay={true}
@@ -302,6 +308,7 @@ const Watch = ({ authenticated }) => {
                     watchReporter.onEnded(el.duration || details?.info?.duration)
                   })
                 }}
+                exactStart={Boolean(time)}
                 startTime={time ? parseFloat(time) : getResumeTime(id, details?.info?.duration)}
                 style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' }}
                 fluid={false}
@@ -311,8 +318,9 @@ const Watch = ({ authenticated }) => {
           </Box>
         ) : (
           <Box
-            style={{ flex: '1 1 auto', minHeight: 0, width: '100%', position: 'relative', backgroundColor: '#000' }}
             sx={{
+              ...stageSx(details.info),
+              minHeight: { xs: 320, sm: 0 },
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -400,7 +408,7 @@ const Watch = ({ authenticated }) => {
             }}
           >
             {/* Left: title + views/date */}
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, flex: 1, minWidth: 200 }}>
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, flex: 1, minWidth: { xs: '100%', sm: 200 } }}>
               <Typography
                 sx={{
                   fontWeight: 900,
@@ -415,7 +423,7 @@ const Watch = ({ authenticated }) => {
               >
                 {details?.info?.title || 'Untitled'}
               </Typography>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1, sm: 1.5 }, flexWrap: 'wrap' }}>
                 {views != null && (
                   <Typography sx={{ fontSize: 14, color: '#FFFFFF55' }}>
                     {views.toLocaleString()} {views === 1 ? 'view' : 'views'}
@@ -487,44 +495,51 @@ const Watch = ({ authenticated }) => {
             </Typography>
           )}
 
+          {details?.clip_of && <ClipSource source={details.clip_of} videoId={details.video_id} />}
+
           <Divider sx={{ borderColor: '#FFFFFF14' }} />
 
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Box sx={{ ...rowBoxSx, flex: 1 }}>
-              <Typography
-                sx={{
-                  flex: 1,
-                  fontSize: 12,
-                  color: '#FFFFFF66',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                  fontFamily: 'monospace',
-                }}
-              >
-                {`${PURL}${details?.video_id}`}
-              </Typography>
-              <Tooltip title="Copy link">
-                <IconButton
-                  size="small"
-                  onClick={() => {
-                    copyToClipboard(`${PURL}${details?.video_id}`)
-                    setAlert({ type: 'info', message: 'Link copied to clipboard', open: true })
-                  }}
-                  sx={{ color: '#FFFFFF66', '&:hover': { color: 'white' }, p: 0.5, flexShrink: 0 }}
-                >
-                  <ContentCopyIcon sx={{ fontSize: 16 }} />
-                </IconButton>
-              </Tooltip>
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              {unlocked && <Reactions data={comments} signedIn={authenticated} small={phone} />}
             </Box>
-            <Tooltip title="Copy timestamp">
-              <IconButton size="small" onClick={copyTimestamp} sx={actionBtnSx}>
-                <AccessTimeIcon sx={{ fontSize: 20 }} />
-              </IconButton>
-            </Tooltip>
+            {unlocked && comments.status === 'ready' && comments.state === 'on' && (
+              <ButtonBase
+                aria-label={plural(comments.total, 'comment')}
+                onClick={() => commentsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                sx={pillSx}
+              >
+                <ChatBubbleOutlineIcon />
+                {phone ? comments.total.toLocaleString() : plural(comments.total, 'comment')}
+              </ButtonBase>
+            )}
+            <ShareButton short={phone} open={sharing !== null} onClick={() => setSharing(getCurrentTime())} />
           </Box>
         </Box>
-      </div>
+      </Box>
+      <ShareDialog
+        open={sharing !== null}
+        onClose={() => setSharing(null)}
+        videoId={details.video_id}
+        title={details.info?.title || 'Untitled'}
+        start={sharing ?? 0}
+        owner={Boolean(details.can_edit)}
+        token={share}
+        linksOnly={linksOnly}
+        onAccess={(access) => setLinksOnly(access.links_only)}
+      />
+      {unlocked && comments.state !== 'disabled' && (
+        <Box
+          ref={commentsRef}
+          component="section"
+          aria-label="Comments"
+          sx={{ bgcolor: C.page, px: { xs: 2, sm: 3 }, py: { xs: 2.5, sm: 4 } }}
+        >
+          <Box sx={{ maxWidth: 820, mx: 'auto' }}>
+            <Comments data={comments} duration={details.info?.duration} onSeek={seek} />
+          </Box>
+        </Box>
+      )}
     </>
   )
 }

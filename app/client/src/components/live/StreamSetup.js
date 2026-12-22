@@ -4,6 +4,7 @@ import Dialog from '@mui/material/Dialog'
 import DialogTitle from '@mui/material/DialogTitle'
 import DialogContent from '@mui/material/DialogContent'
 import DialogActions from '@mui/material/DialogActions'
+import useMediaQuery from '@mui/material/useMediaQuery'
 import { LiveStreamService } from '../../services'
 import { useMobileFullScreenDialog } from '../../common/utils'
 import { dialogTitleSx } from '../../common/modalStyles'
@@ -62,6 +63,14 @@ export default function StreamSetup({ open, onClose, room, status, onChanged }) 
   const [obsOpen, setObsOpen] = React.useState(false)
   const isPrivate = Boolean(status?.private)
   const token = status?.room_token
+  const narrow = useMediaQuery('(max-width: 599.95px)')
+  const clipsBy = status?.clips_by || 'uploaders'
+  const onlyYouClip = Boolean(status?.live && !status.broadcast?.save && clipsBy !== 'nobody')
+  const whoClips = {
+    uploaders: `Accounts that can upload videos, and ${isHost ? 'you' : 'the streamer'}.`,
+    me: isHost ? 'Only you can clip your streams.' : 'Only the streamer can clip their streams.',
+    nobody: 'No one sees the Clip button. Clips already made stay.',
+  }
   const guestsCanChat = Boolean(status?.live ? status?.broadcast?.guests_can_chat : status?.next?.guests_can_chat)
 
   // The stream's title and game, filled once as the dialog opens: the room polls its
@@ -254,6 +263,39 @@ export default function StreamSetup({ open, onClose, room, status, onChanged }) 
             </SettingRow>
           )}
         </Group>
+
+        {status?.clips_allowed !== false && (
+        <Group
+          title="Clips"
+          where={
+            onlyYouClip
+              ? `Save stream is off, so only ${isHost ? 'you' : 'the streamer'} can clip this one.`
+              : `Clips belong to whoever makes them. ${isHost ? 'You can delete any clip of your streams.' : 'The streamer can delete any clip of their streams.'}`
+          }
+        >
+          <SettingRow
+            title="Who can clip"
+            description={onlyYouClip ? 'This applies again when Save stream is on.' : whoClips[clipsBy]}
+            disabled={onlyYouClip}
+            sx={narrow ? underSx : undefined}
+          >
+            <Segmented
+              label="Who can clip"
+              fullWidth="xs"
+              value={clipsBy}
+              onChange={(by) =>
+                by !== clipsBy &&
+                act(() => LiveStreamService.updateRoom(room, { clips_by: by }), 'Who can clip could not be changed.')
+              }
+              options={[
+                { value: 'uploaders', label: 'Uploaders', disabled: onlyYouClip },
+                { value: 'me', label: isHost ? 'Only me' : 'Only them', disabled: onlyYouClip },
+                { value: 'nobody', label: 'Nobody', disabled: onlyYouClip },
+              ]}
+            />
+          </SettingRow>
+        </Group>
+        )}
 
         <Group title="Chat">
           <SwitchRow

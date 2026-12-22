@@ -4,6 +4,7 @@ import { Box, Typography } from '@mui/material'
 import { useParams } from 'react-router-dom'
 import Select from 'react-select'
 import { TagService } from '../services'
+import { useRestoredTick } from '../common/trash'
 import VideoCards from '../components/cards/VideoCards'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
 import EmptyState, { NoResults } from '../components/ui/EmptyState'
@@ -28,6 +29,7 @@ const TagVideos = ({ cardSize, authenticated, searchText }) => {
     setFilteredVideos(videos.filter((v) => v.info?.title?.search(new RegExp(searchText, 'i')) >= 0))
   }
 
+  const restoredTick = useRestoredTick()
   React.useEffect(() => {
     Promise.all([TagService.getTags(), TagService.getTagVideos(tagId)])
       .then(([tagsRes, videosRes]) => {
@@ -42,7 +44,7 @@ const TagVideos = ({ cardSize, authenticated, searchText }) => {
         console.error('Error fetching tag videos:', err)
         setLoading(false)
       })
-  }, [tagId])
+  }, [tagId, restoredTick])
 
   React.useEffect(() => {
     setToolbarTarget(document.getElementById('navbar-toolbar-extra'))

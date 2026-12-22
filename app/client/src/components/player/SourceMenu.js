@@ -23,7 +23,7 @@ export function SourceMenu() {
   const media = useMedia()
 
   if (!context?.sources || context.sources.length <= 1) return null
-  const { sources, currentSourceIndex, onSelect } = context
+  const { sources, currentSourceIndex, onSelect, hidden } = context
   const current = sources[currentSourceIndex]
 
   const handleSelect = (value) => {
@@ -56,11 +56,13 @@ export function SourceMenu() {
           onValueChange={handleSelect}
           aria-label={qualityText.text}
         >
-          {sources.map((source, index) => (
-            <RadioItem key={source.src || index} value={String(index)}>
-              <span>{source.label || `Source ${index + 1}`}</span>
-            </RadioItem>
-          ))}
+          {sources.map((source, index) =>
+            hidden?.(source) ? null : (
+              <RadioItem key={source.src || index} value={String(index)}>
+                <span>{source.label || `Source ${index + 1}`}</span>
+              </RadioItem>
+            ),
+          )}
         </Menu.RadioGroup>
       </Menu.Content>
     </Menu.Root>

@@ -61,6 +61,11 @@
 | **Live Streaming**            | Experimental. Stream from OBS to a live room with chat, and keep streams as VODs.                                                                                                                                         |                               |
 | `ENABLE_LIVE_STREAMING`       | `true` starts the RTMP ingest server (MediaMTX) and the live service, and adds the Live page. Administrators, and accounts given the Go live permission, each get a room at `/live/<username>` with a stream key of their own. Map port `1935` too. [See Docs](./LiveStreaming.md) | `false`                       |
 | `ENABLE_LIVE_VODS`            | `false` turns VODs off for the whole server: streams aren't recorded, none is kept whatever Settings → Live streaming or the room's save switch say, and the VOD settings are hidden. VODs saved before it was set stay until deleted. | `true`                        |
+| **Feature switches**          | Turn a whole feature off for the server from the environment, overriding every Settings page, account and room. For features that cost CPU or disk and have no Settings control. On unless set to `false`, `0`, `no` or `off`. What was made while a feature was on is kept (see each). [See Docs](./FeatureSwitches.md) |                               |
+| `ENABLE_LIVE_CLIPS`           | `false` turns off clipping live and saved streams: the Clip button is hidden, the "Who can clip" room setting is hidden, and the clip endpoints refuse. Clips already made stay as videos in the library. | `true`                        |
+| `ENABLE_LIVE_POLLS`           | `false` turns off polls in live chat: the "New poll" action is hidden and starting one is refused. Polls in saved streams' chat still replay. | `true`                        |
+| `ENABLE_AUDIO_TRACKS`         | `false` turns off letting viewers pick a video's [audio track](./Sharing.md#audio-tracks): the player shows no Audio menu, the editor hides the track choice, and the track files aren't served. The tracks an owner already ticked are kept for if it's turned back on. | `true`                        |
+| `ENABLE_SHARE_LINKS`          | `false` turns off [share links](./Sharing.md): no new expiring links can be made, and a video can't be switched to "Only links I create". Links already made keep working until they expire, and a video already set to links-only can still be switched back to anyone. | `true`                        |
 | `LIVE_INGEST_URL`             | The Server shown to streamers for OBS, when it isn't `rtmp://<this address>:1935/live`: a TLS proxy in front of the RTMP port (`rtmps://clips.example.com:1936/live`), another port or another host. Doesn't change where MediaMTX listens. | *(unset: `rtmp://<address>:1935/live`)* |
 | `LIVE_STREAM_ACCESS`          | `private` makes each new room start private, reached only with its link; its streamer can still change it under Stream setup. A server whose single room was private before rooms per streamer starts its new rooms private without it. | *(unset: public)* |
 | **Integrations**              |                                                                                                                                                                                                                          |                               |
@@ -101,6 +106,8 @@ Every setting on the Settings pages (the ones Fireshare keeps in `data/config.js
 | `SHOW_ADMIN_UPLOAD` | `ui_config.show_admin_upload` | General → Show the upload card | true / false | `true` | locks |
 | `ADMIN_UPLOAD_FOLDER_NAME` | `app_config.admin_upload_folder_name` | General → Upload folder | a folder name (no `/`) | `uploads` | locks |
 | `DEFAULT_USER_STORAGE_LIMIT_GB` | `app_config.default_user_storage_limit_gb` | General → Storage limit per account | a number of GB, `0` for no limit | `0` | locks |
+| `TRASH_RETENTION_DAYS` | `app_config.trash_retention_days` | General → Trash | a number of days, `0` to delete for good at once | `30` | locks |
+| `AUDIO_TRACK_CACHE_GB` | `app_config.audio_track_cache_gb` | *(no control)* | How much space the copies made for viewers who pick [another audio track](./Sharing.md#audio-tracks) may take, in GB, before the ones used longest ago are removed. `0` for no limit | `10` | locks |
 | `ALLOW_PUBLIC_UPLOAD` | `app_config.allow_public_upload` | General → Allow public uploads | true / false | `true` | locks |
 | `PUBLIC_UPLOAD_FOLDER_NAME` | `app_config.public_upload_folder_name` | General → Public upload folder | a folder name (no `/`) | `public uploads` | locks |
 | `ALLOW_PUBLIC_FOLDER_SELECTION` | `app_config.allow_public_folder_selection` | General → Let visitors choose a folder | true / false | `true` | locks |
@@ -142,6 +149,12 @@ Every setting on the Settings pages (the ones Fireshare keeps in `data/config.js
 | `LIVE_MAX_STREAMS` | `live_streaming.max_streams` | Live streaming → Streams at once | A whole number. `0` is no limit. One stream more is refused when OBS connects; a streamer reconnecting is not. | `0` | locks |
 | `LIVE_DELIVERY` | `live_streaming.delivery` | Live streaming → Delivery | `direct` (low latency, from this server) or `bucket` (from the S3 bucket, about 10 seconds behind; needs `S3_BUCKET`) | `direct` | locks |
 | `LIVE_ANNOUNCE_DISCORD` | `live_streaming.announce_discord` | Live streaming → Announce streams on Discord | true / false. Posts to the Discord webhook 15 seconds after someone goes live, with a picture of the stream; private rooms aren't announced. Needs `DISCORD_WEBHOOK_URL` or a webhook set in Settings | `false` | locks |
+| `LIVE_QUALITIES` | `live_streaming.qualities` | Live streaming → Offer lower qualities | true / false. [See Docs](./LiveStreaming.md#lower-qualities-for-slow-connections) | `false` | locks |
+| `LIVE_QUALITY_SIZES` | `live_streaming.quality_sizes` | Live streaming → Sizes | a comma-separated list of `720p`, `480p` | `720p, 480p` | locks |
+| `LIVE_QUALITY_MAX` | `live_streaming.quality_max` | Live streaming → At the same time | a whole number, 1 or more: how many sizes may be made at once, in every room together | `2` | locks |
+| `COMMENTS_ENABLED` | `community.comments` | Comments & chat → Comments on videos | true / false. [See Docs](./Comments.md) | `true` | locks |
+| `GUESTS_CAN_COMMENT` | `community.guests_can_comment` | Comments & chat → Guests can comment | true / false | `false` | locks |
+| `BLOCKED_WORDS` | `community.blocked_words` | Comments & chat → Blocked words | words or phrases, comma-separated, for comments and live chat | *(empty)* | locks |
 
 `TRANSCODE_QUALITIES` still limits which qualities can be made at all: a quality it leaves out stays off whatever `TRANSCODE_ENABLE_*` says.
 

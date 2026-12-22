@@ -366,9 +366,16 @@ def video_id(path: Path, mb=16):
         file_header = f.read(int(1024*1024*mb))
     return xxhash.xxh3_128_hexdigest(file_header)
 
-def get_media_info(path):
+def get_media_info(path, formats=None):
+    """The streams of a media file as ffprobe reports them, or None. `formats` limits what
+    ffprobe may open the file as, e.g. 'mov,matroska' for MP4/MOV/WebM, so a file whose
+    name lies about its type (an ffconcat/HLS/DASH playlist named .mp4) is refused instead
+    of followed to the files it points at (GHSA-ccq4-hh84-9v79)."""
     try:
-        cmd = ['ffprobe', '-v', 'quiet', '-print_format', 'json', '-show_entries', 'stream', str(path)]
+        cmd = ['ffprobe', '-v', 'quiet', '-print_format', 'json', '-show_entries', 'stream']
+        if formats:
+            cmd += ['-format_whitelist', formats]
+        cmd.append(str(path))
         logger.debug(f"$ {' '.join(cmd)}")
         data = json.loads(sp.check_output(cmd).decode('utf-8'))
         return data['streams']
@@ -595,11 +602,12 @@ def calculate_transcode_timeout(video_path, base_timeout=7200):
         logger.debug(f"Could not determine video duration, using base timeout: {base_timeout}s")
         return base_timeout
 
-def create_video_crop(source_path, out_path, start_time=None, end_time=None):
+def create_video_crop(source_path, out_path, start_time=None, end_time=None, extra=()):
     """
     Stream-copy a segment of source_path into out_path using FFmpeg.
     start_time / end_time are in seconds (float). None means file start/end.
     Uses -c copy (no re-encode) so this is fast even for large files.
+    extra are output options to add, such as library_video.unique_args().
     Returns True on success, False on failure.
     """
     out_path = Path(out_path)
@@ -612,7 +620,7 @@ def create_video_crop(source_path, out_path, start_time=None, end_time=None):
         cmd += ['-ss', str(start_time)]
     if end_time:
         cmd += ['-to', str(end_time)]
-    cmd += ['-i', str(source_path), '-c', 'copy', '-movflags', '+faststart', str(tmp_path)]
+    cmd += ['-i', str(source_path), '-c', 'copy', *extra, '-movflags', '+faststart', str(tmp_path)]
     logger.debug(f"$ {' '.join(cmd)}")
     result = sp.call(background_priority(cmd))
     if result == 0:

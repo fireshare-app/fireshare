@@ -339,8 +339,11 @@ def video_redirect(video, quality, fallback=True, download_name=None):
     row = video_object(video, quality, fallback)
     if row is None:
         return None
-    duration = video.info.duration if video.info else None
-    return _redirect_to(row.key, video_url_ttl(duration), download_name=download_name)
+    from . import access
+    ttl = video_url_ttl(video.info.duration if video.info else None)
+    # The bucket's address works without asking again, so not past the share link it is for.
+    left = access.seconds_left(video.info)
+    return _redirect_to(row.key, ttl if left is None else min(ttl, left), download_name=download_name)
 
 
 # One read from the bucket while a video is streamed through this server.
@@ -626,10 +629,13 @@ def forget_stale():
     images and live stream VODs, and a video's crop, SDR copy or transcodes once its flags say the file
     was removed or is being remade. Every delete path in Fireshare is covered by
     this one sweep, so none of them has to know about the bucket."""
+    from . import trash
     from .models import RemoteObject, Video, VideoInfo, Image, LiveBroadcast
-    video_flags = {vi.video_id: vi for vi in VideoInfo.query.all()}
-    video_ids = {vid for (vid,) in db.session.query(Video.video_id)}
-    image_ids = {iid for (iid,) in db.session.query(Image.image_id)}
+    # What is in the trash keeps its copies until it is deleted for good.
+    with trash.included():
+        video_flags = {vi.video_id: vi for vi in VideoInfo.query.all()}
+        video_ids = {vid for (vid,) in db.session.query(Video.video_id)}
+        image_ids = {iid for (iid,) in db.session.query(Image.image_id)}
     vod_ids = {bid for (bid,) in db.session.query(LiveBroadcast.id).filter(LiveBroadcast.status == 'ready')}
     stale = []
     for row in RemoteObject.query.all():

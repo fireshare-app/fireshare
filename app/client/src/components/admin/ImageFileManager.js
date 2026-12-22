@@ -43,6 +43,7 @@ import FolderPrivacyToggle from './FolderPrivacyToggle'
 import FolderLinkActions from './FolderLinkActions'
 import { inputSx } from '../../common/modalStyles'
 import Api from '../../services/Api'
+import { deleteMedia, trashDays, useRestoredTick } from '../../common/trash'
 import {
   formatSize,
   formatTableDate,
@@ -292,9 +293,10 @@ export default function ImageFileManager({ setAlert }) {
     }
   }, [setAlert])
 
+  const restoredTick = useRestoredTick()
   useEffect(() => {
     fetchFiles()
-  }, [fetchFiles])
+  }, [fetchFiles, restoredTick])
 
   const uniqueGames = useMemo(() => {
     const games = [...new Set(files.map((f) => f.game).filter(Boolean))].sort()
@@ -537,6 +539,21 @@ export default function ImageFileManager({ setAlert }) {
     [fetchFiles, setAlert],
   )
 
+  // Files go to the trash without a question, as Undo brings them back. Empty folders
+  // are deleted for good, so a selection with one in it asks.
+  const handleDeleteClick = async () => {
+    if (selectedFolders.size > 0) {
+      setDeleteDialogOpen(true)
+      return
+    }
+    const gone = await deleteMedia(
+      files.filter((f) => selected.has(f.image_id)).map((f) => ({ type: 'image', id: f.image_id, title: f.title || f.filename })),
+    )
+    if (gone.length === 0) return
+    setSelected(new Set())
+    fetchFiles()
+  }
+
   const handleDelete = async () => {
     setActionLoading(true)
     try {
@@ -557,9 +574,10 @@ export default function ImageFileManager({ setAlert }) {
       }
 
       const parts = []
+      const trashed = trashDays() !== 0
       if (deletedFiles > 0) parts.push(`${deletedFiles} image${deletedFiles !== 1 ? 's' : ''}`)
       if (deletedFolders > 0) parts.push(`${deletedFolders} folder${deletedFolders !== 1 ? 's' : ''}`)
-      const successMsg = parts.length > 0 ? `Deleted ${parts.join(' and ')}` : ''
+      const successMsg = parts.length > 0 ? `Deleted ${parts.join(' and ')}${deletedFiles > 0 && trashed ? `. The ${deletedFiles === 1 ? 'image is' : 'images are'} in the trash.` : ''}` : ''
 
       if (errors.length > 0) {
         const errorMsgs = [...new Set(errors.map((e) => e.error || 'Unknown error'))]
@@ -792,7 +810,7 @@ export default function ImageFileManager({ setAlert }) {
               <Tooltip title="Delete selected">
                 <IconButton
                   size="small"
-                  onClick={() => setDeleteDialogOpen(true)}
+                  onClick={handleDeleteClick}
                   sx={{
                     border: '1px solid #f4433644',
                     borderRadius: 1,
@@ -925,7 +943,7 @@ export default function ImageFileManager({ setAlert }) {
                   size="small"
                   variant="outlined"
                   startIcon={<DeleteIcon />}
-                  onClick={() => setDeleteDialogOpen(true)}
+                  onClick={handleDeleteClick}
                   sx={{
                     textTransform: 'none',
                     borderColor: '#f4433644',
@@ -1472,10 +1490,11 @@ export default function ImageFileManager({ setAlert }) {
         danger
       >
         {selected.size > 0 &&
-          `This will permanently delete ${countOf(selected.size, 'image')} and all related data. `}
+          (trashDays() !== 0
+            ? `${countOf(selected.size, 'image')} will go to the trash. `
+            : `This will permanently delete ${countOf(selected.size, 'image')} and all related data. `)}
         {selectedFolders.size > 0 &&
-          `This will permanently delete ${countOf(selectedFolders.size, 'empty folder')}. `}
-        This cannot be undone.
+          `This will permanently delete ${countOf(selectedFolders.size, 'empty folder')}, which cannot be undone.`}
       </ConfirmDialog>
 
       {/* ── Create Folder dialog ── */}

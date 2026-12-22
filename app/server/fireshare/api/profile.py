@@ -26,7 +26,7 @@ from flask_login import login_required, current_user
 from sqlalchemy import func
 from sqlalchemy.sql import text
 
-from .. import db, logger
+from .. import access, db, logger
 from .. import permissions as perms
 from ..models import (User, Video, VideoInfo, VideoView, VideoTagLink, VideoGameLink,
                       Image, ImageInfo, ImageView, ImageTagLink, ImageGameLink,
@@ -267,7 +267,6 @@ def get_user_videos(username):
     if 'views' not in sort:
         query = query.order_by(text(sort))
 
-    from .video import _is_session_unlocked
     from .helpers import video_tags, video_view_counts
 
     videos = query.all()
@@ -279,7 +278,7 @@ def get_user_videos(username):
         vjson['view_count'] = views.get(v.video_id, 0)
         vjson['tags'] = tags.get(v.video_id, [])
         if vjson.get('info', {}).get('has_password'):
-            vjson['info']['session_unlocked'] = _is_session_unlocked(v.video_id)
+            vjson['info']['session_unlocked'] = access.session_unlocked(v.video_id)
         videos_json.append(vjson)
 
     if sort == 'views asc':

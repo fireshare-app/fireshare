@@ -35,7 +35,7 @@ from pathlib import Path
 from flask import current_app, g, jsonify, request, Response
 from flask_login import current_user
 
-from .. import chunked_upload, db, logger, remote_storage, storage_usage, upload_claims, video_hashes
+from .. import chunked_upload, db, logger, remote_storage, storage_usage, trash, upload_claims, video_hashes
 from .. import permissions as P
 from ..constants import SUPPORTED_FILE_TYPES
 from ..ip_whitelist import get_client_ip
@@ -53,8 +53,8 @@ from .helpers import (
     unique_media_path,
     with_default_folder,
 )
-from .image import SUPPORTED_IMAGE_TYPES, _launch_scan_image
-from .upload import (_check_chunk_room, _check_upload_size, _launch_scan_video, _parse_chunk_numbers,
+from .image import SUPPORTED_IMAGE_TYPES, _launch_scan_image, reject_trashed_image
+from .upload import (_check_chunk_room, _check_upload_size, _launch_scan_video, _reject_unreadable, _parse_chunk_numbers,
                      _faststart_upload, _parse_upload_metadata, _positive_int, _reject_duplicate)
 
 # Identifies a Fireshare upload token on sight, the way `ghp_` does for GitHub.
@@ -503,10 +503,16 @@ def _prepare_upload(raw_filename, file_size, token_user, check_quota=True):
 def _finish_upload(plan, save_path, token_user):
     """Hand a fully written upload to the background scan and answer the caller."""
     if plan['media_type'] == 'image':
+        in_trash = reject_trashed_image(save_path, token_user)
+        if in_trash:
+            return in_trash
         _launch_scan_image(save_path, plan['config'], game_id=plan['game_id'],
                            tag_ids=plan['tag_ids'], title=plan['title'],
                            uploaded_by=token_user.id, client_mtime=plan['client_mtime'])
     else:
+        unreadable = _reject_unreadable(save_path)
+        if unreadable:
+            return unreadable
         received = _faststart_upload(save_path)
         # A video already in the library is still added to the collection asked for.
         duplicate = _reject_duplicate(save_path, plan['collection_id'], uploader=token_user, received=received)
@@ -882,7 +888,9 @@ def token_upload_exists(token_user):
         existing = None
 
     if not existing:
-        return jsonify({'exists': False})
+        # One in the trash isn't in the library, but uploading it would be refused.
+        in_trash = trash.find_by_hash(media_id) if kind == 'video' else trash.find('image', media_id)
+        return jsonify({'exists': False, 'in_trash': True} if in_trash else {'exists': False})
 
     title = existing.info.title if existing.info and existing.info.title else Path(existing.path).stem
     return jsonify({

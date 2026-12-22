@@ -7,8 +7,10 @@
 <h1 align="center">Fireshare</h1>
 
 <p align="center">
-  Self-hosted sharing for your game clips, videos and photos.<br />
-  Point it at a folder, and every file gets a link you can send anywhere.
+  <strong>A self-hosted media platform for your game clips, videos and photos — a link for every file.</strong><br />
+  Point Fireshare at a folder and it becomes a library you can share from, edit clips in, and
+  stream live to. Every file gets its own link, and the original is served untouched — no upload
+  caps, no re-encoding, no expiry.
 </p>
 
 <p align="center">
@@ -38,12 +40,12 @@
 </p>
 
 <p align="center">
-  <img src=".github/images/fireshare.png" alt="The Fireshare Videos page: a grid of game clips with game icons, view counts and durations" width="100%">
+  <img src=".github/images/library.webp" alt="The Fireshare library: a grid of game clips with game icons, view counts, durations and uploaders" width="100%">
 </p>
 
 ## About
 
-Fireshare turns a folder of recordings into a media library with shareable links. It scans your videos and photos, sorts game clips by game, and gives each file a page that plays in any browser and previews properly when pasted into Discord or other chat apps. You decide what is public, what is link-only, and what needs a password.
+Fireshare turns a folder of recordings into a media library where every file has its own link. It scans your videos and photos, sorts game clips by game, and gives each file a page that plays in any browser and previews properly when pasted into Discord or other chat apps. The original file is served untouched — no upload caps, no re-encoding, no expiry — and you decide what is public, what is link-only, and what needs a password.
 
 It runs as a single Docker container on hardware you already have.
 
@@ -59,6 +61,8 @@ Cloud exists to fund the project: subscriptions pay for Fireshare's continued de
 
 - A unique link for every video and image, with Open Graph previews for Discord, Slack and other apps
 - Public, private (link-only) and password-protected media
+- [Links that expire, videos only your own links open, and a player to embed](./docs/Sharing.md) on another site
+- [Comments and reactions](./docs/Comments.md), with moderation
 - Collections: ordered playlists with cover art, per-collection access and watch progress
 - Shareable user profiles and an RSS feed of new public videos
 
@@ -73,13 +77,15 @@ Cloud exists to fund the project: subscriptions pay for Fireshare's continued de
 
 - [Adaptive quality through CPU or NVIDIA GPU transcoding](./docs/Transcoding.md), stored ahead of time or [made live](./docs/LiveTranscoding.md) as viewers watch
 - [HDR to SDR tone mapping](./docs/Transcoding.md#hdr-videos) for captures that look washed out in the browser
-- Trim clips down to the moment worth sharing, right in the browser
+- An editor in the browser: trim, cut, crop, change speed, add text, join clips into a montage, and save over the video or as a new one
+- [A choice of audio tracks](./docs/Sharing.md#audio-tracks) for captures that keep game, voice and music apart
 - View counts and a mobile-friendly player
 
 **Live streaming**
 
 - [Stream from OBS](./docs/LiveStreaming.md) to a room of your own, with about 1–3 seconds of delay, or [from your S3 bucket](./docs/LiveStreaming.md#delivery-and-how-many-can-watch) for a bigger audience
 - A room for every streamer you allow, public or behind a private link, and a Live page showing who's on
+- Clips by viewers, marked moments, polls and [lower qualities for slow connections](./docs/LiveStreaming.md#lower-qualities-for-slow-connections)
 - Live chat with moderators, timeouts and bans, emoji-only and slow modes, and optional guest chat
 - Streams saved as VODs with their chat replayed alongside, on the room and the streamer's profile
 
@@ -87,8 +93,29 @@ Cloud exists to fund the project: subscriptions pay for Fireshare's continued de
 
 - [Multiple users with per-user permissions](./docs/Users.md)
 - [Two-factor authentication and a login IP whitelist](./docs/Security.md)
+- [A trash](./docs/Trash.md) that keeps deleted videos and images for 30 days
 - [Notifications to Discord and generic webhooks](./docs/Notifications.md)
 - [S3 storage](./docs/S3Storage.md), [health checks and storage limits](./docs/Monitoring.md)
+
+## A look around
+
+**Edit in the browser.** Trim and cut, change speed, adjust the frame, add text, and join clips into a montage — then save over the video or keep it as a new one. Nothing round-trips to another app.
+
+<p align="center">
+  <img src=".github/images/editor.webp" alt="The Fireshare editor: a clip open with a segment timeline, trim controls and tools for speed, frame, text and audio" width="100%">
+</p>
+
+**Go live from OBS.** Stream to a room of your own with live chat, moderation, polls and marked moments. Every stream can be saved as a VOD with its chat replayed alongside.
+
+<p align="center">
+  <img src=".github/images/live.webp" alt="A live Fireshare stream playing with the live chat panel beside it and stream controls below" width="100%">
+</p>
+
+**Clip the moment.** Viewers can grab the last seconds of a live stream — or any moment of a saved VOD — straight into their own videos, with a scrubber to set the exact start and end.
+
+<p align="center">
+  <img src=".github/images/clip.webp" alt="The Fireshare clip dialog over a live stream: a preview, a filmstrip scrubber, length presets and a title field" width="100%">
+</p>
 
 ## Installation
 

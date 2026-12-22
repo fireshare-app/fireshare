@@ -48,6 +48,7 @@ import {
   getVideoSources,
 } from '../common/utils'
 import { loadUiConfig } from '../common/uiConfig'
+import { useRestoredTick } from '../common/trash'
 import {
   getCollectionPlace,
   getResumePosition,
@@ -522,6 +523,11 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
     setOrderState(readOrder(uuid))
     load()
   }, [uuid, load])
+
+  const restoredTick = useRestoredTick()
+  React.useEffect(() => {
+    if (restoredTick > 0) load()
+  }, [restoredTick, load])
 
   React.useEffect(() => {
     let cancelled = false

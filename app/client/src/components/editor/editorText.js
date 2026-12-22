@@ -1,23 +1,25 @@
 // What the editor says about an edit before and while it renders, and where its
 // preview plays from: pure functions of the edit, the video and the server's facts.
-import { TRANSITION_NAMES, audioForServer, fmt, fmtShort, layout } from './editModel'
+import { TRANSITION_NAMES, audioForServer, fmt, fmtShort, frameSize, isPlainSegment, layout, sourceKeys, speedOf } from './editModel'
 import { andList, codecName } from './ui'
 import { getVideoSources } from '../../common/utils'
 import { TONEMAP_LABELS } from '../modal/TonemapCompareModal'
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 
+/** Whether nothing is done to the picture but cutting it. */
+const isPlain = (edit) => edit.segments.length === 1 && isPlainSegment(edit.segments[0]) && !edit.frame && !edit.texts?.some((t) => t.text.trim())
+
 /** Whether the edit plays the whole video as it is: one segment end to end, its own
  * sound. Rendering it is a revert. */
 export const isWhole = (edit, tracks, duration) =>
-  edit.segments.length === 1 &&
+  isPlain(edit) &&
   edit.segments[0].in <= 0.01 &&
   edit.segments[0].out >= duration - 0.01 &&
-  edit.segments[0].audio !== false &&
   !audioForServer(edit.audio, tracks)
 
 /** Whether the server makes a plain crop of it (a stream copy, no re-encode). */
-export const isPlainCrop = (edit, tracks) => edit.segments.length === 1 && edit.segments[0].audio !== false && !audioForServer(edit.audio, tracks)
+export const isPlainCrop = (edit, tracks) => isPlain(edit) && !audioForServer(edit.audio, tracks)
 
 /** The audio of an edit in words: "Game, Microphone and Discord mixed into one track". */
 export const audioText = (view, tracks, { short = false } = {}) => {
@@ -47,6 +49,9 @@ export const detailChanges = (saved, details, thumbnail) => {
   if (details.date !== saved.date || (details.date && details.time !== saved.time)) out.push('recorded date')
   if (details.uploader !== saved.uploader) out.push('uploader')
   if (details.private !== saved.private) out.push(details.private ? 'private' : 'public')
+  if (details.commentsOff !== saved.commentsOff) out.push(details.commentsOff ? 'comments off' : 'comments on')
+  if (JSON.stringify(details.viewerTracks) !== JSON.stringify(saved.viewerTracks))
+    out.push(details.viewerTracks ? 'audio choice' : 'no audio choice')
   if (thumbnail) out.push('thumbnail')
   return out
 }
@@ -60,6 +65,11 @@ export const confirmItems = ({ edit, tracks, source, tonemap, tonemapChanged, de
   const joined = edit.transitions.filter((t) => t.type !== 'cut')
   if (joined.length)
     items.push([plural(joined.length, 'transition'), `: ${[...new Set(joined.map((t) => TRANSITION_NAMES[t.type].toLowerCase()))].join(', ')}`])
+  const paced = edit.segments.filter((s) => speedOf(s) !== 1)
+  if (paced.length) items.push(['Speed', `: ${paced.length === 1 ? `one segment at ${speedOf(paced[0])}×` : `${plural(paced.length, 'segment')} slowed down or sped up`}`])
+  if (edit.frame) items.push([edit.frame.shape, `: ${edit.frame.mode === 'fill' ? 'cropped to fill the frame' : 'the whole picture over a blurred copy'}`])
+  const texts = (edit.texts || []).filter((t) => t.text.trim())
+  if (texts.length) items.push([plural(texts.length, 'text'), ' on the video'])
   const muted = edit.segments.filter((s) => s.audio === false).length
   const audio = audioText(edit.audio, tracks)
   if (audio || muted) items.push(['Audio', `: ${[audio, muted ? `${plural(muted, 'segment')} muted` : null].filter(Boolean).join('; ')}`])
@@ -72,7 +82,8 @@ export const confirmItems = ({ edit, tracks, source, tonemap, tonemapChanged, de
 export const estimate = ({ edit, tracks, source, state, tonemap }) => {
   const lay = layout(edit)
   const length = lay.total
-  const megapixels = ((source.width || 1920) * (source.height || 1080)) / 1e6
+  const out = frameSize(edit, source.width || 1920, source.height || 1080)
+  const megapixels = (out.width * out.height) / 1e6
   const work = length * megapixels
   const crop = isPlainCrop(edit, tracks)
   const speeds = state.speeds
@@ -87,7 +98,7 @@ export const estimate = ({ edit, tracks, source, state, tonemap }) => {
   if (crop) size = source.size && source.duration ? (source.size * length) / source.duration : null
   else {
     const fps = source.fps || 30
-    const bitsPerSecond = (source.width || 1920) * (source.height || 1080) * fps * 0.07 * (hevc ? 0.6 : 1) + 192000
+    const bitsPerSecond = out.width * out.height * fps * 0.07 * (hevc ? 0.6 : 1) + 192000
     size = (bitsPerSecond * length) / 8
   }
   return {
@@ -124,16 +135,30 @@ export const previewOptions = (videoId, video) => {
     if (sdr) options.push({ key: 'sdr', name: 'SDR copy', short: 'SDR', desc: PREVIEW_DESCRIPTIONS.sdr, url: sdr.src, sdr: true })
   }
   const original = getVideoSources(videoId, info, ext, { forceOriginal: true })[0]
-  const heavy = info.is_hdr || (info.height || 0) > 1440
+  const heavy = info.is_hdr || (info.original_height || info.height || 0) > 1440
   options.push({
     key: 'orig',
-    name: `Original ${info.width}×${info.height}${info.is_hdr ? ' HDR' : ''}`,
+    name: `Original ${info.original_width || info.width}×${info.original_height || info.height}${info.is_hdr ? ' HDR' : ''}`,
     short: 'original',
     desc: heavy ? 'Full detail, but heavy: a large or 10-bit file may stutter in some browsers.' : 'Full detail, straight from the file.',
     url: original?.src,
     sdr: false,
   })
   return options
+}
+
+/** "Every clip is fitted to 1920×1080 at 60 fps. …", what joining the clips does to them. */
+export const montageNote = (edit, clips, size, fps, base) => {
+  const all = sourceKeys(edit)
+    .filter((k) => k || edit.segments.some((s) => !s.source))
+    .map((k) => clips[k])
+    .filter((c) => c && !c.gone)
+  const hdr = all.filter((c) => c.is_hdr)
+  const lines = [`Every clip is fitted to ${size.width}×${size.height}${fps ? ` at ${Math.round(fps)} fps` : ''}.`]
+  if (hdr.length && hdr.length < all.length)
+    lines.push(`${andList(hdr.map((c) => `“${c.title}”`))} ${hdr.length > 1 ? 'are HDR and become' : 'is HDR and becomes'} SDR to match the others.`)
+  if (base && !base.editable) lines.push(`You can’t edit “${base.title}”, so this is the version viewers see.`)
+  return lines.join(' ')
 }
 
 /** The rendered file, for the done panel's viewer: the SDR copy where there is one. */

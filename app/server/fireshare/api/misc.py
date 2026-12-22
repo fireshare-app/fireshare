@@ -9,7 +9,7 @@ from flask import current_app, jsonify, request, Response, render_template, redi
 from flask_login import login_required, current_user
 from sqlalchemy import func, text
 
-from .. import db, logger, storage_usage
+from .. import access, db, logger, moderation, storage_usage
 from ..models import Image, ImageView, Video, VideoInfo, VideoView
 from ..cli import send_discord_webhook, send_generic_webhook, fill_webhook_placeholders, GENERIC_WEBHOOK_SAMPLE_VALUES
 from . import api
@@ -91,16 +91,23 @@ def _fetch_release_notes():
 def video_metadata(video_id):
     video = Video.query.filter_by(video_id=video_id).first()
     domain = f"https://{current_app.config['DOMAIN']}" if current_app.config['DOMAIN'] else ""
-    if video:
-        derived_dir = Path(current_app.config["PROCESSED_DIRECTORY"], "derived", video_id)
-        poster_file = "custom_poster.webp" if (derived_dir / "custom_poster.webp").exists() else "poster.jpg"
-        password_protected = bool(video.info and video.info.password_hash)
-        src, src_type, src_width, src_height = share_video_source(video)
-        return render_template('metadata.html', video=video.json(), domain=public_base_url(), poster_file=poster_file,
-                               password_protected=password_protected, video_src=src, video_type=src_type,
-                               video_width=src_width, video_height=src_height)
+    # The page says why, for one whose own link is closed (access.may_open).
+    if video and (video.info is None or access.may_open(video.info)):
+        return share_card(video)
     else:
         return redirect('{}/watch/{}'.format(domain, video_id), code=302)
+
+
+def share_card(video, share=None):
+    """The page a shared link opens: what other sites make its card from, and the way on to
+    the Watch page. With `share`, the ShareLink's token, the card's own addresses carry it."""
+    derived_dir = Path(current_app.config["PROCESSED_DIRECTORY"], "derived", video.video_id)
+    poster_file = "custom_poster.webp" if (derived_dir / "custom_poster.webp").exists() else "poster.jpg"
+    password_protected = bool(video.info and video.info.password_hash)
+    src, src_type, src_width, src_height = share_video_source(video)
+    return render_template('metadata.html', video=video.json(), domain=public_base_url(), poster_file=poster_file,
+                           password_protected=password_protected, video_src=src, video_type=src_type,
+                           video_width=src_width, video_height=src_height, share=share)
 
 
 @api.route('/api/config')
@@ -132,6 +139,14 @@ def config():
     # Whether streams may be kept as VODs (ENABLE_LIVE_VODS): Settings hides the
     # VOD options when they may not.
     public_config["live_vods_allowed"] = live_streaming.vods_allowed()
+    # The features a deployment turned off (features.py): the pages hide them.
+    from .. import features
+    public_config["features"] = features.all_features()
+    # How many days deleted media stays in the trash; 0 when it is deleted for good.
+    # Deleting asks first only then.
+    from .. import trash
+    public_config["comments_enabled"] = moderation.settings(config)['comments']
+    public_config["trash_days"] = trash.retention_days()
     limit_mb = current_app.config.get('DEMO_UPLOAD_LIMIT_MB', 0)
     if limit_mb > 0 and current_app.config.get('DEMO_MODE'):
         public_config["upload_limit_mb"] = limit_mb

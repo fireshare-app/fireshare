@@ -5,7 +5,10 @@ import { Video, videoFeatures } from '@videojs/react/video'
 
 import { getSavedVolume, rememberSourceChoice, saveVolume } from '../../common/utils'
 import { VideoSkin } from '../videojs/video/skin'
+import { AudioMenuContext } from './AudioMenu'
+import PlayerNote from './PlayerNote'
 import { SourceMenuContext } from './SourceMenu'
+import useAudioTrack from './useAudioTrack'
 import usePlayableSources from './usePlayableSources'
 
 // Tolerance threshold for checking if player is already at the desired start time (in seconds)
@@ -41,9 +44,13 @@ function PlayerEffects({
   onTimeUpdate,
   onReady,
   startTime,
+  exactStart,
   restore,
   restoreKey,
   requestRestore,
+  onTrackLost,
+  position,
+  muted,
 }) {
   const store = usePlayer()
   const media = useMedia()
@@ -119,10 +126,12 @@ function PlayerEffects({
     if (!media) return
     const saved = getSavedVolume()
     if (Math.abs((media.volume ?? 1) - saved) > 0.001) media.volume = saved
+    // An embed that starts by itself: browsers only allow that without sound.
+    if (muted) media.muted = true
     const remember = () => saveVolume(media.volume)
     media.addEventListener('volumechange', remember)
     return () => media.removeEventListener('volumechange', remember)
-  }, [media])
+  }, [media, muted])
 
   // --- startTime: seek to the requested position once the player is ready ----
   useEffect(() => {
@@ -130,8 +139,9 @@ function PlayerEffects({
 
     const applySeek = () => {
       // Validate against actual media duration when available, skipping the seek
-      // if the saved position is outside the 10–90% window.
-      if (media.duration > 0) {
+      // if the saved position is outside the 10–90% window. A time someone chose
+      // (a link's ?t=) is taken as it is.
+      if (media.duration > 0 && !exactStart) {
         const pct = startTime / media.duration
         if (startTime < 10 || pct > 0.9) {
           startTimeApplied.current = true
@@ -175,7 +185,7 @@ function PlayerEffects({
       media.removeEventListener('canplay', handleCanPlay)
       media.removeEventListener('play', handlePlay)
     }
-  }, [media, startTime])
+  }, [media, startTime, exactStart])
 
   // --- Position across a source switch --------------------------------------
   // Picking another quality, or a step down, loads another file or stream, which starts
@@ -215,11 +225,21 @@ function PlayerEffects({
     }
   }, [media, restore, restoreKey])
 
+  // Where the viewer is, for a switch to another audio track once its file is ready.
+  useEffect(() => {
+    if (!media) return
+    position.current = () =>
+      media.currentTime > 0 ? { time: media.currentTime, wasPlaying: !media.paused } : lastRestore.current
+    return () => {
+      position.current = null
+    }
+  }, [media, position])
+
   // --- Auto-downgrade: switch to lower quality on buffering / error ----------
   const currentIndexRef = useRef(currentSourceIndex)
   currentIndexRef.current = currentSourceIndex
   useEffect(() => {
-    if (!media || !sources || sources.length <= 1) return
+    if (!media || !sources || (sources.length <= 1 && !onTrackLost)) return
 
     let bufferStallTimer = null
     let stalls = [] // [start, end] of each stall that ended inside the window
@@ -243,6 +263,11 @@ function PlayerEffects({
     }
 
     const switchToNextSource = (failed = false) => {
+      // The copy with another audio track, which the server may have dropped to make room.
+      if (failed && onTrackLost) {
+        onTrackLost()
+        return
+      }
       // A stall calls for a smaller file. A tone-mapped video lists its source twice,
       // as the SDR copy and the HDR original, and those are the same size, so when
       // one of them stalls the other is passed over for the first transcode.
@@ -373,7 +398,7 @@ function PlayerEffects({
       media.removeEventListener('seeking', handleSeeking)
       media.removeEventListener('seeked', handleSeeked)
     }
-  }, [media, sources, onSourceChange, requestRestore])
+  }, [media, sources, onSourceChange, requestRestore, onTrackLost])
 
   return null
 }
@@ -478,9 +503,14 @@ const PlayerWithSources = ({
   autoplay = false,
   fill = false,
   playsinline = false,
+  loop = false,
+  muted = false,
+  preload = 'auto',
+  audio,
   onTimeUpdate,
   onReady,
   startTime,
+  exactStart = false,
   className,
   style,
 }) => {
@@ -515,8 +545,6 @@ const PlayerWithSources = ({
     }
   }, [sources])
 
-  const active = sources?.[currentSourceIndex] || sources?.[0]
-  const activeSrc = active?.src
   // Where to pick up after a switch of source, for PlayerEffects to apply to the new media.
   const restore = useRef(null)
   const [restoreKey, setRestoreKey] = useState(0)
@@ -524,6 +552,39 @@ const PlayerWithSources = ({
     restore.current = position
     setRestoreKey((k) => k + 1)
   }, [])
+
+  // Another audio track, when the owner offers them: a file of its own, played in place of
+  // the source's while it is picked.
+  const position = useRef(null)
+  const {
+    tracks,
+    track,
+    src: trackSrc,
+    note,
+    play,
+    giveUp,
+  } = useAudioTrack(audio, sources, (index, src) => {
+    const now = position.current?.()
+    if (now) requestRestore({ ...now, src })
+    setCurrentSourceIndex(index)
+  })
+  const active = sources?.[currentSourceIndex] || sources?.[0]
+  const activeSrc = trackSrc || active?.src
+  const changeSource = useCallback(
+    (index) => {
+      if (trackSrc) play(track, index)
+      else setCurrentSourceIndex(index)
+    },
+    [trackSrc, track, play],
+  )
+  const onTrackLost = useMemo(
+    () => (trackSrc ? () => giveUp(currentSourceIndex) : null),
+    [trackSrc, giveUp, currentSourceIndex],
+  )
+  const audioMenu = useMemo(
+    () => tracks && { tracks, current: track, onSelect: (index) => play(index, currentSourceIndex) },
+    [tracks, track, play, currentSourceIndex],
+  )
 
   // Container styles: emulate fluid / fill behaviour
   const containerStyle = {
@@ -536,44 +597,66 @@ const PlayerWithSources = ({
     () => ({
       sources,
       currentSourceIndex,
-      onSelect: (index, position) => {
+      // A quality made as it is watched has no copy with another audio track.
+      hidden: (source) => Boolean(trackSrc && source.hls),
+      onSelect: (index, at) => {
         // A pick from the menu is the viewer's word on HDR versus SDR for this device.
         rememberSourceChoice(sources?.[index])
-        if (position && sources?.[index]) requestRestore({ ...position, src: sources[index].src })
+        if (trackSrc) {
+          play(track, index)
+          return
+        }
+        if (at && sources?.[index]) requestRestore({ ...at, src: sources[index].src })
         setCurrentSourceIndex(index)
       },
     }),
-    [sources, currentSourceIndex, requestRestore],
+    [sources, currentSourceIndex, requestRestore, trackSrc, track, play],
   )
 
   return (
     <Player poster={poster || undefined}>
       <SourceMenuContext.Provider value={sourceMenu}>
-        <VideoSkin className={className} style={containerStyle}>
-          {active?.hls && !NATIVE_HLS ? (
-            <Suspense fallback={null}>
-              <HlsTsVideo
-                key="hls"
+        <AudioMenuContext.Provider value={audioMenu}>
+          <VideoSkin className={className} style={containerStyle}>
+            {active?.hls && !NATIVE_HLS ? (
+              <Suspense fallback={null}>
+                <HlsTsVideo
+                  key="hls"
+                  src={activeSrc}
+                  autoPlay={autoplay}
+                  playsInline={playsinline}
+                  loop={loop}
+                  muted={muted}
+                  preload={preload}
+                />
+              </Suspense>
+            ) : (
+              <Video
                 src={activeSrc}
                 autoPlay={autoplay}
                 playsInline={playsinline}
-                preload="auto"
+                loop={loop}
+                muted={muted}
+                preload={preload}
               />
-            </Suspense>
-          ) : (
-            <Video src={activeSrc} autoPlay={autoplay} playsInline={playsinline} preload="auto" />
-          )}
-          {/* The skin's Space works while the player has focus. This one covers the rest of
+            )}
+            {/* The skin's Space works while the player has focus. This one covers the rest of
               the page; it stands down for a key the skin's own shortcut already took. */}
-          <Hotkey keys="Space" action="togglePaused" target="document" />
-        </VideoSkin>
+            <Hotkey keys="Space" action="togglePaused" target="document" />
+            {note && <PlayerNote busy={note.busy}>{note.text}</PlayerNote>}
+          </VideoSkin>
+        </AudioMenuContext.Provider>
       </SourceMenuContext.Provider>
       <PlayerEffects
         sources={sources}
-        onSourceChange={setCurrentSourceIndex}
+        onSourceChange={changeSource}
+        onTrackLost={onTrackLost}
+        position={position}
+        muted={muted}
         onTimeUpdate={onTimeUpdate}
         onReady={onReady}
         startTime={initialStartTime}
+        exactStart={exactStart}
         currentSourceIndex={currentSourceIndex}
         restore={restore}
         restoreKey={restoreKey}

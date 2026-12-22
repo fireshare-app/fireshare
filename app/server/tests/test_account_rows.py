@@ -28,10 +28,13 @@ class AccountRowsTest(AppTestCase):
         from fireshare import db
         from fireshare.models import (Collection, CollectionMember, CollectionVideo, EditRender, Image,
                                       LiveBroadcast, LiveChannel, LiveChatMessage, LiveChatRestriction,
-                                      UploadToken, Video, VideoWatch)
+                                      LiveMarker, LivePoll, LivePollVote, ShareLink, UploadToken, Video,
+                                      VideoComment, VideoReaction, VideoWatch)
         now = datetime.utcnow()
         collection = Collection(title=f'Collection {tag}', created_by=uid)
         db.session.add(collection)
+        poll = LivePoll(broadcast_id=f'ready-{tag}', offset_ms=0, question='?', options='[]', created_by=uid, ends_at=now)
+        db.session.add(poll)
         db.session.flush()
         db.session.add_all([
             Video(video_id=f'video-{tag}', extension='.mp4', path=f'{tag}.mp4', available=True, uploaded_by=uid),
@@ -48,19 +51,28 @@ class AccountRowsTest(AppTestCase):
             LiveChatRestriction(kind='ban', user_id=uid, name=tag),
             LiveChatRestriction(kind='ban', ip=f'10.0.0.{ord(tag)}', name='guest', created_by=uid),
             EditRender(video_id=f'video-{tag}', user_id=uid, status='done'),
+            Video(video_id=f'trashed-{tag}', extension='.mp4', path=f't-{tag}.mp4', deleted_at=now, deleted_by=uid),
+            Image(image_id=f'trashed-{tag}', extension='.png', path=f't-{tag}.png', deleted_at=now, deleted_by=uid),
+            VideoComment(video_id=f'video-{tag}', user_id=uid, name=tag, text='gg'),
+            VideoReaction(video_id=f'video-{tag}', user_id=uid, kind='fire'),
+            ShareLink(video_id=f'video-{tag}', token=f'share-{tag}', created_by=uid, expires_at=now),
+            LiveMarker(broadcast_id=f'ready-{tag}', offset_ms=0, user_id=uid),
+            LivePollVote(poll_id=poll.id, user_id=uid, choice=0),
         ])
         db.session.commit()
 
     def naming(self, uid):
         """{'<table>.<column>': how many rows name uid there}, for every listed column."""
-        from fireshare import account_rows
-        return {account_rows._name(column): column.class_.query.filter(column == uid).count()
-                for column, _ in account_rows._references()}
+        from fireshare import account_rows, trash
+        with trash.included():
+            return {account_rows._name(column): column.class_.query.filter(column == uid).count()
+                    for column, _ in account_rows._references()}
 
     def rows(self):
-        from fireshare import account_rows, db
+        from fireshare import account_rows, db, trash
         tables = {column.class_ for column, _ in account_rows._references()}
-        return {model.__tablename__: db.session.query(model).count() for model in tables}
+        with trash.included():
+            return {model.__tablename__: db.session.query(model).count() for model in tables}
 
     def test_every_column_that_names_an_account_is_listed(self):
         from fireshare import account_rows, db
@@ -85,8 +97,8 @@ class AccountRowsTest(AppTestCase):
 
         with self.assertLogs('fireshare', level='INFO') as log:
             cleared = account_rows.sweep()
-        self.assertEqual(cleared, 13)
-        self.assertIn('Cleared 13 row(s) that named deleted accounts', '\n'.join(log.output))
+        self.assertEqual(cleared, 21)
+        self.assertIn('Cleared 21 row(s) that named deleted accounts', '\n'.join(log.output))
         self.assertIn('upload_token.user_id (1)', '\n'.join(log.output))
 
         # All that still names it is the two streams not finished yet: the live
@@ -100,7 +112,8 @@ class AccountRowsTest(AppTestCase):
         after = self.rows()
         gone = {name: before[name] - after[name] for name in before if before[name] != after[name]}
         self.assertEqual(gone, {'collection_member': 1, 'video_watch': 1, 'upload_token': 1,
-                                'live_channel': 1, 'live_chat_restriction': 1})
+                                'live_channel': 1, 'live_chat_restriction': 1, 'video_reaction': 1,
+                                'share_link': 1})
         self.assertIsNone(db.session.get(LiveBroadcast, 'ready-b').user_id)
         self.assertEqual([(r.ip, r.created_by) for r in LiveChatRestriction.query.filter_by(ip='10.0.0.98')],
                          [('10.0.0.98', None)])

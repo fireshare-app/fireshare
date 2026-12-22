@@ -24,7 +24,7 @@ from subprocess import Popen
 
 from flask import current_app, jsonify, request, Response
 
-from .. import db, logger, util
+from .. import db, logger, trash, util
 from ..constants import SUPPORTED_FILE_EXTENSIONS
 from ..jsonfile import write_json_atomic
 from ..models import Video, Image, MediaFolder
@@ -84,7 +84,7 @@ def _candidate_files(root, is_media, indexed_paths):
     """
     candidates = []
     for f in root.glob('**/*'):
-        if not f.is_file() or not is_media(f) or f.name.startswith('._'):
+        if not f.is_file() or not is_media(f) or f.name.startswith('._') or trash.in_trash_folder(f, root):
             continue
         rel = str(f.relative_to(root))
         if rel in indexed_paths:
@@ -310,7 +310,7 @@ def relink_apply():
         # since, so it is held to the same rule as any client-supplied folder.
         root_str = os.path.normpath(str(root))
         candidate = os.path.normpath(os.path.join(root_str, new_path))
-        if not candidate.startswith(root_str + os.sep):
+        if not candidate.startswith(root_str + os.sep) or trash.in_trash_folder(candidate, root_str):
             errors.append({'id': media_id, 'error': 'Path is outside the library.'})
             continue
         new_file = Path(candidate)

@@ -34,9 +34,12 @@ export default defineConfig({
     proxy: {
       '/api': 'http://127.0.0.1:3001',
       '^/w/': 'http://127.0.0.1:3001',
+      '^/s/': 'http://127.0.0.1:3001',
       '^/i/': 'http://127.0.0.1:3001',
       // Profile share links render Open Graph metadata server-side, same as /w/ and /i/.
       '^/u/': 'http://127.0.0.1:3001',
+      // The live chat, which nginx hands to the live service.
+      '/_chat/': { target: 'ws://127.0.0.1:5005', ws: true },
     },
   },
   optimizeDeps: {

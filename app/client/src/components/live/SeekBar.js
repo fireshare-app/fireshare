@@ -10,7 +10,7 @@ import { clock } from './liveUi'
 const ease = 'cubic-bezier(0, 0, 0.2, 1)'
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
 
-export default function SeekBar({ value, duration, buffered = 0, onScrub, onSeek, heat, sx }) {
+export default function SeekBar({ value, duration, buffered = 0, onScrub, onSeek, heat, marks, sx }) {
   const rootRef = React.useRef(null)
   const [hoverX, setHoverX] = React.useState(null)
   const [width, setWidth] = React.useState(0)
@@ -220,6 +220,13 @@ export default function SeekBar({ value, duration, buffered = 0, onScrub, onSeek
           pointerEvents: 'none',
         }}
       />
+
+      {/* Marks on the bar take the pointer over from it. */}
+      {marks && (
+        <Box onPointerEnter={() => setHoverX(null)} onPointerMove={(e) => e.stopPropagation()}>
+          {marks}
+        </Box>
+      )}
 
       {/* The time under the pointer, floating above the bar. */}
       <Box

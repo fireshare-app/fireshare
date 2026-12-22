@@ -33,6 +33,7 @@ import { TAG_COLORS, randomTagColor } from '../common/tagColors'
 import { tagSections } from '../common/tagGroups'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
 import { getPosterUrl } from '../common/utils'
+import { alsoDeleteVideos } from '../common/trash'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
 import EmptyState, { NoResults } from '../components/ui/EmptyState'
 import { labelSx, inputSx, dialogPaperSx, dialogTitleSx } from '../common/modalStyles'
@@ -561,7 +562,7 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
                   sx={{ color: 'error.main', '&.Mui-checked': { color: 'error.main' } }}
                 />
               }
-              label="Also delete associated videos"
+              label={alsoDeleteVideos(selectedTags.size)}
             />
           </DialogContent>
           <DialogActions>

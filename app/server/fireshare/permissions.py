@@ -22,6 +22,7 @@ MANAGE_LIBRARY = 'manage_library'
 MANAGE_COLLECTIONS = 'manage_collections'
 MODERATE_LIVE_CHAT = 'moderate_live_chat'
 LIVE_STREAM = 'live_stream'
+MODERATE_COMMENTS = 'moderate_comments'
 
 GRANTABLE_PERMISSIONS = (
     VIEW_PRIVATE,
@@ -37,6 +38,7 @@ GRANTABLE_PERMISSIONS = (
     MANAGE_COLLECTIONS,
     MODERATE_LIVE_CHAT,
     LIVE_STREAM,
+    MODERATE_COMMENTS,
 )
 
 # Everything an admin can do that cannot be handed out individually. Kept as
@@ -79,6 +81,7 @@ PERMISSION_LABELS = {
     MANAGE_COLLECTIONS: 'Manage collections',
     MODERATE_LIVE_CHAT: 'Moderate live chat',
     LIVE_STREAM: 'Go live',
+    MODERATE_COMMENTS: 'Moderate comments',
 }
 
 

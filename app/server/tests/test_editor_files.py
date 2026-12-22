@@ -155,6 +155,30 @@ class NginxConfigTests(unittest.TestCase):
             self.assertTrue(pattern.startswith('^/_content/derived/'), uri)
             self.assertIn('root /processed/;', body, uri)
 
+    def test_the_playback_auth_key_cannot_collide_with_the_admin_key(self):
+        """The playback check and the uncut-original check share AUTHCACHE; their keys
+        must differ for every request, or a cached playback 200 opens the original
+        (GHSA-mw57-fp8g-xrpv). The playback key carries a prefix the admin key lacks."""
+        text = PROD_CONF.read_text()
+        keys = re.findall(r'proxy_cache_key\s+"([^"]*)"', text)
+        playback = [k for k in keys if '$video_id' in k and k.startswith('video|')]
+        admin = [k for k in keys if k.startswith('admin|')]
+        self.assertTrue(playback, keys)
+        self.assertTrue(admin, keys)
+        # No admin key is a suffix of a playback key, so no cookie can make them equal.
+        for p_key in playback:
+            for a_key in admin:
+                self.assertFalse(p_key.endswith(a_key), (p_key, a_key))
+
+    def test_derived_locations_take_only_a_plain_id(self):
+        """A '|' in the id would let a request shape the cache key; the derived locations
+        capture only word and dash characters, so one is not served there at all."""
+        for name in SERVED + ('thumbnail', 'x.mp4'):
+            uri = f'/_content/derived/{VIDEO_ID}|evil/{name}'
+            pattern, _ = self.serving(uri)
+            self.assertFalse((pattern or '').startswith('^/_content/derived/'),
+                             f'{uri} served by {pattern}')
+
 
 if __name__ == '__main__':
     unittest.main()
