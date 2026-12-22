@@ -40,6 +40,9 @@ class User(UserMixin, db.Model):
     invite_expires_at = db.Column(db.DateTime(), nullable=True)
     created_at = db.Column(db.DateTime(), nullable=True)
     last_login_at = db.Column(db.DateTime(), nullable=True)
+    # How much this account's uploads may take up, in bytes (user_storage.py).
+    # None: the server's default for accounts. 0: no limit, whatever the default.
+    storage_limit_bytes = db.Column(db.BigInteger, nullable=True)
 
     # Profile
     display_name = db.Column(db.String(64), nullable=True)
@@ -484,16 +487,26 @@ class CustomTag(db.Model):
     id         = db.Column(db.Integer, primary_key=True)
     name       = db.Column(db.String(256), unique=True, nullable=False, index=True)
     color      = db.Column(db.String(7), nullable=True)   # hex, e.g. "#FF5733"
+    # The game this tag belongs to, which tag pickers and the Tags page group it
+    # under. None for a general tag. Cleared when the game is deleted.
+    game_id    = db.Column(db.Integer, db.ForeignKey("game_metadata.id"), nullable=True, index=True)
     created_at = db.Column(db.DateTime())
     updated_at = db.Column(db.DateTime())
 
     videos     = db.relationship("VideoTagLink", back_populates="tag")
+    game       = db.relationship("GameMetadata", lazy="joined")
 
     def json(self):
+        # Left out for a viewer the Games list hides the game from.
+        from .api.game import tag_game_visible
+        game = self.game if self.game is not None and tag_game_visible(self.game) else None
         return {
             "id": self.id,
             "name": self.name,
             "color": self.color,
+            "game_id": self.game_id if game else None,
+            # Enough to group by and to label the group.
+            "game": {"id": game.id, "name": game.name, "icon_url": game.json()["icon_url"]} if game else None,
         }
 
     def __repr__(self):

@@ -4,6 +4,32 @@ import { GlobeIcon, LockIcon } from '../settingsIcons'
 
 const fieldWidth = { xs: '100%', sm: 240 }
 
+// A size in GB, 0 or more. It keeps what was typed ("0." on the way to "0.5") and
+// hands back the number, 0 for anything that isn't one.
+function GigabytesInput({ value, onChange, ...rest }) {
+  const number = Number(value) > 0 ? Number(value) : 0
+  const [text, setText] = React.useState(String(number))
+  // The setting changed from outside the field: a discard, or a reload.
+  React.useEffect(() => {
+    setText((current) => ((Number(current) > 0 ? Number(current) : 0) === number ? current : String(number)))
+  }, [number])
+  return (
+    <TextInput
+      type="number"
+      min={0}
+      step="any"
+      inputMode="decimal"
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value)
+        const gb = Number(e.target.value)
+        onChange(Number.isFinite(gb) && gb > 0 ? gb : 0)
+      }}
+      {...rest}
+    />
+  )
+}
+
 export default function GeneralPane({ draft, patch, setDraft }) {
   const app = draft.app_config || {}
   const ui = draft.ui_config || {}
@@ -90,6 +116,21 @@ export default function GeneralPane({ draft, patch, setDraft }) {
               value={app.admin_upload_folder_name || ''}
               onChange={(e) => setApp('admin_upload_folder_name')(e.target.value)}
               sx={{ width: fieldWidth }}
+            />
+          </SettingRow>
+          <SettingRow
+            title="Storage limit per account"
+            description="How much each account's uploads can take up, in GB. Leave it at 0 for no limit. Administrators are outside it, and you can set a different limit on any account in Users."
+            htmlFor="default-user-storage-limit"
+            setting="app_config.default_user_storage_limit_gb"
+            stack
+          >
+            <GigabytesInput
+              id="default-user-storage-limit"
+              aria-label="Storage limit per account in GB"
+              value={app.default_user_storage_limit_gb}
+              onChange={setApp('default_user_storage_limit_gb')}
+              sx={{ width: { xs: '100%', sm: 120 } }}
             />
           </SettingRow>
           <SwitchRow

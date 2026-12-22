@@ -3,17 +3,19 @@ import Icon, { P } from './icons'
 import { fmt } from './editModel'
 import GameSearch from '../game/GameSearch'
 import { UploaderSelect } from '../user/UploaderPicker'
+import { sortTagsForGame } from '../../common/tagGroups'
 
 const tagName = (name) => (name || '').replace(/_/g, ' ')
 
 /** Tags as chips, with a box to add more: an existing tag from the list, or a new one. */
-const TagBox = ({ tags, allTags, onChange }) => {
+const TagBox = ({ tags, allTags, gameId, onChange }) => {
   const [text, setText] = React.useState('')
   const [open, setOpen] = React.useState(false)
   const [active, setActive] = React.useState(0)
   const has = (name) => tags.some((t) => t.name.toLowerCase() === name.toLowerCase())
   const query = text.trim().toLowerCase()
-  const matches = allTags
+  // The video's game's tags first, then general ones, then other games'.
+  const matches = sortTagsForGame(allTags, gameId)
     .filter((t) => !has(t.name) && (!query || t.name.toLowerCase().includes(query) || tagName(t.name).toLowerCase().includes(query)))
     .slice(0, 8)
   const add = (name) => {
@@ -89,6 +91,7 @@ const TagBox = ({ tags, allTags, onChange }) => {
             >
               <span style={{ width: 8, height: 8, borderRadius: 2, background: t.color || '#3399FF', flex: 'none' }} />
               {tagName(t.name)}
+              {t.game && <span style={{ marginLeft: 'auto', paddingLeft: 12, fontSize: 11, color: '#FFFFFF73' }}>{t.game.name}</span>}
             </button>
           ))}
         </div>
@@ -146,7 +149,7 @@ const DetailsPanel = ({ details, allTags, uploaders, posterUrl, thumbnail, onCha
           <div className="lbl" style={{ margin: 0 }}>
             Tags
           </div>
-          <TagBox tags={details.tags} allTags={allTags} onChange={(tags) => onChange({ tags })} />
+          <TagBox tags={details.tags} allTags={allTags} gameId={details.game?.id} onChange={(tags) => onChange({ tags })} />
         </div>
         <div className="sec">
           <div className="lbl" style={{ margin: 0 }}>

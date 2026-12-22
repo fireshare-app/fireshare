@@ -32,7 +32,7 @@ from datetime import datetime, timezone
 from functools import wraps
 from pathlib import Path
 
-from flask import current_app, jsonify, request, Response
+from flask import current_app, g, jsonify, request, Response
 from flask_login import current_user
 
 from .. import chunked_upload, db, logger, remote_storage, storage_usage, upload_claims, video_hashes
@@ -246,6 +246,8 @@ def upload_token_required(f):
         _throttle_clear(client_ip)
         _note_token_use(token)
         kwargs['token_user'] = user
+        # Whose storage limit the upload counts against (user_storage.uploader).
+        g.upload_as = user
         return f(*args, **kwargs)
     return decorated
 

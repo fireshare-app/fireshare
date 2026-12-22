@@ -498,7 +498,13 @@ const ImageModal = ({ open, onClose, image, alertHandler, authenticated, onNext,
           }
         />
       )}
-      <TagsField tags={tags} allTags={allTags} onAdd={handleAddTag} onRemove={handleRemoveTag} />
+      <TagsField
+        tags={tags}
+        allTags={allTags}
+        gameId={selectedGame?.id}
+        onAdd={handleAddTag}
+        onRemove={handleRemoveTag}
+      />
       <Box>
         <Typography sx={labelSx}>Created Date</Typography>
         <DateField
