@@ -15,7 +15,7 @@ from sqlalchemy import func
 
 from .. import db, logger, remote_storage, util, video_hashes
 from .. import env_settings
-from ..models import Video, VideoInfo, VideoView, GameMetadata, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageView, TranscodeJob, MediaFolder, RemoteObject, CollectionVideo, VideoWatch
+from ..models import Video, VideoInfo, VideoView, GameMetadata, CustomTag, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageView, TranscodeJob, MediaFolder, RemoteObject, CollectionVideo, VideoWatch
 from .. import permissions as perms
 from ..default_credentials import DEFAULT_CREDENTIALS_WARNING, default_credentials_in_use
 from . import api
@@ -344,6 +344,7 @@ def reset_database():
             current_app.logger.info("Deleted all video-game links")
 
         if reset_game_metadata:
+            CustomTag.query.update({'game_id': None})
             GameMetadata.query.delete()
             current_app.logger.info("Deleted all game metadata")
 

@@ -13,7 +13,7 @@ from subprocess import Popen
 from flask import current_app, jsonify, request, Response
 from flask_login import login_required, current_user
 
-from .. import db, logger, storage_usage, util, remote_storage
+from .. import db, logger, storage_usage, user_storage, util, remote_storage
 from ..constants import DEFAULT_CONFIG
 from ..jsonfile import write_json_atomic
 from ..models import Video, VideoInfo, VideoGameLink, GameMetadata, FolderRule, Image, ImageGameLink, ImageFolderRule, MediaFolder
@@ -109,6 +109,8 @@ def folder_size():
         "limit_bytes": usage['limit_bytes'],
         "limit_pretty": usage['limit_pretty'],
         "used_percent": usage['used_percent'],
+        # The signed-in account's own uploads, and its limit when it has one.
+        "account": user_storage.summary(current_user),
     })
 
 

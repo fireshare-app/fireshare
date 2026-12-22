@@ -1100,6 +1100,7 @@ const UploadCard = React.forwardRef(function UploadCard(
               </Box>
               <UploadTagField
                 allTags={allTags}
+                gameId={selectedGame?.id}
                 value={selectedTags}
                 onChange={setSelectedTags}
                 input={tagInput}
@@ -1514,6 +1515,7 @@ const UploadCard = React.forwardRef(function UploadCard(
 
               <UploadTagField
                 allTags={allTags}
+                gameId={selectedGame?.id}
                 value={selectedTags}
                 onChange={setSelectedTags}
                 input={tagInput}

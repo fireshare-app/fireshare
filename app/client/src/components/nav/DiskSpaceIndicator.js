@@ -52,11 +52,18 @@ const DiskSpaceIndicator = ({ open, visible }) => {
   const percent = limited ? usage.used_percent : null
   const color = usageColor(percent)
   const label = loading ? '—' : limited ? `${usage.size_pretty} / ${usage.limit_pretty}` : usage.size_pretty
-  const tooltip = loading
+  // The account's own storage limit, when it has one: shown under the library's.
+  const account = !loading && usage.account?.limit_bytes ? usage.account : null
+  const accountColor = usageColor(account?.used_percent)
+  const accountLine = account
+    ? `Your uploads: ${account.used_pretty} of ${account.limit_pretty} (${Math.round(account.used_percent)}%)`
+    : null
+  const diskLine = loading
     ? 'Loading disk usage…'
     : limited
       ? `Disk Usage: ${usage.size_pretty} of ${usage.limit_pretty} (${Math.round(percent)}%)`
       : `Disk Usage: ${usage.size_pretty}`
+  const tooltip = accountLine ? `${diskLine} · ${accountLine}` : diskLine
 
   // A thin fill along the bottom edge shows how close the library is to its limit.
   const fillBar = limited && (
@@ -96,7 +103,14 @@ const DiskSpaceIndicator = ({ open, visible }) => {
             },
           }}
         >
-          <StorageIcon fontSize="small" sx={{ ...(loading && { opacity: 0.4 }), ...(percent >= 90 && { color }) }} />
+          <StorageIcon
+            fontSize="small"
+            sx={{
+              ...(loading && { opacity: 0.4 }),
+              ...(percent >= 90 && { color }),
+              ...(account?.used_percent >= 90 && { color: accountColor }),
+            }}
+          />
           {fillBar}
         </Box>
       </LightTooltip>
@@ -104,93 +118,130 @@ const DiskSpaceIndicator = ({ open, visible }) => {
   }
 
   return (
-    <Box
-      sx={{
-        display: 'flex',
-        alignItems: 'center',
-        width: 222,
-        height: 40,
-        m: 1,
-        border: '1px solid rgba(194, 224, 255, 0.18)',
-        borderRadius: '8px',
-        overflow: 'hidden',
-        position: 'relative',
-      }}
-    >
-      {fillBar}
-      {/* Left: icon + label + value */}
+    <>
+      {account && (
+        <Box
+          title={accountLine}
+          sx={{
+            width: 222,
+            mx: 1,
+            mt: 1,
+            px: 1.25,
+            py: 0.75,
+            border: '1px solid rgba(194, 224, 255, 0.18)',
+            borderRadius: '8px',
+            fontFamily: 'monospace',
+            fontSize: 12,
+            fontWeight: 600,
+            userSelect: 'none',
+          }}
+        >
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, color: 'rgba(194, 224, 255, 0.6)' }}>
+            <span>Your uploads</span>
+            <Box component="span" sx={{ color: accountColor, fontWeight: 700, whiteSpace: 'nowrap' }}>
+              {account.used_pretty} / {account.limit_pretty}
+            </Box>
+          </Box>
+          <Box
+            role="progressbar"
+            aria-label="Your uploads against your storage limit"
+            aria-valuenow={Math.min(100, Math.round(account.used_percent))}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            sx={{ mt: 0.75, height: 3, borderRadius: 2, bgcolor: 'rgba(194, 224, 255, 0.12)', overflow: 'hidden' }}
+          >
+            <Box sx={{ height: '100%', width: `${Math.min(100, account.used_percent)}%`, bgcolor: accountColor }} />
+          </Box>
+        </Box>
+      )}
       <Box
         sx={{
           display: 'flex',
           alignItems: 'center',
-          gap: 0.75,
-          flex: 1,
-          minWidth: 0,
-          px: 1.25,
-          height: '100%',
+          width: 222,
+          height: 40,
+          m: 1,
+          border: '1px solid rgba(194, 224, 255, 0.18)',
+          borderRadius: '8px',
+          overflow: 'hidden',
+          position: 'relative',
         }}
       >
-        <StorageIcon sx={{ fontSize: 16, color: 'rgba(194, 224, 255, 0.6)', flexShrink: 0 }} />
-        {/* With a limit set, the used / limit text needs the room; the icon says what it is. */}
-        {!limited && (
-          <Typography
-            sx={{
-              fontFamily: 'monospace',
-              fontWeight: 600,
-              fontSize: 12,
-              color: 'rgba(194, 224, 255, 0.6)',
-              userSelect: 'none',
-              flexShrink: 0,
-            }}
-          >
-            Disk
-          </Typography>
-        )}
-        <Typography
-          title={tooltip}
+        {fillBar}
+        {/* Left: icon + label + value */}
+        <Box
           sx={{
-            fontFamily: 'monospace',
-            fontWeight: 700,
-            fontSize: 12,
-            color: loading ? 'rgba(194, 224, 255, 0.3)' : color,
-            letterSpacing: limited ? 0 : '0.04em',
-            userSelect: 'none',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 0.75,
+            flex: 1,
+            minWidth: 0,
+            px: 1.25,
+            height: '100%',
           }}
         >
-          {label}
-        </Typography>
-      </Box>
-
-      {/* Divider */}
-      <Box sx={{ width: '1px', height: 24, bgcolor: 'rgba(194, 224, 255, 0.12)', flexShrink: 0 }} />
-
-      {/* Right: refresh */}
-      <Box sx={{ display: 'flex', alignItems: 'center', px: 0.5 }}>
-        <LightTooltip arrow title="Refresh disk usage">
-          <IconButton
-            aria-label="refresh-disk-usage"
-            size="small"
-            disabled={refreshing}
+          <StorageIcon sx={{ fontSize: 16, color: 'rgba(194, 224, 255, 0.6)', flexShrink: 0 }} />
+          {/* With a limit set, the used / limit text needs the room; the icon says what it is. */}
+          {!limited && (
+            <Typography
+              sx={{
+                fontFamily: 'monospace',
+                fontWeight: 600,
+                fontSize: 12,
+                color: 'rgba(194, 224, 255, 0.6)',
+                userSelect: 'none',
+                flexShrink: 0,
+              }}
+            >
+              Disk
+            </Typography>
+          )}
+          <Typography
+            title={tooltip}
             sx={{
-              ...actionIconSx,
-              ...(refreshing && {
-                animation: 'spin 1s linear infinite',
-                '@keyframes spin': {
-                  '0%': { transform: 'rotate(0deg)' },
-                  '100%': { transform: 'rotate(360deg)' },
-                },
-              }),
+              fontFamily: 'monospace',
+              fontWeight: 700,
+              fontSize: 12,
+              color: loading ? 'rgba(194, 224, 255, 0.3)' : color,
+              letterSpacing: limited ? 0 : '0.04em',
+              userSelect: 'none',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
             }}
-            onClick={handleRefresh}
           >
-            <RefreshIcon sx={{ fontSize: 16 }} />
-          </IconButton>
-        </LightTooltip>
+            {label}
+          </Typography>
+        </Box>
+
+        {/* Divider */}
+        <Box sx={{ width: '1px', height: 24, bgcolor: 'rgba(194, 224, 255, 0.12)', flexShrink: 0 }} />
+
+        {/* Right: refresh */}
+        <Box sx={{ display: 'flex', alignItems: 'center', px: 0.5 }}>
+          <LightTooltip arrow title="Refresh disk usage">
+            <IconButton
+              aria-label="refresh-disk-usage"
+              size="small"
+              disabled={refreshing}
+              sx={{
+                ...actionIconSx,
+                ...(refreshing && {
+                  animation: 'spin 1s linear infinite',
+                  '@keyframes spin': {
+                    '0%': { transform: 'rotate(0deg)' },
+                    '100%': { transform: 'rotate(360deg)' },
+                  },
+                }),
+              }}
+              onClick={handleRefresh}
+            >
+              <RefreshIcon sx={{ fontSize: 16 }} />
+            </IconButton>
+          </LightTooltip>
+        </Box>
       </Box>
-    </Box>
+    </>
   )
 }
 

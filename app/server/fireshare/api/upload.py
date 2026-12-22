@@ -7,7 +7,7 @@ from subprocess import Popen
 from flask import current_app, jsonify, request, Response
 from flask_login import login_required, current_user
 
-from .. import chunked_upload, db, logger, remote_storage, storage_usage, upload_claims, util
+from .. import chunked_upload, db, logger, remote_storage, storage_usage, upload_claims, user_storage, util
 from ..constants import SUPPORTED_FILE_TYPES, auto_transcode_default
 from ..models import Collection, Video
 from .. import video_hashes
@@ -29,7 +29,8 @@ from . import transcoding as _transcoding_mod
 
 def _check_upload_size(file_size_bytes, check_quota=True):
     """A 413 Response if the file exceeds DEMO_UPLOAD_LIMIT_MB, a 507 if it would
-    take the library past STORAGE_LIMIT_GB, else None.
+    take the uploader past their own storage limit (user_storage) or the library
+    past STORAGE_LIMIT_GB, else None.
 
     Chunked routes pass check_quota=False and count each chunk with
     _check_chunk_room instead.
@@ -42,7 +43,7 @@ def _check_upload_size(file_size_bytes, check_quota=True):
                 response=f'File exceeds the {limit_mb} MB upload limit for this demo.',
             )
     if check_quota:
-        return storage_usage.reserve(file_size_bytes)
+        return user_storage.reserve(file_size_bytes) or storage_usage.reserve(file_size_bytes)
     return None
 
 
@@ -54,6 +55,10 @@ def _release_unkept_storage(response):
     next walk of the library."""
     if 400 <= response.status_code < 500:
         storage_usage.release_reserved()
+    # Room in the uploader's own limit goes back after any failure: it is counted
+    # apart from the files on disk, so nothing else would take it off again.
+    if response.status_code >= 400:
+        user_storage.release_reserved()
     return response
 
 
@@ -70,8 +75,8 @@ def _stream_size(stream):
 def _check_chunk_room(blob, file_size, chunk_part, part_path):
     """A Response when one chunk of a chunked upload can't be taken, else None.
 
-    Every chunk counts against STORAGE_LIMIT_GB for the bytes it adds, as it
-    arrives. Counting only the declared fileSize, once, on part 1 let a client
+    Every chunk counts against STORAGE_LIMIT_GB, and against the uploader's own
+    limit (user_storage), for the bytes it adds, as it arrives. Counting only the declared fileSize, once, on part 1 let a client
     skip part 1, or declare a small file and send large parts, and write past the
     limit; parts of an upload that never completes stay on disk until the sweep.
     Part 1 still checks the whole declared size as well, so an upload that cannot
@@ -84,15 +89,19 @@ def _check_chunk_room(blob, file_size, chunk_part, part_path):
     part_bytes = _stream_size(blob.stream)
     if part_bytes > file_size:
         return Response(status=400, response='A chunk cannot be larger than the whole file.')
+    # The parts of one upload share a reservation in the uploader's limit, named
+    # for where they are stored: <folder>/<checkSum>.
+    upload_key = f"chunks:{str(part_path).rsplit('.part', 1)[0]}"
     if chunk_part == 1:
-        quota_err = storage_usage.check_room(file_size)
+        quota_err = user_storage.check_room(file_size, key=upload_key) or storage_usage.check_room(file_size)
         if quota_err:
             return quota_err
     try:
         already_here = os.path.getsize(part_path)
     except OSError:
         already_here = 0
-    return storage_usage.reserve(max(0, part_bytes - already_here))
+    added = max(0, part_bytes - already_here)
+    return user_storage.reserve(added, key=upload_key) or storage_usage.reserve(added)
 
 
 # A cap on totalChunks. Every chunk is one request and one file on disk, and the
@@ -368,6 +377,8 @@ def _launch_scan_video(save_path, config, tag_ids=None, game_id=None, title=None
     if collection_id is not None:
         cmd.append(f"--collection-id={int(collection_id)}")
     scan_proc = Popen(cmd, shell=False, start_new_session=True)
+    # Counted against the uploader's limit as a file from here, until its row is made.
+    user_storage.settle(uploaded_by, 'video', save_path)
 
     def reap_and_cleanup():
         try:

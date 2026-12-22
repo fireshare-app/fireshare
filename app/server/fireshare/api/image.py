@@ -10,7 +10,7 @@ from flask_login import login_required, current_user
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.sql import text
 
-from .. import db, logger, remote_storage, storage_usage, util
+from .. import db, logger, remote_storage, storage_usage, user_storage, util
 from ..models import Image, ImageInfo, ImageView, ImageGameLink, ImageTagLink, GameMetadata, MediaFolder
 from .. import permissions as P
 from . import api
@@ -61,6 +61,8 @@ def _launch_scan_image(save_path, config, game_id=None, tag_ids=None, title=None
     if client_mtime is not None:
         cmd.append(f"--client-mtime={float(client_mtime)}")
     proc = Popen(cmd, shell=False, start_new_session=True)
+    # Counted against the uploader's limit as a file from here, until its row is made.
+    user_storage.settle(uploaded_by, 'image', save_path)
     # scan-image puts the new image on the list for the S3 bucket.
     remote_storage.wake_after(proc)
     return proc
@@ -112,7 +114,8 @@ def _receive_images(config, image_directory, upload_folder, title=None):
     files = request.files.getlist('file')
     if not files:
         return Response(status=400)
-    room_err = storage_usage.reserve(request.content_length or 0)
+    room_err = (user_storage.reserve(request.content_length or 0)
+                or storage_usage.reserve(request.content_length or 0))
     if room_err:
         return room_err
 
