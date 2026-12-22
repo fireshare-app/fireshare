@@ -32,7 +32,7 @@ from ..models import (User, Video, VideoInfo, VideoView, VideoTagLink, VideoGame
                       Image, ImageInfo, ImageView, ImageTagLink, ImageGameLink,
                       GameMetadata)
 from . import api
-from .decorators import demo_restrict, strict_admin_required, json_body, browse_login_required, browse_requires_login
+from .decorators import admin_required, json_body, browse_login_required, browse_requires_login
 from .helpers import public_base_url
 
 # Re-encoded output is always WebP, so one extension covers every upload.
@@ -373,7 +373,6 @@ def get_user_games(username):
 
 @api.route('/api/account/profile', methods=['PUT'])
 @login_required
-@demo_restrict
 @json_body
 def update_own_profile():
     body = request.json_body
@@ -501,7 +500,6 @@ def _store_profile_image(user, file_storage, kind):
 
 @api.route('/api/account/avatar', methods=['POST'])
 @login_required
-@demo_restrict
 def upload_own_avatar():
     if 'file' not in request.files:
         return jsonify({'error': 'No file was provided.'}), 400
@@ -518,7 +516,6 @@ def upload_own_avatar():
 
 @api.route('/api/account/avatar', methods=['DELETE'])
 @login_required
-@demo_restrict
 def delete_own_avatar():
     path = _avatar_path(current_user.id)
     if path.is_file():
@@ -533,8 +530,7 @@ def delete_own_avatar():
 
 
 @api.route('/api/users/<username>/avatar', methods=['DELETE'])
-@strict_admin_required
-@demo_restrict
+@admin_required
 def delete_user_avatar(username):
     """Let an administrator remove someone else's avatar (moderation)."""
     user = _lookup_user(username)
@@ -578,7 +574,6 @@ def get_user_banner(username):
 
 @api.route('/api/account/banner', methods=['POST'])
 @login_required
-@demo_restrict
 def upload_own_banner():
     if 'file' not in request.files:
         return jsonify({'error': 'No file was provided.'}), 400
@@ -595,7 +590,6 @@ def upload_own_banner():
 
 @api.route('/api/account/banner', methods=['DELETE'])
 @login_required
-@demo_restrict
 def delete_own_banner():
     """Remove the override, so the profile falls back to game art or the gradient."""
     path = _banner_path(current_user.id)
@@ -611,8 +605,7 @@ def delete_own_banner():
 
 
 @api.route('/api/users/<username>/banner', methods=['DELETE'])
-@strict_admin_required
-@demo_restrict
+@admin_required
 def delete_user_banner(username):
     """Let an administrator remove someone else's banner (moderation)."""
     user = _lookup_user(username)

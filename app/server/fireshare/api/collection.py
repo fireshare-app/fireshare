@@ -48,7 +48,7 @@ from ..models import (
 from . import api
 from ..ip_whitelist import get_client_ip
 from .custom_games import AssetError, process_asset_upload
-from .decorators import browse_login_required, browse_requires_login, demo_restrict, json_body, require_perm
+from .decorators import browse_login_required, browse_requires_login, json_body, require_perm
 from .helpers import add_poster_cache_headers, viewer_sees_private
 from .watch import watch_states
 
@@ -838,7 +838,6 @@ def update_collection(uuid):
 
 @api.route('/api/collections/<uuid>', methods=['DELETE'])
 @require_perm(P.MANAGE_COLLECTIONS)
-@demo_restrict
 def delete_collection(uuid):
     """Delete the collection. Its videos stay in the library."""
     collection = find_collection(uuid)

@@ -36,7 +36,7 @@ from ..transcode_qualities import allowed_heights, effective_transcoding_config
 from .. import live_transcode
 from .transcoding import _is_pid_running
 from .scan import game_scan_progress
-from .decorators import admin_required, demo_restrict
+from .decorators import admin_required
 from .setup import _write_config
 
 
@@ -48,7 +48,6 @@ STEAMGRIDDB_KEY_MASK = '••••••••'
 @admin_required
 def get_or_update_config():
     paths = current_app.config['PATHS']
-    demo_mode = current_app.config.get('DEMO_MODE', False)
     if request.method == 'GET':
         config = load_config()
         # Include transcoding status (from env vars, doesn't change at runtime)
@@ -69,13 +68,8 @@ def get_or_update_config():
         # shows that one is set, never what it is.
         if 'integrations.steamgriddb_api_key' in config['locked']:
             config.setdefault('integrations', {})['steamgriddb_api_key'] = STEAMGRIDDB_KEY_MASK
-        # Strip sensitive API keys when the demo account is viewing config
-        if demo_mode and current_user.username == 'demo':
-            config.get('integrations', {}).pop('steamgriddb_api_key', None)
         return config
     if request.method == 'PUT':
-        if demo_mode and current_user.username == 'demo':
-            return Response(status=403, response='Settings cannot be changed in demo mode.')
         config = request.json["config"]
         config_path = paths['data'] / 'config.json'
         if not config:
@@ -139,7 +133,6 @@ def live_cache_usage():
 
 @api.route('/api/admin/live/cache/clear', methods=["POST"])
 @admin_required
-@demo_restrict
 def clear_live_cache():
     """Empty live transcoding's cache, but for the qualities being streamed now."""
     result = live_transcode.clear_cache()
@@ -290,7 +283,6 @@ def admin_event_stream():
 
 @api.route('/api/admin/reset-database', methods=["POST"])
 @admin_required
-@demo_restrict
 def reset_database():
     """Reset selected video and game data while preserving config and user settings"""
     try:
@@ -535,7 +527,6 @@ def get_admin_files():
 
 @api.route('/api/admin/files/bulk-delete', methods=['POST'])
 @admin_required
-@demo_restrict
 def bulk_delete_files():
     """Delete multiple videos by ID (admin only)"""
     data = request.json
@@ -565,7 +556,6 @@ def _bulk_delete(model, id_name, media_ids):
 
 @api.route('/api/admin/files/bulk-move', methods=['POST'])
 @admin_required
-@demo_restrict
 def bulk_move_files():
     """Move multiple videos to a target folder (admin only)"""
     data = request.json
@@ -744,7 +734,6 @@ def delete_video_folder():
 
 @api.route('/api/admin/files/bulk-remove-transcodes', methods=['POST'])
 @admin_required
-@demo_restrict
 def bulk_remove_transcodes():
     """Remove transcoded files for multiple videos (admin only)"""
     data = request.json
@@ -1008,7 +997,6 @@ def get_orphaned_derived():
 
 @api.route('/api/admin/files/cleanup-orphaned-derived', methods=['POST'])
 @admin_required
-@demo_restrict
 def cleanup_orphaned_derived():
     """Delete orphaned derived folders (admin only)"""
     paths = current_app.config['PATHS']
@@ -1127,7 +1115,6 @@ def get_admin_image_files():
 
 @api.route('/api/admin/image-files/bulk-delete', methods=['POST'])
 @admin_required
-@demo_restrict
 def bulk_delete_images():
     """Delete multiple images by ID (admin only)"""
     data = request.json
@@ -1140,7 +1127,6 @@ def bulk_delete_images():
 
 @api.route('/api/admin/image-files/bulk-move', methods=['POST'])
 @admin_required
-@demo_restrict
 def bulk_move_images():
     """Move multiple images to a target folder (admin only)"""
     data = request.json
@@ -1268,7 +1254,6 @@ def delete_image_folder():
 @api.route('/api/admin/files/bulk-set-uploader', methods=['POST'])
 @api.route('/api/admin/image-files/bulk-set-uploader', methods=['POST'])
 @admin_required
-@demo_restrict
 def bulk_set_uploader():
     """Attribute videos and/or images to a user, or clear their uploader.
 

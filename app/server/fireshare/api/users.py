@@ -25,7 +25,7 @@ from .. import db, logger, live_streaming, account_rows, user_storage
 from .. import permissions as perms
 from ..models import User
 from . import api
-from .decorators import demo_restrict, strict_admin_required, json_body
+from .decorators import admin_required, json_body
 from .profile import _avatar_path, _banner_path
 
 INVITE_TTL = timedelta(days=7)
@@ -108,7 +108,7 @@ def _storage_limit_bytes(value):
 # ---------------------------------------------------------------------------
 
 @api.route('/api/admin/users', methods=['GET'])
-@strict_admin_required
+@admin_required
 def list_users():
     users = User.query.order_by(User.id).all()
     stored = user_storage.stored_bytes()
@@ -137,8 +137,7 @@ def list_users():
 
 
 @api.route('/api/admin/users', methods=['POST'])
-@strict_admin_required
-@demo_restrict
+@admin_required
 @json_body
 def create_user():
     body = request.json_body
@@ -205,8 +204,7 @@ def create_user():
 
 
 @api.route('/api/admin/users/<int:user_id>', methods=['PUT'])
-@strict_admin_required
-@demo_restrict
+@admin_required
 @json_body
 def update_user(user_id):
     body = request.json_body
@@ -266,8 +264,7 @@ def update_user(user_id):
 
 
 @api.route('/api/admin/users/<int:user_id>', methods=['DELETE'])
-@strict_admin_required
-@demo_restrict
+@admin_required
 def delete_user(user_id):
     user = db.session.get(User, user_id)
     if not user:
@@ -324,8 +321,7 @@ def delete_user(user_id):
 # ---------------------------------------------------------------------------
 
 @api.route('/api/admin/users/<int:user_id>/password', methods=['POST'])
-@strict_admin_required
-@demo_restrict
+@admin_required
 @json_body
 def set_user_password(user_id):
     body = request.json_body
@@ -347,8 +343,7 @@ def set_user_password(user_id):
 
 
 @api.route('/api/admin/users/<int:user_id>/invite', methods=['POST'])
-@strict_admin_required
-@demo_restrict
+@admin_required
 def create_user_invite(user_id):
     user = db.session.get(User, user_id)
     if not user:
@@ -368,8 +363,7 @@ def create_user_invite(user_id):
 
 
 @api.route('/api/admin/users/<int:user_id>/mfa/disable', methods=['POST'])
-@strict_admin_required
-@demo_restrict
+@admin_required
 def admin_disable_user_mfa(user_id):
     """Lockout recovery — mirrors the `fireshare disable-mfa` CLI command."""
     user = db.session.get(User, user_id)
@@ -391,7 +385,6 @@ def admin_disable_user_mfa(user_id):
 
 @api.route('/api/account/password', methods=['POST'])
 @login_required
-@demo_restrict
 @json_body
 def change_own_password():
     body = request.json_body

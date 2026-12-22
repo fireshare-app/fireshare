@@ -19,7 +19,7 @@ The shape of the feature, and why:
 
 The upload route itself deliberately reuses the helpers behind `/api/upload` and
 `/api/upload/image` rather than reimplementing them, so the filename sanitising,
-extension allowlist, folder containment, demo size cap, duplicate rejection, and
+extension allowlist, folder containment, duplicate rejection, and
 uploader attribution are all literally the same code paths the browser uses.
 """
 import hashlib

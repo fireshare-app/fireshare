@@ -7,9 +7,7 @@ Run from app/server, with the server's requirements installed:
 
     python -m unittest discover -s tests
 """
-import os
 from datetime import datetime
-from unittest import mock
 
 from apptest import AppTestCase
 
@@ -149,16 +147,12 @@ class AccountRowsTest(AppTestCase):
         self.assertEqual(set(self.naming(GONE).values()), {0})
         self.assertEqual(self.naming(owner), kept)
 
-    def test_the_demo_account_removed_at_start_leaves_nothing(self):
+    def test_an_account_named_demo_is_kept_at_start(self):
+        # Demo mode, now gone, deleted any member with this name on every start.
         from fireshare import db
         from fireshare.models import User
-        demo = User(username='demo', admin=False, password='x')
-        db.session.add(demo)
+        db.session.add(User(username='demo', admin=False, password='x'))
         db.session.commit()
-        uid = demo.id
-        self.add_rows(uid, 'd')
         db.session.remove()
-        with mock.patch.dict(os.environ, {'DEMO_MODE': 'false'}):
-            self.make_app()
-        self.assertIsNone(User.query.filter_by(username='demo').first())
-        self.assertEqual(set(self.naming(uid).values()), {0})
+        self.make_app()
+        self.assertIsNotNone(User.query.filter_by(username='demo').first())
