@@ -1250,6 +1250,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
     </div>
   )
 
+  // Off only when the server turned it off (ENABLE_LIVE_STREAMING=false), so nothing to offer then.
   const liveEnabled = getSetting('ui_config')?.live_streaming_enabled === true
 
   // Close the wizard as finished and open another page instead of the library.
@@ -1320,21 +1321,9 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
         <Btn height={36} fontSize={13} sx={{ padding: '0 14px' }} onClick={() => leaveTo('/settings?tab=users')}>
           Invite people
         </Btn>
-        {liveEnabled ? (
+        {liveEnabled && (
           <Btn height={36} fontSize={13} sx={{ padding: '0 14px' }} onClick={() => leaveTo('/settings?tab=live')}>
             Set up live streaming
-          </Btn>
-        ) : (
-          <Btn
-            href="https://github.com/fireshare-app/fireshare/blob/main/docs/LiveStreaming.md"
-            target="_blank"
-            rel="noopener noreferrer"
-            height={36}
-            fontSize={13}
-            sx={{ padding: '0 14px', color: '#FFFFFF', '&:hover': { color: '#FFFFFF' } }}
-          >
-            Turn on live streaming
-            <ExternalIcon />
           </Btn>
         )}
       </div>

@@ -20,7 +20,7 @@ import SensorsIcon from '@mui/icons-material/Sensors'
 // preview read it from here too, so the rows there always match the real thing.
 export const SIDEBAR_PAGES = [
   { key: 'home', href: '/home', title: 'Home', Icon: HomeIcon, legacyFlag: 'show_home' },
-  // Only on a server with ENABLE_LIVE_STREAMING (ui_config.live_streaming_enabled):
+  // Not on a server with ENABLE_LIVE_STREAMING=false (ui_config.live_streaming_enabled):
   // elsewhere it is left out of the sidebar and of Settings → Sidebar alike.
   { key: 'live', href: '/live', title: 'Live', Icon: SensorsIcon, legacyFlag: 'show_live', requiresLive: true },
   { key: 'videos', href: '/videos', title: 'Videos', Icon: VideoLibraryIcon, legacyFlag: 'show_videos' },

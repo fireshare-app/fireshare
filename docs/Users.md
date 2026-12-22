@@ -22,7 +22,7 @@ individual permissions.
 | `manage_games` | Manage game metadata and artwork, add custom games, and manage folder rules |
 | `transcode` | Start and cancel transcoding jobs |
 | `manage_library` | Use the bulk File Manager and trigger library scans |
-| `live_stream` | **Go live**: a [live streaming](./LiveStreaming.md) room and stream key of their own (with `ENABLE_LIVE_STREAMING`) |
+| `live_stream` | **Go live**: a [live streaming](./LiveStreaming.md) room and stream key of their own (unless `ENABLE_LIVE_STREAMING=false`) |
 | `moderate_live_chat` | **Moderate live chat** in every room: delete messages, time out and ban |
 | `moderate_comments` | **Moderate comments** on every video: delete comments, time out and ban. An uploader does this on their own videos without it |
 

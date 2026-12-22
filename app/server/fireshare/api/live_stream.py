@@ -1,7 +1,7 @@
 """Live streaming's routes: the rooms, their VODs, stream keys and private links.
 
-See live_streaming.py for how the pieces fit. Everything here answers 404 unless
-ENABLE_LIVE_STREAMING is true, which is also what makes entrypoint.sh start
+See live_streaming.py for how the pieces fit. Everything here answers 404 while
+ENABLE_LIVE_STREAMING is false, which is also what keeps entrypoint.sh from starting
 MediaMTX and the live service.
 
 Every account that may stream has a room, /live/<username>, named here by

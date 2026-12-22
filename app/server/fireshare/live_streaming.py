@@ -106,7 +106,9 @@ DELIVERIES = ('direct', 'bucket')
 
 
 def enabled():
-    return os.getenv('ENABLE_LIVE_STREAMING', '').lower() in ('true', '1', 'yes')
+    """On unless ENABLE_LIVE_STREAMING is false, 0, no or off, any case. entrypoint.sh
+    reads it the same way to decide whether to start MediaMTX and the live service."""
+    return os.getenv('ENABLE_LIVE_STREAMING', '').strip().lower() not in ('false', '0', 'no', 'off')
 
 
 def stream_name_for(uid):

@@ -142,8 +142,8 @@ services:
     image: shaneisrael/fireshare:latest-lite
     ports:
       - "8080:80"
-      # Only with ENABLE_LIVE_STREAMING=true: where OBS sends streams. See docs/LiveStreaming.md
-      # - "1935:1935"
+      # Where OBS sends live streams. See docs/LiveStreaming.md
+      - "1935:1935"
     volumes:
       - /path/to/data:/data
       - /path/to/processed:/processed

@@ -1,5 +1,5 @@
 # MediaMTX config for Fireshare live streaming. Started by entrypoint.sh
-# only when ENABLE_LIVE_STREAMING=true.
+# unless ENABLE_LIVE_STREAMING=false.
 #
 #   OBS (RTMP :1935) -> MediaMTX -> LL-HLS on 127.0.0.1:8888 -> nginx /_stream/ -> hls.js
 #
