@@ -143,6 +143,7 @@ class RenderTests(AppTestCase):
             info.width, info.height, info.is_hdr = 320, 180, False
             db.session.commit()
         self.derived = processed / 'derived' / vid
+        self.editor = processed / 'editor' / vid
         self.cropped = self.derived / f'{vid}-cropped.mp4'
         # Each job's thread, and the rebuild's, run in place.
         self.threads = []
@@ -367,12 +368,56 @@ class RenderTests(AppTestCase):
     def test_per_track_waveforms_and_the_filmstrip(self):
         response = self.client.get(f'/api/video/audio?id={self.video_id}&track=1')
         self.assertEqual(response.status_code, 200)
-        self.assertTrue((self.derived / f'{self.video_id}-audio-1.mp3').exists())
+        response.close()
+        self.assertTrue((self.editor / f'{self.video_id}-audio-1.mp3').exists())
         self.assertEqual(self.client.get(f'/api/video/audio?id={self.video_id}&track=7').status_code, 404)
         response = self.client.get(f'/api/video/{self.video_id}/filmstrip')
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.mimetype, 'image/jpeg')
         response.close()
+        self.assertTrue((self.editor / 'filmstrip.jpg').exists())
+
+    def test_what_the_editor_cuts_from_the_original_stays_out_of_derived(self):
+        """nginx serves derived/ to anyone who may watch the video, and these files
+        hold what an edit cut out or muted."""
+        self.render(edit((2, 8)))
+
+        def frame(source, seconds, operator, out_dir, **options):
+            # Stands in for ffmpeg, whose WebP encoder not every build has.
+            out_dir.mkdir(parents=True, exist_ok=True)
+            files = out_dir / f'{seconds:.1f}.webp', out_dir / f'{seconds:.1f}-zoom.webp'
+            for file in files:
+                file.write_bytes(b'webp')
+            return files
+
+        vid = self.video_id
+        with mock.patch('fireshare.api.video.util.render_tonemap_preview', frame):
+            for url in (f'/api/video/audio?id={vid}', f'/api/video/audio?id={vid}&track=2',
+                        f'/api/video/{vid}/peaks', f'/api/video/{vid}/peaks?track=0',
+                        f'/api/video/{vid}/filmstrip',
+                        # A frame of the original, and one of the edit: viewers are
+                        # served the edit anyway, so its frames stay where they were.
+                        f'/api/video/{vid}/tonemap/preview?source=original&t=10',
+                        f'/api/video/{vid}/tonemap/preview?t=1'):
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 200, url)
+                response.close()
+        made = sorted(p.relative_to(self.editor).as_posix() for p in self.editor.rglob('*') if p.is_file())
+        self.assertEqual(made, sorted([
+            f'{vid}-audio.mp3', f'{vid}-audio-peaks.json', f'{vid}-audio-0.mp3', f'{vid}-audio-0-peaks.json',
+            f'{vid}-audio-2.mp3', 'filmstrip.jpg', 'tonemap-preview/10.0.webp', 'tonemap-preview/10.0-zoom.webp']))
+        from fireshare import editor_files
+        in_derived = [p.relative_to(self.derived).as_posix() for p in self.derived.rglob('*')]
+        self.assertEqual([name for name in in_derived if editor_files._is_legacy_file(vid, name)], [])
+        self.assertNotIn('tonemap-preview-original', in_derived)
+        self.assertIn('tonemap-preview/1.0.webp', in_derived)
+        self.assertNotIn('tonemap-preview/10.0.webp', in_derived)
+
+    def test_deleting_the_video_deletes_its_editor_files(self):
+        self.client.get(f'/api/video/{self.video_id}/filmstrip').close()
+        self.assertTrue(self.editor.is_dir())
+        self.assertEqual(self.client.delete(f'/api/video/delete/{self.video_id}').status_code, 200)
+        self.assertFalse(self.editor.exists())
 
     def test_peaks_per_track(self):
         def peaks(track):
@@ -387,7 +432,7 @@ class RenderTests(AppTestCase):
         self.assertTrue(all(0 <= p <= 1 for p in tone))
         self.assertEqual(max(silent), 0)
         # Kept beside the extract, and read from there the second time.
-        self.assertTrue((self.derived / f'{self.video_id}-audio-0-peaks.json').exists())
+        self.assertTrue((self.editor / f'{self.video_id}-audio-0-peaks.json').exists())
         self.assertEqual(peaks(0), tone)
         self.assertEqual(self.client.get(f'/api/video/{self.video_id}/peaks?track=7').status_code, 404)
         self.assertEqual(self.client.get(f'/api/video/{self.video_id}/peaks?track=x').status_code, 404)

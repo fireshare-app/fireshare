@@ -28,6 +28,7 @@ import {
   clock,
   roomUrl,
   useRoomToken,
+  linkToken,
   roomPath,
   LIVE_COLORS as C,
 } from '../components/live/liveUi'
@@ -296,9 +297,10 @@ export default function LiveStream() {
   const token = useRoomToken(room)
   const wide = useMediaQuery('(min-width: 1000px)')
   const [status, setStatus] = React.useState(null)
-  // The link to share. The streamer and administrators get into a private room
+  // The token on the links shared from here: a private room's link, and nothing
+  // for a public room. The streamer and administrators get into a private room
   // without one, so theirs comes with the status.
-  const shareToken = status?.room_token || token
+  const shareToken = linkToken(status?.private, status?.room_token, token)
   const [vods, setVods] = React.useState(null)
   const [processing, setProcessing] = React.useState(0)
   const [theater, setTheater] = React.useState(false)
@@ -420,7 +422,7 @@ export default function LiveStream() {
         )
       }
     >
-      {live && <ShareRow url={roomUrl(room, status.private ? shareToken : null)} />}
+      {live && <ShareRow url={roomUrl(room, shareToken)} />}
     </StreamHeader>
   )
   const dialogs = (
@@ -455,8 +457,10 @@ export default function LiveStream() {
           streamer={streamer}
           game={status.game_info}
           lastVod={lastVod}
-          token={status.private ? shareToken : null}
-          onWatchLast={() => navigate(`/live/vod/${lastVod.id}${token ? `?t=${encodeURIComponent(token)}` : ''}`)}
+          token={shareToken}
+          onWatchLast={() =>
+            navigate(`/live/vod/${lastVod.id}${shareToken ? `?t=${encodeURIComponent(shareToken)}` : ''}`)
+          }
         />
       )}
       {info}

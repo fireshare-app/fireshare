@@ -387,6 +387,9 @@ def reset_database():
                 derived_dir.mkdir()
                 current_app.logger.info("Cleared derived directory")
 
+            # The editor's files of those videos (editor_files).
+            shutil.rmtree(paths['processed'] / 'editor', ignore_errors=True)
+
         if reset_game_assets:
             game_assets_dir = paths['data'] / 'game_assets'
             if game_assets_dir.exists():
