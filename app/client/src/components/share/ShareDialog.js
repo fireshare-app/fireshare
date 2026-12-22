@@ -210,7 +210,7 @@ const ErrorText = ({ children }) =>
     </Box>
   ) : null
 
-function LinkTab({ url, start, owner, restricted, busy, error, onRestrict, onMakeLink }) {
+function LinkTab({ url, start, owner, restricted, linksAllowed = true, busy, error, onRestrict, onMakeLink }) {
   const [at, setAt] = React.useState(false)
   const [text, setText] = React.useState(startText(start))
   const seconds = at ? readStart(text) : null
@@ -223,7 +223,7 @@ function LinkTab({ url, start, owner, restricted, busy, error, onRestrict, onMak
             {owner
               ? 'This link now works only for you and administrators. '
               : 'It opens only through links its owner makes.'}
-            {owner && (
+            {owner && linksAllowed && (
               <Box
                 component="button"
                 type="button"
@@ -264,13 +264,19 @@ function LinkTab({ url, start, owner, restricted, busy, error, onRestrict, onMak
             title="Anyone with the link"
             body="The video’s own link always works."
           />
-          <Radio
-            on={restricted}
-            disabled={busy}
-            onClick={() => !restricted && onRestrict(true)}
-            title="Only links I create"
-            body="The video leaves the public feed, and each link you make can expire or be turned off."
-          />
+          {(linksAllowed || restricted) && (
+            <Radio
+              on={restricted}
+              disabled={busy || (!linksAllowed && !restricted)}
+              onClick={() => !restricted && linksAllowed && onRestrict(true)}
+              title="Only links I create"
+              body={
+                !linksAllowed && !restricted
+                  ? 'Share links are turned off on this server.'
+                  : 'The video leaves the public feed, and each link you make can expire or be turned off.'
+              }
+            />
+          )}
           <ErrorText>{error}</ErrorText>
         </Box>
       )}
@@ -594,6 +600,9 @@ export default function ShareDialog({
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState(null)
   const restricted = sharing?.links_only ?? linksOnly
+  // The server can turn share links off for everyone (ENABLE_SHARE_LINKS). A video that
+  // is already links-only can still be switched back to anyone; nothing new can be made.
+  const linksAllowed = sharing?.allowed !== false
   const passOn = !owner && token
 
   React.useEffect(() => {
@@ -654,7 +663,7 @@ export default function ShareDialog({
             options={[
               { value: 'link', label: 'Link', icon: <LinkIcon /> },
               { value: 'embed', label: 'Embed', icon: <CodeIcon /> },
-              ...(owner
+              ...(owner && linksAllowed
                 ? [{ value: 'expiring', label: phone ? 'Expiring' : 'Expiring links', icon: <TimerOutlinedIcon /> }]
                 : []),
             ]}
@@ -672,6 +681,7 @@ export default function ShareDialog({
       >
         {tab === 'link' && (
           <LinkTab
+            linksAllowed={linksAllowed}
             url={`${shareOrigin()}${passOn ? `/s/${token}` : `/w/${videoId}`}`}
             start={start}
             owner={owner}

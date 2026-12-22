@@ -29,6 +29,20 @@ class AppTestCase(unittest.TestCase):
         # first imported, in the system temp directory, which other tests share.
         from fireshare import util
         self._patch(mock.patch.object(util, '_VIDEO_LOCK_DIR', Path(self.tmp, 'video-locks')))
+        # Upload routes refuse a file ffprobe can't open as a real video
+        # (api.upload._reject_unreadable, for GHSA-ccq4-hh84-9v79). Route tests here send
+        # stand-in bytes, not real videos, so the check is bypassed; it is exercised for
+        # real, with an ffmpeg present, in test_upload_security.
+        # Upload routes refuse a file ffprobe can't open as a real video, by calling
+        # util.get_media_info(path, formats=...) (api.upload._reject_unreadable, for
+        # GHSA-ccq4-hh84-9v79). Route tests here send stand-in bytes, not real videos, so
+        # that one call is stubbed to accept; every other get_media_info call runs for
+        # real. The real check is exercised in test_upload_security, which restores it.
+        self._real_get_media_info = util.get_media_info
+        self._patch(mock.patch.object(
+            util, 'get_media_info',
+            lambda path, formats=None, _r=self._real_get_media_info:
+                ([{'codec_type': 'video'}] if formats else _r(path))))
         # With S3_BUCKET set, the web app's timer starts `fireshare offload --due`:
         # never from a test, and no timer outlives the test that armed it.
         from fireshare import remote_storage

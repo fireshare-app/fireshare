@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 from flask import Response, current_app, jsonify, request, send_file
 from flask_login import current_user
 
-from .. import audio_tracks, db, edit_render, edit_text, library_video, logger, remote_storage, util, video_edit, worker_hold
+from .. import audio_tracks, db, edit_render, edit_text, features, library_video, logger, remote_storage, util, video_edit, worker_hold
 from .. import permissions as P
 from ..models import EditRender, User, Video, VideoGameLink, VideoInfo
 from . import api
@@ -125,6 +125,8 @@ def editor_state(video_id):
         'audio_tracks': audio_tracks.tracks(info),
         # Those viewers may pick, or None while that is off.
         'viewer_tracks': audio_tracks.ticked(info),
+        # False with ENABLE_AUDIO_TRACKS=false: the editor hides the choice.
+        'viewer_tracks_allowed': features.enabled('audio_tracks'),
         'transitions': list(video_edit.TRANSITIONS),
         'limits': {
             'max_segments': video_edit.MAX_SEGMENTS, 'min_segment': video_edit.MIN_SEGMENT,

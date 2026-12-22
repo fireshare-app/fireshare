@@ -26,7 +26,7 @@ import uuid
 from datetime import datetime, timedelta
 from urllib.parse import quote
 
-from . import db, fmp4, library_video, live_streaming as live, logger, permissions as P, util
+from . import db, features, fmp4, library_video, live_streaming as live, logger, permissions as P, util
 from .models import LiveBroadcast, Video
 
 # Who may clip a room's streams: accounts that can upload (and the streamer), only the
@@ -74,6 +74,8 @@ def may_clip(user, ch, live_broadcast=None):
     `live_broadcast` is the stream that is on, for a clip of that one. It needs to be
     recorded at all, and while "Save stream" is off only the streamer may clip it: they
     chose not to keep it."""
+    if not features.enabled('live_clips'):
+        return None
     who = clips_by(ch)
     signed_in = user is not None and getattr(user, 'is_authenticated', False)
     host = signed_in and ch is not None and ch.user_id == user.id

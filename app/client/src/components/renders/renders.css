@@ -1,6 +1,11 @@
 /* The renders tray, the "is ready" toast, and the badge on a card whose video renders. */
 .rtray{position:fixed;right:24px;bottom:24px;z-index:1250;width:400px;max-width:calc(100vw - 32px);background:#0A1929;border:1px solid rgba(194,224,255,.14);border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.6);overflow:hidden;color:#fff;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;letter-spacing:-.01em;-webkit-font-smoothing:antialiased}
 .rtray *{box-sizing:border-box}
+/* In a live room the chat is the 400px column at the right (LiveStream.js, LiveVod.js), with
+   the box to write in at its foot. The tray sits beside it; on a narrow screen, where the
+   chat opens over the page, it stays out of the way until the room is left. */
+.rtray.beside-chat{right:424px;max-width:calc(100vw - 456px)}
+@media (max-width:999.98px){.rtray.beside-chat{display:none}}
 .rtray .rhd{display:flex;align-items:center;gap:10px;padding:12px 10px 12px 16px}
 .rtray h2{font-size:15px;font-weight:700;flex:1;margin:0}
 .rtray .pill{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:11px;font-size:11px;font-weight:600;color:#B2BAC2;border:1px solid rgba(194,224,255,.18);background:rgba(194,224,255,.06);white-space:nowrap}
