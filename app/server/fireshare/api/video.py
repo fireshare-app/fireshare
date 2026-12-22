@@ -20,7 +20,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from sqlalchemy import func
 from sqlalchemy.sql import text
 
-from .. import db, logger, util, remote_storage, video_edit
+from .. import db, logger, util, remote_storage, video_edit, editor_files
 from .. import env_settings
 from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, FolderRule, MediaFolder, Collection, CollectionVideo, VideoWatch
 from .. import permissions as P
@@ -1330,6 +1330,14 @@ def _derived_dir(video):
     return Path(current_app.config["PROCESSED_DIRECTORY"], "derived", video.video_id)
 
 
+def _editor_dir(video):
+    """Where a video's editor files are kept (editor_files): the audio extracts, their
+    peaks, the filmstrip and the tone-map frames of the original. All are cut from the
+    uncut original, so they stay out of derived/, which nginx serves to anyone who may
+    watch the video. Built from the id stored in the database, like _derived_dir."""
+    return editor_files.editor_dir(current_app.config["PROCESSED_DIRECTORY"], video.video_id)
+
+
 def _uncut_original_access(video_id):
     """The video when the current user may have its uncut original, else an error response.
 
@@ -1483,7 +1491,7 @@ def get_original_video():
 def get_video_audio():
     """
     Serves a tiny mono MP3 extract of the original video, used by the waveform editor.
-    The extract is created on first request and cached at derived/{id}/{id}-audio.mp3.
+    The extract is created on first request and cached at editor/{id}/{id}-audio.mp3.
     Much smaller than the full video, so WaveSurfer loads and decodes it much faster.
     It is cut from the uncut original, so it carries the audio of anything the owner
     cropped out, and asks for the same edit permission as the original itself.
@@ -1513,17 +1521,18 @@ def get_video_audio():
 def _audio_extract(video, track=None):
     """The path of the video's audio extract (one track's, by its number among the audio
     tracks, else the one it plays), made first if there is none yet; None when ffmpeg
-    could not make it."""
-    derived_dir = _derived_dir(video)
-    audio_path = derived_dir / (f'{video.video_id}-audio.mp3' if track is None
-                                else f'{video.video_id}-audio-{track}.mp3')
+    could not make it. Kept with the video's editor files, never in derived/: it holds
+    the sound of whatever was cut out or muted."""
+    editor_dir = _editor_dir(video)
+    audio_path = editor_dir / (f'{video.video_id}-audio.mp3' if track is None
+                               else f'{video.video_id}-audio-{track}.mp3')
     if not audio_path.exists():
         video_path = get_video_path(video.video_id, subid=None, quality=None)
         # ffmpeg reads the audio track straight from the bucket when the original is there.
         video_path = remote_storage.media_source(
             _original_path(video), 'video', video.video_id, 'original') \
             if not Path(video_path).exists() else video_path
-        derived_dir.mkdir(parents=True, exist_ok=True)
+        editor_dir.mkdir(parents=True, exist_ok=True)
         if not util.create_audio_extract(video_path, audio_path, track=track):
             return None
     return audio_path
@@ -1875,7 +1884,8 @@ def tonemap_preview(video_id):
     Rendered on first request and kept under the video's derived directory.
 
     ?source=original takes the frame from the uncut original, at its own seconds, for
-    the editor, which plays the original whatever the video's crop or edit."""
+    the editor, which plays the original whatever the video's crop or edit. Those
+    frames are kept with the video's editor files instead."""
     video, video_info, error = _editable_video(video_id)
     if error:
         return error
@@ -1910,10 +1920,11 @@ def tonemap_preview(video_id):
     key = (video.video_id, round(seconds, 1), operator, from_original)
     with _preview_lock(key):
         # The original's frames are kept apart: a new crop clears the crop's, and the
-        # same second of each is a different frame.
+        # same second of each is a different frame. They show what was cut out, so
+        # they go with the editor's files, which viewers are never served.
         rendered = util.render_tonemap_preview(
             source_path, seconds, None if operator == 'as_stored' else operator,
-            derived_dir / ("tonemap-preview-original" if from_original else "tonemap-preview"),
+            _editor_dir(video) / "tonemap-preview" if from_original else derived_dir / "tonemap-preview",
             width=_PREVIEW_WIDTH, zoom=_PREVIEW_ZOOM, assume_pq=assume_pq,
         )
     with _preview_locks_guard:

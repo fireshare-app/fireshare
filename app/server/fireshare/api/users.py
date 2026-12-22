@@ -21,9 +21,9 @@ from flask import current_app, jsonify, request, Response
 from flask_login import login_required, current_user
 from werkzeug.security import generate_password_hash, check_password_hash
 
-from .. import db, logger
+from .. import db, logger, live_streaming, account_rows
 from .. import permissions as perms
-from ..models import User, Video, Image, Collection, CollectionMember, CollectionVideo, VideoWatch
+from ..models import User
 from . import api
 from .decorators import demo_restrict, strict_admin_required, json_body
 from .profile import _avatar_path, _banner_path
@@ -241,17 +241,15 @@ def delete_user(user_id):
 
     username = user.username
 
-    # Media outlives its uploader. Clearing the link leaves the content in the
-    # library as unattributed rather than deleting someone's whole upload history.
-    reassigned = (Video.query.filter(Video.uploaded_by == user.id)
-                  .update({'uploaded_by': None}, synchronize_session=False))
-    reassigned += (Image.query.filter(Image.uploaded_by == user.id)
-                   .update({'uploaded_by': None}, synchronize_session=False))
-    # Collections they made outlive them the same way; access granted to them goes.
-    Collection.query.filter(Collection.created_by == user.id).update({'created_by': None}, synchronize_session=False)
-    CollectionVideo.query.filter(CollectionVideo.added_by == user.id).update({'added_by': None}, synchronize_session=False)
-    CollectionMember.query.filter(CollectionMember.user_id == user.id).delete(synchronize_session=False)
-    VideoWatch.query.filter(VideoWatch.user_id == user.id).delete(synchronize_session=False)
+    had_room = live_streaming.channel_of(user.id) is not None
+    # Nothing may keep naming this id: SQLite hands the id of the last account
+    # deleted to the next one made, which would take over whatever still does.
+    # Media outlives its uploader, left in the library as unattributed rather than
+    # deleting someone's whole upload history; collections they made, the same way.
+    # What was the account's own goes: access granted to it, its upload tokens, its
+    # live room (account_rows has the list).
+    cleared = account_rows.forget(user.id)
+    reassigned = cleared['video.uploaded_by'] + cleared['image.uploaded_by']
 
     for artefact in (_avatar_path(user.id), _banner_path(user.id)):
         if artefact.is_file():
@@ -262,6 +260,12 @@ def delete_user(user_id):
 
     db.session.delete(user)
     db.session.commit()
+
+    if had_room and live_streaming.enabled():
+        # A stream of theirs on now stops, and so does watching it.
+        path = live_streaming.path_for(user_id)
+        live_streaming.kick_publisher(path)
+        live_streaming.kick_hls_sessions(path)
 
     logger.info(
         f"Admin '{current_user.username}' deleted user '{username}'; "

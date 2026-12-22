@@ -1717,7 +1717,7 @@ class StreamWatchTest(LiveTestCase):
         self.sent = []
         svc.broadcast = lambda uid, payload, only=None: self.sent.append((uid, payload))
         self.finalized = []
-        svc.finalizer = mock.Mock(submit=lambda fn, bid: self.finalized.append(bid))
+        svc.finalizer = mock.Mock(submit=lambda fn, bid, path: self.finalized.append(bid))
         return svc
 
     def test_a_stream_opens_a_broadcast_and_closes_it_after_the_grace(self):

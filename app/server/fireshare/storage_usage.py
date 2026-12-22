@@ -134,7 +134,8 @@ def _remote_sizes():
 def _measure():
     paths = current_app.config['PATHS']
     videos = folder_size(paths['video'])
-    derived = folder_size(paths['processed'] / 'derived')
+    # The editor's files are made from the videos too, and are counted with the rest.
+    derived = folder_size(paths['processed'] / 'derived', paths['processed'] / 'editor')
     images = folder_size(paths['images']) if paths.get('images') else 0
     remote = 0
     if current_app.config.get('S3_BUCKET'):
