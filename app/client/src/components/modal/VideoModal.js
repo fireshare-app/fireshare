@@ -26,6 +26,7 @@ import MediaModalShell, {
   MediaMetaRow,
   MediaPanel,
   MediaTitle,
+  ACTION_HEIGHT,
   actionBtnSx,
   aspectRatioOf,
   labelSx,
@@ -384,6 +385,7 @@ const VideoModal = ({ open, onClose, videoId, authenticated, updateCallback, onN
                 <ShareButton
                   open={sharing !== null}
                   onClick={() => setSharing(playerRef.current?.currentTime?.() || 0)}
+                  sx={{ height: ACTION_HEIGHT, borderRadius: '8px' }}
                 />
 
                 <Tooltip title="Download">

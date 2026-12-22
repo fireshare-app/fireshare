@@ -18,8 +18,10 @@ const service = {
   revert(videoId) {
     return Api().post(`/api/video/${videoId}/revert`)
   },
+  // The first time a video is asked for, the server reads all of its sound, which takes a
+  // long video well past the usual timeout.
   getPeaks(videoId, track = null) {
-    return Api().get(`/api/video/${videoId}/peaks`, { params: track === null ? {} : { track } })
+    return Api().get(`/api/video/${videoId}/peaks`, { params: track === null ? {} : { track }, timeout: 600000 })
   },
   // The videos a montage may use, and what the editor needs of one of them.
   getLibrary() {

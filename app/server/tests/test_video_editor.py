@@ -8,6 +8,7 @@ Run from app/server, with the server's requirements installed:
 
     python -m unittest discover -s tests
 """
+import io
 import json
 import os
 import shutil
@@ -105,6 +106,29 @@ def probe(path):
     out = subprocess.check_output(['ffprobe', '-v', 'quiet', '-print_format', 'json', '-show_entries',
                                    'stream=index,codec_type,codec_name,width,height:stream_tags:format=duration', str(path)])
     return json.loads(out)
+
+
+class ReadPeaksTest(unittest.TestCase):
+    """What the timeline's waveform is made of, with ffmpeg's output stood in for."""
+
+    def peaks(self, extract, samples):
+        from fireshare.api import editor
+        path = Path(self.enterContext(tempfile.TemporaryDirectory()), 'audio.mp3')
+        path.write_bytes(extract)
+        process = mock.Mock(stdout=io.BytesIO(samples), returncode=1)
+        with mock.patch.object(editor.sp, 'Popen', return_value=process), \
+                mock.patch.object(editor.util, 'background_priority', lambda cmd: cmd):
+            return editor._read_peaks(path, 5)
+
+    def test_an_audio_track_with_nothing_in_it_is_flat(self):
+        # Its extract is only a header, which ffmpeg can't open.
+        self.assertEqual(set(self.peaks(b'header', b'')), {0})
+
+    def test_silence_is_flat(self):
+        self.assertEqual(set(self.peaks(bytes(4096), bytes(20000))), {0})
+
+    def test_an_extract_ffmpeg_cannot_read_is_an_error(self):
+        self.assertIsNone(self.peaks(bytes(4096), b''))
 
 
 @unittest.skipUnless(HAVE_FFMPEG, 'needs ffmpeg')

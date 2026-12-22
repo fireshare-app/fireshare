@@ -43,18 +43,24 @@ export const rowBoxSx = {
   py: 1,
 }
 
+// Every button in the panel's action row is this tall.
+export const ACTION_HEIGHT = 36
+
 export const actionBtnSx = {
+  width: ACTION_HEIGHT,
+  height: ACTION_HEIGHT,
   color: '#FFFFFFB3',
   bgcolor: '#FFFFFF0D',
   border: '1px solid #FFFFFF1A',
   borderRadius: '8px',
-  p: 1,
+  p: 0,
   '&:hover': { bgcolor: '#FFFFFF1A', color: 'white' },
 }
 
 // The Edit / Save button at the right end of the panel's action row.
 export const panelButtonSx = {
   ml: 'auto',
+  height: ACTION_HEIGHT,
   fontSize: 12,
   fontWeight: 400,
   color: '#FFFFFF',

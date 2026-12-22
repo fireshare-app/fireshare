@@ -1121,17 +1121,22 @@ def audio_peaks(video_id):
 
 
 _PEAK_RATE = 22050  # the extract's own sample rate
+_EMPTY_EXTRACT_BYTES = 512  # an extract smaller than this holds no sound, only its header
 
 
 def _read_peaks(extract, duration):
-    """_PEAK_BARS peaks of the extract, decoded to 16-bit samples a stretch at a time."""
+    """_PEAK_BARS peaks of the extract, decoded to 16-bit samples a stretch at a time.
+    All 0 for a video with no sound; None when ffmpeg could not read the extract."""
     import array
+    import tempfile
     total = max(int(duration * _PEAK_RATE), _PEAK_BARS)
     per_bar = total / _PEAK_BARS
     cmd = ['ffmpeg', '-v', 'error', '-i', str(extract), '-ac', '1', '-ar', str(_PEAK_RATE),
            '-f', 's16le', '-acodec', 'pcm_s16le', '-']
-    process = sp.Popen(util.background_priority(cmd), stdout=sp.PIPE, stderr=sp.DEVNULL)
+    errors = tempfile.TemporaryFile()
+    process = sp.Popen(util.background_priority(cmd), stdout=sp.PIPE, stderr=errors)
     peaks = []
+    decoded = False
     try:
         for bar in range(_PEAK_BARS):
             want = int((bar + 1) * per_bar) - int(bar * per_bar)
@@ -1139,6 +1144,7 @@ def _read_peaks(extract, duration):
             if len(data) < 2:
                 peaks.append(0)
                 continue
+            decoded = True
             samples = array.array('h')
             samples.frombytes(data[:len(data) // 2 * 2])
             peaks.append(round(max(max(samples), -min(samples)) / 32768, 3))
@@ -1146,6 +1152,12 @@ def _read_peaks(extract, duration):
         process.stdout.close()
         process.kill()
         process.wait()
-    if not any(peaks) and process.returncode not in (0, -9, None):
+        errors.seek(0)
+        reason = errors.read().decode('utf-8', 'replace').strip()[-500:]
+        errors.close()
+    # An audio track with nothing in it (some recorders write one when nothing played)
+    # makes an extract that is only a header, which ffmpeg refuses to open.
+    if not decoded and extract.stat().st_size >= _EMPTY_EXTRACT_BYTES:
+        logger.error(f'Could not read the peaks of {extract}: {reason}')
         return None
     return peaks
