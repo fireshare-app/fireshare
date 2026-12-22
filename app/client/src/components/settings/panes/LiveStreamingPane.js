@@ -10,15 +10,18 @@ import {
   SButton,
   TextInput,
   Segmented,
+  SelectInput,
+  ChipToggle,
+  Note,
   Pill,
   monoSx,
   SETTINGS_COLORS as C,
 } from '../SettingsUI'
 import { InfoIcon } from '../settingsIcons'
-import { LiveStreamService } from '../../../services'
+import { CommentService, LiveStreamService } from '../../../services'
 import { getSetting } from '../../../common/utils'
 import { Avatar, roomPath } from '../../live/liveUi'
-import { RestrictionsDialog } from '../../live/ChatPanel'
+import RestrictionsDialog from '../../moderation/RestrictionsDialog'
 import ObsSettingsDialog from '../../live/ObsSettingsDialog'
 import { SecretField, RefreshGlyph } from '../../live/SecretField'
 
@@ -41,6 +44,10 @@ const SLOW = [
   { value: 30, label: '30s' },
   { value: 60, label: '1m' },
 ]
+
+// The sizes a stream can be made smaller in, and how many at once in every room together.
+const SIZES = [720, 480]
+const SIZES_AT_ONCE = [1, 2, 4]
 
 // Emotes' images are fetched from BetterTTV the first time each is shown; this
 // fetches them all now, so none waits on BetterTTV and all of them still show if
@@ -195,7 +202,7 @@ export default function LiveStreamingPane({ draft, saved, patch, onAlert, onOpen
   }, [room])
 
   const loadRestrictions = React.useCallback(() => {
-    LiveStreamService.getRestrictions()
+    CommentService.getRestrictions()
       .then((r) => setRestrictions(r.data))
       .catch(() => setRestrictions([]))
   }, [])
@@ -242,6 +249,9 @@ export default function LiveStreamingPane({ draft, saved, patch, onAlert, onOpen
   // Announcing needs the Discord webhook as saved, which is what the server posts to.
   const hasDiscord = Boolean(saved?.integrations?.discord_webhook_url)
   const fromBucket = live.delivery === 'bucket'
+  const offering = live.qualities === true
+  const sizes = live.quality_sizes || SIZES
+  const atOnce = live.quality_max || 2
   const limitInput = (field, label) => (
     <TextInput
       type="number"
@@ -412,6 +422,77 @@ export default function LiveStreamingPane({ draft, saved, patch, onAlert, onOpen
         </SettingsCard>
       </SettingsSection>
 
+      <SettingsSection
+        title="Viewer quality"
+        description="Smaller pictures for viewers on slow connections. Each is made only while someone is watching it."
+      >
+        <SettingsCard>
+          <SwitchRow
+            id="live-qualities"
+            setting="live_streaming.qualities"
+            title="Offer lower qualities"
+            description="Uses your server’s processor or graphics card while people watch them."
+            checked={offering}
+            onChange={(v) => set('qualities', v)}
+          />
+          <SettingRow
+            nested
+            title="Sizes"
+            description="Only sizes smaller than the stream itself are offered."
+            disabled={!offering}
+            setting="live_streaming.quality_sizes"
+          >
+            <Box sx={{ display: 'flex', gap: '6px' }}>
+              {SIZES.map((size) => (
+                <ChipToggle
+                  key={size}
+                  selected={sizes.includes(size)}
+                  disabled={!offering}
+                  onClick={() =>
+                    set(
+                      'quality_sizes',
+                      SIZES.filter((s) => (s === size ? !sizes.includes(s) : sizes.includes(s))),
+                    )
+                  }
+                >
+                  {size}p
+                </ChipToggle>
+              ))}
+            </Box>
+          </SettingRow>
+          <SettingRow
+            nested
+            title="At the same time"
+            description="Across every room. At the limit, viewers stay on Source."
+            disabled={!offering}
+            htmlFor="live-quality-max"
+            setting="live_streaming.quality_max"
+          >
+            <SelectInput
+              id="live-quality-max"
+              value={String(atOnce)}
+              disabled={!offering}
+              onChange={(e) => set('quality_max', Number(e.target.value))}
+              sx={{ width: 150 }}
+            >
+              {[...new Set([...SIZES_AT_ONCE, atOnce])]
+                .sort((a, b) => a - b)
+                .map((n) => (
+                  <option key={n} value={String(n)}>
+                    {n} {n === 1 ? 'size' : 'sizes'}
+                  </option>
+                ))}
+            </SelectInput>
+          </SettingRow>
+        </SettingsCard>
+        {offering && key?.sizes_on_gpu === false && (
+          <Note tone="warn">
+            This server has no graphics card set up for video, so each size keeps about 2 processor cores busy while
+            it’s watched.
+          </Note>
+        )}
+      </SettingsSection>
+
       {vodsAllowed ? (
         <SettingsSection
           title="Saving streams"
@@ -566,7 +647,7 @@ export default function LiveStreamingPane({ draft, saved, patch, onAlert, onOpen
           >
             <SButton onClick={onOpenUsers}>Open Users</SButton>
           </SettingRow>
-          <SettingRow title="Muted and banned">
+          <SettingRow title="Timed out and banned">
             <Box sx={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
               <Box sx={{ fontSize: 13, color: C.muted }}>
                 {restrictions == null

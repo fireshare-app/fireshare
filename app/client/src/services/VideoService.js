@@ -31,8 +31,9 @@ const service = {
       },
     })
   },
-  getDetails(id) {
-    return Api().get(`/api/video/details/${id}`)
+  /** `share`: the token of the share link it was opened with. */
+  getDetails(id, share) {
+    return Api().get(`/api/video/details/${id}`, { params: share ? { share } : undefined })
   },
   getRandomVideo() {
     return Api().get('/api/video/random')
@@ -69,9 +70,10 @@ const service = {
       ...details,
     })
   },
-  addView(id) {
+  addView(id, share) {
     return Api().post(`/api/video/view`, {
       video_id: id,
+      share: share || undefined,
     })
   },
   delete(id) {

@@ -23,9 +23,10 @@ import CheckIcon from '@mui/icons-material/Check'
 import DeleteIcon from '@mui/icons-material/Delete'
 import LinkIcon from '@mui/icons-material/Link'
 import SportsEsportsIcon from '@mui/icons-material/SportsEsports'
-import { GameService, VideoService, ImageService } from '../services'
+import { GameService, ImageService } from '../services'
 import { recordAssetBust, applyAssetBusts } from '../services/GameService'
-import { applyImageUpdate, getGameAssetUrl } from '../common/utils'
+import { deleteMedia, useRestoredTick } from '../common/trash'
+import { applyImageUpdate, getGameAssetUrl, mediaTitle } from '../common/utils'
 import CompactVideoCard from '../components/cards/CompactVideoCard'
 import VideoModal from '../components/modal/VideoModal'
 import CompactImageCard from '../components/cards/CompactImageCard'
@@ -65,7 +66,8 @@ const GameVideos = ({ cardSize, authenticated, searchText }) => {
   const [editMode, setEditMode] = React.useState(false)
   const [selectedVideos, setSelectedVideos] = React.useState(new Set())
   const [selectedImages, setSelectedImages] = React.useState(new Set())
-  const [deleteDialogOpen, setDeleteDialogOpen] = React.useState(false)
+  const [mediaTick, setMediaTick] = React.useState(0)
+  const restoredTick = useRestoredTick()
   const [linkGameDialogOpen, setLinkGameDialogOpen] = React.useState(false)
   const [games, setGames] = React.useState([])
   const [selectedGame, setSelectedGame] = React.useState(null)
@@ -101,7 +103,7 @@ const GameVideos = ({ cardSize, authenticated, searchText }) => {
         console.error('Error fetching game media:', err)
         setLoading(false)
       })
-  }, [gameId])
+  }, [gameId, mediaTick, restoredTick])
 
   React.useEffect(() => {
     setToolbarTarget(document.getElementById('navbar-toolbar-extra'))
@@ -141,32 +143,20 @@ const GameVideos = ({ cardSize, authenticated, searchText }) => {
     setSelectedImages(next)
   }
 
-  const handleDeleteConfirm = async () => {
-    try {
-      const deletions = [
-        ...Array.from(selectedVideos).map((id) => VideoService.delete(id)),
-        ...Array.from(selectedImages).map((id) => ImageService.delete(id)),
-      ]
-      await Promise.all(deletions)
-      const count = selectedVideos.size + selectedImages.size
-      setAlert({ open: true, type: 'success', message: `Deleted ${count} item${count > 1 ? 's' : ''}` })
-      const [videosRes, imagesRes] = await Promise.all([
-        GameService.getGameVideos(gameId),
-        GameService.getGameImages(gameId),
-      ])
-      const fetchedVideos = videosRes.data || []
-      setVideos(fetchedVideos)
-      setFilteredVideos(fetchedVideos)
-      const fetchedImages = imagesRes.data || []
-      setImages(fetchedImages)
-      setFilteredImages(fetchedImages)
-      setSelectedVideos(new Set())
-      setSelectedImages(new Set())
-      setDeleteDialogOpen(false)
-      setEditMode(false)
-    } catch (err) {
-      setAlert({ open: true, type: 'error', message: err.response?.data || 'Error deleting items' })
-    }
+  const handleDelete = async () => {
+    const gone = await deleteMedia([
+      ...videos
+        .filter((v) => selectedVideos.has(v.video_id))
+        .map((v) => ({ type: 'video', id: v.video_id, title: mediaTitle(v) })),
+      ...images
+        .filter((img) => selectedImages.has(img.image_id))
+        .map((img) => ({ type: 'image', id: img.image_id, title: mediaTitle(img) })),
+    ])
+    if (gone.length === 0) return
+    setMediaTick((t) => t + 1)
+    setSelectedVideos(new Set())
+    setSelectedImages(new Set())
+    setEditMode(false)
   }
 
   const handleLinkGameClick = async () => {
@@ -434,7 +424,7 @@ const GameVideos = ({ cardSize, authenticated, searchText }) => {
                     <Button
                       color="error"
                       startIcon={<DeleteIcon />}
-                      onClick={() => setDeleteDialogOpen(true)}
+                      onClick={handleDelete}
                       disabled={totalSelected === 0}
                     >
                       Delete{totalSelected > 0 && !isMdDown ? ` (${totalSelected})` : null}
@@ -555,25 +545,6 @@ const GameVideos = ({ cardSize, authenticated, searchText }) => {
         )}
         <div ref={sentinelRef} style={{ height: 1 }} />
       </Box>
-
-      {/* Delete Confirmation Dialog */}
-      <Dialog open={deleteDialogOpen} onClose={() => setDeleteDialogOpen(false)}>
-        <DialogTitle>
-          Delete {totalSelected} Item{totalSelected > 1 ? 's' : ''}?
-        </DialogTitle>
-        <DialogContent>
-          <Typography>
-            Are you sure you want to delete the selected {totalSelected > 1 ? `${totalSelected} items` : 'item'}? This
-            will permanently delete the file{totalSelected > 1 ? 's' : ''}.
-          </Typography>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setDeleteDialogOpen(false)}>Cancel</Button>
-          <Button onClick={handleDeleteConfirm} variant="contained" color="error">
-            Delete
-          </Button>
-        </DialogActions>
-      </Dialog>
 
       {/* Link to Game Dialog */}
       <Dialog

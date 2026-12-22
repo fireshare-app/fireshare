@@ -9,7 +9,7 @@ from sqlalchemy.orm import joinedload
 from flask import current_app, g, has_request_context, jsonify, request, Response, send_file
 from flask_login import login_required, current_user
 
-from .. import db, env_settings, logger, util, video_hashes
+from .. import access, db, env_settings, logger, trash, util
 from ..jsonfile import write_json_atomic
 from ..models import Video, VideoInfo, VideoView, GameMetadata, CustomTag, VideoGameLink, Image, ImageInfo, ImageGameLink, ImageView, CUSTOM_GAME_ID_BASE
 from ..steamgrid import SteamGridDBClient
@@ -18,9 +18,8 @@ from . import api
 from .decorators import require_perm, browse_login_required
 from .custom_games import search_custom_games, find_custom_game, is_custom_game_id
 from .helpers import (
-    cancel_pending_transcode_jobs,
     config_file_path,
-    delete_video_files,
+    delete_all,
     get_steamgriddb_api_key,
     load_config,
     login_required_unless_public_game_tag,
@@ -400,6 +399,9 @@ def link_video_to_game(video_id):
 
 @api.route('/api/videos/<video_id>/game', methods=["GET"])
 def get_video_game(video_id):
+    info = VideoInfo.query.filter_by(video_id=video_id).first()
+    if info is not None and not access.may_open(info):
+        return Response(status=404)
     link = VideoGameLink.query.filter_by(video_id=video_id).first()
     if not link:
         return jsonify(None)
@@ -607,50 +609,17 @@ def delete_game(steamgriddb_id):
 
     logger.info(f"Deleting game {game.name} (steamgriddb_id: {steamgriddb_id}), delete_videos={delete_videos}")
 
-    # Get all video links for this game
-    video_links = VideoGameLink.query.filter_by(game_id=game.id).all()
-
-    if delete_videos and video_links:
-        refusal = refuse_unless_can_delete_all(
-            [link.video for link in video_links if link.video is not None], 'game'
-        )
+    if delete_videos:
+        videos = [link.video for link in VideoGameLink.query.filter_by(game_id=game.id).all()
+                  if link.video is not None]
+        refusal = refuse_unless_can_delete_all(videos, 'game') or delete_all(videos)
         if refusal:
             return refusal
-        # Delete all associated videos
-        paths = current_app.config['PATHS']
-        from ..models import VideoInfo, VideoView, VideoTagLink, MediaFolder, CollectionVideo, VideoWatch
-        orphaned_folder_ids = set()
-        for link in video_links:
-            video = link.video
-            if video is None:
-                # Orphaned link - just delete it
-                db.session.delete(link)
-                continue
-            logger.info(f"Deleting video: {video.video_id}")
 
-            if video.folder_id is not None:
-                orphaned_folder_ids.add(video.folder_id)
-
-            file_path = paths['video'] / video.path
-            link_path = paths['processed'] / 'video_links' / f"{video.video_id}{video.extension}"
-            derived_path = paths['processed'] / 'derived' / video.video_id
-
-            cancel_pending_transcode_jobs(video.video_id)
-
-            # Delete from database
-            VideoGameLink.query.filter_by(video_id=video.video_id).delete()
-            CollectionVideo.query.filter_by(video_id=video.video_id).delete()
-            VideoWatch.query.filter_by(video_id=video.video_id).delete()
-            VideoView.query.filter_by(video_id=video.video_id).delete()
-            VideoInfo.query.filter_by(video_id=video.video_id).delete()
-            Video.query.filter_by(video_id=video.video_id).delete()
-            video_hashes.forget(video.video_id)
-
-            delete_video_files(video.video_id, file_path, link_path, derived_path)
-    else:
-        # Just unlink videos from the game
-        for link in video_links:
-            db.session.delete(link)
+    # Unlink what is left, the trash's included: this game's id goes to the next one made.
+    with trash.included():
+        VideoGameLink.query.filter_by(game_id=game.id).delete(synchronize_session=False)
+        ImageGameLink.query.filter_by(game_id=game.id).delete(synchronize_session=False)
 
     # Delete game assets
     paths = current_app.config['PATHS']
@@ -668,10 +637,6 @@ def delete_game(steamgriddb_id):
     # Delete game from database
     db.session.delete(game)
     db.session.commit()
-
-    if delete_videos and video_links:
-        for folder_id in orphaned_folder_ids:
-            MediaFolder.cleanup_if_orphaned(folder_id, Video)
 
     logger.info(f"Successfully deleted game {game.name}")
     return Response(status=200)

@@ -1,6 +1,10 @@
 import copy
 import os
 
+# Where deleted media waits, inside the library and processed folders (trash.py). The
+# dot keeps it out of folder lists; everything that walks a library skips it by name.
+TRASH_DIR = '.fireshare-trash'
+
 DEFAULT_CONFIG = {
   "app_config": {
     "video_defaults": {
@@ -23,6 +27,10 @@ DEFAULT_CONFIG = {
     # the account itself (Settings > Users). 0: no limit. Administrators are
     # outside it.
     "default_user_storage_limit_gb": 0,
+    # How many days deleted videos and images stay in the trash, where they can be
+    # restored. 0: there is no trash, and deleting is for good.
+    "trash_retention_days": 30,
+    "audio_track_cache_gb": 10,
     # Suggest a game for videos with none, from the folder or file name. Off: scans
     # make no suggestions and the ones already made aren't shown.
     "game_suggestions": True,
@@ -85,6 +93,13 @@ DEFAULT_CONFIG = {
     "live_cache": True,
     "live_cache_size_gb": 10,
     "live_cache_storage": "local",
+  },
+  # What people may say here: comments under videos, and live chat (moderation.py).
+  "community": {
+    "comments": True,
+    "guests_can_comment": False,
+    # Words and phrases neither comments nor live chat take.
+    "blocked_words": [],
   },
   # Live streaming (ENABLE_LIVE_STREAMING, see api/live_stream.py). What every room
   # shares. Each streamer's room (title, game, public or private, its link) and

@@ -46,6 +46,7 @@ import time
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
+from urllib.parse import parse_qs
 
 import requests
 from flask import current_app
@@ -60,6 +61,10 @@ from . import db, logger
 # that account's (mediamtx_auth).
 RTMP_APP = 'live'
 PATH_RE = re.compile(r'^live/u([1-9][0-9]{0,9})$')
+# Where a smaller size of a room's stream is published (live_ladder.py): apart from the
+# rooms' own paths, so nothing that lists or records those finds them.
+SIZES_APP = 'live-sizes'
+SIZE_PATH_RE = re.compile(r'^live-sizes/u([1-9][0-9]{0,9})-([1-9][0-9]{2,3})$')
 # Where the single stream of the first version streamed. Only its old VODs'
 # recordings can still be there.
 LEGACY_PATH = f'{RTMP_APP}/main'
@@ -84,7 +89,14 @@ DEFAULTS = {
     'max_streams': 0,
     # Post to the Discord webhook (Settings > Integrations) when a room goes live.
     'announce_discord': False,
+    # Smaller sizes for viewers on slow connections (live_ladder.py), and how many may
+    # be made at once in every room together.
+    'qualities': False,
+    'quality_sizes': [720, 480],
+    'quality_max': 2,
 }
+# The sizes there are to offer.
+QUALITY_SIZES = (720, 480)
 
 # How viewers get the video. direct: low-latency HLS from this server (MediaMTX),
 # about 1-3 s behind, and every viewer streams from this server's upload. bucket:
@@ -110,6 +122,34 @@ def uid_from_path(path):
     """The account a stream path belongs to, or None for any other path."""
     m = PATH_RE.match(str(path or ''))
     return int(m.group(1)) if m else None
+
+
+def size_name(uid, height):
+    return f'{stream_name_for(uid)}-{int(height)}'
+
+
+def size_path(uid, height):
+    """The MediaMTX path one size of an account's stream is published to."""
+    return f'{SIZES_APP}/{size_name(uid, height)}'
+
+
+def size_from_path(path):
+    """(account, height) of a size's path, or None for any other path."""
+    m = SIZE_PATH_RE.match(str(path or ''))
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def watched_uid(path):
+    """Whose stream someone reading `path` watches, in its own size or a smaller one."""
+    size = size_from_path(path)
+    return size[0] if size else uid_from_path(path)
+
+
+def relay_input(uid, relay_key):
+    """ffmpeg's options to read an account's stream from MediaMTX, which allows it on
+    loopback with the relay key (api/live_stream.py mediamtx_auth)."""
+    return ['-rtmp_app', RTMP_APP, '-rtmp_playpath', f'{stream_name_for(uid)}?key={relay_key}',
+            '-rtmp_live', 'live', '-i', f'rtmp://127.0.0.1:{RTMP_PORT}']
 
 
 def room_full(viewers, role, conf, watching=False):
@@ -171,7 +211,15 @@ def settings(config=None):
             out[k] = max(0, int(out.get(k) or 0))
         except (TypeError, ValueError):
             out[k] = 0
-    for k in ('save_vods', 'keep_chat', 'chat_enabled', 'guests_can_chat', 'emoji_only', 'announce_discord'):
+    sizes = out.get('quality_sizes')
+    out['quality_sizes'] = [h for h in QUALITY_SIZES if h in sizes] if isinstance(sizes, (list, tuple)) else \
+        list(QUALITY_SIZES)
+    try:
+        out['quality_max'] = max(1, int(out.get('quality_max') or 1))
+    except (TypeError, ValueError):
+        out['quality_max'] = DEFAULTS['quality_max']
+    for k in ('save_vods', 'keep_chat', 'chat_enabled', 'guests_can_chat', 'emoji_only', 'announce_discord',
+              'qualities'):
         out[k] = bool(out.get(k))
     if not vods_allowed():
         out['save_vods'] = False
@@ -464,29 +512,6 @@ def ticket_versions():
     return {uid: v for uid, v in db.session.query(LiveChannel.user_id, LiveChannel.ticket_version).all()}
 
 
-def may_lift(user, restriction):
-    """Whether this account may lift a timeout or ban, never its own. Timeouts and
-    bans hold in every room, so who may undo one is decided across the site, not
-    by the room it is done from: administrators lift any; moderators any but one on
-    a moderator; a streamer who is neither, only the ones they made."""
-    from .models import User
-    if user is None or not getattr(user, 'is_authenticated', False) or getattr(user, 'disabled', False):
-        return False
-    if restriction.user_id is not None and restriction.user_id == user.id:
-        return False
-    site = role_for(user)
-    if site == 'admin':
-        return True
-    if site == 'mod':
-        if restriction.user_id is None:
-            return True
-        target = db.session.get(User, restriction.user_id)
-        return role_for(target) not in MODERATOR_ROLES if target is not None else True
-    if can_stream(user):
-        return restriction.created_by is not None and restriction.created_by == user.id
-    return False
-
-
 # ---------------------------------------------------------------------------
 # Tickets: a viewer's for MediaMTX, a chatter's for the live service
 # ---------------------------------------------------------------------------
@@ -584,6 +609,8 @@ def _path_json(p):
         'ready_time': p.get('onlineTime') or p.get('readyTime'),
         'tracks': [t.get('codec') for t in p.get('tracks2') or []] or p.get('tracks') or [],
         'inbound_bytes': p.get('inboundBytes') or p.get('bytesReceived') or 0,
+        'height': next((t['codecProps']['height'] for t in p.get('tracks2') or []
+                        if isinstance(t.get('codecProps'), dict) and t['codecProps'].get('height')), None),
     }
 
 
@@ -599,6 +626,16 @@ def paths_state():
             if isinstance(p, dict) and uid_from_path(p.get('name')) is not None}
 
 
+def size_paths_ready():
+    """The paths of smaller sizes MediaMTX has a stream on now."""
+    try:
+        items = mediamtx_get('/v3/paths/list?itemsPerPage=1000').get('items') or []
+    except (requests.RequestException, ValueError):
+        return set()
+    return {p['name'] for p in items if isinstance(p, dict) and size_from_path(p.get('name'))
+            and _path_json(p)['ready']}
+
+
 def path_state(path):
     """paths_state's record for one path, with ready False when it has none, or
     None when MediaMTX can't be reached."""
@@ -608,7 +645,8 @@ def path_state(path):
     states = paths_state()
     if states is None:
         return None
-    return states.get(path) or {'ready': False, 'ready_time': None, 'tracks': [], 'inbound_bytes': 0}
+    return states.get(path) or {'ready': False, 'ready_time': None, 'tracks': [], 'inbound_bytes': 0,
+                                'height': None}
 
 
 def live_paths(states=None):
@@ -637,8 +675,8 @@ def stream_limit_reached(path, conf=None):
 
 
 def hls_sessions(path=None):
-    """The HLS sessions watching one path, or every channel's when path is None;
-    [] when MediaMTX can't say."""
+    """The HLS sessions watching one channel's path, or every channel's when path is
+    None, in any size; [] when MediaMTX can't say."""
     try:
         items = mediamtx_get('/v3/hlssessions/list?itemsPerPage=1000').get('items') or []
     except (requests.RequestException, ValueError):
@@ -647,8 +685,30 @@ def hls_sessions(path=None):
         except (requests.RequestException, ValueError):
             return []
     if path is not None:
-        return [s for s in items if s.get('path') == path]
-    return [s for s in items if uid_from_path(s.get('path')) is not None]
+        uid = uid_from_path(path)
+        return [s for s in items if s.get('path') == path or (uid and watched_uid(s.get('path')) == uid)]
+    return [s for s in items if watched_uid(s.get('path')) is not None]
+
+
+def session_viewer(session):
+    """One key for each viewer among the sessions. A player keeps its ticket when it
+    changes size, and for a moment has a session on both."""
+    ticket = (parse_qs(session.get('query') or '').get('ticket') or [''])[0]
+    return ticket or session.get('id')
+
+
+def viewers_by_room(sessions):
+    """{account: the viewers watching its room}, from hls_sessions()."""
+    rooms = {}
+    for s in sessions:
+        viewer = session_viewer(s)
+        # One MediaMTX gives neither a ticket nor an id for still watches.
+        rooms.setdefault(watched_uid(s.get('path')), set()).add(viewer or id(s))
+    return rooms
+
+
+def count_viewers(sessions):
+    return sum(len(v) for v in viewers_by_room(sessions).values())
 
 
 def kick_hls_sessions(path=None):
@@ -723,7 +783,7 @@ def total_viewers(mode):
     or MediaMTX's sessions for direct delivery."""
     if mode == 'bucket':
         return read_now().get('viewers') or 0
-    return len(hls_sessions())
+    return count_viewers(hls_sessions())
 
 
 def room_viewers(path, mode):
@@ -731,7 +791,7 @@ def room_viewers(path, mode):
     if mode == 'bucket':
         uid = uid_from_path(path)
         return (read_now().get('rooms') or {}).get(str(uid)) or 0
-    return len(hls_sessions(path))
+    return count_viewers(hls_sessions(path))
 
 
 def rec_dir(path, app=None):
@@ -841,6 +901,20 @@ def recording_segments(path, started_at, ended_at, app=None):
     return [p for _, _, p in sorted(picked)]
 
 
+def _delete_chat(broadcast_ids):
+    """Delete what was said in these broadcasts (a list of ids or a query for them), polls
+    and votes included. The caller commits."""
+    from .models import LiveChatMessage
+    from . import live_polls
+    LiveChatMessage.query.filter(LiveChatMessage.broadcast_id.in_(broadcast_ids)).delete(synchronize_session=False)
+    live_polls.delete_of(broadcast_ids)
+
+
+def _delete_markers(broadcast_ids):
+    from .models import LiveMarker
+    LiveMarker.query.filter(LiveMarker.broadcast_id.in_(broadcast_ids)).delete(synchronize_session=False)
+
+
 def finalize(broadcast_id, path=None):
     """Make a broadcast's recording into its VOD, or drop it when it isn't to be
     kept. Runs in an app context, after the broadcast has ended. `path` is where it
@@ -863,8 +937,8 @@ def finalize(broadcast_id, path=None):
             p.unlink(missing_ok=True)
         b.status = 'discarded'
         # Nothing will replay it, so its chat (names, and guests' IP addresses) goes too.
-        from .models import LiveChatMessage
-        LiveChatMessage.query.filter_by(broadcast_id=b.id).delete()
+        _delete_chat([b.id])
+        _delete_markers([b.id])
         db.session.commit()
         logger.info(f"Live: broadcast {b.id} ended and was not kept"
                     + (" (VODs are off: ENABLE_LIVE_VODS)" if not allowed
@@ -918,19 +992,18 @@ def finalize(broadcast_id, path=None):
     b.status = 'ready'
     db.session.commit()
     if not settings().get('keep_chat', True):
-        from .models import LiveChatMessage
-        LiveChatMessage.query.filter_by(broadcast_id=b.id).delete()
+        _delete_chat([b.id])
         db.session.commit()
     remote_storage.queue('vod', b.id)
     logger.info(f"Live: VOD of broadcast {b.id} is ready ({b.file_size:,} bytes, {int(b.duration or 0)} s)")
 
 
 def delete_broadcast(b):
-    """Delete a VOD: its files here and in the bucket, its chat, its row."""
-    from .models import LiveChatMessage
+    """Delete a VOD: its files here and in the bucket, its chat and markers, its row."""
     from . import remote_storage
     shutil.rmtree(vod_dir(b.id), ignore_errors=True)
-    LiveChatMessage.query.filter_by(broadcast_id=b.id).delete()
+    _delete_chat([b.id])
+    _delete_markers([b.id])
     db.session.delete(b)
     db.session.commit()
     remote_storage.queue_tidy()
@@ -941,10 +1014,11 @@ def prune_vods(days):
     failed ones, with the recording they kept, after FAILED_KEEP_DAYS. Also clears
     what nothing needs any more: the chat of streams that weren't kept (left by
     versions that didn't delete it when the stream ended), and timeouts that are over."""
-    from .models import LiveBroadcast, LiveChatMessage, LiveChatRestriction
+    from .models import LiveBroadcast, LiveChatRestriction
     now = datetime.utcnow()
     discarded = db.session.query(LiveBroadcast.id).filter(LiveBroadcast.status == 'discarded')
-    LiveChatMessage.query.filter(LiveChatMessage.broadcast_id.in_(discarded)).delete(synchronize_session=False)
+    _delete_chat(discarded)
+    _delete_markers(discarded)
     LiveChatRestriction.query.filter(LiveChatRestriction.kind == 'timeout',
                                      LiveChatRestriction.until.isnot(None),
                                      LiveChatRestriction.until <= now).delete(synchronize_session=False)
@@ -975,11 +1049,11 @@ def usage_summary(now=None):
     out_now = []
     if open_rows:
         rooms = (read_now().get('rooms') or {}) if mode == 'bucket' else None
-        sessions = hls_sessions() if mode == 'direct' else []
+        watching = viewers_by_room(hls_sessions() if mode == 'direct' else [])
         for b in open_rows:
             path = broadcast_path(b)
             viewers = (rooms.get(str(b.user_id)) or 0) if rooms is not None else \
-                sum(1 for s in sessions if s.get('path') == path)
+                len(watching.get(uid_from_path(path)) or ())
             out_now.append({
                 'streamer': b.user.username if b.user else None,
                 'started_at': b.started_at.isoformat() + 'Z',

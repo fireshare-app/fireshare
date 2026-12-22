@@ -3,7 +3,7 @@ from datetime import datetime
 from flask import jsonify, request, Response
 from flask_login import login_required, current_user
 
-from .. import db
+from .. import access, db
 from ..models import (
     MediaFolder,
     Video,
@@ -17,13 +17,6 @@ from . import api
 
 from .helpers import image_tags, image_view_counts, video_tags, video_view_counts, viewer_sees_private
 from .decorators import require_perm, browse_login_required
-def _is_session_unlocked(video_id):
-    try:
-        from .video import _is_session_unlocked as impl
-        return impl(video_id)
-    except Exception:
-        return False
-
 
 def _video_summaries(videos):
     ids = [v.video_id for v in videos]
@@ -34,7 +27,7 @@ def _video_summaries(videos):
         vjson["view_count"] = views.get(v.video_id, 0)
         vjson["tags"] = tags.get(v.video_id, [])
         if vjson.get("info", {}).get("has_password"):
-            vjson["info"]["session_unlocked"] = _is_session_unlocked(v.video_id)
+            vjson["info"]["session_unlocked"] = access.session_unlocked(v.video_id)
         result.append(vjson)
     return result
 

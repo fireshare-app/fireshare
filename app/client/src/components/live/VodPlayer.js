@@ -11,6 +11,8 @@ import {
   usePlayerKeys,
 } from './PlayerChrome'
 import SeekBar from './SeekBar'
+import ClipButton, { useClip } from './clips/ClipButton'
+import ChatHeat, { heatOf } from './ChatHeat'
 import { clock } from './liveUi'
 
 // A saved stream: a plain MP4 (from this server, or a short-lived link to the S3
@@ -20,37 +22,6 @@ import { clock } from './liveUi'
 const BUCKETS = 120
 
 const timeSx = { fontSize: 13, fontVariantNumeric: 'tabular-nums', color: '#fff', flexShrink: 0 }
-
-// Drawn inside the seek bar, over the same width as its track, so a bar sits right
-// above the moment it counts. Clicks on it go to the seek bar.
-function ChatHeat({ messages, duration }) {
-  const bars = React.useMemo(() => {
-    if (!duration || !messages?.length) return null
-    const counts = new Array(BUCKETS).fill(0)
-    for (const m of messages) {
-      const i = Math.min(BUCKETS - 1, Math.floor((m.at / 1000 / duration) * BUCKETS))
-      if (i >= 0) counts[i] += 1
-    }
-    const max = Math.max(...counts)
-    return max ? counts.map((c) => c / max) : null
-  }, [messages, duration])
-  if (!bars) return null
-  return (
-    <Box role="img" aria-label="Chat activity" sx={{ display: 'flex', alignItems: 'flex-end', gap: '1px', height: 12 }}>
-      {bars.map((v, i) => (
-        <Box
-          key={i}
-          sx={{
-            flex: 1,
-            height: `${Math.max(2, v * 12)}px`,
-            borderRadius: '1px',
-            bgcolor: v > 0.66 ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.28)',
-          }}
-        />
-      ))}
-    </Box>
-  )
-}
 
 // How far the video has loaded past where it's playing.
 function bufferedEnd(video) {
@@ -63,7 +34,7 @@ function bufferedEnd(video) {
 }
 
 const VodPlayer = React.forwardRef(function VodPlayer(
-  { src, poster, duration: knownDuration, startedAt, messages, theater, onTheater, onTime },
+  { src, poster, duration: knownDuration, startedAt, messages, theater, onTheater, onTime, clip, marks },
   ref,
 ) {
   const wrapRef = React.useRef(null)
@@ -84,7 +55,7 @@ const VodPlayer = React.forwardRef(function VodPlayer(
     setTime(video.currentTime)
     video.play().catch(() => {})
   }, [])
-  React.useImperativeHandle(ref, () => ({ seek }), [seek])
+  React.useImperativeHandle(ref, () => ({ seek, play: () => videoRef.current?.play().catch(() => {}) }), [seek])
 
   React.useEffect(() => {
     const video = videoRef.current
@@ -118,10 +89,25 @@ const VodPlayer = React.forwardRef(function VodPlayer(
     const video = videoRef.current
     if (video) video.currentTime = Math.max(0, video.currentTime + d)
   }, [])
-  usePlayerKeys({ onToggle: toggle, onMute: toggleMute, onTheater, fullscreenTarget: wrapRef, onSeek: nudge })
+  const clipping = useClip(clip, () => {
+    videoRef.current?.pause()
+    clip.onClip(videoRef.current?.currentTime || 0)
+  })
+  usePlayerKeys({
+    onToggle: toggle,
+    onMute: toggleMute,
+    onTheater,
+    fullscreenTarget: wrapRef,
+    onSeek: nudge,
+    onClip: clipping.allowed ? clipping.start : undefined,
+  })
 
   const shown = scrub ?? time
-  const heat = messages?.length && duration ? <ChatHeat messages={messages} duration={duration} /> : null
+  // Inside the seek bar, over the same width as its track, so a bar sits right above the
+  // moment it counts. Clicks on it go to the seek bar.
+  const times = React.useMemo(() => messages?.map((m) => m.at / 1000), [messages])
+  const bars = React.useMemo(() => heatOf(times, 0, duration, BUCKETS), [times, duration])
+  const heat = bars ? <ChatHeat values={bars} /> : null
   return (
     <Box
       ref={wrapRef}
@@ -151,7 +137,7 @@ const VodPlayer = React.forwardRef(function VodPlayer(
         playsInline
         sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain' }}
       />
-      <ControlBar visible={controls.visible} sx={{ pt: heat ? '6px' : 0 }}>
+      <ControlBar visible={controls.visible || clipping.asking} sx={{ pt: heat ? '6px' : 0 }}>
         <PlayButton playing={playing} onToggle={toggle} />
         <VolumeControl muted={muted} volume={volume} onMute={toggleMute} onVolume={setVolume} />
         {/* Times either side of the seek bar, spaced as the library player spaces them. */}
@@ -162,11 +148,13 @@ const VodPlayer = React.forwardRef(function VodPlayer(
             duration={duration}
             buffered={buffered}
             heat={heat}
+            marks={marks?.({ duration, onSeek: seek })}
             onScrub={setScrub}
             onSeek={seek}
           />
           <Box sx={timeSx}>-{clock(Math.max(0, duration - shown))}</Box>
         </Box>
+        <ClipButton clip={clipping} tip="Clip around this moment (c)" />
         {onTheater && <TheaterButton theater={theater} onToggle={onTheater} />}
         <FullscreenButton target={wrapRef} />
       </ControlBar>

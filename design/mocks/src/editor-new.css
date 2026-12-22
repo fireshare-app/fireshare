@@ -1,0 +1,120 @@
+/* What the new editor parts add to editor.css. Everything else there is used as it is. */
+.ed .fillimg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.ed .fitimg{object-fit:contain}
+.ed .blur{filter:blur(18px) brightness(.7);transform:scale(1.15)}
+/* save button with its menu */
+.ed .savegrp{position:relative;display:inline-flex}
+.ed .savegrp .wbtn:first-child{border-radius:8px 0 0 8px}
+.ed .savegrp .more{padding:0 7px;border-radius:0 8px 8px 0;border-left:1px solid #04122333}
+.ed .savemi{align-items:flex-start;padding:10px 12px 11px 14px;line-height:1.4}
+.ed .savemi+.savemi{border-top:1px solid rgba(194,224,255,.08)}
+.ed .savemi b{display:block;color:#fff;font-weight:600}
+.ed .savemi small{display:block;font-size:12.5px;color:#9AA9B9;margin-top:1px}
+.ed .savemi .okm{width:18px;color:#fff;flex:none;margin-top:1px}
+.ed .savemi:disabled{opacity:1}
+.ed .savemi:disabled b{color:#FFFFFF66}
+/* dialogs whose middle scrolls */
+.ed .flexdlg{display:flex;flex-direction:column;overflow:hidden}
+.ed .flexdlg .db{overflow-y:auto}
+.ed .carry{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ed .chipw2{display:inline-flex;align-items:center;gap:7px;height:26px;padding:0 10px 0 7px;border-radius:7px;border:1px solid #FFFFFF1F;background:#FFFFFF0D;font-size:12.5px;font-weight:600}
+.ed .chipw2 img{width:16px;height:16px;border-radius:3px}
+.ed .chipw2 i{width:8px;height:8px;border-radius:50%;margin-left:3px}
+.ed .splitlist{display:flex;flex-direction:column;gap:10px}
+.ed .splitlist>div{display:flex;align-items:center;gap:12px}
+.ed .splitlist img{width:80px;aspect-ratio:16/9;border-radius:6px;object-fit:cover;flex:none}
+.ed .splitlist .tc{width:44px;text-align:right;font-size:13px}
+.ed .splitlist .sz{width:48px;white-space:nowrap;text-align:right;font-size:12.5px}
+.ed .vids .step{align-items:center}
+.ed .vids img{width:72px;aspect-ratio:16/9;border-radius:6px;object-fit:cover;flex:none}
+/* speed */
+.ed .bigval{font-size:34px;font-weight:800;letter-spacing:-.03em;line-height:1}
+.ed .stops{position:relative;height:22px;margin-top:4px}
+.ed .stops button{position:absolute;transform:translateX(-50%);padding:3px 4px;border:0;border-radius:5px;background:none;color:#FFFFFF80;font-size:11.5px;font-weight:600;cursor:pointer}
+.ed .stops button:hover,.ed .stops button.on{color:#fff}
+.ed .cardtag{position:absolute;left:33px;top:9px;display:inline-flex;align-items:center;gap:4px;height:18px;max-width:calc(100% - 58px);padding:0 6px;border-radius:4px;background:#020D1ACC;color:#fff;font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden}
+.ed .cardtag.src2{display:block;line-height:18px;font-weight:600;text-overflow:ellipsis}
+.ed .cardtag.bad{color:#F5A37C}
+.ed .cardtag.bad .mic{vertical-align:-2px;margin-right:4px}
+/* frame */
+.ed .shapes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.ed .shapes .tt{align-items:center;text-align:center;gap:2px;padding:6px 4px 8px}
+.ed .shp{height:46px;display:grid;place-items:center}
+.ed .shp i{display:block;border:2px solid #FFFFFF8C;border-radius:3px}
+.ed .tt.on .shp i{border-color:#fff;background:#FFFFFF26}
+.ed .cropdim{position:absolute;top:0;bottom:0;background:#020D1AC4}
+.ed .cropwin{position:absolute;top:0;bottom:0;box-shadow:inset 0 0 0 2px #fff;cursor:ew-resize;touch-action:none;display:grid;place-items:center}
+.ed .focus{width:34px;height:34px;border-radius:50%;border:2px solid #fff;background:#020D1A59;box-shadow:0 1px 6px #00000080;display:grid;place-items:center}
+.ed .focus::after{content:'';width:6px;height:6px;border-radius:50%;background:#fff}
+.ed .result{position:relative;flex:none;border-radius:7px;overflow:hidden;background:#0A1929;box-shadow:0 0 0 1px #FFFFFF1F}
+.ed .result img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ed .result .fit{object-fit:contain}
+.ed .result .blur{filter:blur(6px) brightness(.7)}
+.ed .kv dd.l{text-align:left}
+/* text */
+.ed .e-frame{container-type:size}
+.ed .vtext{position:absolute;max-width:84%;padding:.12em .3em;font-weight:800;line-height:1.15;letter-spacing:-.01em;white-space:pre-wrap;outline:1.5px solid #3399FF;cursor:move;z-index:4}
+.ed .vtext.outline{-webkit-text-stroke:.14em var(--o);paint-order:stroke fill}
+.ed .vtext.box{background:color-mix(in srgb,var(--o) 82%,transparent);border-radius:.14em}
+.ed .hd{position:absolute;width:9px;height:9px;border-radius:2px;background:#fff;border:1.5px solid #3399FF}
+.ed .h-nw{left:-5px;top:-5px}.ed .h-ne{right:-5px;top:-5px}.ed .h-sw{left:-5px;bottom:-5px}.ed .h-se{right:-5px;bottom:-5px}
+.ed .txlane{position:relative;margin:3px 130px 3px 0;border-radius:6px;background:#FFFFFF08}
+.ed .txlane button{position:absolute;top:0;bottom:0;display:flex;align-items:center;gap:5px;padding:0 7px;border:0;border-radius:5px;background:#FFFFFF26;color:#fff;font-size:11.5px;font-weight:600;overflow:hidden;cursor:grab}
+.ed .txlane button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ed .txlane button.on{box-shadow:inset 0 0 0 2px #fff;background:#FFFFFF3D}
+.ed .txhint{position:absolute;left:10px;top:5px;font-size:11.5px;color:#FFFFFF66}
+.ed .txlist{display:flex;flex-direction:column;gap:4px}
+.ed .txlist button{display:flex;align-items:center;gap:10px;height:36px;padding:0 10px;border:1px solid transparent;border-radius:8px;background:none;color:#CDD2D7;font-size:13px;font-weight:600;text-align:left;cursor:pointer}
+.ed .txlist button:hover{background:#FFFFFF0D}
+.ed .txlist button.on{background:#3399FF1F;border-color:#3399FF59;color:#fff}
+.ed .txlist .grow{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ed .txlist .tc{font-size:12px;color:#FFFFFF80}
+.ed .swatches{display:flex;flex-wrap:wrap;gap:8px}
+.ed .swatches button{width:26px;height:26px;padding:0;border-radius:50%;border:1px solid #FFFFFF40;cursor:pointer}
+.ed .swatches button[aria-checked=true]{box-shadow:0 0 0 2px #041223,0 0 0 4px #fff}
+.ed .posgrid{display:grid;grid-template-columns:repeat(3,26px);gap:3px}
+.ed .posgrid button{height:18px;padding:0;border:0;border-radius:4px;background:#FFFFFF1A;cursor:pointer}
+.ed .posgrid button:hover{background:#FFFFFF33}
+.ed .posgrid button[aria-checked=true]{background:#fff}
+.ed .emptyp{display:flex;flex-direction:column;align-items:center;text-align:center;padding:44px 16px}
+.ed .emptyp>span{width:52px;height:52px;border-radius:12px;background:#3399FF1F;color:#66B2FF;display:grid;place-items:center;margin-bottom:14px}
+.ed .emptyp b{font-size:16px;font-weight:700}
+.ed .emptyp p{margin:6px 0 18px;max-width:280px;font-size:13.5px;line-height:1.55;color:#FFFFFF99}
+/* add clips and montage */
+.ed .addcol{width:120px;flex:none;display:flex;flex-direction:column;gap:6px}
+.ed .addcol .addseg{width:auto;flex:1;flex-direction:row;gap:6px}
+.ed .libgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px 14px;padding:3px}
+.ed .libgrid>button{padding:0;border:0;background:none;color:#fff;text-align:left;cursor:pointer;min-width:0}
+.ed .libgrid .pic{position:relative;display:block;aspect-ratio:16/9;border-radius:8px;overflow:hidden;background:#0A1929}
+.ed .libgrid .pic img{width:100%;height:100%;object-fit:cover;display:block}
+.ed .libgrid .on .pic{box-shadow:0 0 0 2px #041223,0 0 0 4px #3399FF;overflow:visible}
+.ed .libgrid .on .pic img{border-radius:8px}
+.ed .libgrid em{position:absolute;right:6px;bottom:6px;padding:0 5px;border-radius:4px;background:#020D1AD9;font-style:normal;font-size:11.5px;font-weight:700;line-height:19px}
+.ed .libgrid .hdr{position:absolute;left:6px;bottom:6px;background:#020D1AD9}
+.ed .libgrid .no{position:absolute;right:6px;top:6px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:#020D1AB3;border:1.5px solid #FFFFFFB3;font-size:12.5px;font-weight:800}
+.ed .libgrid .on .no{background:#3399FF;border-color:#fff;color:#041223}
+.ed .libgrid strong{display:block;margin-top:8px;font-size:13.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ed .libgrid small{display:block;margin-top:2px;font-size:12px;color:#FFFFFF80;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ed .skel i{display:block;aspect-ratio:16/9;border-radius:8px;background:#0A1929}
+.ed .skel b{display:block;height:11px;width:70%;margin-top:10px;border-radius:4px;background:#132F4C}
+.ed .skel b+b{width:40%;height:9px;margin-top:8px}
+.ed .srctabs{display:flex;align-items:center;gap:4px;height:38px;flex:none;padding:0 14px 0 104px;border-bottom:1px solid #FFFFFF0F}
+.ed .srctabs button{display:flex;align-items:center;gap:8px;height:28px;min-width:0;padding:0 9px 0 5px;border:1px solid transparent;border-radius:7px;background:none;color:#B2BAC2;font-size:12.5px;font-weight:600;cursor:pointer}
+.ed .srctabs button:hover{background:#FFFFFF0D;color:#fff}
+.ed .srctabs button.on{background:#FFFFFF1A;color:#fff}
+.ed .srctabs button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ed .srctabs img{width:32px;height:18px;border-radius:3px;object-fit:cover;flex:none}
+.ed .srctabs em{font-style:normal;font-size:11.5px;color:#FFFFFF80}
+.ed .srctabs .gone{color:#F5A37C}
+.ed .srctabs .add{color:#66B2FF;flex:none;gap:4px}
+.ed .fromv{display:flex;align-items:center;gap:12px;width:100%;padding:7px 12px 7px 7px;border-radius:9px;border:1px solid #FFFFFF14;background:#FFFFFF08;color:#fff;text-align:left;cursor:pointer}
+.ed .fromv:hover{border-color:#FFFFFF40}
+.ed .fromv img{width:64px;aspect-ratio:16/9;border-radius:5px;object-fit:cover}
+.ed .fromv small{display:block;font-size:12px;color:#FFFFFF80}
+.ed .fromv b{display:block;font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* one long name must not widen the lanes */
+.ed .linner{grid-template-columns:minmax(0,1fr)}
+.ed .seq .th{container-type:inline-size}
+@container (max-width:104px){.ed .cardtag.src2:not(.bad){display:none}}
+.ed .tickbox{width:18px;height:18px;flex:none;border-radius:5px;border:2px solid #FFFFFF59}
+.ed .tickbox.on{border-color:#fff;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z' fill='%23041223'/%3E%3C/svg%3E") center/16px no-repeat}

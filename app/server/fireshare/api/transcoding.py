@@ -34,7 +34,7 @@ def _count_expected_tasks(video_id, data_path):
         tc = env_settings.read_config(config_path).get('transcoding', {})
     resolutions = enabled_heights(tc)
     vi = VideoInfo.query.filter_by(video_id=video_id).first()
-    original_height = vi.height or 0 if vi else 0
+    original_height = vi.played_size[1] or 0 if vi else 0
     count = sum(1 for h in resolutions if original_height > h)
     return count if count > 0 else len(resolutions)
 

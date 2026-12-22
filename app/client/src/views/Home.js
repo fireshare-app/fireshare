@@ -7,6 +7,7 @@ import MasonryImageCard from '../components/cards/MasonryImageCard'
 import VideoModal from '../components/modal/VideoModal'
 import ImageModal from '../components/modal/ImageModal'
 import { applyImageUpdate } from '../common/utils'
+import { useRestoredTick } from '../common/trash'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
 import LibraryEmptyState from '../components/ui/LibraryEmptyState'
 import { NoResults } from '../components/ui/EmptyState'
@@ -172,6 +173,7 @@ const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
     setToolbarTarget(document.getElementById('navbar-toolbar-extra'))
   }, [])
 
+  const restoredTick = useRestoredTick()
   const fetchAll = React.useCallback(async () => {
     const videoReq = authenticated ? VideoService.getHomeVideos() : VideoService.getPublicVideos()
     const imageReq = authenticated ? ImageService.getHomeImages() : ImageService.getPublicImages()
@@ -207,7 +209,7 @@ const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
     return () => {
       cancelled = true
     }
-  }, [fetchAll])
+  }, [fetchAll, restoredTick])
 
   // An upload is indexed by a background process, so the new file is not in
   // the database when the upload response arrives. Poll until the count grows.

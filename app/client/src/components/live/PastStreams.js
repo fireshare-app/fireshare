@@ -1,40 +1,22 @@
 import React from 'react'
 import { useNavigate } from 'react-router-dom'
 import Box from '@mui/material/Box'
-import ButtonBase from '@mui/material/ButtonBase'
-import IconButton from '@mui/material/IconButton'
-import Menu from '@mui/material/Menu'
-import MenuItem from '@mui/material/MenuItem'
 import Dialog from '@mui/material/Dialog'
 import DialogTitle from '@mui/material/DialogTitle'
 import DialogContent from '@mui/material/DialogContent'
 import DialogActions from '@mui/material/DialogActions'
-import MoreVertIcon from '@mui/icons-material/MoreVert'
-import VisibilityIcon from '@mui/icons-material/Visibility'
 import DeleteIcon from '@mui/icons-material/Delete'
 import { ConfirmDialog } from '../admin/FileManagerDialogs'
 import { getUrl, copyToClipboard, useMobileFullScreenDialog } from '../../common/utils'
 import { dialogTitleSx } from '../../common/modalStyles'
 import { LiveStreamService } from '../../services'
 import GamePicker from './GamePicker'
-import { Avatar, longDate, stamp, vodUrl, LIVE_COLORS as C } from './liveUi'
-import { Field, SButton, TextInput, menuPaperSx, menuItemSx } from '../settings/SettingsUI'
+import StreamCard, { cardGridSx } from './StreamCard'
+import { longDate, vodUrl, LIVE_COLORS as C } from './liveUi'
+import { Field, SButton, TextInput } from '../settings/SettingsUI'
 
 // The room's saved streams (VODs), as cards like the library's. They are not
 // library videos: they open in the replay page, /live/vod/<id>, with their chat.
-
-const tagSx = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: '4px',
-  height: 22,
-  px: '6px',
-  borderRadius: '5px',
-  bgcolor: 'rgba(2, 13, 26, 0.85)',
-  color: '#fff',
-  fontSize: 12.5,
-  fontWeight: 800,
-}
 
 export function VodEditDialog({ vod, open, onClose, onSaved }) {
   const dialogProps = useMobileFullScreenDialog()
@@ -143,116 +125,31 @@ export function VodDeleteDialog({ vod, open, onClose, onDeleted }) {
 
 function VodCard({ vod, token, streamer, canManage, onChanged, onDeleted }) {
   const navigate = useNavigate()
-  const [anchor, setAnchor] = React.useState(null)
   const [editing, setEditing] = React.useState(false)
   const [deleting, setDeleting] = React.useState(false)
-  const [posterOk, setPosterOk] = React.useState(true)
-  const open = () => navigate(`/live/vod/${vod.id}${token ? `?t=${encodeURIComponent(token)}` : ''}`)
   return (
-    <Box
-      sx={{
-        borderRadius: '10px',
-        overflow: 'hidden',
-        bgcolor: C.chat,
-        border: `1px solid ${C.rowBorder}`,
-        transition: 'transform .15s, box-shadow .15s',
-        '&:hover': { transform: 'translateY(-2px)', boxShadow: '0 8px 24px rgba(0,0,0,0.35)' },
-      }}
-    >
-      <ButtonBase
-        onClick={open}
-        aria-label={`Watch ${vod.title}`}
-        sx={{ display: 'block', width: '100%', position: 'relative', aspectRatio: '16 / 9', bgcolor: '#0B2545' }}
-      >
-        {posterOk && (
-          <Box
-            component="img"
-            src={`${getUrl()}${vod.poster_url}`}
-            alt=""
-            loading="lazy"
-            onError={() => setPosterOk(false)}
-            sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}
-          />
-        )}
-        <Box sx={{ position: 'absolute', left: 8, bottom: 8, ...tagSx }}>
-          {vod.views}
-          <VisibilityIcon sx={{ fontSize: 14 }} />
-        </Box>
-        <Box sx={{ position: 'absolute', right: 8, bottom: 8, ...tagSx, fontFamily: 'monospace' }}>
-          {stamp(vod.duration)}
-        </Box>
-      </ButtonBase>
-      <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: '6px', p: '10px 6px 12px 12px' }}>
-        <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Box
-            onClick={open}
-            sx={{
-              fontWeight: 700,
-              fontSize: 15,
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              cursor: 'pointer',
-            }}
-          >
-            {vod.title}
-          </Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: '8px', mt: '4px', fontSize: 14, color: C.meta }}>
-            <span>{longDate(vod.started_at)}</span>
-            <Box sx={{ flex: 1 }} />
-            {streamer && (
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#fff', fontWeight: 500 }}>
-                <Avatar name={streamer.name} src={streamer.avatar_url} size={18} />
-                {streamer.name}
-              </Box>
-            )}
-          </Box>
-        </Box>
-        <IconButton size="small" aria-label="More" onClick={(e) => setAnchor(e.currentTarget)} sx={{ color: C.muted }}>
-          <MoreVertIcon sx={{ fontSize: 18 }} />
-        </IconButton>
-        <Menu
-          anchorEl={anchor}
-          open={Boolean(anchor)}
-          onClose={() => setAnchor(null)}
-          slotProps={{ paper: { sx: { ...menuPaperSx, minWidth: 180 } } }}
-        >
-          <MenuItem
-            sx={menuItemSx()}
-            onClick={() => {
-              setAnchor(null)
-              copyToClipboard(vodUrl(vod.id, token))
-            }}
-          >
-            Copy link
-          </MenuItem>
-          {canManage && (
-            <MenuItem
-              sx={menuItemSx()}
-              onClick={() => {
-                setAnchor(null)
-                setEditing(true)
-              }}
-            >
-              Edit details
-            </MenuItem>
-          )}
-          {canManage && (
-            <MenuItem
-              sx={menuItemSx(true)}
-              onClick={() => {
-                setAnchor(null)
-                setDeleting(true)
-              }}
-            >
-              Delete stream
-            </MenuItem>
-          )}
-        </Menu>
-      </Box>
+    <>
+      <StreamCard
+        title={vod.title}
+        poster={`${getUrl()}${vod.poster_url}`}
+        views={vod.views}
+        duration={vod.duration}
+        date={longDate(vod.started_at)}
+        person={streamer}
+        onOpen={() => navigate(`/live/vod/${vod.id}${token ? `?t=${encodeURIComponent(token)}` : ''}`)}
+        items={[
+          { text: 'Copy link', onClick: () => copyToClipboard(vodUrl(vod.id, token)) },
+          ...(canManage
+            ? [
+                { text: 'Edit details', onClick: () => setEditing(true) },
+                { text: 'Delete stream', danger: true, onClick: () => setDeleting(true) },
+              ]
+            : []),
+        ]}
+      />
       <VodEditDialog vod={vod} open={editing} onClose={() => setEditing(false)} onSaved={onChanged} />
       <VodDeleteDialog vod={vod} open={deleting} onClose={() => setDeleting(false)} onDeleted={onDeleted} />
-    </Box>
+    </>
   )
 }
 
@@ -268,9 +165,11 @@ export default function PastStreams({
   onChange,
   // Bare: just the list, for a page that gives it its own heading (a profile's tab).
   bare = false,
+  // Inset: with its heading, in a section the page has already padded.
+  inset = false,
 }) {
   return (
-    <Box sx={bare ? undefined : { bgcolor: C.page, px: { xs: 2, md: 3 }, py: 3, flex: 1 }}>
+    <Box sx={bare || inset ? undefined : { bgcolor: C.page, px: { xs: 2, md: 3 }, py: 3, flex: 1 }}>
       {!bare && (
         <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
           <Box sx={{ fontWeight: 700, fontSize: 17, flex: 1 }}>{title}</Box>
@@ -284,13 +183,7 @@ export default function PastStreams({
         </Box>
       )}
       {vods?.length === 0 && !processing && <Box sx={{ fontSize: 14, color: C.muted }}>{emptyText}</Box>}
-      <Box
-        sx={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
-          gap: 2,
-        }}
-      >
+      <Box sx={cardGridSx}>
         {vods?.map((v) => (
           <VodCard
             key={v.id}

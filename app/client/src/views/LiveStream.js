@@ -3,8 +3,12 @@ import { useNavigate, useParams } from 'react-router-dom'
 import Box from '@mui/material/Box'
 import ButtonBase from '@mui/material/ButtonBase'
 import Switch from '@mui/material/Switch'
+import Tab from '@mui/material/Tab'
+import Tabs from '@mui/material/Tabs'
 import Tooltip from '@mui/material/Tooltip'
 import useMediaQuery from '@mui/material/useMediaQuery'
+import ContentCutIcon from '@mui/icons-material/ContentCut'
+import SensorsIcon from '@mui/icons-material/Sensors'
 import SettingsIcon from '@mui/icons-material/Settings'
 import TuneIcon from '@mui/icons-material/Tune'
 import ChatBubbleOutlineIcon from '@mui/icons-material/ChatBubbleOutline'
@@ -22,6 +26,8 @@ import LivePlayer from '../components/live/LivePlayer'
 import ChatPanel, { ChatPoppedOut } from '../components/live/ChatPanel'
 import { useChatPopout } from '../components/live/chatPopout'
 import PastStreams from '../components/live/PastStreams'
+import ClipDialog from '../components/live/clips/ClipDialog'
+import RoomClips, { useRoomClips } from '../components/live/clips/RoomClips'
 import StreamSetup from '../components/live/StreamSetup'
 import StreamHeader from '../components/live/StreamHeader'
 import {
@@ -350,7 +356,11 @@ export default function LiveStream() {
   const popout = useChatPopout(room, token)
   // No pop-out on phones and tablets, where it would only be another tab.
   const touch = useMediaQuery('(hover: none) and (pointer: coarse)')
+  const [tab, setTab] = React.useState('streams')
+  // The clip being made: what the server is putting by, and what it is of.
+  const [clipping, setClipping] = React.useState(null)
   const live = Boolean(status?.live)
+  const clips = useRoomClips(room, token, Boolean(status?.access))
   const elapsed = useElapsed(live ? status?.broadcast?.started_at : null)
 
   // The viewer ticket of the playlist this page was last given. Sent back with each
@@ -386,6 +396,8 @@ export default function LiveStream() {
     setStatus(null)
     setVods(null)
     ticketRef.current = null
+    setTab('streams')
+    setClipping(null)
   }, [room])
 
   // Slower when the stream comes from the bucket, where the audience can be large.
@@ -496,8 +508,27 @@ export default function LiveStream() {
       {live && <ShareRow url={roomUrl(room, shareToken)} />}
     </StreamHeader>
   )
+  const startClip = (moment) =>
+    setClipping({
+      open: true,
+      capture: LiveStreamService.capture(room, token, moment),
+      stream: {
+        title,
+        game: { name: status.game, id: status.game_info?.id },
+        streamer,
+        private: Boolean(status.private),
+        mine: Boolean(status.is_host),
+      },
+    })
   const dialogs = (
     <>
+      {clipping && (
+        <ClipDialog
+          {...clipping}
+          onMade={() => clips.load()}
+          onClose={() => setClipping((c) => c && { ...c, open: false })}
+        />
+      )}
       {status.can_manage && (
         <StreamSetup
           open={setupOpen}
@@ -524,6 +555,13 @@ export default function LiveStream() {
           theater={theater}
           onTheater={wide ? () => setTheater((t) => !t) : undefined}
           onHide={status.is_host ? () => setHidden(true) : undefined}
+          qualities={status.qualities}
+          onAskQuality={(height, ticket) =>
+            LiveStreamService.askQuality(room, token, height, ticket).then((r) => r.data)
+          }
+          clip={{ allowed: status.clip, onClip: startClip }}
+          mark={status.can_mark ? (moment) => LiveStreamService.markLive(room, token, moment) : undefined}
+          quiet={Boolean(clipping?.open)}
         />
       ) : (
         <OfflineHero
@@ -540,21 +578,53 @@ export default function LiveStream() {
       {info}
       {dialogs}
       {!wide && showChat && chat({ height: popout.popped ? 260 : 480, borderTop: `1px solid ${C.rowBorder}` })}
-      <PastStreams
-        vods={vods}
-        processing={processing}
-        // With ENABLE_LIVE_VODS=false nothing new is ever kept, so the usual
-        // "kept here when it ends" would be a promise the server can't keep.
-        emptyText={
-          status.vods_allowed === false
-            ? 'Saving streams is turned off on this server, so streams aren’t kept when they end.'
-            : undefined
-        }
-        token={shareToken}
-        streamer={streamer}
-        canManage={status.can_manage}
-        onChange={setVods}
-      />
+      <Box sx={{ bgcolor: C.page, px: { xs: 2, md: 3 }, pt: 1.5, pb: 3, flex: 1 }}>
+        <Box sx={{ borderBottom: `1px solid ${C.rowBorder}`, mb: 2.5 }}>
+          <Tabs
+            value={tab}
+            onChange={(_, v) => setTab(v)}
+            variant="scrollable"
+            scrollButtons={false}
+            sx={{
+              minHeight: 0,
+              '& .MuiTab-root': { textTransform: 'none', fontWeight: 600, minHeight: 44, minWidth: 0, px: 0, mr: 3.25 },
+            }}
+          >
+            <Tab
+              value="streams"
+              icon={<SensorsIcon sx={{ fontSize: 17 }} />}
+              iconPosition="start"
+              label={`Past streams${vods ? ` (${vods.length})` : ''}`}
+            />
+            <Tab
+              value="clips"
+              icon={<ContentCutIcon sx={{ fontSize: 16 }} />}
+              iconPosition="start"
+              label={`Clips${clips.total == null ? '' : ` (${clips.total})`}`}
+            />
+          </Tabs>
+        </Box>
+        {tab === 'clips' ? (
+          <RoomClips list={clips} streamer={streamer} />
+        ) : (
+            <PastStreams
+              bare
+              vods={vods}
+              processing={processing}
+              // With ENABLE_LIVE_VODS=false nothing new is ever kept, so the usual
+              // "kept here when it ends" would be a promise the server can't keep.
+              emptyText={
+                status.vods_allowed === false
+                  ? 'Saving streams is turned off on this server, so streams aren’t kept when they end.'
+                  : undefined
+              }
+              token={shareToken}
+              streamer={streamer}
+              canManage={status.can_manage}
+              onChange={setVods}
+            />
+        )}
+      </Box>
     </Box>
   )
 

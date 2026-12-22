@@ -323,7 +323,7 @@ class SweepScheduleTest(TempDirTest):
 
     def test_uploads_are_swept_hourly_even_with_scans_off(self):
         scheduler = self.start(mins_between_scan=0, offload=False, upload_roots=[self.dir])
-        self.assertEqual(self.job_ids(scheduler), ['fireshare_sweep_uploads'])
+        self.assertEqual(self.job_ids(scheduler), ['fireshare_purge_trash', 'fireshare_sweep_uploads'])
         job = scheduler.get_job('fireshare_sweep_uploads')
         self.assertEqual(job.trigger.interval.total_seconds(), 3600)
         self.assertEqual(job.args, ([self.dir],))
@@ -337,7 +337,7 @@ class SweepScheduleTest(TempDirTest):
 
     def test_alongside_the_scan(self):
         scheduler = self.start(mins_between_scan=5, offload=False, upload_roots=[self.dir])
-        self.assertEqual(self.job_ids(scheduler), ['fireshare_scan', 'fireshare_sweep_uploads'])
+        self.assertEqual(self.job_ids(scheduler), ['fireshare_purge_trash', 'fireshare_scan', 'fireshare_sweep_uploads'])
 
     def test_no_jobs_means_no_scheduler(self):
         self.assertIsNone(self.start(mins_between_scan=0, offload=False))
@@ -345,7 +345,7 @@ class SweepScheduleTest(TempDirTest):
     def test_a_sweep_job_left_by_an_earlier_run_is_removed(self):
         self.start(mins_between_scan=5, upload_roots=[self.dir]).shutdown(wait=False)
         scheduler = self.start(mins_between_scan=5)
-        self.assertEqual(self.job_ids(scheduler), ['fireshare_scan'])
+        self.assertEqual(self.job_ids(scheduler), ['fireshare_purge_trash', 'fireshare_scan'])
 
 
 if __name__ == '__main__':

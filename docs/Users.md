@@ -24,6 +24,7 @@ individual permissions.
 | `manage_library` | Use the bulk File Manager and trigger library scans |
 | `live_stream` | **Go live**: a [live streaming](./LiveStreaming.md) room and stream key of their own (with `ENABLE_LIVE_STREAMING`) |
 | `moderate_live_chat` | **Moderate live chat** in every room: delete messages, time out and ban |
+| `moderate_comments` | **Moderate comments** on every video: delete comments, time out and ban. An uploader does this on their own videos without it |
 
 Server configuration and user management are administrator-only and cannot be
 granted individually — that is what keeps "administrator" a meaningful role.

@@ -19,7 +19,9 @@ Flask and can't be changed by the browser. Messages, timeouts and bans are kept 
 the chat survives a restart of this process and the VOD can replay it.
 
 Messages from the browser are JSON objects with a "type":
-  send  {text}                            post a message
+  send  {text}                            post a message; from a moderator, "/marker name"
+                                          marks the moment instead
+  vote  {poll, choice}                    vote in the poll, or change the vote
   mod   {action, ...}                     moderators only:
         delete {id}                       remove one message
         timeout {id, seconds}             mute the sender of message id
@@ -27,11 +29,18 @@ Messages from the browser are JSON objects with a "type":
         unban {restriction}               lift a timeout or ban
         clear                             remove every message so far
         set {emoji_only|slow_mode|guests_can_chat}
+        pin {id} / unpin                  keep one message above the chat
+        poll {question, options, seconds} start a poll
+        end_poll                          end the one that is on
 To the browser:
-  hello {you, room, history, viewers}     on connect
+  hello {you, room, history, viewers,     on connect. markers: for moderators
+         poll, markers}
   msg {message}                           a new message
   deleted {ids} / cleared                 messages removed
-  room {room}                             the room's settings or state changed
+  room {room}                             the room's settings, state or pinned message changed
+  poll {poll}                             a poll started, was voted in or ended
+  marker {marker} / unmarked {id}         for moderators: a moment was marked or renamed,
+                                          or its marker removed
   you {you}                               this connection's restriction changed
   viewers {viewers, chatters}             the counts, every few seconds
   error {code, text}                      a message was refused
@@ -40,6 +49,7 @@ import asyncio
 import json
 import logging
 import re
+import secrets
 import subprocess
 import time
 import unicodedata
@@ -48,7 +58,8 @@ from datetime import datetime, timedelta
 from http import HTTPStatus
 from urllib.parse import parse_qs, urlsplit
 
-from . import db, logger, live_announce, live_emotes, live_streaming as live
+from . import (db, logger, live_announce, live_clips, live_emotes, live_ladder, live_markers, live_polls,
+               live_streaming as live, moderation)
 from .live_edge import Edge, PUMP_SECONDS, new_pool, sweep
 
 POLL_SECONDS = 2.0
@@ -57,6 +68,7 @@ POLL_SECONDS = 2.0
 END_GRACE_SECONDS = 20.0
 HISTORY = 80
 OFFLOAD_CHECK_SECONDS = 30
+CAPTURE_TIDY_SECONDS = 300
 MAX_TEXT = 300
 TIMEOUT_CHOICES = (60, 300, 600, 3600, 86400)
 # How often each room's watching time (viewer_seconds) is written to its broadcast.
@@ -90,11 +102,13 @@ def _iso(dt):
     return dt.isoformat() + 'Z' if dt else None
 
 
-EDGE_PATH_RE = re.compile(r'^/edge/u([1-9][0-9]{0,9})/index\.m3u8$')
+EDGE_PATH_RE = re.compile(r'^/edge/u([1-9][0-9]{0,9})(?:-([1-9][0-9]{2,3}))?/index\.m3u8$')
+# Flask asking for a smaller size of a room's stream (live_ladder.ask_service).
+SIZE_PATH_RE = re.compile(r'^/size/u([1-9][0-9]{0,9})-([1-9][0-9]{2,3})$')
 
 
 class Conn:
-    __slots__ = ('ws', 'ch', 'v', 'uid', 'name', 'role', 'ip', 'read_only', 'last_sent', 'recent', 'told')
+    __slots__ = ('ws', 'ch', 'v', 'uid', 'name', 'role', 'ip', 'read_only', 'last_sent', 'recent', 'told', 'vote')
 
     def __init__(self, ws, ident):
         self.ws = ws
@@ -110,6 +124,8 @@ class Conn:
         self.recent = []
         # The restriction this chatter was last told of (you), to tell them when it changes.
         self.told = None
+        # The poll they voted in and what they chose: (poll id, choice).
+        self.vote = None
 
     @property
     def moderator(self):
@@ -127,10 +143,12 @@ class Room:
     """One channel's room as the service sees it: its broadcast, while there is one,
     the stream's comings and goings, and its packager for bucket delivery."""
 
-    def __init__(self, uid, edge):
+    def __init__(self, uid, edge, ladder):
         self.uid = uid
         self.path = live.path_for(uid)
         self.edge = edge
+        # The smaller sizes of the stream being made for its viewers.
+        self.ladder = ladder
         self.broadcast_id = None
         self.gone_since = None
         self.gone_at = None
@@ -143,6 +161,11 @@ class Room:
         self.last_room = None
         self.last_counts = None
         self.kicked = False
+        # The poll that is on, and whether votes came in since the room was last told.
+        self.poll_id = None
+        self.poll_changed = False
+        # {marker id: label}, as the room's moderators were last told.
+        self.markers = {}
 
 
 class LiveService:
@@ -153,6 +176,7 @@ class LiveService:
         self.gate = None
         self.finalizer = ThreadPoolExecutor(max_workers=1, thread_name_prefix='live-vod')
         self.last_prune = 0.0
+        self.last_tidy = 0.0
         self.last_offload_check = 0.0
         self.offload_proc = None
         self.pool = new_pool()
@@ -163,8 +187,14 @@ class LiveService:
     def room(self, uid):
         r = self.rooms.get(uid)
         if r is None:
-            r = self.rooms[uid] = Room(uid, Edge(self.app, uid, self.pool))
+            edge = Edge(self.app, uid, self.pool)
+            r = self.rooms[uid] = Room(uid, edge, live_ladder.Ladder(
+                self.app, uid, lambda height, command: Edge(self.app, uid, self.pool, edge, height, command), self.pool))
         return r
+
+    def sizes_made(self):
+        """How many smaller sizes are being made, in every room together."""
+        return sum(len(r.ladder.heights()) for r in self.rooms.values())
 
     # -- database ---------------------------------------------------------
 
@@ -184,33 +214,29 @@ class LiveService:
                     'guests_can_chat': live.guests_can_chat(live.channel_of(room.uid), conf)}
         return {'live': True, 'broadcast_id': b.id, 'chat_enabled': conf['chat_enabled'],
                 'emoji_only': b.emoji_only, 'slow_mode': b.slow_mode, 'guests_can_chat': b.guests_can_chat,
-                'started_at': _iso(b.started_at)}
+                'started_at': _iso(b.started_at), 'pinned': self._pinned(b)}
+
+    def _pinned(self, b):
+        from .models import LiveChatMessage
+        m = db.session.get(LiveChatMessage, b.pinned_message_id) if b.pinned_message_id else None
+        if m is None or m.deleted or m.broadcast_id != b.id:
+            return None
+        return {'id': m.id, 'name': m.name, 'role': m.role, 'text': m.text, 'by': b.pinned_by}
+
+    def _tell_room(self, room, b):
+        """Send the room its state now, rather than on the next tick."""
+        state = self.room_state(room, b)
+        if state != room.last_room:
+            room.last_room = state
+            self.broadcast(room.uid, {'type': 'room', 'room': state})
 
     def restriction_for(self, conn, active=None):
         """The timeout or ban that applies to this connection now, or None. They
         apply in every room. `active` is every restriction in force, when the caller
         has read them already (_check_restrictions, for every connection at once)."""
-        from .models import LiveChatRestriction as R
         if conn.role in ('host', 'admin'):
             return None
-        if conn.uid is None and not conn.ip:
-            return None
-        if active is None:
-            q = R.query.filter(db.or_(R.until.is_(None), R.until > datetime.utcnow()))
-            if conn.uid is not None:
-                q = q.filter(R.user_id == conn.uid)
-            else:
-                q = q.filter(R.user_id.is_(None), R.ip == conn.ip)
-            rows = q.all()
-        elif conn.uid is not None:
-            rows = [r for r in active if r.user_id == conn.uid]
-        else:
-            rows = [r for r in active if r.user_id is None and r.ip == conn.ip]
-        if not rows:
-            return None
-        ban = next((r for r in rows if r.kind == 'ban'), None)
-        r = ban or max(rows, key=lambda r: r.until)
-        return {'kind': r.kind, 'until': _iso(r.until)}
+        return moderation.restriction_for(conn.uid, conn.ip, active)
 
     def you(self, conn):
         conn.told = self.restriction_for(conn)
@@ -222,10 +248,9 @@ class LiveService:
         of. A moderator lifts one through Flask (api/live_stream.py lift_restriction),
         which only deletes its row: without this the chatter's page would go on saying
         they are banned until it reconnected."""
-        from .models import LiveChatRestriction as R
         if not self.conns:
             return
-        active = R.query.filter(db.or_(R.until.is_(None), R.until > datetime.utcnow())).all()
+        active = moderation.active_restrictions()
         for c in list(self.conns):
             if self.restriction_for(c, active) != c.told:
                 asyncio.ensure_future(self.send(c, {'type': 'you', 'you': self.you(c)}))
@@ -268,6 +293,106 @@ class LiveService:
         if targets:
             ws_broadcast(targets, json.dumps(payload))
 
+    # -- polls and markers ------------------------------------------------
+
+    def _poll_for(self, conn, poll):
+        """The poll as this connection may see it. Who hasn't voted sees no results until
+        it ends, moderators aside."""
+        mine = live_polls.choice_of(poll, conn.uid, conn.ip)
+        conn.vote = (poll.id, mine) if mine is not None else None
+        return live_polls.as_json(poll, live_polls.counts_of([poll])[poll.id],
+                                  results=conn.moderator or mine is not None, mine=mine)
+
+    def _hello_poll(self, conn, room):
+        poll = live_polls.latest(room.broadcast_id)
+        if poll is None:
+            return None
+        if poll.closed_at is not None and (datetime.utcnow() - poll.closed_at).total_seconds() > \
+                live_polls.SHOW_RESULT_SECONDS:
+            return None
+        return self._poll_for(conn, poll)
+
+    def _tell_poll(self, room, poll):
+        """Send the poll to the room: with the results to moderators and whoever voted, and
+        to each with their own vote."""
+        room.poll_changed = False
+        counts = live_polls.counts_of([poll])[poll.id]
+
+        def sees(c):
+            mine = c.vote[1] if c.vote and c.vote[0] == poll.id else None
+            return c.moderator or mine is not None, mine
+        for results, mine in {sees(c) for c in self.conns if c.ch == room.uid}:
+            self.broadcast(room.uid, {'type': 'poll', 'poll': live_polls.as_json(poll, counts, results, mine)},
+                           only=lambda c, group=(results, mine): sees(c) == group)
+
+    def _tick_poll(self, room):
+        """End the room's poll when its time is up, and pass on the votes since last time."""
+        from .models import LivePoll
+        if room.poll_id is None:
+            return
+        poll = db.session.get(LivePoll, room.poll_id)
+        if poll is None:
+            room.poll_id = None
+        elif not live_polls.is_open(poll):
+            self._close_poll(room, poll)
+        elif room.poll_changed:
+            self._tell_poll(room, poll)
+
+    def _close_poll(self, room, poll):
+        room.poll_id = None
+        live_polls.close(poll)
+        self._tell_poll(room, poll)
+
+    def on_vote(self, conn, msg):
+        if not self._refresh_role(conn):
+            return ACCOUNT_GONE
+        room = self.rooms.get(conn.ch)
+        b = self._broadcast(room)
+        poll = live_polls.latest(b.id) if b is not None else None
+        if poll is None or poll.id != msg.get('poll'):
+            return self._refuse('poll', 'That poll has ended.')
+        if self.restriction_for(conn):
+            return {'type': 'you', 'you': self.you(conn)}
+        if conn.role == 'guest' and not b.guests_can_chat:
+            return self._refuse('guests', 'Only signed-in viewers can vote right now.')
+        if self._too_fast(conn):
+            return self._refuse('burst', 'Slow down a little.')
+        try:
+            live_polls.vote(poll, conn.uid, conn.ip, msg.get('choice'))
+        except live_polls.PollError as e:
+            return self._refuse('poll', str(e))
+        room.poll_changed = True
+        reply = {'type': 'poll', 'poll': self._poll_for(conn, poll)}
+        # Their other windows (the pop-out chat) show the same vote.
+        for c in self.conns:
+            if c is not conn and c.ch == conn.ch and c.uid == conn.uid and (c.uid is not None or c.ip == conn.ip):
+                asyncio.ensure_future(self.send(c, {'type': 'poll', 'poll': self._poll_for(c, poll)}))
+        return reply
+
+    def _mark(self, conn, room, b, label):
+        if not live_markers.may_mark(conn.role, b):
+            return self._refuse('marker', "This stream isn't being saved, so there is nothing to mark."
+                                if conn.moderator else 'Only the streamer and moderators can mark a moment.')
+        try:
+            m = live_markers.add(b, self.offset_ms(room, b), label, conn.uid)
+        except live_markers.MarkerError as e:
+            return self._refuse('marker', str(e))
+        self._tell_markers(room, b, [m])
+        return None
+
+    def _tell_markers(self, room, b, markers=None):
+        """Tell the room's moderators of the markers they don't know of yet: made or
+        changed through Flask by the flag on the player, or `markers`, just made here."""
+        now = live_markers.of(b.id) if markers is None else markers
+        new = [m for m in now if room.markers.get(m.id, 0) != m.label]
+        for m in live_markers.chat_json(new):
+            self.broadcast(room.uid, {'type': 'marker', 'marker': m}, only=lambda c: c.moderator)
+        room.markers.update({m.id: m.label for m in new})
+        if markers is None:
+            for gone in set(room.markers) - {m.id for m in now}:
+                del room.markers[gone]
+                self.broadcast(room.uid, {'type': 'unmarked', 'id': gone}, only=lambda c: c.moderator)
+
     # -- the streams ------------------------------------------------------
 
     def _close_stale_on_start(self):
@@ -278,12 +403,18 @@ class LiveService:
         for b in LiveBroadcast.query.filter(LiveBroadcast.status.in_(('live', 'processing'))).all():
             if (b.status == 'live' and b.user_id is not None and live.path_for(b.user_id) in ready
                     and self.room(b.user_id).broadcast_id is None):
-                self.room(b.user_id).broadcast_id = b.id
+                room = self.room(b.user_id)
+                room.broadcast_id = b.id
+                poll = live_polls.latest(b.id)
+                if poll is not None and poll.closed_at is None:
+                    room.poll_id = poll.id
+                room.markers = {m.id: m.label for m in live_markers.of(b.id)}
                 continue
             if b.status == 'live':
                 b.ended_at = b.ended_at or datetime.utcnow()
                 b.status = 'processing'
             db.session.commit()
+            live_polls.close_all(b.id)
             self.finalizer.submit(self._finalize, b.id)
 
     def _finalize(self, broadcast_id, path=None):
@@ -320,6 +451,8 @@ class LiveService:
         db.session.commit()
         room.broadcast_id = b.id
         room.sessions_seen = set()
+        room.poll_id = None
+        room.markers = {}
         logger.info(f"Live: stream started in room u{room.uid}, broadcast {b.id}")
         if conf.get('announce_discord'):
             live_announce.schedule(self.app, room.uid, b.id)
@@ -351,6 +484,8 @@ class LiveService:
         room.gone_since = None
         room.gone_at = None
         room.sessions_seen = set()
+        room.poll_id = None
+        room.markers = {}
         if b is None:
             return
         # When the stream went away, not when the grace ran out: the recording
@@ -360,12 +495,13 @@ class LiveService:
             b.ended_at = datetime.utcnow()
         b.status = 'processing'
         db.session.commit()
+        live_polls.close_all(b.id)
         logger.info(f"Live: stream ended in room u{room.uid}, broadcast {b.id}")
         # With the room's path: the broadcast no longer names its account if that
         # was deleted while it streamed.
         self.finalizer.submit(self._finalize, b.id, room.path)
 
-    def _tick_room(self, room, mtx, conf, mode, sessions):
+    def _tick_room(self, room, mtx, conf, mode, sessions, sizes_ready=()):
         """One room's share of a tick: its broadcast, its packager and its viewers.
         `mtx` is its path's state, or None when MediaMTX can't be reached."""
         ready = bool(mtx and mtx['ready'])
@@ -393,6 +529,8 @@ class LiveService:
                 b = None
 
         room.edge.sync(b.id if b is not None else None, mode == 'bucket', ready)
+        room.ladder.tick(b.id if b is not None else None, conf, mode, ready, (mtx or {}).get('height'),
+                         sessions, sizes_ready)
 
         viewers = 0
         if b is not None and mode == 'bucket':
@@ -403,9 +541,9 @@ class LiveService:
                 b.peak_viewers = max(b.peak_viewers or 0, viewers)
                 db.session.commit()
         elif b is not None and ready:
-            mine = [s for s in sessions if s.get('path') == room.path]
-            viewers = len(mine)
-            new = {s.get('id') for s in mine if s.get('id')} - room.sessions_seen
+            mine = [s for s in sessions if live.watched_uid(s.get('path')) == room.uid]
+            viewers = live.count_viewers(mine)
+            new = {live.session_viewer(s) for s in mine} - {None} - room.sessions_seen
             if new or viewers > (b.peak_viewers or 0):
                 room.sessions_seen |= new
                 b.views = (b.views or 0) + len(new)
@@ -418,6 +556,9 @@ class LiveService:
         if state != room.last_room:
             room.last_room = state
             self.broadcast(room.uid, {'type': 'room', 'room': state})
+        if b is not None:
+            self._tick_poll(room)
+            self._tell_markers(room, b)
         counts = {'viewers': viewers,
                   'chatters': sum(1 for c in self.conns if c.ch == room.uid and not c.read_only)}
         if counts != room.last_counts:
@@ -448,13 +589,14 @@ class LiveService:
         for path in ready:
             self.room(live.uid_from_path(path))
         sessions = live.hls_sessions() if mode == 'direct' and ready else []
+        sizes_ready = live.size_paths_ready() if mode == 'direct' and self.sizes_made() else set()
 
         total, per_room = 0, {}
         for uid, room in list(self.rooms.items()):
             mtx = None if states is None else states.get(room.path) or {
                 'ready': False, 'ready_time': None, 'tracks': [], 'inbound_bytes': 0}
             self._stop_if_not_allowed(room, bool(mtx and mtx['ready']))
-            b = self._tick_room(room, mtx, conf, mode, sessions)
+            b = self._tick_room(room, mtx, conf, mode, sessions, sizes_ready)
             total += room.viewers
             if room.viewers:
                 per_room[str(uid)] = room.viewers
@@ -463,7 +605,10 @@ class LiveService:
                 # Nothing going on there: let it go until it is needed again.
                 del self.rooms[uid]
         try:
-            live.write_now({'delivery': mode, 'viewers': total, 'rooms': per_room}, self.app)
+            live.write_now({'delivery': mode, 'viewers': total, 'rooms': per_room,
+                            'sizes': {str(uid): r.ladder.heights() for uid, r in self.rooms.items() if r.ladder.sizes},
+                            'sizes_full': bool(conf['qualities']) and live_ladder.full(self.app, conf, self.sizes_made())},
+                           self.app)
         except OSError as e:
             logger.warning(f"Live: could not write the viewer count: {e}")
 
@@ -479,6 +624,10 @@ class LiveService:
             # Every hour, even with no retention set: it also clears failed VODs'
             # recordings, unsaved streams' chat and timeouts that are over.
             live.prune_vods(conf['vod_retention_days'])
+
+        if time.time() - self.last_tidy > CAPTURE_TIDY_SECONDS:
+            self.last_tidy = time.time()
+            live_clips.tidy(self.app)
 
     def _check_gate(self):
         """Close the chat of everyone but the room's streamer and administrators
@@ -524,7 +673,8 @@ class LiveService:
     async def pump_edges(self):
         """Upload what each room's packager finished, every room at once."""
         while True:
-            edges = [r.edge for r in list(self.rooms.values()) if r.edge.running]
+            edges = [e for r in list(self.rooms.values())
+                     for e in (r.edge, *(s.edge for s in r.ladder.sizes.values() if s.edge is not None)) if e.running]
             if edges:
                 results = await asyncio.gather(*(e.pump() for e in edges), return_exceptions=True)
                 for e in results:
@@ -575,10 +725,12 @@ class LiveService:
         restriction = self.restriction_for(conn)
         if restriction:
             return {'type': 'you', 'you': self.you(conn)}
-        now = time.monotonic()
-        conn.recent = [t for t in conn.recent if now - t < BURST[1]]
-        if len(conn.recent) >= BURST[0]:
+        if self._too_fast(conn):
             return self._refuse('burst', 'Slow down a little.')
+        command = re.match(r'/marker(?:\s+(.*))?$', text, re.I)
+        if command:
+            return self._mark(conn, room, b, command.group(1))
+        now = time.monotonic()
         if not conn.moderator:
             if conn.role == 'guest' and not b.guests_can_chat:
                 return self._refuse('guests', 'Only signed-in viewers can chat right now.')
@@ -587,8 +739,9 @@ class LiveService:
             if b.slow_mode and now - conn.last_sent < b.slow_mode:
                 wait = int(b.slow_mode - (now - conn.last_sent)) + 1
                 return self._refuse('slow', f'Slow mode: wait {wait}s.')
+            if moderation.blocked(text, moderation.settings()['blocked_words']):
+                return self._refuse('blocked', moderation.BLOCKED_TEXT)
         conn.last_sent = now
-        conn.recent.append(now)
         offset = self.offset_ms(room, b)
         m = LiveChatMessage(broadcast_id=b.id, offset_ms=offset, created_at=datetime.utcnow(),
                             user_id=conn.uid, name=conn.name, role=conn.role,
@@ -598,6 +751,16 @@ class LiveService:
         avatar = live.avatars_for([conn.uid]).get(conn.uid)
         self.broadcast(conn.ch, {'type': 'msg', 'message': self.message_json(m, avatar)})
         return None
+
+    @staticmethod
+    def _too_fast(conn):
+        """The burst limit, for messages and votes alike. Counts this one when it isn't."""
+        now = time.monotonic()
+        conn.recent = [t for t in conn.recent if now - t < BURST[1]]
+        if len(conn.recent) >= BURST[0]:
+            return True
+        conn.recent.append(now)
+        return False
 
     def offset_ms(self, room, b):
         """How far into the VOD a message sent now lands: time since the start,
@@ -702,13 +865,11 @@ class LiveService:
             if 'guests_can_chat' in msg:
                 b.guests_can_chat = bool(msg['guests_can_chat'])
             db.session.commit()
-            state = self.room_state(room, b)
-            room.last_room = state
-            self.broadcast(conn.ch, {'type': 'room', 'room': state})
+            self._tell_room(room, b)
             return None
         if action == 'unban':
             r = db.session.get(R, msg.get('restriction')) if msg.get('restriction') else None
-            if r is not None and not live.may_lift(self._account(conn), r):
+            if r is not None and not moderation.may_lift(self._account(conn), r):
                 return self._refuse('rank', "You can't lift that one.")
             if r is not None:
                 uid, ip = r.user_id, r.ip
@@ -722,6 +883,39 @@ class LiveService:
             M.query.filter_by(broadcast_id=b.id, deleted=False).update({'deleted': True})
             db.session.commit()
             self.broadcast(conn.ch, {'type': 'cleared', 'by': conn.name})
+            self._tell_room(room, b)
+            return None
+        if action == 'pin':
+            try:
+                m = db.session.get(M, int(msg.get('id')))
+            except (TypeError, ValueError):
+                m = None
+            if m is None or m.deleted or m.broadcast_id != b.id:
+                return self._refuse('target', 'That message is gone.')
+            b.pinned_message_id, b.pinned_by = m.id, conn.name
+            db.session.commit()
+            self._tell_room(room, b)
+            return None
+        if action == 'unpin':
+            b.pinned_message_id = b.pinned_by = None
+            db.session.commit()
+            self._tell_room(room, b)
+            return None
+        if action == 'poll':
+            if not live.settings()['chat_enabled']:
+                return self._refuse('off', 'Chat is turned off.')
+            try:
+                poll = live_polls.start(b, self.offset_ms(room, b), msg.get('question'), msg.get('options'),
+                                        msg.get('seconds'), conn.uid)
+            except live_polls.PollError as e:
+                return self._refuse('poll', str(e))
+            room.poll_id = poll.id
+            self._tell_poll(room, poll)
+            return None
+        if action == 'end_poll':
+            poll = live_polls.latest(b.id)
+            if poll is not None and poll.closed_at is None:
+                self._close_poll(room, poll)
             return None
         if action in ('delete', 'timeout', 'ban'):
             m, err = self._target(conn, msg.get('id'), action)
@@ -731,6 +925,8 @@ class LiveService:
                 m.deleted = True
                 db.session.commit()
                 self.broadcast(conn.ch, {'type': 'deleted', 'ids': [m.id]})
+                if b.pinned_message_id == m.id:
+                    self._tell_room(room, b)
                 return None
             if action == 'timeout':
                 try:
@@ -740,7 +936,9 @@ class LiveService:
                 if seconds not in TIMEOUT_CHOICES:
                     seconds = 600
                 return self._restrict(conn, m, 'timeout', seconds)
-            return self._restrict(conn, m, 'ban')
+            reply = self._restrict(conn, m, 'ban')
+            self._tell_room(room, b)
+            return reply
         return self._refuse('action', 'Unknown action.')
 
     async def handle(self, ws):
@@ -760,7 +958,9 @@ class LiveService:
                 if current:
                     room = self.room(conn.ch)
                     hello = {'type': 'hello', 'you': self.you(conn), 'room': self.room_state(room),
-                             'history': self.history(room),
+                             'history': self.history(room), 'poll': self._hello_poll(conn, room),
+                             'markers': (live_markers.chat_json(live_markers.of(room.broadcast_id))
+                                         if conn.moderator and room.broadcast_id else []),
                              **(room.last_counts or {'viewers': 0, 'chatters': 0})}
             finally:
                 db.session.remove()
@@ -785,6 +985,8 @@ class LiveService:
                             reply = self.on_send(conn, msg.get('text'))
                         elif msg.get('type') == 'mod':
                             reply = self.on_mod(conn, msg)
+                        elif msg.get('type') == 'vote':
+                            reply = self.on_vote(conn, msg)
                         else:
                             reply = None
                     except Exception as e:
@@ -820,14 +1022,38 @@ class LiveService:
             room = self.rooms.get(uid)
             if room is None or uid not in self.versions:
                 return connection.respond(HTTPStatus.NOT_FOUND, 'Not live\n')
-            status, body = room.edge.serve(url.query, self.versions[uid])
+            edge = room.edge
+            if m.group(2):
+                size = room.ladder.sizes.get(int(m.group(2)))
+                if size is None or size.edge is None:
+                    return connection.respond(HTTPStatus.NOT_FOUND, 'Not made now\n')
+                edge = size.edge
+            status, body = edge.serve(url.query, self.versions[uid])
             resp = connection.respond(HTTPStatus(status), body)
             if status == 200:
                 del resp.headers['Content-Type']
                 resp.headers['Content-Type'] = 'application/vnd.apple.mpegurl'
             resp.headers['Cache-Control'] = 'no-store'
             return resp
+        m = SIZE_PATH_RE.match(url.path)
+        if m:
+            return connection.respond(*self._ask_size(int(m.group(1)), int(m.group(2)), url.query))
         return None
+
+    def _ask_size(self, uid, height, query):
+        """(status, body) for Flask, which checked the viewer who picked this size. nginx
+        doesn't pass this path on, and the key keeps out anything else on the machine."""
+        key = (parse_qs(query or '').get('key') or [''])[0]
+        with self.app.app_context():
+            if not key or not secrets.compare_digest(key.encode(), live.relay_key(self.app).encode()):
+                return HTTPStatus.FORBIDDEN, 'Forbidden\n'
+            conf = live.settings()
+            room = self.rooms.get(uid)
+            state = 'off'
+            if room is not None:
+                state = room.ladder.ask(height, room.broadcast_id, conf, live.delivery(conf, self.app),
+                                        live_ladder.full(self.app, conf, self.sizes_made()))
+        return HTTPStatus.OK, json.dumps({'state': state})
 
     async def run(self, host='127.0.0.1', port=live.CHAT_PORT):
         from websockets.asyncio.server import serve

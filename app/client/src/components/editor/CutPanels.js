@@ -3,7 +3,7 @@ import Icon, { P } from './icons'
 import { Note, SwitchRow } from './ui'
 import { MIN_TRANSITION, TRANSITIONS, TRANSITION_NAMES, fmt, maxTransition, segmentName, transitionLabel } from './editModel'
 
-const TcField = ({ label, value, onMinus, onPlus }) => (
+export const TcField = ({ label, value, onMinus, onPlus }) => (
   <div className="grow">
     <div className="lbl">{label}</div>
     <div className="tcf">
@@ -18,6 +18,40 @@ const TcField = ({ label, value, onMinus, onPlus }) => (
       </button>
     </div>
   </div>
+)
+
+/** The top of a panel about one segment: its number, and moving it about. */
+export const SegmentHead = ({ item, color, canMove, onMove, title }) => (
+  <div className="e-ih">
+    <span className="segbadge" style={{ background: color }}>
+      {item.num}
+    </span>
+    <h2>{title}</h2>
+    <button className="ib2 ghost" type="button" aria-label="Move earlier" title="Move earlier (⌥←)" onClick={() => onMove(-1)} disabled={!canMove.earlier}>
+      <Icon d={P.back} size={20} />
+    </button>
+    <button className="ib2 ghost" type="button" aria-label="Move later" title="Move later (⌥→)" onClick={() => onMove(1)} disabled={!canMove.later}>
+      <Icon d={P.back} size={20} style={{ transform: 'scaleX(-1)' }} />
+    </button>
+  </div>
+)
+
+/** The panel of a segment whose video is gone from the library. */
+export const GonePanel = ({ item, count, color, canMove, onMove, onDelete }) => (
+  <>
+    <SegmentHead item={item} color={color} canMove={canMove} onMove={onMove} title={`Segment ${item.num} of ${count}`} />
+    <div className="e-ib">
+      <div className="failbox" role="alert">
+        <b>This clip’s video is gone</b>
+        <span className="muted" style={{ fontSize: 13, lineHeight: 1.5 }}>
+          {item.name ? `“${item.name}”` : 'It'} was deleted from the library, so this segment can’t be used. Remove it to save the montage.
+        </span>
+        <button className="obtn sm danger" type="button" style={{ alignSelf: 'flex-start', marginTop: 4 }} onClick={onDelete} disabled={count < 2}>
+          Remove segment
+        </button>
+      </div>
+    </div>
+  </>
 )
 
 /** The selected segment: its name, in and out, audio, and the transitions either side. */
@@ -38,26 +72,16 @@ export const SegmentPanel = ({
   canSplit,
   onDelete,
   canDuplicate,
+  before,
+  note,
 }) => {
   const [name, setName] = React.useState(item.name || '')
   React.useEffect(() => setName(item.name || ''), [item.id, item.name])
   return (
     <>
-      <div className="e-ih">
-        <span className="segbadge" style={{ background: color }}>
-          {item.num}
-        </span>
-        <h2>
-          Segment {item.num} of {count}
-        </h2>
-        <button className="ib2 ghost" type="button" aria-label="Move earlier" title="Move earlier (⌥←)" onClick={() => onMove(-1)} disabled={!canMove.earlier}>
-          <Icon d={P.back} size={20} />
-        </button>
-        <button className="ib2 ghost" type="button" aria-label="Move later" title="Move later (⌥→)" onClick={() => onMove(1)} disabled={!canMove.later}>
-          <Icon d={P.back} size={20} style={{ transform: 'scaleX(-1)' }} />
-        </button>
-      </div>
+      <SegmentHead item={item} color={color} canMove={canMove} onMove={onMove} title={`Segment ${item.num} of ${count}`} />
       <div className="e-ib">
+        {before}
         <div className="sec">
           <label className="lbl" htmlFor="segname" style={{ margin: 0 }}>
             Name
@@ -94,7 +118,7 @@ export const SegmentPanel = ({
             <dd className="tc">
               {fmt(item.progStart)} – {fmt(item.progStart + item.dur)}
             </dd>
-            <dt>From the original</dt>
+            <dt>{item.source ? 'From its video' : 'From the original'}</dt>
             <dd className="tc">
               {fmt(item.in)} – {fmt(item.out)}
             </dd>
@@ -107,6 +131,7 @@ export const SegmentPanel = ({
           on={item.audio !== false}
           onChange={onAudio}
         />
+        {note}
         {(item.into || item.outOf) && (
           <>
             <div className="hr2" />

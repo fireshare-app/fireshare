@@ -1,0 +1,79 @@
+"""Upgrading a library from the last release: the newest migration keeps what is there,
+makes the tables the models describe, and can be undone.
+
+Run from app/server, with the server's requirements installed:
+
+    python -m unittest discover -s tests
+"""
+from pathlib import Path
+from unittest import mock
+
+from apptest import AppTestCase
+
+MIGRATIONS = Path(__file__).resolve().parents[3] / 'migrations'
+BEFORE, AFTER = 'h9c0d1e2f3g4', 'i0d1e2f3g4h5'
+
+
+class MigrationTest(AppTestCase):
+    def setUp(self):
+        super().setUp()
+        # alembic's own logging setup turns every other logger off, for good.
+        self._patch(mock.patch('logging.config.fileConfig'))
+        self.context = self.app.app_context()
+        self.context.push()
+        self.addCleanup(self.context.pop)
+        from fireshare import db
+        db.session.remove()
+        db.drop_all()
+        self.db = db
+
+    def migrate(self, action, revision):
+        import flask_migrate
+        getattr(flask_migrate, action)(directory=str(MIGRATIONS), revision=revision)
+
+    def schema(self):
+        """{table: {column: nullable}} and {table: index names}."""
+        inspector = self.db.inspect(self.db.engine)
+        tables = [t for t in inspector.get_table_names() if t != 'alembic_version']
+        return ({t: {c['name']: c['nullable'] for c in inspector.get_columns(t)} for t in tables},
+                {t: {i['name'] for i in inspector.get_indexes(t)} for t in tables})
+
+    def test_up_again_and_back(self):
+        from sqlalchemy import text
+        from fireshare.models import Image, Video, VideoInfo
+        self.migrate('upgrade', BEFORE)
+        # The app adds this column itself when it starts (create_app); no migration does.
+        with self.db.engine.begin() as connection:
+            connection.execute(text('ALTER TABLE video_info ADD COLUMN password_hash VARCHAR(256)'))
+        before = self.schema()
+        with self.db.engine.begin() as connection:
+            connection.execute(text("INSERT INTO video (video_id, extension, path, available) VALUES ('v', '.mp4', 'a/v.mp4', 1)"))
+            connection.execute(text("INSERT INTO video_info (video_id, title, private) VALUES ('v', 'Kept', 1)"))
+            connection.execute(text("INSERT INTO image (image_id, extension, path, available) VALUES ('i', '.png', 'i.png', 1)"))
+        self.migrate('upgrade', AFTER)
+        video = Video.query.one()
+        self.assertEqual((video.info.title, video.deleted_at, video.source_kind), ('Kept', None, None))
+        self.assertEqual((Image.query.count(), VideoInfo.query.one().comments_off), (1, False))
+        self.db.session.remove()
+
+        # What it touched is as the models say, column by column.
+        columns, indexes = self.schema()
+        changed = [t for t in columns if columns[t] != before[0].get(t)]
+        self.assertEqual(len(changed), 12)
+        for name in changed:
+            table = self.db.metadata.tables[name]
+            self.assertEqual(set(columns[name]), {c.name for c in table.columns}, name)
+            new = set(columns[name]) - set(before[0].get(name, {}))
+            self.assertEqual({c: columns[name][c] for c in new}, {c: table.c[c].nullable for c in new}, name)
+            wanted = {i.name for i in table.indexes if {c.name for c in i.columns} & new}
+            self.assertLessEqual(wanted, indexes[name], name)
+
+        # Over a database that has it all already, as one made by create_all does.
+        self.migrate('stamp', BEFORE)
+        self.migrate('upgrade', AFTER)
+        self.assertEqual(self.schema(), (columns, indexes))
+
+        self.migrate('downgrade', BEFORE)
+        self.assertEqual(self.schema(), before)
+        with self.db.engine.connect() as connection:
+            self.assertEqual(connection.execute(text('SELECT title FROM video_info')).scalar(), 'Kept')

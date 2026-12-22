@@ -4,18 +4,13 @@ import { saveProgress, getResumeTime, markFinished } from '../../common/videoPro
 import { useWatchReporter } from '../../common/watchSync'
 import { Box, Button, IconButton, Tooltip, Typography } from '@mui/material'
 import TagChip from '../ui/TagChip'
-import AccessTimeIcon from '@mui/icons-material/AccessTime'
 import EditIcon from '@mui/icons-material/Edit'
-import LinkIcon from '@mui/icons-material/Link'
 import DownloadIcon from '@mui/icons-material/Download'
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
 import VisibilityIcon from '@mui/icons-material/Visibility'
 import {
-  copyLink,
-  copyToClipboard,
   downloadFile,
   downloadName,
-  getPublicWatchUrl,
   getVideoSources,
   getVideoUrl,
   getSetting,
@@ -37,9 +32,13 @@ import MediaModalShell, {
   panelButtonSx,
 } from './MediaModalShell'
 import { RenderingCard, RevertDialog, VideoInfoCard } from './VideoEditCards'
+import ShareButton from '../share/ShareButton'
+import ShareDialog from '../share/ShareDialog'
+import Comments from '../comments/Comments'
+import Reactions from '../comments/Reactions'
+import useComments from '../comments/useComments'
 import { announceRender, refreshRenders, useVideoRender } from '../renders/rendersStore'
 
-const PURL = getPublicWatchUrl()
 const APP_ORIGIN = window.location.origin
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -66,6 +65,11 @@ const VideoModal = ({ open, onClose, videoId, authenticated, updateCallback, onN
   const [canEdit, setCanEdit] = React.useState(false)
   const [revertOpen, setRevertOpen] = React.useState(false)
   const render = useVideoRender(videoId)
+  const [tab, setTab] = React.useState('video')
+  // Where the player was when Share was pressed, while its dialog is open.
+  const [sharing, setSharing] = React.useState(null)
+  const [linksOnly, setLinksOnly] = React.useState(false)
+  const comments = useComments(videoId, Boolean(open && videoId))
 
   const playerRef = React.useRef()
   const lastSavedRef = useRef(0)
@@ -137,6 +141,7 @@ const VideoModal = ({ open, onClose, videoId, authenticated, updateCallback, onN
         setViewAdded(false)
         setVideo(details)
         setPrivateView(details.info?.private)
+        setLinksOnly(Boolean(details.info?.links_only))
         const [game, tags] = await Promise.all([
           GameService.getVideoGame(videoId).then(
             (res) => res.data || null,
@@ -212,6 +217,8 @@ const VideoModal = ({ open, onClose, videoId, authenticated, updateCallback, onN
       // Drop the player wrapper so the unmounted <video> element it references
       // can be garbage collected along with its decoder resources.
       playerRef.current = null
+      setTab('video')
+      setSharing(null)
     }
   }, [open])
 
@@ -226,6 +233,8 @@ const VideoModal = ({ open, onClose, videoId, authenticated, updateCallback, onN
           open: true,
         })
         setPrivateView(!privateView)
+        // Public again is open to anyone.
+        if (privateView) setLinksOnly(false)
       } catch (err) {
         console.log(err)
       }
@@ -245,16 +254,9 @@ const VideoModal = ({ open, onClose, videoId, authenticated, updateCallback, onN
     }
   }
 
-  const copyTimestamp = () => {
-    let currentTime = 0
-    if (playerRef.current && typeof playerRef.current.currentTime === 'function') {
-      const time = playerRef.current.currentTime()
-      currentTime = time && !isNaN(time) ? time : 0
-    }
-    copyToClipboard(`${PURL}${vid.video_id}?t=${currentTime}`).then(
-      () => setAlert({ type: 'info', message: 'Time stamped link copied to clipboard', open: true }),
-      () => setAlert({ type: 'error', message: "Couldn't copy the link. Your browser blocked it.", open: true }),
-    )
+  const seek = (seconds) => {
+    playerRef.current?.currentTime?.(seconds)
+    playerRef.current?.play?.()
   }
 
   const handleTimeUpdate = (e) => {
@@ -298,6 +300,20 @@ const VideoModal = ({ open, onClose, videoId, authenticated, updateCallback, onN
         onCancel={() => setRevertOpen(false)}
         onRevert={revert}
       />
+      <ShareDialog
+        open={open && sharing !== null}
+        onClose={() => setSharing(null)}
+        videoId={vid.video_id}
+        title={title || 'Untitled'}
+        start={sharing ?? 0}
+        owner={Boolean(vid.can_edit)}
+        linksOnly={linksOnly}
+        onAccess={(access) => {
+          setLinksOnly(access.links_only)
+          setPrivateView(access.private)
+          updateCallback?.({ id: vid.video_id, private: access.private })
+        }}
+      />
       <MediaModalShell
         open={open}
         onClose={onClose}
@@ -316,6 +332,7 @@ const VideoModal = ({ open, onClose, videoId, authenticated, updateCallback, onN
             <VideoJSPlayer
               key={`${vid.video_id}-${playerVersion}`}
               sources={sources}
+              audio={{ videoId: vid.video_id, tracks: vid.info?.audio_tracks }}
               hardwareFallback={uiConfig?.hardware_decode_fallback !== false}
               poster={getPosterUrl(vid.video_id)}
               autoplay={uiConfig?.autoplay || false}
@@ -340,6 +357,14 @@ const VideoModal = ({ open, onClose, videoId, authenticated, updateCallback, onN
         panel={
           <MediaPanel
             label="Now Playing"
+            tabs={
+              comments.state !== 'disabled' && [
+                ['video', 'Now playing'],
+                ['comments', 'Comments', comments.total],
+              ]
+            }
+            tab={tab}
+            onTab={setTab}
             onClose={onClose}
             actions={
               <>
@@ -356,22 +381,10 @@ const VideoModal = ({ open, onClose, videoId, authenticated, updateCallback, onN
                   </Tooltip>
                 )}
 
-                <Tooltip title="Copy link">
-                  <IconButton
-                    size="small"
-                    aria-label="Copy link"
-                    onClick={() => copyLink(`${PURL}${vid.video_id}`, setAlert)}
-                    sx={actionBtnSx}
-                  >
-                    <LinkIcon sx={{ fontSize: 20 }} />
-                  </IconButton>
-                </Tooltip>
-
-                <Tooltip title="Copy timestamp link">
-                  <IconButton size="small" aria-label="Copy timestamp link" onClick={copyTimestamp} sx={actionBtnSx}>
-                    <AccessTimeIcon sx={{ fontSize: 20 }} />
-                  </IconButton>
-                </Tooltip>
+                <ShareButton
+                  open={sharing !== null}
+                  onClick={() => setSharing(playerRef.current?.currentTime?.() || 0)}
+                />
 
                 <Tooltip title="Download">
                   <IconButton
@@ -403,48 +416,55 @@ const VideoModal = ({ open, onClose, videoId, authenticated, updateCallback, onN
               </>
             }
           >
-            {/* Title */}
-            <Box>
-              <MediaTitle>{title}</MediaTitle>
-              <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', mt: 0.5, gap: 2 }}>
-                <MediaMetaRow viewCount={vid.view_count} date={vid.recorded_at} uploader={vid.uploader} />
-                <GamePill game={selectedGame} />
-                {videoTags.length > 0 && (
-                  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 0.5 }}>
-                    {videoTags.map((tag) => (
-                      <TagChip key={tag.id} name={tag.name} color={tag.color} href={`${APP_ORIGIN}/tags/${tag.id}`} size="small" />
-                    ))}
+            {tab === 'comments' && comments.state !== 'disabled' ? (
+              <Comments data={comments} small duration={vid.info?.duration} onSeek={seek} />
+            ) : (
+              <>
+                {/* Title */}
+                <Box>
+                  <MediaTitle>{title}</MediaTitle>
+                  <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', mt: 0.5, gap: 2 }}>
+                    <MediaMetaRow viewCount={vid.view_count} date={vid.recorded_at} uploader={vid.uploader} />
+                    <GamePill game={selectedGame} />
+                    <Reactions data={comments} signedIn={authenticated} small />
+                    {videoTags.length > 0 && (
+                      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 0.5 }}>
+                        {videoTags.map((tag) => (
+                          <TagChip key={tag.id} name={tag.name} color={tag.color} href={`${APP_ORIGIN}/tags/${tag.id}`} size="small" />
+                        ))}
+                      </Box>
+                    )}
+                  </Box>
+                </Box>
+
+                {description && (
+                  <Typography sx={{ fontSize: 14, color: '#FFFFFF', lineHeight: 1.6 }}>{description}</Typography>
+                )}
+
+                {showInfo && render && <RenderingCard job={render} videoId={vid.video_id} />}
+
+                {showInfo && (
+                  <VideoInfoCard
+                    info={vid.info}
+                    state={editState}
+                    rendering={Boolean(render)}
+                    onRevert={() => setRevertOpen(true)}
+                  />
+                )}
+
+                {suggestions.some((s) => s.video_id !== videoId) && getSetting('ui_config')?.show_suggestions !== false && (
+                  <Box>
+                    <Typography sx={labelSx}>Suggested</Typography>
+                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                      {suggestions
+                        .filter((s) => s.video_id !== videoId)
+                        .map((suggestion) => (
+                          <SuggestionCard key={suggestion.video_id} video={suggestion} onSelect={onSuggestionSelect} />
+                        ))}
+                    </Box>
                   </Box>
                 )}
-              </Box>
-            </Box>
-
-            {description && (
-              <Typography sx={{ fontSize: 14, color: '#FFFFFF', lineHeight: 1.6 }}>{description}</Typography>
-            )}
-
-            {showInfo && render && <RenderingCard job={render} videoId={vid.video_id} />}
-
-            {showInfo && (
-              <VideoInfoCard
-                info={vid.info}
-                state={editState}
-                rendering={Boolean(render)}
-                onRevert={() => setRevertOpen(true)}
-              />
-            )}
-
-            {suggestions.some((s) => s.video_id !== videoId) && getSetting('ui_config')?.show_suggestions !== false && (
-              <Box>
-                <Typography sx={labelSx}>Suggested</Typography>
-                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-                  {suggestions
-                    .filter((s) => s.video_id !== videoId)
-                    .map((suggestion) => (
-                      <SuggestionCard key={suggestion.video_id} video={suggestion} onSelect={onSuggestionSelect} />
-                    ))}
-                </Box>
-              </Box>
+              </>
             )}
           </MediaPanel>
         }

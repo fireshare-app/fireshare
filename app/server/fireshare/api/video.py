@@ -14,15 +14,15 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, unquote
 
-from flask import current_app, jsonify, request, Response, send_file, session
+from flask import current_app, jsonify, request, Response, send_file
 from flask_login import login_required, current_user
 from werkzeug.security import generate_password_hash, check_password_hash
 from sqlalchemy import func
 from sqlalchemy.sql import text
 
-from .. import db, logger, util, remote_storage, video_edit, editor_files, worker_hold, video_hashes
-from .. import env_settings
-from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, FolderRule, MediaFolder, Collection, CollectionVideo, VideoWatch
+from .. import access, audio_tracks, db, logger, util, remote_storage, video_edit, editor_files, worker_hold
+from .. import env_settings, live_clips
+from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, FolderRule, Collection, CollectionVideo, ShareLink
 from .. import permissions as P
 from ..transcode_qualities import allowed_heights, enabled_heights
 from ..constants import auto_transcode_default
@@ -30,8 +30,7 @@ from . import api
 from .helpers import (
     add_cache_headers,
     add_poster_cache_headers,
-    cancel_pending_transcode_jobs,
-    delete_video_files,
+    delete_response,
     ensure_media_folder,
     get_video_path,
     home_feed_own_uploads_only,
@@ -268,7 +267,10 @@ def _wanted_heights(video_info, paths, had_480p, had_720p, had_1080p):
     """
     from .. import live_transcode
     allowed = allowed_heights()
-    heights = {h for h, had in ((480, had_480p), (720, had_720p), (1080, had_1080p)) if had and h in allowed}
+    played = video_info.played_size[1]
+    # One as tall as what plays now is left out: an edit may have made it less tall.
+    heights = {h for h, had in ((480, had_480p), (720, had_720p), (1080, had_1080p))
+               if had and h in allowed and (not video_info.edit or not played or played > h)}
     if live_transcode.mode():
         return sorted(heights)
     if current_app.config.get('ENABLE_TRANSCODING'):
@@ -277,7 +279,7 @@ def _wanted_heights(video_info, paths, had_480p, had_720p, had_1080p):
             # Same rule as the scan: only heights below the source's, or all of them
             # when its height is unknown.
             heights |= {h for h in enabled_heights(transcoding, allowed)
-                        if not video_info.height or video_info.height > h}
+                        if not played or played > h}
     return sorted(heights)
 
 
@@ -380,7 +382,7 @@ def _edit_summary(video_id, paths):
         'before': {'duration': vi.duration, 'size': size(_original_path(video)), 'codec': (vi.vcodec or {}).get('codec_name')},
         'after': {'duration': duration, 'size': size(playing), 'codec': codec(playing)},
         'plays_as': 'SDR' if vi.has_sdr or not vi.is_hdr else 'HDR',
-        'height': vi.height,
+        'height': vi.played_size[1],
         'heights': [h for h in (1080, 720, 480) if getattr(vi, f'has_{h}p')],
         'audio': audio_text,
     }
@@ -775,7 +777,7 @@ def get_videos():
         vjson["view_count"] = views.get(v.video_id, 0)
         vjson["tags"] = tags.get(v.video_id, [])
         if vjson.get("info", {}).get("has_password"):
-            vjson["info"]["session_unlocked"] = _is_session_unlocked(v.video_id)
+            vjson["info"]["session_unlocked"] = access.session_unlocked(v.video_id)
         videos_json.append(vjson)
 
     if sort == "views asc":
@@ -986,7 +988,7 @@ def get_public_videos():
         vjson["view_count"] = views.get(v.video_id, 0)
         vjson["tags"] = tags.get(v.video_id, [])
         if vjson.get("info", {}).get("has_password"):
-            vjson["info"]["session_unlocked"] = _is_session_unlocked(v.video_id)
+            vjson["info"]["session_unlocked"] = access.session_unlocked(v.video_id)
         videos_json.append(vjson)
 
     if sort == "views asc":
@@ -1045,35 +1047,9 @@ def delete_video(id):
     video = Video.query.filter_by(video_id=id).first()
     if video and not current_user.can_modify(video, 'delete'):
         return Response(status=403, response='You can only delete your own uploads.')
-    if video:
-        logger.info(f"Deleting video: {video.video_id}")
-
-        paths = current_app.config['PATHS']
-        file_path = paths['video'] / video.path
-        link_path = paths['processed'] / 'video_links' / f"{id}{video.extension}"
-        derived_path = paths['processed'] / 'derived' / id
-
-        folder_id = video.folder_id
-
-        cancel_pending_transcode_jobs(id)
-
-        VideoInfo.query.filter_by(video_id=id).delete()
-        VideoGameLink.query.filter_by(video_id=id).delete()
-        VideoTagLink.query.filter_by(video_id=id).delete()
-        CollectionVideo.query.filter_by(video_id=id).delete()
-        VideoWatch.query.filter_by(video_id=id).delete()
-        VideoView.query.filter_by(video_id=id).delete()
-        Video.query.filter_by(video_id=id).delete()
-        video_hashes.forget(id)
-        db.session.commit()
-
-        MediaFolder.cleanup_if_orphaned(folder_id, Video)
-
-        delete_video_files(id, file_path, link_path, derived_path)
-        return Response(status=200)
-
-    else:
+    if not video:
         return Response(status=404, response=f"A video with id: {id}, does not exist.")
+    return delete_response(video)
 
 
 @api.route('/api/video/move/<id>', methods=['POST'])
@@ -1211,7 +1187,15 @@ def handle_video_details(id):
     if request.method == 'GET':
         # db lookup and get the details title/views/etc
         video = Video.query.filter_by(video_id=id).first()
+        if video and video.info and not access.may_open(video.info):
+            # Nothing of the video, its title included. Which of the two pages to show:
+            # a link that has ended, or the video's own, which was never one to share.
+            return jsonify({'message': 'This video opens only through a link from its owner.',
+                            'reason': 'expired' if request.args.get('share') else 'links_only'}), 403
         if video:
+            share = access.live_share(request.args.get('share'), id)
+            if share is not None:
+                access.remember_share(share)
             vjson = video.json()
             vjson["view_count"] = VideoView.count(video.video_id)
             derived_dir = Path(current_app.config["PROCESSED_DIRECTORY"], "derived", video.video_id)
@@ -1221,11 +1205,13 @@ def handle_video_details(id):
                 # following it until this goes false.
                 vjson["info"]["rebuilding"] = util.video_rebuilding(video.video_id)
             if video.info and video.info.password_hash:
-                vjson["info"]["session_unlocked"] = (
-                    current_user.is_authenticated or _is_session_unlocked(video.video_id)
-                )
+                vjson["info"]["session_unlocked"] = access.past_password(video.info)
+            source = live_clips.source_json(video, current_user if current_user.is_authenticated else None)
+            if source:
+                vjson["clip_of"] = source
             if current_user.is_authenticated and current_user.can_modify(video, 'edit'):
                 vjson["password_collections"] = _password_collections(video)
+                vjson["can_edit"] = True
             return jsonify(vjson)
         else:
             return jsonify({
@@ -1272,14 +1258,26 @@ def handle_video_details(id):
             # hashing directly below).
             editable = {
                 field: data[field]
-                for field in ('title', 'description', 'private')
+                for field in ('title', 'description', 'private', 'comments_off')
                 if field in data
             }
+            if 'viewer_tracks' in data:
+                try:
+                    editable['viewer_tracks'] = audio_tracks.clean(data['viewer_tracks'], video_info)
+                except ValueError as e:
+                    return jsonify({'message': str(e)}), 400
+            if 'comments_off' in editable:
+                editable['comments_off'] = bool(editable['comments_off'])
             if 'private' in editable:
                 editable['private'] = bool(editable['private'])
+                if not editable['private'] and video_info.private and live_clips.must_stay_private(current_user, video):
+                    return jsonify({'message': 'This is a clip from a private live room, so it stays private.'}), 409
                 # Made private: it stops being listed in public collections too.
                 if editable['private'] and video_info.private is False:
                     withhold_collection_links([id])
+                if not editable['private']:
+                    # On the feed anyone can open it.
+                    editable['link_access'] = None
             if editable:
                 db.session.query(VideoInfo).filter_by(video_id=id).update(editable)
 
@@ -1313,6 +1311,8 @@ def handle_video_details(id):
                             video.recorded_at = None
 
             db.session.commit()
+            if 'link_access' in editable:
+                access.lock_poster(id, False)
 
             # Made public: the webhooks held back while it was private can go out.
             if editable.get('private') is False:
@@ -1369,7 +1369,7 @@ def get_video_poster():
     # Only a video that exists has a poster to serve. Joining the raw id into the
     # path let ?id=../../x read a poster.jpg from anywhere the app could reach.
     video = Video.query.filter_by(video_id=request.args['id']).first()
-    if not video:
+    if not video or (video.info and not access.may_open(video.info)):
         return Response(status=404)
     video_id = video.video_id
     derived_dir = _derived_dir(video)
@@ -1470,7 +1470,16 @@ def add_video_view():
         ip_address = request.headers.getlist("X-Forwarded-For")[0].split(",")[0]
     else:
         ip_address = request.remote_addr
+    # A page left open can still report a view of a video deleted since.
+    video = Video.query.filter_by(video_id=video_id).first()
+    if video is None or (video.info and not access.may_open(video.info)):
+        return Response(status=404)
     VideoView.add_view(video_id, ip_address)
+    share = access.live_share(request.json.get('share'), video_id)
+    if share is not None:
+        ShareLink.query.filter_by(id=share.id).update(
+            {'views': ShareLink.views + 1, 'last_viewed_at': datetime.utcnow()}, synchronize_session=False)
+        db.session.commit()
     return Response(status=200)
 
 
@@ -1530,6 +1539,42 @@ def get_video_audio():
         return Response(status=404)
 
 
+@api.route('/api/video/<video_id>/audio-track/<int:track>', methods=['POST'])
+def ask_audio_track(video_id, track):
+    """{quality}: where this quality's copy with another audio track stands (audio_tracks),
+    making it if it isn't there: {state, name}. The player asks until it is ready."""
+    video = Video.query.filter_by(video_id=video_id).first()
+    if video is None or video.info is None:
+        return jsonify({'message': 'Video not found'}), 404
+    if not access.may_watch(video.video_id):
+        return jsonify({'message': 'Password required'}), 403
+    state = audio_tracks.ask(video, track, (request.get_json(silent=True) or {}).get('quality', 'source'))
+    if state is None:
+        return jsonify({'message': 'This track isn’t offered.'}), 404
+    return jsonify(state)
+
+
+@api.route('/api/video/<video_id>/audio-track/<name>', methods=['GET'])
+def get_audio_track(video_id, name):
+    """The copy itself. nginx serves it instead where there is one."""
+    path = _audio_track_file(video_id, name)
+    return _stream_video_file(path) if path else Response(status=404)
+
+
+@api.route('/api/video/nginx-auth-track')
+def nginx_audio_track_auth():
+    """nginx's question before it serves /_content/audio-track/<id>/<name>."""
+    return ('', 200) if _audio_track_file(request.headers.get('X-Fireshare-Video-Id'),
+                                          request.headers.get('X-Fireshare-Track')) else ('', 403)
+
+
+def _audio_track_file(video_id, name):
+    video = Video.query.filter_by(video_id=video_id).first() if video_id else None
+    if video is None or video.info is None or not access.may_watch(video.video_id):
+        return None
+    return audio_tracks.current_path(video, name)
+
+
 def _audio_extract(video, track=None):
     """The path of the video's audio extract (one track's, by its number among the audio
     tracks, else the one it plays), made first if there is none yet; None when ffmpeg
@@ -1557,12 +1602,7 @@ def unlock_video(video_id):
         return jsonify({"error": "Video is not password protected"}), 400
     submitted = (request.json or {}).get('password', '')
     if check_password_hash(video_info.password_hash, submitted):
-        session.permanent = True
-        unlocked = session.get('unlocked_videos', {})
-        if not isinstance(unlocked, dict):
-            unlocked = {}
-        unlocked[video_id] = _time.time()
-        session['unlocked_videos'] = unlocked
+        access.remember_unlock(video_id)
         return jsonify({"unlocked": True})
     return jsonify({"error": "Incorrect password"}), 403
 
@@ -1629,6 +1669,11 @@ def _video_id_from_original_uri(original_uri):
     return None
 
 
+def _share_in_uri(original_uri):
+    """The share link's token in the address of a file, as share cards give it."""
+    return (parse_qs(original_uri.partition('?')[2]).get('share') or [None])[0]
+
+
 @api.route('/api/video/nginx-auth')
 def nginx_video_auth():
     """
@@ -1648,26 +1693,7 @@ def nginx_video_auth():
             f"{request.headers.get('X-Original-URI', '')!r}; denying request"
         )
         return '', 403
-    return ('', 200) if _passes_password_gate(video_id) else ('', 403)
-
-
-def _passes_password_gate(video_id):
-    """Whether the requester may play this video's files, as far as its media
-    password goes. Videos without one are open to anyone holding the link."""
-    video_info = VideoInfo.query.filter_by(video_id=video_id).first()
-    if not video_info or not video_info.password_hash:
-        return True
-    # The media password is for visitors without an account: the people the owner shares
-    # a link with. Signed-in accounts never need it, here or in any route that checks it,
-    # so a signed-in user playing a password-protected video is expected, not a bypass.
-    if current_user.is_authenticated:
-        return True
-    unlocked = session.get('unlocked_videos', {})
-    if isinstance(unlocked, dict):
-        ts = unlocked.get(video_id)
-        if ts and (_time.time() - ts) < 3600:
-            return True
-    return False
+    return ('', 200) if access.may_watch(video_id, _share_in_uri(request.headers.get('X-Original-URI', ''))) else ('', 403)
 
 
 _REMOTE_PLAY_RE = re.compile(r'^/_content/video/([\w-]+)\.[a-z0-9]+$', re.IGNORECASE)
@@ -1706,24 +1732,11 @@ def remote_video_content():
         if not m or m.group(1) != m.group(2):
             return Response(status=404)
         video_id, quality, fallback = m.group(1), m.group(3), False
-    if not _passes_password_gate(video_id):
+    if not access.may_watch(video_id):
         return Response(status=403)
     video = Video.query.filter_by(video_id=video_id).first()
     moved = remote_storage.video_redirect(video, quality, fallback=fallback, download_name=download)
     return moved or Response(status=404)
-
-
-def _is_session_unlocked(video_id):
-    """Whether this browser entered the video's media password in the last hour.
-
-    Only asked for visitors who aren't signed in. The media password is for the people
-    an owner shares a link with; signed-in accounts don't need it (see nginx_video_auth).
-    """
-    unlocked = session.get('unlocked_videos', {})
-    if not isinstance(unlocked, dict):
-        return False
-    ts = unlocked.get(video_id)
-    return bool(ts and (_time.time() - ts) < 3600)
 
 
 # The qualities the player can ask /api/video for. Anything else, including no quality,
@@ -1739,11 +1752,8 @@ def get_video():
     quality = request.args.get('quality')
     if quality not in _PLAYER_QUALITIES:
         quality = 'cropped'
-    if not current_user.is_authenticated:
-        video_info = VideoInfo.query.filter_by(video_id=video_id).first()
-        if video_info and video_info.password_hash:
-            if not _is_session_unlocked(video_id):
-                return Response(status=403, response="Password required")
+    if not access.may_watch(video_id):
+        return Response(status=403, response="Password required")
     if not subid:
         moved = remote_storage.video_redirect(Video.query.filter_by(video_id=video_id).first(), quality,
                                               download_name=_download_name())

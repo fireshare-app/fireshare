@@ -27,8 +27,8 @@ import {
   getGameAssetUrl,
   uploadErrorReason,
 } from '../../common/utils'
+import { deleteMedia } from '../../common/trash'
 import { GameService, VideoService, ConfigService } from '../../services'
-import DeleteVideoModal from '../modal/DeleteVideoModal'
 import MoveMediaModal from '../modal/MoveMediaModal'
 import PasswordModal from '../modal/PasswordModal'
 import CardMenu from './CardMenu'
@@ -73,7 +73,6 @@ const CompactVideoCard = ({
   const [description, setDescription] = React.useState(video.info?.description || '')
   const [menuAnchorEl, setMenuAnchorEl] = React.useState(null)
   const navigate = useNavigate()
-  const [deleteModalOpen, setDeleteModalOpen] = React.useState(false)
   const [moveModalOpen, setMoveModalOpen] = React.useState(false)
   const menuOpen = Boolean(menuAnchorEl)
   const [gameSuggestion, setGameSuggestion] = React.useState(null)
@@ -430,15 +429,6 @@ const CompactVideoCard = ({
           setPasswordModalOpen(false)
           openVideoHandler(video.video_id)
         }}
-      />
-      <DeleteVideoModal
-        open={deleteModalOpen}
-        onClose={(result) => {
-          setDeleteModalOpen(false)
-          if (result === 'delete') onRemoveFromView?.(video.video_id)
-        }}
-        videoId={video.video_id}
-        alertHandler={alertHandler}
       />
       <MoveMediaModal
         open={moveModalOpen}
@@ -1070,11 +1060,14 @@ const CompactVideoCard = ({
                 ),
             },
             {
-              label: 'Delete',
+              label: 'Move to trash',
               Icon: DeleteOutlineIcon,
               danger: true,
               requiresAuth: true,
-              onClick: () => setDeleteModalOpen(true),
+              onClick: async () => {
+                const gone = await deleteMedia([{ type: 'video', id: video.video_id, title }])
+                if (gone.length > 0) onRemoveFromView?.(video.video_id)
+              },
             },
           ]}
         />

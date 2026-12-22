@@ -1,0 +1,320 @@
+"""Comments and reactions under videos: who may read, write and moderate them.
+
+Only people who may watch a video (access.may_watch) read its comments. Signed-in accounts
+write them, and guests under a nickname when the administrator allows it. The video's
+uploader, administrators and accounts with "Moderate comments" may delete any comment
+under it and time out or ban its writer; those hold in live chat too, as the blocked words
+do (moderation.py).
+
+A comment is plain text. Replies are one level deep: a reply to a reply joins the same
+thread.
+"""
+import hashlib
+import hmac
+import re
+from datetime import datetime, timedelta
+
+from flask import current_app
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
+
+from . import db, live_streaming as live, moderation, permissions
+from .models import User, VideoComment, VideoReaction
+
+MAX_TEXT = 1000
+PAGE = 20
+# How many comments one person may send in how many seconds.
+RATE = ((3, 20), (30, 60 * 60))
+
+# The reactions, in the order they are offered.
+KINDS = ('fire', 'laugh', 'wow', 'clap', 'heart', 'skull')
+
+TIMEOUTS = (600, 3600, 86400)
+
+
+class CommentError(Exception):
+    """Why something was refused, in words for the person, with a code and a status."""
+    def __init__(self, text, code='comment', status=400):
+        super().__init__(text)
+        self.code = code
+        self.status = status
+
+
+def _iso(at):
+    return at.isoformat() + 'Z' if at else None
+
+
+def clean_text(value):
+    """A comment's text as it is kept: no control characters, at most one empty line in a
+    row. None when nothing is left."""
+    text = str(value or '').replace('\r\n', '\n').replace('\r', '\n').replace('\t', ' ')
+    text = '\n'.join(permissions.clean_text_field(line, MAX_TEXT + 1) or '' for line in text.split('\n'))
+    return re.sub(r'\n{3,}', '\n\n', text).strip() or None
+
+
+# ---------------------------------------------------------------------------
+# Who may do what
+# ---------------------------------------------------------------------------
+
+def state_of(video):
+    """'on'; 'off' when the uploader turned comments off for this video; 'disabled' when
+    the server has none at all."""
+    if not moderation.settings()['comments']:
+        return 'disabled'
+    return 'off' if video.info and video.info.comments_off else 'on'
+
+
+def moderates(user, video):
+    """Whether this account moderates this video's comments."""
+    return user is not None and (moderation.is_moderator(user, permissions.MODERATE_COMMENTS)
+                                 or video.uploaded_by == user.id)
+
+
+def may_delete(user, comment, video, author):
+    """Their own, or any as a moderator; but only an administrator or the uploader deletes
+    an administrator's."""
+    if user is None:
+        return False
+    if comment.user_id == user.id:
+        return True
+    if not moderates(user, video):
+        return False
+    return user.admin or video.uploaded_by == user.id or not (author is not None and author.admin)
+
+
+def may_restrict(user, comment, video, author):
+    """Whether they may time out or ban the comment's writer. It holds everywhere, so
+    nobody does it to an administrator, and only an administrator to a moderator."""
+    if user is None or not moderates(user, video) or comment.user_id == user.id:
+        return False
+    if comment.user_id is None:
+        return bool(comment.ip)
+    return moderation.may_restrict_account(user, author)
+
+
+def writer_state(user, ip):
+    """What stops this visitor from commenting: None, 'signin', or their timeout or ban
+    as {kind, until}."""
+    if user is None and not moderation.settings()['guests_can_comment']:
+        return 'signin'
+    if user is not None and moderation.is_moderator(user):
+        return None
+    return moderation.restriction_for(user.id if user else None, ip)
+
+
+def _check_rate(user, ip):
+    who = VideoComment.user_id == user.id if user else db.and_(VideoComment.user_id.is_(None), VideoComment.ip == ip)
+    now = datetime.utcnow()
+    for most, seconds in RATE:
+        sent = VideoComment.query.filter(who, VideoComment.created_at > now - timedelta(seconds=seconds)).count()
+        if sent >= most:
+            raise CommentError('You’re commenting too fast. Wait a moment and try again.', 'rate', 429)
+
+
+def _check_words(user, video, text):
+    if moderates(user, video):
+        return
+    if moderation.blocked(text, moderation.settings()['blocked_words']):
+        raise CommentError('That comment has a word this server blocks. Change it and try again.', 'blocked')
+
+
+def _checked_text(user, video, value):
+    text = clean_text(value)
+    if text is None:
+        raise CommentError('Write something first.')
+    if len(text) > MAX_TEXT:
+        raise CommentError(f'A comment can be at most {MAX_TEXT} characters.')
+    _check_words(user, video, text)
+    return text
+
+
+# ---------------------------------------------------------------------------
+# Comments
+# ---------------------------------------------------------------------------
+
+def add(video, user, ip, text, parent_id=None, guest_name=None):
+    """A new comment by this account, or by a guest under `guest_name`."""
+    if state_of(video) != 'on':
+        raise CommentError('Comments are off for this video.', 'off', 409)
+    stopped = writer_state(user, ip)
+    if stopped == 'signin':
+        raise CommentError('Sign in to comment.', 'signin', 401)
+    if stopped:
+        raise CommentError('You can’t comment right now.', stopped['kind'], 403)
+    name = live.display_name(user) if user else moderation.guest_name(guest_name)
+    text = _checked_text(user, video, text)
+    parent = None
+    if parent_id is not None:
+        parent = db.session.get(VideoComment, parent_id) if isinstance(parent_id, int) else None
+        if parent is None or parent.video_id != video.video_id:
+            raise CommentError('The comment you’re replying to is gone.', 'gone', 409)
+        if parent.parent_id is not None:
+            parent = db.session.get(VideoComment, parent.parent_id)
+        if parent is None or parent.deleted:
+            raise CommentError('The comment you’re replying to is gone.', 'gone', 409)
+    _check_rate(user, ip)
+    c = VideoComment(video_id=video.video_id, parent_id=parent.id if parent else None, user_id=user.id if user else None,
+                     name=name[:64], ip=None if user else ip, text=text, created_at=datetime.utcnow())
+    db.session.add(c)
+    db.session.commit()
+    return c
+
+
+def edit(comment, video, user, text):
+    """Change one's own comment."""
+    if user is None or comment.user_id != user.id:
+        raise CommentError('You can only edit your own comments.', 'forbidden', 403)
+    if state_of(video) != 'on':
+        raise CommentError('Comments are off for this video.', 'off', 409)
+    if writer_state(user, None):
+        raise CommentError('You can’t comment right now.', 'restricted', 403)
+    text = _checked_text(user, video, text)
+    if text != comment.text:
+        comment.text = text
+        comment.edited_at = datetime.utcnow()
+        db.session.commit()
+
+
+def remove(comment):
+    """Delete a comment. One with replies keeps its place, empty, until they are gone."""
+    if VideoComment.query.filter_by(parent_id=comment.id).count():
+        comment.deleted = True
+        comment.text = ''
+        comment.name = ''
+        comment.user_id = comment.ip = None
+    else:
+        parent = db.session.get(VideoComment, comment.parent_id) if comment.parent_id else None
+        db.session.delete(comment)
+        db.session.flush()
+        if parent is not None and parent.deleted and not VideoComment.query.filter_by(parent_id=parent.id).count():
+            db.session.delete(parent)
+    db.session.commit()
+
+
+def restrict(comment, user, seconds=None):
+    """Time out a comment's writer, or ban them without `seconds`. A ban takes what they
+    said under this video with it, as in live chat. Returns the restriction, and how many
+    comments went."""
+    r = moderation.restrict(comment.user_id, comment.ip, comment.name, seconds, by=user.id)
+    if seconds is not None:
+        return r, 0
+    who = (VideoComment.user_id == comment.user_id if comment.user_id is not None
+           else db.and_(VideoComment.user_id.is_(None), VideoComment.ip == comment.ip))
+    # Replies first, so a thread of only theirs goes whole.
+    ids = [c.id for c in VideoComment.query.filter(VideoComment.video_id == comment.video_id, who)
+           .order_by(VideoComment.parent_id.is_(None), VideoComment.id)]
+    for cid in ids:
+        c = db.session.get(VideoComment, cid)
+        if c is not None:
+            remove(c)
+    return r, len(ids)
+
+
+def count(video_id):
+    return VideoComment.query.filter_by(video_id=video_id, deleted=False).count()
+
+
+def _as_json(c, video, user, authors):
+    out = {'id': c.id, 'parent_id': c.parent_id, 'at': _iso(c.created_at)}
+    if c.deleted:
+        return {**out, 'deleted': True}
+    author = authors.get(c.user_id)
+    role = ('guest' if c.ip else 'user') if author is None else moderation.badge(author)
+    return {
+        **out, 'text': c.text, 'edited': c.edited_at is not None,
+        'name': live.display_name(author) if author else c.name,
+        'username': author.username if author else None,
+        'avatar_url': author.avatar_url() if author else None,
+        'role': role,
+        'uploader': author is not None and author.id == video.uploaded_by,
+        'can_edit': user is not None and c.user_id == user.id,
+        'can_delete': may_delete(user, c, video, author),
+        'can_restrict': may_restrict(user, c, video, author),
+    }
+
+
+def _with_authors(rows):
+    ids = {c.user_id for c in rows if c.user_id is not None}
+    return {u.id: u for u in User.query.filter(User.id.in_(ids))} if ids else {}
+
+
+def author_of(comment):
+    """The account that wrote it, or None for a guest's or a deleted account's."""
+    return _with_authors([comment]).get(comment.user_id)
+
+
+def one_json(c, video, user):
+    return _as_json(c, video, user, _with_authors([c]))
+
+
+def page(video, user, oldest=False, after=None):
+    """A page of a video's threads, newest first unless `oldest`, each with its replies
+    in the order they were written. `after` is the last thread of the page before.
+    Returns (threads, whether there are more)."""
+    q = VideoComment.query.filter_by(video_id=video.video_id, parent_id=None)
+    if after is not None:
+        q = q.filter(VideoComment.id > after if oldest else VideoComment.id < after)
+    rows = q.order_by(VideoComment.id.asc() if oldest else VideoComment.id.desc()).limit(PAGE + 1).all()
+    more, rows = len(rows) > PAGE, rows[:PAGE]
+    replies = VideoComment.query.filter(VideoComment.parent_id.in_([c.id for c in rows])) \
+        .order_by(VideoComment.id).all() if rows else []
+    authors = _with_authors(rows + replies)
+    threads = {c.id: {**_as_json(c, video, user, authors), 'replies': []} for c in rows}
+    for r in replies:
+        threads[r.parent_id]['replies'].append(_as_json(r, video, user, authors))
+    return list(threads.values()), more
+
+
+# ---------------------------------------------------------------------------
+# Reactions
+# ---------------------------------------------------------------------------
+
+def visitor_id(ip):
+    """What a guest's reactions are kept under: their address, scrambled with the server's
+    key, so that clearing cookies doesn't make them somebody new."""
+    key = str(current_app.config['SECRET_KEY']).encode()
+    return hmac.new(key, f'reaction:{ip}'.encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def _mine(user, ip):
+    return VideoReaction.user_id == user.id if user else VideoReaction.visitor == visitor_id(ip)
+
+
+def may_react(user, ip):
+    """Signed-in accounts, and guests where they may comment; not while banned."""
+    if user is None:
+        conf = moderation.settings()
+        if not (conf['comments'] and conf['guests_can_comment']):
+            return False
+    r = None if user is not None and moderation.is_moderator(user) else \
+        moderation.restriction_for(user.id if user else None, ip)
+    return not (r and r['kind'] == 'ban')
+
+
+def reactions(video_id, user, ip):
+    """{kind: [how many, whether one is this visitor's]}, for those anyone used."""
+    counts = db.session.query(VideoReaction.kind, func.count()).filter_by(video_id=video_id) \
+        .group_by(VideoReaction.kind).all()
+    mine = {r.kind for r in VideoReaction.query.filter(VideoReaction.video_id == video_id, _mine(user, ip))}
+    got = dict(counts)
+    return {k: [got[k], k in mine] for k in KINDS if got.get(k)}
+
+
+def react(video_id, user, ip, kind, on):
+    """Put this visitor's reaction on a video, or take it off."""
+    if kind not in KINDS:
+        raise CommentError('Unknown reaction.')
+    if not may_react(user, ip):
+        raise CommentError('Sign in to react.' if user is None else 'You can’t react right now.', 'signin', 403)
+    row = VideoReaction.query.filter(VideoReaction.video_id == video_id, VideoReaction.kind == kind,
+                                     _mine(user, ip)).first()
+    if on and row is None:
+        db.session.add(VideoReaction(video_id=video_id, kind=kind, user_id=user.id if user else None,
+                                     visitor=None if user else visitor_id(ip)))
+    elif not on and row is not None:
+        db.session.delete(row)
+    try:
+        db.session.commit()
+    except IntegrityError:
+        # Pressed twice at once: it is there, which is what was asked.
+        db.session.rollback()

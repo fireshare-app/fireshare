@@ -24,6 +24,7 @@ import LoginIcon from '@mui/icons-material/Login'
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import FolderOpenIcon from '@mui/icons-material/FolderOpen'
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 
 import { useMediaQuery, useTheme } from '@mui/material'
 import { useNavigate, useLocation } from 'react-router-dom'
@@ -88,6 +89,8 @@ const allPages = [
   // manage_library would advertise a page whose every request answers 403.
   { title: 'File Manager', icon: <FolderOpenIcon />, href: '/files', private: true, adminOnly: true },
   { title: 'Settings', icon: <SettingsIcon />, href: '/settings', private: true },
+  // Only where there is a trash (Settings → General), for whoever can put something in it.
+  { title: 'Trash', icon: <DeleteOutlineIcon />, href: '/trash', private: true, trash: true },
 ]
 
 const openedMixin = (theme) => ({
@@ -318,7 +321,7 @@ function MainNavbar({
   // whichever of these renders first: My Profile only exists for a signed-in
   // account and File Manager only for an administrator, so pinning the divider
   // to a single entry would drop it for everyone else.
-  const ACCOUNT_GROUP = ['/profile', '/files', '/settings']
+  const ACCOUNT_GROUP = ['/profile', '/files', '/settings', '/trash']
 
   // Content pages appear in the order the administrator arranged them under
   // Settings → Sidebar, minus any dragged into its inactive zone. The account
@@ -346,6 +349,7 @@ function MainNavbar({
   const allowedPages = orderedPages.filter((p) => {
     if (p.adminOnly && !isAdmin) return false
     if (p.perm && !can(p.perm)) return false
+    if (p.trash && (uiConfig.trash_days === 0 || !(isAdmin || can('delete_own') || can('delete_any')))) return false
     return true
   })
 

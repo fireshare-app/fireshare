@@ -16,6 +16,10 @@ const service = {
     if (ticket) config.params.ticket = ticket
     return Api().get('/api/live-stream/status', config)
   },
+  /** Has the server make a smaller size of the stream: {state, playlist when it is ready}. */
+  askQuality(room, token, height, ticket) {
+    return Api().post('/api/live-stream/quality', { height, ticket }, roomParams(room, token))
+  },
   updateRoom(room, changes) {
     return Api().put('/api/live-stream/room', changes, roomParams(room))
   },
@@ -34,6 +38,46 @@ const service = {
   },
   getVod(id, token) {
     return Api().get(`/api/live-stream/vods/${id}`, withToken(token))
+  },
+  /** Mark the moment on screen in the stream that is on ({ at, behind }, as for capture). */
+  markLive(room, token, moment) {
+    return Api().post('/api/live-stream/markers', moment, roomParams(room, token))
+  },
+  /** Mark a moment of a saved stream, in seconds. */
+  addMarker(vodId, at, token, label) {
+    return Api().post(`/api/live-stream/vods/${vodId}/markers`, { at, label }, withToken(token))
+  },
+  renameMarker(id, label) {
+    return Api().put(`/api/live-stream/markers/${id}`, { label })
+  },
+  removeMarker(id) {
+    return Api().delete(`/api/live-stream/markers/${id}`)
+  },
+  /** Keep the last 90 seconds of the stream that is on, up to the frame on screen:
+   * { at } its time as the stream gives it, and { behind } how far behind live it is. */
+  capture(room, token, moment) {
+    return Api().post('/api/live-stream/captures', moment, roomParams(room, token))
+  },
+  dropCapture(id) {
+    return Api().delete(`/api/live-stream/captures/${id}`)
+  },
+  /** Save part of a capture, or of a saved stream, as a video: { start, end, title, game,
+   * game_id, private }. */
+  clipCapture(id, clip) {
+    return Api().post(`/api/live-stream/captures/${id}/clip`, clip)
+  },
+  clipVod(id, clip, token) {
+    return Api().post(`/api/live-stream/vods/${id}/clip`, clip, withToken(token))
+  },
+  /** { free_bytes } a new clip of yours may take; null for any number. */
+  clipRoom() {
+    return Api().get('/api/live-stream/clip-room')
+  },
+  /** The clips of a room's streams: { clips, total }. */
+  listClips(room, token, sort, offset = 0) {
+    const config = roomParams(room, token)
+    Object.assign(config.params, { sort, offset })
+    return Api().get('/api/live-stream/clips', config)
   },
   /** Chat's emotes: [{code, id, animated}]. */
   getEmotes() {
@@ -70,12 +114,6 @@ const service = {
   },
   getModerators() {
     return Api().get('/api/live-stream/moderators')
-  },
-  getRestrictions() {
-    return Api().get('/api/live-stream/restrictions')
-  },
-  liftRestriction(id) {
-    return Api().delete(`/api/live-stream/restrictions/${id}`)
   },
 }
 

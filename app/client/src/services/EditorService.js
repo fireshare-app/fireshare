@@ -8,8 +8,10 @@ const service = {
   },
   // edit: the edit list, or null for the whole video. tonemap: an operator, or null,
   // for an HDR video. encoder: auto, gpu or cpu.
-  render(videoId, { edit, tonemap, encoder = 'auto', detailsSaved = false }) {
-    const body = { edit, encoder, details_saved: detailsSaved }
+  // output: what it becomes. 'replace' this video's version, 'new' a video of its own
+  // ({title, private}), 'split' one for each segment ({titles}).
+  render(videoId, { edit, tonemap, encoder = 'auto', detailsSaved = false, output = 'replace', ...rest }) {
+    const body = { edit, encoder, details_saved: detailsSaved, output, ...rest }
     if (tonemap !== undefined) body.tonemap = tonemap
     return Api().post(`/api/video/${videoId}/render`, body)
   },
@@ -18,6 +20,17 @@ const service = {
   },
   getPeaks(videoId, track = null) {
     return Api().get(`/api/video/${videoId}/peaks`, { params: track === null ? {} : { track } })
+  },
+  // The videos a montage may use, and what the editor needs of one of them.
+  getLibrary() {
+    return Api().get('/api/editor/library')
+  },
+  getClipSource(videoId) {
+    return Api().get(`/api/video/${videoId}/clip-source`)
+  },
+  // A text as the render draws it, for a frame w by h: a PNG.
+  getText(params) {
+    return Api().get('/api/editor/text', { params, responseType: 'blob' })
   },
   listRenders() {
     return Api().get('/api/renders')

@@ -1,9 +1,56 @@
 import React from 'react'
 import Icon, { P } from './icons'
-import { Segmented } from './ui'
+import { Segmented, SwitchRow, trackSub } from './ui'
 import { fmt } from './editModel'
 import { getPublicWatchUrl } from '../../common/utils'
 import PasswordCollectionsNote from '../modal/PasswordCollectionsNote'
+
+/** Whether viewers may change the audio track, and which: the one that plays by itself always,
+ * the rest by hand, since a voice track is easily forgotten about. */
+const TrackChoice = ({ tracks, picked, onPicked, mixed, montage, keepsTracks }) => {
+  const first = tracks.find((t) => t.default) || tracks[0]
+  const on = picked !== null
+  // An edit plays its own mix first, and has the recording's tracks only if it keeps them.
+  const lost = mixed && !keepsTracks
+  const rows = mixed ? [{ index: 'mix', name: 'Mix', sub: 'This edit’s own, plays first' }, ...tracks] : [first, ...tracks.filter((t) => t !== first)]
+  let hint = `This recording has ${tracks.length} tracks. Viewers hear only ${mixed ? 'this edit’s mix' : first.name}.`
+  if (on && montage) hint = 'Clips joined from several videos have only their own mix to play.'
+  else if (on) hint = lost ? 'This edit leaves the original tracks out. Keep them under Audio to offer them.' : 'Viewers find the tracks you tick in the player’s settings.'
+  return (
+    <>
+      <SwitchRow label="Choose the audio track" hint={hint} on={on} onChange={(yes) => onPicked(yes ? [] : null)} />
+      {on && !lost && (
+        <div className="sec" style={{ gap: 8 }}>
+          {rows.map((t, i) => {
+            const ticked = i === 0 || picked.includes(t.index)
+            return (
+              <button
+                key={t.index}
+                type="button"
+                role="checkbox"
+                aria-checked={ticked}
+                className={`pick1${ticked ? ' on' : ''}`}
+                disabled={i === 0}
+                onClick={() => onPicked(ticked ? picked.filter((n) => n !== t.index) : [...picked, t.index].sort((a, b) => a - b))}
+              >
+                <span className={`tickbox${ticked ? ' on' : ''}`} />
+                <span className="grow">
+                  <span style={{ display: 'block', fontSize: 13.5, fontWeight: 600 }}>{t.name}</span>
+                  <span style={{ display: 'block', fontSize: 11.5, color: '#FFFFFF80', marginTop: 1 }}>
+                    {t.sub || `${trackSub(t).split(' · ')[0]}${i === 0 ? ', plays first' : ''}`}
+                  </span>
+                </span>
+              </button>
+            )
+          })}
+          <span style={{ fontSize: 12.5, color: '#FFFFFF99', lineHeight: 1.5 }}>
+            Listen to a voice track before you share it. It can hold more than you remember saying.
+          </span>
+        </div>
+      )}
+    </>
+  )
+}
 
 /** Who can watch: the feed, the link, a password; the saved edit; deleting the video.
  * Visibility waits for Save; a password and deleting act at once, as they say. */
@@ -11,6 +58,15 @@ const AccessPanel = ({
   videoId,
   isPrivate,
   onPrivate,
+  commentsOff,
+  onCommentsOff,
+  linksOnly,
+  tracks,
+  viewerTracks,
+  onViewerTracks,
+  mixed,
+  montage,
+  keepsTracks,
   hasPassword,
   passwordCollections,
   onSetPassword,
@@ -43,7 +99,7 @@ const AccessPanel = ({
       <div className="e-ib">
         <div className="sec">
           <div className="lbl" style={{ margin: 0 }}>
-            Visibility
+            Who can see it
           </div>
           <Segmented
             label="Visibility"
@@ -55,7 +111,9 @@ const AccessPanel = ({
             ]}
           />
           <span style={{ fontSize: 12.5, color: '#FFFFFF99', lineHeight: 1.5 }}>
-            {isPrivate
+            {isPrivate && linksOnly
+              ? 'Only links you create under Share open it, and it’s off the public feed. Public feed opens it to anyone. Changes apply when you save.'
+              : isPrivate
               ? 'Only people with the link can watch, and it leaves the public feed. Changes apply when you save.'
               : 'Shows on the public feed and its game and tag pages. Changes apply when you save.'}
           </span>
@@ -117,6 +175,28 @@ const AccessPanel = ({
               : 'Takes effect at once. The poster and preview clip stay public, so a shared link still shows a card.'}
           </span>
           {hasPassword && passwordCollections?.length > 0 && <PasswordCollectionsNote collections={passwordCollections} />}
+        </div>
+        <div className="hr2" />
+        <div className="sec" style={{ gap: 14 }}>
+          <div className="lbl" style={{ margin: 0 }}>
+            What viewers can do
+          </div>
+          <SwitchRow
+            label="Comment on it"
+            hint={commentsOff ? 'Comments already made are hidden, not deleted.' : 'You can delete any comment here.'}
+            on={!commentsOff}
+            onChange={(on) => onCommentsOff(!on)}
+          />
+          {tracks.length > 1 && (
+            <TrackChoice
+              tracks={tracks}
+              picked={viewerTracks}
+              onPicked={onViewerTracks}
+              mixed={mixed}
+              montage={montage}
+              keepsTracks={keepsTracks}
+            />
+          )}
         </div>
         <div className="hr2" />
         <div className="sec">

@@ -32,6 +32,7 @@ import subprocess
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from urllib.parse import parse_qs
 
 from . import logger, live_streaming as live, remote_storage
@@ -66,14 +67,16 @@ def key_root(app):
     return f'{prefix}/{KEY_DIR}' if prefix else KEY_DIR
 
 
-def ffmpeg_command(workdir, relay_key, stream_name):
+def ffmpeg_command(workdir, relay_key, stream_name, encode=None, hwaccel=False):
     """ffmpeg reading a stream from MediaMTX (allowed on loopback with the relay
-    key, api/live_stream.py mediamtx_auth) into fMP4 HLS in `workdir`."""
+    key, api/live_stream.py mediamtx_auth) into fMP4 HLS in `workdir`, as it is, or with
+    `encode`, the options that make a smaller size of it (live_ladder.py)."""
     return [
         'ffmpeg', '-hide_banner', '-nostdin', '-loglevel', 'error',
+        *(['-hwaccel', 'cuda'] if hwaccel else []),
         '-rtmp_app', live.RTMP_APP, '-rtmp_playpath', f'{stream_name}?key={relay_key}',
         '-rtmp_live', 'live', '-i', f'rtmp://127.0.0.1:{live.RTMP_PORT}',
-        '-map', '0:v?', '-map', '0:a?', '-c', 'copy',
+        *(encode or ['-map', '0:v?', '-map', '0:a?', '-c', 'copy']),
         '-f', 'hls', '-hls_time', str(SEGMENT_SECONDS), '-hls_list_size', str(LOCAL_LIST),
         '-hls_flags', 'independent_segments+delete_segments+temp_file',
         '-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', INIT_FILE,
@@ -111,14 +114,16 @@ def parse_local_playlist(text):
 
 
 class Segment:
-    __slots__ = ('seq', 'gen', 'key', 'url', 'duration')
+    __slots__ = ('seq', 'gen', 'key', 'url', 'duration', 'began')
 
-    def __init__(self, seq, gen, key, url, duration):
+    def __init__(self, seq, gen, key, url, duration, began=None):
         self.seq = seq
         self.gen = gen
         self.key = key
         self.url = url
         self.duration = duration
+        # When its first frame was streamed, in seconds since the epoch.
+        self.began = began
 
 
 def new_pool():
@@ -151,11 +156,18 @@ class Edge:
 
     A `gen` is one run of ffmpeg: OBS reconnecting starts a new one, with its own
     init segment, and the playlist marks the join with a discontinuity.
+
+    With `main`, the room's own Edge, this one delivers a smaller size of the same
+    stream: `height`, made by `command(workdir, relay_key, stream_name)`. Its viewers
+    are counted by the main one too, once each whichever size they watch.
     """
 
-    def __init__(self, app, uid, pool=None):
+    def __init__(self, app, uid, pool=None, main=None, height=None, command=ffmpeg_command):
         self.app = app
         self.uid = uid
+        self.main = main
+        self.height = height
+        self.command = command
         self.pool = pool or new_pool()
         self.broadcast_id = None
         self.proc = None
@@ -181,6 +193,11 @@ class Edge:
         self.playlist = None
 
     @property
+    def name(self):
+        """What this broadcast's folders, here and in the bucket, are called."""
+        return f'{self.broadcast_id}p{self.height}' if self.height else self.broadcast_id
+
+    @property
     def running(self):
         return self.broadcast_id is not None
 
@@ -199,7 +216,7 @@ class Edge:
             self.broadcast_id = broadcast_id
             self.gen = 0
             self._reset_stream()
-            logger.info(f"Live: delivering broadcast {broadcast_id} from the S3 bucket")
+            logger.info(f"Live: delivering broadcast {self.name} from the S3 bucket")
         if not ready:
             # OBS dropped: ffmpeg ends with it, and a new run starts when it's back.
             return
@@ -211,10 +228,10 @@ class Edge:
 
     def _start_proc(self):
         root = live.live_root(self.app) / EDGE_DIR
-        for old in root.glob(f'{self.broadcast_id}-*') if root.is_dir() else []:
+        for old in root.glob(f'{self.name}-*') if root.is_dir() else []:
             shutil.rmtree(old, ignore_errors=True)
         self.gen += 1
-        self.workdir = root / f'{self.broadcast_id}-{self.gen}'
+        self.workdir = root / f'{self.name}-{self.gen}'
         self.workdir.mkdir(parents=True, exist_ok=True)
         self.uploaded = set()
         relay = live.relay_key(self.app)
@@ -222,7 +239,7 @@ class Edge:
         try:
             self.proc_log = open(self.workdir / 'ffmpeg.log', 'wb')
             self.proc = subprocess.Popen(
-                ffmpeg_command(self.workdir, relay, live.stream_name_for(self.uid)), stdin=subprocess.DEVNULL,
+                self.command(self.workdir, relay, live.stream_name_for(self.uid)), stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL, stderr=self.proc_log, preexec_fn=_die_with_parent)
         except OSError as e:
             self.proc = None
@@ -244,7 +261,7 @@ class Edge:
 
     def stop(self):
         """Stop ffmpeg and delete everything this broadcast put in the bucket."""
-        bid = self.broadcast_id
+        name = self.name
         if self.proc is not None and self.proc.poll() is None:
             self.proc.terminate()
             try:
@@ -264,12 +281,12 @@ class Edge:
         self.seen.clear()
         self.new_views = 0
         root = live.live_root(self.app) / EDGE_DIR
-        if bid and root.is_dir():
-            for old in root.glob(f'{bid}-*'):
+        if name and root.is_dir():
+            for old in root.glob(f'{name}-*'):
                 shutil.rmtree(old, ignore_errors=True)
         if keys:
             self.pool.submit(self._delete, keys)
-        logger.info(f"Live: bucket delivery of broadcast {bid} stopped")
+        logger.info(f"Live: bucket delivery of broadcast {name} stopped")
 
     # -- uploading ----------------------------------------------------------
 
@@ -306,7 +323,12 @@ class Edge:
             if name in self.uploaded:
                 continue
             bid, gen, workdir = self.broadcast_id, self.gen, self.workdir
-            base = f'{key_root(self.app)}/{bid}/{gen}'
+            base = f'{key_root(self.app)}/{self.name}/{gen}'
+            try:
+                # ffmpeg closes a segment as its last frame arrives.
+                began = (workdir / name).stat().st_mtime - duration
+            except OSError:
+                began = None
             try:
                 if gen not in self.inits:
                     key = f'{base}/{INIT_FILE}'
@@ -332,11 +354,11 @@ class Edge:
                 return
             self.uploaded.add(name)
             self.keys.add(key)
-            self.add_segment(gen, key, self._presign(key, SEGMENT_URL_TTL), duration)
+            self.add_segment(gen, key, self._presign(key, SEGMENT_URL_TTL), duration, began)
         self._retire()
 
-    def add_segment(self, gen, key, url, duration):
-        self.segments.append(Segment(self.seq, gen, key, url, duration))
+    def add_segment(self, gen, key, url, duration, began=None):
+        self.segments.append(Segment(self.seq, gen, key, url, duration, began))
         self.seq += 1
         self.target = max(self.target, math.ceil(duration))
         while len(self.segments) > WINDOW:
@@ -386,6 +408,10 @@ class Edge:
                 if prev is not None:
                     lines.append('#EXT-X-DISCONTINUITY')
                 lines.append(f'#EXT-X-MAP:URI="{self._init_url(s.gen)}"')
+            if s.began is not None:
+                # The time of the frame on screen, which a viewer's clip is counted from.
+                at = datetime.fromtimestamp(s.began, timezone.utc).isoformat(timespec='milliseconds')
+                lines.append(f"#EXT-X-PROGRAM-DATE-TIME:{at.replace('+00:00', 'Z')}")
             lines.append(f'#EXTINF:{s.duration:.3f},')
             lines.append(s.url)
             prev = s
@@ -401,10 +427,11 @@ class Edge:
         if self.playlist is None:
             return 404, 'Not live yet\n'
         viewer = data.get('n') or ticket
-        if viewer not in self.seen:
-            self.seen.add(viewer)
-            self.new_views += 1
-        self.viewers[viewer] = time.monotonic()
+        room = self.main or self
+        if viewer not in room.seen:
+            room.seen.add(viewer)
+            room.new_views += 1
+        room.viewers[viewer] = self.viewers[viewer] = time.monotonic()
         return 200, self.playlist
 
     def viewer_count(self):

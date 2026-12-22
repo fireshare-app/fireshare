@@ -10,6 +10,7 @@ import VideoCards from '../components/cards/VideoCards'
 import ImageCards from '../components/cards/ImageCards'
 import ImageModal from '../components/modal/ImageModal'
 import { applyImageUpdate } from '../common/utils'
+import { useRestoredTick } from '../common/trash'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
 import EmptyState, { NoResults } from '../components/ui/EmptyState'
 import NotFound from './NotFound'
@@ -30,6 +31,7 @@ const FolderView = ({ authenticated, cardSize, searchText }) => {
   const [modalImageEdit, setModalImageEdit] = React.useState(false)
   const [alert, setAlert] = React.useState({ open: false })
 
+  const restoredTick = useRestoredTick()
   React.useEffect(() => {
     setLoading(true)
     FolderService.getFolder(folderUuid)
@@ -46,7 +48,7 @@ const FolderView = ({ authenticated, cardSize, searchText }) => {
         console.error('Error fetching folder:', err)
         setLoading(false)
       })
-  }, [folderUuid])
+  }, [folderUuid, restoredTick])
 
   React.useEffect(() => {
     const update = () => {

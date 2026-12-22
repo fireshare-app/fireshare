@@ -6,6 +6,8 @@ Fireshare can host live streams. Each streamer gets a room of their own at `/liv
 - **The Live page** (`/live`) lists who's live. With one person live it opens their room; with more, it shows them all to pick from. With nobody live, it lists the rooms and their latest saved streams.
 - **Low latency.** Viewers are about 1–3 seconds behind the streamer by default.
 - **Live chat** with moderators, timeouts and bans, emoji-only and slow modes, and signed-out guests if you allow them.
+- **Clips**: viewers cut the last minute and a half of a stream, or any part of a saved one, into a video.
+- **Moments, polls and pinned messages** for whoever runs the room.
 - **VODs**: streams saved when they end, with their title, game and chat. They stay with the room and on the streamer's profile, and never join your video library.
 
 ## Turning it on
@@ -86,13 +88,20 @@ Defaults for every stream are set in **Settings → Live streaming → Chat**:
 - **Guests can chat**: signed-out viewers chat under a nickname of their choosing. They are timed out and banned by IP address. Each room can change this under Stream setup.
 - **Emoji-only mode** and **Slow mode** (3 seconds to a minute between messages). Moderators can change both from the chat while live.
 
+### Polls and pinned messages
+
+A room's streamer and moderators can run a **poll** from the chat: a question, two to five answers and how long it stays open. A viewer sees how it is going once they have voted, and the result stays up for a while when it ends. Signed-out viewers can vote where guests can chat, once per address.
+
+**Pin** in a message's menu keeps that message at the top of the chat until it is unpinned or another is pinned.
+
 ### Moderating
 
 A message's menu lets a moderator delete it, time its sender out (1 minute to 1 day), or ban them. Who can moderate whom:
 
 - Administrators and the room's streamer outrank moderators; moderators outrank viewers.
 - A streamer can delete a moderator's message in their own room, but only an administrator times out or bans a moderator.
-- Timeouts and bans apply in every room. **Settings → Live streaming → Muted and banned** lists them, and lifts them.
+- Timeouts and bans apply in every room. They hold for [comments](./Comments.md) too. **Settings → Live streaming → Timed out and banned** lists them, and lifts them.
+- **Blocked words**, under **Settings → Comments & chat**, keep a message with one of them from being sent.
 
 ## Saving streams (VODs)
 
@@ -106,6 +115,19 @@ With **Save streams as VODs** on (the default), each stream is kept when it ends
 VODs are kept under the processed directory, in `/processed/streams`, apart from your video folders, so library scans never pick them up. With [S3 storage](./S3Storage.md) set up, they move to the bucket like library files.
 
 `ENABLE_LIVE_VODS=false` turns VODs off for the whole server: nothing is recorded.
+
+### Moments
+
+While a stream is being saved, its streamer and moderators can mark a moment worth finding again: the flag in the player, or the `b` key. A moment can be given a name. They show on the saved stream's timeline and in a list beside it, along with the parts where the chat was busiest.
+
+## Clips
+
+**Clip**, in the player, takes the last 90 seconds of a live stream, or the part around where you are in a saved one. Pick 5 seconds to 3 minutes of it and give it a title. It becomes an ordinary video of yours, in your uploads folder, that also says whose stream it came from, and the room lists it under **Clips**.
+
+- **Who can clip** is each streamer's choice, under Stream setup: accounts that can upload (the default), only themselves, or nobody at all.
+- A clip of a private room can't be made public by whoever clipped it, only by the streamer or an administrator.
+- A streamer can delete clips of their own streams.
+- While a live stream isn't being saved, only its streamer can clip it. With `ENABLE_LIVE_VODS=false` only streams saved earlier can be clipped.
 
 ## Announcing streams on Discord
 
@@ -127,6 +149,18 @@ Fifteen seconds after someone goes live, if they're still live, Fireshare posts 
 Switching while live moves everyone watching over within about 15 seconds.
 
 With low latency, your server's upload is the limit: each viewer takes the stream's full bitrate. A 6 Mbps stream watched by 20 people needs about 120 Mbps of upload. Large audience moves that load to the bucket, so this server sends each viewer only a small playlist.
+
+### Lower qualities for slow connections
+
+**Settings → Live streaming → Viewer quality → Offer lower qualities** gives the player a quality menu with 720p and 480p beside the stream itself (**Source**). It is off by default, because this server has to make each size.
+
+- A size is made only while someone watches it: it starts within a few seconds of being picked, while the viewer stays on Source, and stops about 20 seconds after its last viewer leaves.
+- **Auto**, which every viewer starts on, plays Source and steps down when the picture keeps stopping, then tries the bigger size again after a minute without trouble.
+- 720p takes about 3 Mb/s of each viewer's connection, and 480p about 1.2 Mb/s.
+- Only sizes smaller than the stream are offered.
+- **At the same time** limits how many sizes are made at once, in every room together. At the limit, viewers stay on Source. Live transcoding of videos uses the same encoder, so its own limit holds for both together.
+
+With an NVIDIA card set up (`TRANSCODE_GPU=true`, or live transcoding on the GPU), sizes are made on it. Without one, each takes about two processor cores while it is watched. It works with both kinds of delivery.
 
 Two caps protect the server:
 
@@ -152,6 +186,9 @@ To show **Live** in the sidebar only while someone is streaming, turn on **Setti
 | `LIVE_MAX_STREAMS`        | Streams at once                           |
 | `LIVE_DELIVERY`           | Delivery (`direct` or `bucket`)           |
 | `LIVE_ANNOUNCE_DISCORD`   | Announce streams on Discord               |
+| `LIVE_QUALITIES`          | Offer lower qualities                     |
+| `LIVE_QUALITY_SIZES`      | Sizes (`720p`, `480p`)                    |
+| `LIVE_QUALITY_MAX`        | At the same time                          |
 | `LIVE_ONLY_WHILE_STREAMING` | Show Live only while someone is streaming |
 
 [EnvironmentVariables.md](./EnvironmentVariables.md) has each one's values and default.
@@ -162,4 +199,5 @@ To show **Live** in the sidebar only while someone is streaming, turn on **Setti
 - **The stream stops by itself.** The key was regenerated, or the account lost the Go live permission or was disabled.
 - **The stream is far behind.** Set OBS's Keyframe Interval to 1 s; it sets the delay more than anything else. Large audience delivery is always 8–12 seconds behind.
 - **Video stutters for everyone.** Your upload may not keep up with the bitrate times the number of viewers: lower the bitrate, set a viewer limit, or use Large audience.
+- **A lower quality "couldn't be started".** The server log says why, on a line starting `Live: ffmpeg for`. After three failures in a row it isn't tried again for a minute.
 - **Chat says it can't connect** behind a reverse proxy: see [Behind a reverse proxy](#behind-a-reverse-proxy).

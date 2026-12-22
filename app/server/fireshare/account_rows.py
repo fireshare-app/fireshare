@@ -13,7 +13,7 @@ by a version that left rows behind.
 """
 from sqlalchemy import select
 
-from . import db, logger
+from . import db, logger, trash
 
 # What happens to a row that names a deleted account: the column is emptied and the
 # row stays, or the row goes.
@@ -24,11 +24,14 @@ DELETE = 'delete'
 def _references():
     from .models import (Video, Image, Collection, CollectionVideo, CollectionMember, VideoWatch,
                          UploadToken, LiveChannel, LiveBroadcast, LiveChatMessage, LiveChatRestriction,
-                         EditRender)
+                         EditRender, VideoComment, VideoReaction, ShareLink, LiveMarker, LivePoll,
+                         LivePollVote)
     return [
         # Media and collections outlive whoever added them, with nobody named.
         (Video.uploaded_by, CLEAR),
         (Image.uploaded_by, CLEAR),
+        # A clip of the account's stream stays its maker's.
+        (Video.source_user_id, CLEAR),
         (Collection.created_by, CLEAR),
         (CollectionVideo.added_by, CLEAR),
         # Access granted to the account, what it watched, and what signs in as it.
@@ -47,6 +50,18 @@ def _references():
         (LiveChatRestriction.created_by, CLEAR),
         # A render started by the account finishes, and is in nobody's tray.
         (EditRender.user_id, CLEAR),
+        # What the account deleted stays in the trash, for administrators.
+        (Video.deleted_by, CLEAR),
+        (Image.deleted_by, CLEAR),
+        # Comments keep the name they were sent under. Reactions go, and so do the
+        # share links it made: nobody would be left to know of them or revoke them.
+        (VideoComment.user_id, CLEAR),
+        (VideoReaction.user_id, DELETE),
+        (ShareLink.created_by, DELETE),
+        # Markers, polls and votes belong to the stream.
+        (LiveMarker.user_id, CLEAR),
+        (LivePoll.created_by, CLEAR),
+        (LivePollVote.user_id, CLEAR),
     ]
 
 
@@ -55,10 +70,12 @@ def _name(column):
 
 
 def _apply(column, action, condition):
-    rows = column.class_.query.filter(condition)
-    if action == DELETE:
-        return rows.delete(synchronize_session=False)
-    return rows.update({column.key: None}, synchronize_session=False)
+    # What is in the trash names accounts too, and can be restored.
+    with trash.included():
+        rows = column.class_.query.filter(condition)
+        if action == DELETE:
+            return rows.delete(synchronize_session=False)
+        return rows.update({column.key: None}, synchronize_session=False)
 
 
 def forget(user_id):
