@@ -58,9 +58,9 @@ export const useClips = (ids, preview) => {
   )
 }
 
-/** The filmstrip's cells of each of these videos: {id: [image url, ...]}. */
-export const useFilmstrips = (ids) => {
-  const [strips, setStrips] = React.useState({})
+/** What load(id) gives for each of these videos, each asked for once: {id: result}. */
+const useEach = (ids, load) => {
+  const [loaded, setLoaded] = React.useState({})
   const asked = React.useRef(new Set())
   const alive = React.useRef(true)
   React.useEffect(() => {
@@ -74,11 +74,20 @@ export const useFilmstrips = (ids) => {
     for (const id of key.split(',').filter(Boolean)) {
       if (asked.current.has(id)) continue
       asked.current.add(id)
-      loadFilmstrip(id).then(
-        (cells) => alive.current && setStrips((s) => ({ ...s, [id]: cells })),
+      load(id).then(
+        (result) => alive.current && setLoaded((s) => ({ ...s, [id]: result })),
         () => {},
       )
     }
-  }, [key])
-  return strips
+  }, [key, load])
+  return loaded
 }
+
+const loadCells = (id) => loadFilmstrip(id)
+const loadPeaks = (id) => EditorService.getPeaks(id).then((res) => res.data.peaks)
+
+/** The filmstrip's cells of each of these videos: {id: [image url, ...]}. */
+export const useFilmstrips = (ids) => useEach(ids, loadCells)
+
+/** Loudness peaks (0 to 1) across each of these videos: {id: [peak, ...]}. */
+export const usePeaks = (ids) => useEach(ids, loadPeaks)

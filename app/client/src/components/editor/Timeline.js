@@ -103,6 +103,21 @@ const TextLane = ({ lay, texts, selected, readOnly, onSelect, onChange, onSeek }
   )
 }
 
+/** The sound of one segment, along the foot of its card in the edit lane. */
+const CARD_WAVE_H = 20
+const cardWaveColor = () => ['rgba(255,255,255,.75)', true]
+const cardWaveHeight = (v) => Math.round(1 + level(v) * (CARD_WAVE_H - 3))
+const CardWave = ({ peaks, from, to, duration }) => {
+  const part = React.useMemo(() => {
+    if (!peaks?.length) return null
+    const at = (t) => (t / Math.max(duration, 0.001)) * peaks.length
+    const start = Math.min(peaks.length - 1, Math.floor(at(from)))
+    return peaks.slice(start, Math.max(start + 1, Math.ceil(at(to))))
+  }, [peaks, from, to, duration])
+  if (!part) return null
+  return <WaveCanvas className="cwave" height={CARD_WAVE_H} peaks={part} colorAt={cardWaveColor} heightOf={cardWaveHeight} />
+}
+
 const Timeline = ({
   engine,
   duration,
@@ -118,6 +133,7 @@ const Timeline = ({
   colors,
   cells,
   peaks,
+  trackPeaks,
   tracks,
   trackAudible,
   tool,
@@ -330,7 +346,7 @@ const Timeline = ({
                     key={t.index}
                     className="trl"
                     height={laneH}
-                    peaks={peaks.tracks[t.index]}
+                    peaks={trackPeaks[t.index]}
                     colorAt={trackColor(t.index)}
                     heightOf={trackHeight(t.db ?? 0)}
                     style={{ opacity: trackAudible(t.index) ? 1 : 0.35, height: laneH }}
@@ -342,7 +358,7 @@ const Timeline = ({
                 ))}
               </div>
             ) : (
-              <WaveCanvas className="wave" height={42} peaks={peaks.main} colorAt={colorAt} heightOf={mainHeight} style={{ position: 'relative' }} />
+              <WaveCanvas className="wave" height={42} peaks={peaks[source]} colorAt={colorAt} heightOf={mainHeight} style={{ position: 'relative' }} />
             )}
             {gaps.map(([a, b]) => (
               <span key={`${a}-${b}`} className="dim" style={{ left: `${pct(a)}%`, width: `${pct(b - a)}%`, background: dimBg }} />
@@ -459,6 +475,7 @@ const Timeline = ({
                           <i key={k} style={frameStyle(c)} />
                         ))}
                       </span>
+                      {!silent && <CardWave peaks={peaks[it.source || '']} from={it.in} to={it.out} duration={clip?.duration || 1} />}
                       <span className="bar" style={{ background: colors[it.id] }} />
                       <span className="badge2" style={{ background: colors[it.id] }}>
                         {it.num}

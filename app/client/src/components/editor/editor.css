@@ -153,6 +153,7 @@
 .ed .card .th{flex:1;min-height:0;position:relative;background-color:#0A1929;background-repeat:no-repeat}
 .ed .card .thf{position:absolute;inset:0;display:flex;gap:1px;overflow:hidden;pointer-events:none}
 .ed .card .thf i{flex:1;min-width:0;background-color:#0A1929}
+.ed .card .cwave{position:absolute;left:0;right:0;bottom:0;height:20px;background:linear-gradient(#020D1A00,#020D1ACC);pointer-events:none}
 .ed .card .meta{height:30px;flex:none;display:flex;align-items:center;gap:6px;padding:0 6px 0 8px;font-size:12px;font-weight:600;background:#0A1929}
 .ed .card .meta .n{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ed .card .meta .d{font-size:11px;color:#FFFFFF99}

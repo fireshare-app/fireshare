@@ -35,31 +35,28 @@ export const loadFilmstrip = (videoId, frames = 40) =>
 export const cellAt = (cells, t, duration) =>
   cells.length ? cells[Math.min(cells.length - 1, Math.max(0, Math.floor((t / Math.max(duration, 0.001)) * cells.length)))] : null
 
-/** Loudness peaks (0 to 1) of a video, and of each of its audio tracks when it has more
- * than one to tell apart. */
-export const usePeaks = (videoId, trackCount) => {
-  const [peaks, setPeaks] = React.useState({ main: null, tracks: [] })
+const NO_TRACKS = []
+
+/** Loudness peaks (0 to 1) of each of a video's audio tracks, when it has more than one
+ * to tell apart. */
+export const useTrackPeaks = (videoId, trackCount) => {
+  const [tracks, setTracks] = React.useState(NO_TRACKS)
   React.useEffect(() => {
     let cancelled = false
-    setPeaks({ main: null, tracks: [] })
-    if (!videoId) return undefined
-    EditorService.getPeaks(videoId)
-      .then((res) => !cancelled && setPeaks((p) => ({ ...p, main: res.data.peaks })))
-      .catch(() => {})
-    if (trackCount > 1) {
-      Promise.all(
-        Array.from({ length: trackCount }, (_, n) =>
-          EditorService.getPeaks(videoId, n)
-            .then((res) => res.data.peaks)
-            .catch(() => null),
-        ),
-      ).then((tracks) => !cancelled && setPeaks((p) => ({ ...p, tracks })))
-    }
+    setTracks(NO_TRACKS)
+    if (!videoId || trackCount < 2) return undefined
+    Promise.all(
+      Array.from({ length: trackCount }, (_, n) =>
+        EditorService.getPeaks(videoId, n)
+          .then((res) => res.data.peaks)
+          .catch(() => null),
+      ),
+    ).then((all) => !cancelled && setTracks(all))
     return () => {
       cancelled = true
     }
   }, [videoId, trackCount])
-  return peaks
+  return tracks
 }
 
 /** The width of an element in px, kept current. */
