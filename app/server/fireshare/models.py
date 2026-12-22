@@ -995,6 +995,10 @@ class LiveBroadcast(db.Model):
     status          = db.Column(db.String(16), nullable=False, default='live', index=True)
     # Whose stream it was. Null once that account is deleted.
     user_id         = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True, index=True)
+    # The MediaMTX path it was published to, which its recording is found by. Kept
+    # here because user_id, which it used to be worked out from, goes with the
+    # account. None on rows from before it was kept (live_streaming.broadcast_path).
+    path            = db.Column(db.String(64), nullable=True)
     title           = db.Column(db.String(256), nullable=True)
     game            = db.Column(db.String(256), nullable=True)
     game_id         = db.Column(db.Integer, db.ForeignKey('game_metadata.id', ondelete='SET NULL'), nullable=True)
@@ -1063,6 +1067,19 @@ class LiveChatRestriction(db.Model):
 
     def __repr__(self):
         return "<LiveChatRestriction {} {}>".format(self.kind, self.user_id or self.ip)
+
+
+class VideoHash(db.Model):
+    """Another hash a video's file is known by, beside video.video_id: the hash an
+    upload had before it was remuxed to faststart, or the hash of a file the Library
+    tool remuxed, whose video keeps its old id (video_hashes.py)."""
+    __tablename__ = "video_hash"
+
+    hash     = db.Column(db.String(32), primary_key=True)
+    video_id = db.Column(db.String(32), nullable=False, index=True)
+
+    def __repr__(self):
+        return "<VideoHash {} -> {}>".format(self.hash, self.video_id)
 
 
 class EditRender(db.Model):

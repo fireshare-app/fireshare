@@ -20,7 +20,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from sqlalchemy import func
 from sqlalchemy.sql import text
 
-from .. import db, logger, util, remote_storage, video_edit, editor_files
+from .. import db, logger, util, remote_storage, video_edit, editor_files, worker_hold, video_hashes
 from .. import env_settings
 from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, FolderRule, MediaFolder, Collection, CollectionVideo, VideoWatch
 from .. import permissions as P
@@ -322,8 +322,9 @@ def _clear_crop(video, video_info, paths, had_480p, had_720p, had_1080p, keep_fu
 
 
 def _apply_crop_async(video, video_info, start_time, end_time, paths, keep_full=True, old_crop=(None, None),
-                      job=None, deferred=False):
+                      job=None, deferred=False, precut=None):
     """Clear old crop files, then create new crop and re-transcode in a background thread.
+    precut is the new crop, cut already (an editor job cuts it before anything is cleared).
 
     keep_full: the tone map is unchanged, so the tone-mapped qualities are cut to the
     crop from their copies of the whole video, or of old_crop (the crop being replaced)
@@ -341,7 +342,7 @@ def _apply_crop_async(video, video_info, start_time, end_time, paths, keep_full=
     _reset_derived_videos(video.video_id, video_info, derived_dir, keep_full=keep_full, keep_part=part_offset is not None)
 
     return _rebuild_derived_async(video, paths, heights, start_time, end_time, _thumbnail_skip(), tonemap=video_info.tonemap_operator,
-                           keep_full=keep_full, part_offset=part_offset, job=job, deferred=deferred)
+                           keep_full=keep_full, part_offset=part_offset, job=job, deferred=deferred, precut=precut)
 
 
 def _edit_summary(video_id, paths):
@@ -401,7 +402,7 @@ def _rebuild_for_tonemap(video, video_info, paths, job=None, deferred=False):
 
 
 def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None, thumbnail_skip=0, tonemap=None, keep_crop=False,
-                           keep_full=False, part_offset=None, edit=None, job=None, deferred=False):
+                           keep_full=False, part_offset=None, edit=None, job=None, deferred=False, precut=None):
     """
     Make the crop (when start_time or end_time is set), the SDR copy (when tonemap is
     set), the thumbnail, and then the transcodes in heights, each from the previous step's
@@ -433,6 +434,9 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
     deferred returns the rebuild for the caller to run, in its own thread (an editor
     render's, which already waited its turn in the render queue), instead of starting
     a new one. The rebuild sees the job to its end.
+
+    precut: the crop, cut from the original already (the editor's _save_crop, which cuts
+    it before the old cut is deleted). It is moved into place instead of cut again.
     """
     video_id = video.video_id
     derived_dir = paths["processed"] / "derived" / video_id
@@ -515,6 +519,9 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
             failure.setdefault('error', f'The rebuild stopped: {ex}')
             logger.exception(f'Rebuild of video {video_id} failed')
         finally:
+            if precut is not None:
+                # Not used after all: a newer save replaced this one.
+                Path(precut).unlink(missing_ok=True)
             util.unmark_video_rebuilding(video_id, rebuild_token)
             # The new crop and copies are local files: on the list for the S3 bucket.
             remote_storage.queue('video', video_id, app)
@@ -593,7 +600,9 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
                     failure['error'] = "The edit's render is missing"
                     return
                 with job_step('render'):
-                    if not util.create_video_crop(original_path, cropped_path, start_time, end_time):
+                    if precut is not None and Path(precut).exists():
+                        os.replace(precut, cropped_path)
+                    elif not util.create_video_crop(original_path, cropped_path, start_time, end_time):
                         logger.error(f"Crop failed for video {video_id}")
                         failure['error'] = 'ffmpeg could not cut the clip; see the server log'
                         if job:
@@ -723,7 +732,8 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
 
     if deferred:
         return run
-    threading.Thread(target=run, daemon=True).start()
+    # Not restarted by gunicorn's max_requests while this runs (worker_hold.py).
+    threading.Thread(target=worker_hold.held(run), daemon=True).start()
     return None
 
 
@@ -1054,6 +1064,7 @@ def delete_video(id):
         VideoWatch.query.filter_by(video_id=id).delete()
         VideoView.query.filter_by(video_id=id).delete()
         Video.query.filter_by(video_id=id).delete()
+        video_hashes.forget(id)
         db.session.commit()
 
         MediaFolder.cleanup_if_orphaned(folder_id, Video)
@@ -1148,13 +1159,14 @@ _UNSET = object()
 
 
 def _save_crop_and_tonemap(video, video_info, paths, crop=_UNSET, tonemap=_UNSET, force_crop=False, job=None,
-                           deferred=False):
+                           deferred=False, precut=None):
     """Save a crop ((start, end) seconds, None for the video's own start or end) and a
     tone map operator (None for none), either left out as _UNSET, and rebuild what they
     change. A crop replaces any edit the editor rendered; force_crop saves the crop
     even when it is the one the video already has, as when an edit is replaced by it.
 
-    Returns the rebuild with deferred, for the caller to run, else None.
+    Returns the rebuild with deferred, for the caller to run, else None. precut is the
+    crop's file, cut already, for the rebuild to put in place.
     """
     # A tone map change is persisted first, so a crop saved in the same request
     # rebuilds with it. Re-applying the operator the video already plays with
@@ -1188,7 +1200,7 @@ def _save_crop_and_tonemap(video, video_info, paths, crop=_UNSET, tonemap=_UNSET
                                deferred=deferred)
         # Creating / replacing the crop
         return _apply_crop_async(video, video_info, start, end, paths, keep_full=keep_full, old_crop=old_crop,
-                                 job=job, deferred=deferred)
+                                 job=job, deferred=deferred, precut=precut)
     if tonemap_changed:
         return _rebuild_for_tonemap(video, video_info, paths, job=job, deferred=deferred)
     return None

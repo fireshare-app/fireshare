@@ -9,7 +9,7 @@ from sqlalchemy.orm import joinedload
 from flask import current_app, jsonify, request, Response, send_file
 from flask_login import login_required, current_user
 
-from .. import db, env_settings, logger, util
+from .. import db, env_settings, logger, util, video_hashes
 from ..jsonfile import write_json_atomic
 from ..models import Video, VideoInfo, VideoView, GameMetadata, VideoGameLink, Image, ImageInfo, ImageGameLink, ImageView, CUSTOM_GAME_ID_BASE
 from ..steamgrid import SteamGridDBClient
@@ -632,6 +632,7 @@ def delete_game(steamgriddb_id):
             VideoView.query.filter_by(video_id=video.video_id).delete()
             VideoInfo.query.filter_by(video_id=video.video_id).delete()
             Video.query.filter_by(video_id=video.video_id).delete()
+            video_hashes.forget(video.video_id)
 
             delete_video_files(video.video_id, file_path, link_path, derived_path)
     else:

@@ -8,8 +8,10 @@ kept in a file in shared memory, as the game scan's is, so any worker can report
 
 A video keeps its id, though its file's first 16 MB (which the id is the hash of)
 change: the job records the new file's size and modified time on the video's row,
-so scans recognise the file without hashing it again. A database rebuilt from
-scratch by scanning the files would give these videos new ids, and new links.
+so scans recognise the file without hashing it again, and the new file's hash
+(video_hashes), so a scan that does hash it (its modified time changed, or it was
+moved) still finds the video it is. A database rebuilt from scratch by scanning the
+files would give these videos new ids, and new links.
 
 An original in the S3 bucket is checked there with a few small range reads; only
 one that needs the change is fetched back, rewritten, and moved to the bucket again
@@ -25,7 +27,7 @@ from contextlib import contextmanager
 
 from flask import current_app
 
-from . import db, logger, remote_storage, upload_claims, util
+from . import db, logger, remote_storage, upload_claims, util, video_hashes
 from .jsonfile import write_json_atomic
 
 _SHM_DIR = "/dev/shm" if os.path.isdir("/dev/shm") else tempfile.gettempdir()
@@ -165,6 +167,10 @@ def remux_video(video):
             if util.faststart_in_place(local):
                 st = local.stat()
                 video.scan_size, video.scan_mtime_ns = st.st_size, st.st_mtime_ns
+                try:
+                    video_hashes.remember(util.video_id(local), vid)
+                except OSError as e:
+                    logger.warning(f"Faststart: could not hash the new file of video {vid}: {e}")
                 row = remote_storage.rows_for('video', vid).get('original')
                 if row is not None:
                     # No longer the bucket's copy: the offload uploads the new file over it.

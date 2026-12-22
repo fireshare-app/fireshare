@@ -263,6 +263,22 @@ def _rate(framerate):
     return rate if math.isfinite(rate) and rate > 0 else None
 
 
+def source_rate(stream):
+    """The frame rate to edit and render a video stream (ffprobe's) at, as an ffmpeg
+    rate such as "60000/1001", or None when ffprobe gives none.
+
+    r_frame_rate is the exact rate of a constant-rate file, and of an interlaced one
+    its field rate, twice the average. For a variable-rate file (a phone's, a screen
+    recording's) it is the lowest rate that fits every timestamp, which may be 90000/1
+    or 1000/1: a render held to that makes thousands of copies of every frame. So it is
+    used only up to about twice the average rate, and the average past that."""
+    real, average = stream.get('r_frame_rate'), stream.get('avg_frame_rate')
+    real_rate, average_rate = _rate(real), _rate(average)
+    if real_rate and (not average_rate or real_rate <= average_rate * 2.05):
+        return real
+    return average if average_rate else None
+
+
 def _frames(length, rate):
     """length in seconds as a whole number of frames, at least one."""
     return max(1, round(length * rate))
