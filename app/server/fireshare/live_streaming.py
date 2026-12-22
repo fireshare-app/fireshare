@@ -112,15 +112,16 @@ def uid_from_path(path):
     return int(m.group(1)) if m else None
 
 
-def room_full(viewers, role, conf):
+def room_full(viewers, role, conf, watching=False):
     """Whether someone in `role` is kept out because `viewers` already watch, in
     every room together, and Settings' limit (max_viewers) is reached. The room's
     streamer, administrators and moderators always get in. Checked when a room
-    hands out the playlist, the one way in for every kind of delivery, so a viewer
-    already watching is never cut off; a few may slip past the limit when they
-    arrive at the same moment."""
+    hands out the playlist, the one way in for every kind of delivery. `watching`
+    is for a viewer who is in already (their page shows the ticket it plays with):
+    they are one of `viewers`, and are never cut off. A few may slip past the limit
+    when they arrive at the same moment."""
     cap = conf.get('max_viewers') or 0
-    return bool(cap) and role not in MODERATOR_ROLES and viewers >= cap
+    return bool(cap) and not watching and role not in MODERATOR_ROLES and viewers >= cap
 
 
 def vods_allowed():
@@ -739,8 +740,10 @@ def rec_dir(path, app=None):
 
 
 def broadcast_path(b):
-    """The path a broadcast streamed to."""
-    return path_for(b.user_id) if b.user_id else LEGACY_PATH
+    """The path a broadcast streamed to: the one kept on its row, which outlasts its
+    account. A row from before it was kept has its account's path, or the first
+    version's single path when it has no account."""
+    return b.path or (path_for(b.user_id) if b.user_id else LEGACY_PATH)
 
 
 def vod_dir(broadcast_id, app=None):

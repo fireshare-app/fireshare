@@ -94,7 +94,7 @@ EDGE_PATH_RE = re.compile(r'^/edge/u([1-9][0-9]{0,9})/index\.m3u8$')
 
 
 class Conn:
-    __slots__ = ('ws', 'ch', 'v', 'uid', 'name', 'role', 'ip', 'read_only', 'last_sent', 'recent')
+    __slots__ = ('ws', 'ch', 'v', 'uid', 'name', 'role', 'ip', 'read_only', 'last_sent', 'recent', 'told')
 
     def __init__(self, ws, ident):
         self.ws = ws
@@ -108,6 +108,8 @@ class Conn:
         self.read_only = bool(ident.get('read_only'))
         self.last_sent = 0.0
         self.recent = []
+        # The restriction this chatter was last told of (you), to tell them when it changes.
+        self.told = None
 
     @property
     def moderator(self):
@@ -115,6 +117,10 @@ class Conn:
 
 
 RANK = {'host': 3, 'admin': 3, 'mod': 2, 'user': 1, 'guest': 0}
+
+# on_send's and on_mod's answer for a connection whose account has been deleted or
+# disabled: the socket is closed.
+ACCOUNT_GONE = object()
 
 
 class Room:
@@ -180,21 +186,26 @@ class LiveService:
                 'emoji_only': b.emoji_only, 'slow_mode': b.slow_mode, 'guests_can_chat': b.guests_can_chat,
                 'started_at': _iso(b.started_at)}
 
-    def restriction_for(self, conn):
+    def restriction_for(self, conn, active=None):
         """The timeout or ban that applies to this connection now, or None. They
-        apply in every room."""
+        apply in every room. `active` is every restriction in force, when the caller
+        has read them already (_check_restrictions, for every connection at once)."""
         from .models import LiveChatRestriction as R
         if conn.role in ('host', 'admin'):
             return None
-        now = datetime.utcnow()
-        q = R.query.filter(db.or_(R.until.is_(None), R.until > now))
-        if conn.uid is not None:
-            q = q.filter(R.user_id == conn.uid)
-        elif conn.ip:
-            q = q.filter(R.user_id.is_(None), R.ip == conn.ip)
-        else:
+        if conn.uid is None and not conn.ip:
             return None
-        rows = q.all()
+        if active is None:
+            q = R.query.filter(db.or_(R.until.is_(None), R.until > datetime.utcnow()))
+            if conn.uid is not None:
+                q = q.filter(R.user_id == conn.uid)
+            else:
+                q = q.filter(R.user_id.is_(None), R.ip == conn.ip)
+            rows = q.all()
+        elif conn.uid is not None:
+            rows = [r for r in active if r.user_id == conn.uid]
+        else:
+            rows = [r for r in active if r.user_id is None and r.ip == conn.ip]
         if not rows:
             return None
         ban = next((r for r in rows if r.kind == 'ban'), None)
@@ -202,8 +213,22 @@ class LiveService:
         return {'kind': r.kind, 'until': _iso(r.until)}
 
     def you(self, conn):
+        conn.told = self.restriction_for(conn)
         return {'name': conn.name, 'role': conn.role, 'moderator': conn.moderator,
-                'read_only': conn.read_only, 'restriction': self.restriction_for(conn)}
+                'read_only': conn.read_only, 'restriction': conn.told}
+
+    def _check_restrictions(self):
+        """Tell every chatter whose timeout or ban is not the one they were last told
+        of. A moderator lifts one through Flask (api/live_stream.py lift_restriction),
+        which only deletes its row: without this the chatter's page would go on saying
+        they are banned until it reconnected."""
+        from .models import LiveChatRestriction as R
+        if not self.conns:
+            return
+        active = R.query.filter(db.or_(R.until.is_(None), R.until > datetime.utcnow())).all()
+        for c in list(self.conns):
+            if self.restriction_for(c, active) != c.told:
+                asyncio.ensure_future(self.send(c, {'type': 'you', 'you': self.you(c)}))
 
     @staticmethod
     def message_json(m, avatar=None):
@@ -286,7 +311,7 @@ class LiveService:
         started = live.parse_mediamtx_time(mtx.get('ready_time')) or datetime.utcnow()
         save = live.take_save_next(ch)
         b = LiveBroadcast(
-            id=live.new_broadcast_id(), status='live', user_id=room.uid,
+            id=live.new_broadcast_id(), status='live', user_id=room.uid, path=room.path,
             title=ch.title or None, game=ch.game or None, game_id=ch.game_id,
             started_at=started, save=live.vods_allowed() and (conf['save_vods'] if save is None else save),
             emoji_only=conf['emoji_only'], slow_mode=conf['slow_mode'],
@@ -443,6 +468,7 @@ class LiveService:
             logger.warning(f"Live: could not write the viewer count: {e}")
 
         self._check_gate()
+        self._check_restrictions()
 
         if time.time() - self.last_offload_check > OFFLOAD_CHECK_SECONDS:
             self.last_offload_check = time.time()
@@ -534,7 +560,8 @@ class LiveService:
         from .models import LiveChatMessage
         if conn.read_only:
             return self._refuse('nickname', 'Pick a name to chat.')
-        self._refresh_role(conn)
+        if not self._refresh_role(conn):
+            return ACCOUNT_GONE
         text = ' '.join(str(text or '').split())[:MAX_TEXT]
         if not text:
             return None
@@ -581,13 +608,20 @@ class LiveService:
 
     def _refresh_role(self, conn):
         """An account's role as it is now, not as it was when it connected, so a
-        moderator whose permission is taken away stops moderating at once."""
+        moderator whose permission is taken away stops moderating at once. False when
+        the account has been deleted or disabled since: it may not chat or moderate
+        any more, and a deleted account's id may by now be someone else's (SQLite
+        gives the next new account the last id deleted), so nothing more is saved
+        under it."""
         from .models import User
         if conn.uid is None:
-            return
+            return True
         user = db.session.get(User, conn.uid)
-        conn.role = (live.role_for(user, live.channel_of(conn.ch))
-                     if user is not None and not user.disabled else 'user')
+        if user is None or user.disabled:
+            conn.role = 'user'
+            return False
+        conn.role = live.role_for(user, live.channel_of(conn.ch))
+        return True
 
     def _account(self, conn):
         from .models import User
@@ -645,7 +679,8 @@ class LiveService:
 
     def on_mod(self, conn, msg):
         from .models import LiveChatMessage as M, LiveChatRestriction as R
-        self._refresh_role(conn)
+        if not self._refresh_role(conn):
+            return ACCOUNT_GONE
         if not conn.moderator:
             return self._refuse('forbidden', 'Only moderators can do that.')
         action = msg.get('action')
@@ -758,6 +793,11 @@ class LiveService:
                         reply = self._refuse('server', 'Something went wrong.')
                     finally:
                         db.session.remove()
+                if reply is ACCOUNT_GONE:
+                    # Its page reconnects, and Flask gives it a ticket for whoever it
+                    # is now: a guest, once the account is gone or disabled.
+                    await ws.close(4403, 'account')
+                    break
                 if reply:
                     await self.send(conn, reply)
         except Exception:

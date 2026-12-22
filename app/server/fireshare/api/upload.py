@@ -10,6 +10,7 @@ from flask_login import login_required, current_user
 from .. import chunked_upload, db, logger, remote_storage, storage_usage, upload_claims, util
 from ..constants import SUPPORTED_FILE_TYPES, auto_transcode_default
 from ..models import Collection, Video
+from .. import video_hashes
 from .. import permissions as P
 from . import api
 from .decorators import require_perm
@@ -228,20 +229,34 @@ def _faststart_upload(save_path):
     file as it's kept, so a later scan of the same file, even into a new database,
     gives the same id and the same links. Nothing else touches the path meanwhile: it's
     claimed (upload_claims) until its scan-video run ends.
+
+    Returns the hash the file had as it arrived when the remux changed it, else None.
+    The uploader's own copy still has that hash, and so does the library's copy of a
+    file uploaded before uploads were remuxed: _reject_duplicate looks for both.
     """
     if not current_app.config.get('FASTSTART_UPLOADS'):
-        return
+        return None
+    path = Path(save_path)
+    if util.FASTSTART_FORMATS.get(path.suffix.lower()) is None:
+        return None
     try:
-        util.faststart_in_place(Path(save_path))
+        received = util.video_id(path)
+        if util.faststart_in_place(path):
+            return received
     except Exception as e:
         logger.warning(f"Faststart skipped for {save_path}: {e}")
+    return None
 
 
-def _reject_duplicate(save_path, collection_id=None, uploader=None):
+def _reject_duplicate(save_path, collection_id=None, uploader=None, received=None):
     """
     If the file just written to save_path has the same content hash as a video
     already in the library, delete it and return a 409 response pointing at the
     existing video. Returns None when the upload is genuinely new.
+
+    `received` is the hash the file arrived with, when making it faststart changed it
+    (_faststart_upload). A video known by either hash is the same video
+    (video_hashes), and a new upload is remembered by the hash it arrived with.
 
     An upload meant for a collection still gets there: the video already in the
     library is added to it instead, when the uploader may add that video. The
@@ -259,9 +274,17 @@ def _reject_duplicate(save_path, collection_id=None, uploader=None):
     except OSError as e:
         logger.warning(f"Could not hash upload {save_path} for duplicate check: {e}")
         return None
-    existing = Video.query.filter_by(video_id=video_id).first()
+    existing = video_hashes.find(video_id) or video_hashes.find(received)
     if not existing:
+        if received and received != video_id:
+            try:
+                video_hashes.remember(received, video_id)
+                db.session.commit()
+            except Exception as e:
+                db.session.rollback()
+                logger.warning(f"Could not record the hash {save_path} arrived with: {e}")
         return None
+    video_id = existing.video_id
     existing_file = paths['video'] / existing.path
     if existing_file.resolve() == Path(save_path).resolve():
         return None
@@ -397,8 +420,8 @@ def _receive_upload(config, upload_folder, collection_id=None):
     os.makedirs(upload_directory, exist_ok=True)
     save_path = _new_video_path(paths, upload_directory, filename)
     file.save(save_path)
-    _faststart_upload(save_path)
-    duplicate = _reject_duplicate(save_path, collection_id)
+    received = _faststart_upload(save_path)
+    duplicate = _reject_duplicate(save_path, collection_id, received=received)
     if duplicate:
         return duplicate
     _launch_scan_video(save_path, config, *_parse_upload_metadata(),
@@ -465,8 +488,8 @@ def _receive_chunked_upload(config, upload_folder, collection_id=None, name_in_f
     if response is not None:
         return response
 
-    _faststart_upload(save_path)
-    duplicate = _reject_duplicate(save_path, collection_id)
+    received = _faststart_upload(save_path)
+    duplicate = _reject_duplicate(save_path, collection_id, received=received)
     if duplicate:
         return duplicate
     _launch_scan_video(save_path, config, *_parse_upload_metadata(),

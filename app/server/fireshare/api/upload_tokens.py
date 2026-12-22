@@ -35,7 +35,7 @@ from pathlib import Path
 from flask import current_app, jsonify, request, Response
 from flask_login import current_user
 
-from .. import chunked_upload, db, logger, remote_storage, storage_usage, upload_claims
+from .. import chunked_upload, db, logger, remote_storage, storage_usage, upload_claims, video_hashes
 from .. import permissions as P
 from ..constants import SUPPORTED_FILE_TYPES
 from ..ip_whitelist import get_client_ip
@@ -505,9 +505,9 @@ def _finish_upload(plan, save_path, token_user):
                            tag_ids=plan['tag_ids'], title=plan['title'],
                            uploaded_by=token_user.id, client_mtime=plan['client_mtime'])
     else:
-        _faststart_upload(save_path)
+        received = _faststart_upload(save_path)
         # A video already in the library is still added to the collection asked for.
-        duplicate = _reject_duplicate(save_path, plan['collection_id'], uploader=token_user)
+        duplicate = _reject_duplicate(save_path, plan['collection_id'], uploader=token_user, received=received)
         if duplicate:
             return duplicate
         _launch_scan_video(save_path, plan['config'], plan['tag_ids'], plan['game_id'],
@@ -821,7 +821,9 @@ def token_upload_exists(token_user):
     Pass exactly one of `video_id` or `image_id`. Both are the same identity the
     rest of Fireshare uses: an xxh3_128 hexdigest of the first 16 MB of the file,
     as `util.video_id` and `util.image_id` compute it — so a tool that can hash
-    its own file locally can ask first and skip the transfer entirely.
+    its own file locally can ask first and skip the transfer entirely. A video is
+    also found by the hash its file had when it was uploaded, before the server
+    made it faststart; the answer carries the id the library keeps it under.
 
     That saving is worth more than it looks, and differs by media type:
 
@@ -853,7 +855,11 @@ def token_upload_exists(token_user):
         }), 400
 
     if kind == 'video':
-        existing = Video.query.filter_by(video_id=media_id).first()
+        # Also by the hash the file had when it was uploaded, before it was made
+        # faststart: that is the hash the client's own copy still has.
+        existing = video_hashes.find(media_id)
+        if existing:
+            media_id = existing.video_id
         root = current_app.config['PATHS']['video']
         viewer = 'w'
     else:
