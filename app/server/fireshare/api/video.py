@@ -38,6 +38,7 @@ from .helpers import (
     post_held_webhooks,
     withhold_collection_links,
     resolve_media_subfolder,
+    video_games,
     video_tags,
     video_view_counts,
     viewer_sees_private,
@@ -770,12 +771,13 @@ def get_videos():
         videos = query.order_by(text(sort)).all()
 
     ids = [v.video_id for v in videos]
-    views, tags = video_view_counts(ids), video_tags(ids)
+    views, tags, games = video_view_counts(ids), video_tags(ids), video_games(ids)
     videos_json = []
     for v in videos:
         vjson = v.json()
         vjson["view_count"] = views.get(v.video_id, 0)
         vjson["tags"] = tags.get(v.video_id, [])
+        vjson.update(games[v.video_id])
         if vjson.get("info", {}).get("has_password"):
             vjson["info"]["session_unlocked"] = access.session_unlocked(v.video_id)
         videos_json.append(vjson)
@@ -979,7 +981,7 @@ def get_public_videos():
         videos = Video.query.join(VideoInfo).filter_by(private=False).order_by(text(sort)).all()
 
     ids = [v.video_id for v in videos if v.available]
-    views, tags = video_view_counts(ids), video_tags(ids)
+    views, tags, games = video_view_counts(ids), video_tags(ids), video_games(ids)
     videos_json = []
     for v in videos:
         vjson = v.json()
@@ -987,6 +989,7 @@ def get_public_videos():
             continue
         vjson["view_count"] = views.get(v.video_id, 0)
         vjson["tags"] = tags.get(v.video_id, [])
+        vjson.update(games[v.video_id])
         if vjson.get("info", {}).get("has_password"):
             vjson["info"]["session_unlocked"] = access.session_unlocked(v.video_id)
         videos_json.append(vjson)
