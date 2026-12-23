@@ -180,6 +180,15 @@ Fifteen seconds after someone goes live, if they're still live, Fireshare posts 
 - Private rooms are never announced, since the link would let anyone in the channel watch.
 - The picture is attached to the post, so it shows even when this server can't be reached from the internet.
 
+## Watching closer to live
+
+**Settings** (the gear) in the live player has a **Lower delay** switch, off by default. It keeps a viewer about a second behind the newest video instead of about two, by holding less of it in reserve. A shorter gap in their connection is then enough to stop the picture, so the player warns of that before turning it on.
+
+- It is each viewer's own choice, remembered in their browser, and changes nothing for anyone else.
+- A viewer whose picture stops drops a little further behind, which makes another stop less likely.
+- With lower qualities offered, **Auto** may step down to a smaller size sooner, since it goes by how often the picture stops.
+- It isn't there with Large audience delivery, or in browsers that play the stream with their own player.
+
 ## Delivery and how many can watch
 
 **Settings → Live streaming → Delivery** picks how viewers get the video:
