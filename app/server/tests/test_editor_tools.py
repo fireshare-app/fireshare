@@ -118,6 +118,17 @@ class RenderCommandTest(unittest.TestCase):
         self.assertEqual(cmd[cmd.index('-t') + 1], '4.100000')  # four seconds of the file, and a little
         self.assertEqual([video_edit._tempo(s) for s in (1, 1.5, 4)], ['', 'atempo=1.5,', 'atempo=2,atempo=2,'])
 
+    def test_every_segment_keeps_the_frame_rate(self):
+        # setpts drops it in ffmpeg 7.0 and 7.1: a fade then fails, and cuts come out at 25 fps.
+        for speed in (1, 2):
+            for transition in ({'type': 'cut'}, {'type': 'fade', 'duration': 0.5}):
+                with self.subTest(speed=speed, transition=transition['type']):
+                    spec = edit((0, 4), (5, 9))
+                    spec['segments'][0]['speed'] = speed
+                    spec['transitions'] = [transition]
+                    graph = graph_of(command(normalize(spec)))
+                    self.assertEqual(graph.count('setpts=PTS-STARTPTS,fps=60/1,'), 2)
+
     def test_a_frame_filled_around_its_focus_or_fitted_over_a_blur(self):
         spec = {**edit((0, 4)), 'frame': {'shape': '9:16', 'mode': 'fill'}}
         spec['segments'][0]['focus'] = 0.61

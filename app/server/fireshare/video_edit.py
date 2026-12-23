@@ -651,17 +651,20 @@ def render_command(source, out_path, edit, *, video_index, audio_tracks, default
     graph = []
     has_transition = any(t['type'] != 'cut' for t in edit['transitions'])
     pixel = encoder['pix_fmt']
+    # The rate is given again after setpts: ffmpeg 7.0 and 7.1 forget it there,
+    # and then xfade refuses the segment and concat's video is encoded at 25 fps.
+    hold = f'fps={framerate},setpts=PTS-STARTPTS,fps={framerate}'
     for index, length in enumerate(lengths):
         segment, src = edit['segments'][index], sources[index]
         speed = segment.get('speed', 1)
         if speed != 1 or montage:
             # Its last frame is held for the few the timing may leave it short.
-            chain = (f"settb=AVTB,setpts=(PTS-STARTPTS)/{speed:g},fps={framerate},setpts=PTS-STARTPTS,"
+            chain = (f"settb=AVTB,setpts=(PTS-STARTPTS)/{speed:g},{hold},"
                      f'tpad=stop_mode=clone:stop_duration=0.2,trim=end_frame={_frames(length, rate)}')
         elif rate:
             # Held to the source's rate (xfade needs both inputs at the same rate and time
             # base), then cut to the segment's frames.
-            chain = f'settb=AVTB,fps={framerate},setpts=PTS-STARTPTS,trim=end_frame={_frames(length, rate)}'
+            chain = f'settb=AVTB,{hold},trim=end_frame={_frames(length, rate)}'
         elif has_transition:
             chain = 'settb=AVTB,setpts=PTS-STARTPTS'
         else:
