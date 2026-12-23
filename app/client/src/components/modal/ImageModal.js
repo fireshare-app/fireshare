@@ -314,7 +314,7 @@ const ImageModal = ({ open, onClose, image, alertHandler, authenticated, onNext,
     try {
       let tagToAdd = tag
       if (!tag.id) {
-        const res = await TagService.findOrCreateTag(tag.name)
+        const res = await TagService.findOrCreateTag(tag)
         tagToAdd = res.data
         setAllTags((prev) => (prev.some((t) => t.id === res.data.id) ? prev : [...prev, res.data]))
       }
@@ -501,7 +501,7 @@ const ImageModal = ({ open, onClose, image, alertHandler, authenticated, onNext,
       <TagsField
         tags={tags}
         allTags={allTags}
-        gameId={selectedGame?.id}
+        game={selectedGame}
         onAdd={handleAddTag}
         onRemove={handleRemoveTag}
       />

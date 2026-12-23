@@ -48,7 +48,7 @@ export const sendDetails = async (id, d, s, thumbnail) => {
   const removed = s.tags.filter((t) => !after.has(key(t)))
   const madeTags = []
   for (const t of added) {
-    const tag = t.id ? t : (await TagService.findOrCreateTag(t.name)).data
+    const tag = t.id ? t : (await TagService.findOrCreateTag(t)).data
     await TagService.addTagToVideo(id, tag.id)
     madeTags.push(tag)
   }
