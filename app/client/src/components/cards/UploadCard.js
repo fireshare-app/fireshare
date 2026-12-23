@@ -89,7 +89,13 @@ import { useMobileFullScreenDialog } from '../../common/utils'
 import logo from '../../assets/logo.png'
 import LightTooltip from '../ui/LightTooltip'
 import { ACCEPTED_VIDEO_TYPES, unsupportedVideoReason } from '../../common/constants'
-import { releaseUploadRoom, uploadRemaining, waitForUploadRoom, withinUploadLimit } from '../../common/uploadLimits'
+import {
+  releaseUploadRoom,
+  uploadRemaining,
+  waitForUploadRoom,
+  withinUploadLimit,
+  withinUploadResolution,
+} from '../../common/uploadLimits'
 import SidebarUploadButton from './SidebarUploadButton'
 import UploadLimitNote from './UploadLimitNote'
 import UploadTagField, { resolveUploadTags } from './UploadTagField'
@@ -218,10 +224,13 @@ const UploadCard = React.forwardRef(function UploadCard(
   // options.collection: the uuid of a collection to preselect, when the upload
   // was started from that collection's page. options.onClosed: called when the
   // dialog closes, or straight away when none of the files can be uploaded.
-  const intakeFiles = (files, options = {}) => {
+  const intakeFiles = async (files, options = {}) => {
     onClosedRef.current = options.onClosed || null
-    const accepted = withinUploadLimit(
-      (files || []).filter((f) => checkVideoType(f, handleAlert)),
+    const accepted = await withinUploadResolution(
+      withinUploadLimit(
+        (files || []).filter((f) => checkVideoType(f, handleAlert)),
+        handleAlert,
+      ),
       handleAlert,
     )
     if (accepted.length === 0) {

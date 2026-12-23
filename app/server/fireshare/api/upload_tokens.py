@@ -716,6 +716,9 @@ def token_upload_check(token_user):
         'supported_image_types': sorted(SUPPORTED_IMAGE_TYPES),
         # The largest file this server takes, in bytes. None is any size.
         'max_upload_bytes': upload_limits.max_bytes(),
+        # The largest picture a video may have: {width, height, label}, compared by
+        # width x height. None is any.
+        'max_upload_resolution': upload_limits.resolution_limit(),
     })
 
 

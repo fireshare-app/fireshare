@@ -343,12 +343,25 @@ _UPLOAD_FORMATS = 'mov,matroska'
 
 
 def _reject_unreadable(save_path):
-    """None when the just-saved upload is really an MP4, MOV or WebM video; otherwise
-    delete it, free its claim, and return a 400 response. Whatever the name says."""
-    if util.get_media_info(save_path, formats=_UPLOAD_FORMATS):
-        return None
-    _discard_upload(save_path)
-    return Response(status=400, response='This file is not an MP4, MOV or WebM video.')
+    """None when the just-saved upload is really an MP4, MOV or WebM video, whatever the
+    name says, and its picture is no larger than uploads may have (MAX_UPLOAD_RESOLUTION).
+    Otherwise delete it, free its claim, and return a 400 or 413 response."""
+    streams = util.get_media_info(save_path, formats=_UPLOAD_FORMATS)
+    if not streams:
+        _discard_upload(save_path)
+        return Response(status=400, response='This file is not an MP4, MOV or WebM video.')
+    too_large = upload_limits.check_resolution(*_picture_size(streams))
+    if too_large:
+        _discard_upload(save_path)
+    return too_large
+
+
+def _picture_size(streams):
+    """(width, height) of the largest video stream ffprobe listed, leaving out cover art.
+    (0, 0) when none says."""
+    sizes = [(int(s.get('width') or 0), int(s.get('height') or 0)) for s in streams
+             if s.get('codec_type') == 'video' and not (s.get('disposition') or {}).get('attached_pic')]
+    return max(sizes, key=lambda size: size[0] * size[1], default=(0, 0))
 
 
 def _discard_upload(save_path):
