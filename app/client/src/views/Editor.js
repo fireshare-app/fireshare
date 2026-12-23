@@ -778,10 +778,24 @@ const Editor = ({ authenticated, isAdmin }) => {
     return st
   }
 
-  const openConfirm = async () => setConfirm(await freshState())
+  /** Whether the server has the memory to render this: {refused, message}, or null when it
+   * can't say, and the render itself is then the one to be refused. */
+  const memoryFor = async (output) => {
+    try {
+      return (await EditorService.checkRender(id, { ...renderBody(), output })).data
+    } catch {
+      return null
+    }
+  }
+
+  const openConfirm = async () => {
+    const [st, memory] = await Promise.all([freshState(), memoryFor('replace')])
+    setConfirm({ ...st, memory })
+  }
   const openSaveAs = async (kind) => {
     engine.pause()
-    setSaveAs({ ...(await freshState()), kind })
+    const [st, memory] = await Promise.all([freshState(), memoryFor(kind)])
+    setSaveAs({ ...st, memory, kind })
   }
 
   const save = async () => {
@@ -1528,6 +1542,7 @@ const Editor = ({ authenticated, isAdmin }) => {
         <RenderConfirm
           items={confirmItems({ edit, tracks, source, tonemap, tonemapChanged, details: detailList })}
           stats={confirmStats}
+          memory={confirm.memory}
           notify={notifyRow}
           onCancel={() => setConfirm(null)}
           onRender={startRender}
@@ -1550,6 +1565,7 @@ const Editor = ({ authenticated, isAdmin }) => {
           length={lay.total}
           sourceLength={source.duration}
           room={saveAs.room}
+          memory={saveAs.memory}
           notify={notifyRow}
           busy={busy}
           onCancel={() => setSaveAs(null)}
@@ -1569,6 +1585,7 @@ const Editor = ({ authenticated, isAdmin }) => {
           game={savedDetails.game}
           tags={savedDetails.tags}
           room={saveAs.room}
+          memory={saveAs.memory}
           notify={notifyRow}
           busy={busy}
           onCancel={() => setSaveAs(null)}

@@ -1131,7 +1131,7 @@ const UploadCard = React.forwardRef(function UploadCard(
           </Box>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2.5, pt: 1 }}>
-          <UploadLimitNote />
+          <UploadLimitNote video />
           <Button
             onClick={handleDialogCancel}
             sx={{ color: '#FFFFFF80', '&:hover': { color: 'white', bgcolor: '#FFFFFF0F' } }}
@@ -1549,7 +1549,7 @@ const UploadCard = React.forwardRef(function UploadCard(
           </Box>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2.5, pt: 1 }}>
-          <UploadLimitNote />
+          <UploadLimitNote video />
           <Button
             onClick={handleDialogCancel}
             sx={{ color: '#FFFFFF80', '&:hover': { color: 'white', bgcolor: '#FFFFFF0F' } }}

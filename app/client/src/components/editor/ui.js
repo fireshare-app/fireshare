@@ -129,3 +129,15 @@ export const countWord = (n) => WORDS[n] || String(n)
 /** "Game, Microphone and Discord". */
 export const andList = (names) =>
   names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+
+/** What the server says about a render it hasn't the memory for: refused, or only a warning.
+ * Nothing without a message. */
+export const MemoryNote = ({ refused, message }) =>
+  message ? (
+    <div className="failbox" role="alert">
+      <b>{refused ? 'Too large to edit on this server' : 'This server is short of memory for this edit'}</b>
+      <span className="muted" style={{ fontSize: 13, lineHeight: 1.5 }}>
+        {message}
+      </span>
+    </div>
+  ) : null

@@ -8,6 +8,7 @@ import subprocess as sp
 import xxhash
 from fireshare import logger
 from fireshare.constants import TONEMAP_OPERATORS, TONEMAP_PLACEBO_ONLY, TONEMAP_OFF  # noqa: F401 (re-exported)
+from fireshare.render_limits import MemoryWatch
 import time
 import glob
 import shutil
@@ -1715,6 +1716,9 @@ def run_ffmpeg_with_progress(cmd, total_duration, timeout_seconds=None, data_pat
 
     should_stop, when given, is asked every few seconds while ffmpeg runs; once it
     returns true ffmpeg is killed and TranscodeCancelled raised.
+
+    ffmpeg is also stopped, and fails, when the container is about to run out of memory
+    (render_limits.MemoryWatch): the last line of its output then says so.
     """
     # Insert -progress pipe:1 before output file (last arg)
     cmd_with_progress = cmd[:-1] + ['-progress', 'pipe:1'] + [cmd[-1]]
@@ -1755,6 +1759,8 @@ def run_ffmpeg_with_progress(cmd, total_duration, timeout_seconds=None, data_pat
             stderr_lines.append(line.rstrip())
     stderr_thread = threading.Thread(target=_drain_stderr, daemon=True)
     stderr_thread.start()
+    watch = MemoryWatch(process)
+    watch.start()
 
     # -progress outputs clean key=value lines:
     # out_time_us=83450000
@@ -1846,7 +1852,10 @@ def run_ffmpeg_with_progress(cmd, total_duration, timeout_seconds=None, data_pat
         process.wait()
         raise
     finally:
+        watch.stop()
         stderr_thread.join(timeout=5)
+    if watch.tripped:
+        stderr_lines.append(watch.message)
 
     if process.returncode != 0 and stderr_lines:
         logger.warning(f"FFmpeg exited with code {process.returncode}. stderr output:")
