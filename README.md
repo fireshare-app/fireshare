@@ -22,11 +22,15 @@
 </p>
 
 <p align="center">
+  <a href="https://discord.gg/57nGnzztD"><img alt="Join us on Discord" src="https://img.shields.io/badge/Join%20us%20on%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white"></a>
+</p>
+
+<p align="center">
   <a href="https://fireshare.net">Website</a>
   &nbsp;&middot;&nbsp;
   <a href="#installation">Install</a>
   &nbsp;&middot;&nbsp;
-  <a href="./docs">Documentation</a>
+  <a href="https://docs.fireshare.net">Documentation</a>
   &nbsp;&middot;&nbsp;
   <a href="https://fireshare.net/changelog">Changelog</a>
   &nbsp;&middot;&nbsp;
