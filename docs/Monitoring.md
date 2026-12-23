@@ -96,6 +96,20 @@ route:
   signed-in user's upload back as "Waiting for space" for up to 30 minutes while earlier
   uploads move to the bucket, then sends it.
 
+A third check comes once a video has arrived, since only the file says what it holds:
+
+- **`MAX_UPLOAD_RESOLUTION`** is the largest picture an uploaded video may have: a name
+  (`480p`, `720p`, `1080p`, `1440p`, `2160p` or `4k`, each its 16:9 size) or
+  `WIDTHxHEIGHT`, such as `2560x1440`. A video is compared by width x height, so an
+  upright 1440x2560 video passes a `1440p` limit and an ultrawide 3440x1440 one does not.
+  The web uploader reads a video's size in the browser and turns a larger one away
+  before sending it; one the browser can't read is sent, and the server deletes and
+  refuses it with `413 Payload Too Large`. Unset, the default, means any. It applies to
+  uploads only, not to files a scan finds in the video folder.
+
+Playing and editing a video take memory and processor time in step with its picture, so
+a small server may want this where its uploads are open to others.
+
 **Settings → Storage** shows administrators how full the disk is, how much of the
 library is on it and in the bucket, and what the storage limit leaves. S3 has no way to
 report how much room a bucket has left, so for cloud storage only `STORAGE_LIMIT_GB`

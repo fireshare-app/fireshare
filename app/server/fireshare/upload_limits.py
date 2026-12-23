@@ -1,6 +1,6 @@
 """What one upload may be, whatever room the library's storage limit leaves.
 
-Two checks, made before any of the file is kept:
+Two checks are made before any of the file is kept:
 
 * MAX_UPLOAD_SIZE_GB, the largest file the server takes. A larger one is refused with
   413.
@@ -9,7 +9,12 @@ Two checks, made before any of the file is kept:
   moment. One that would leave less than SPARE_BYTES free is refused with 507, rather
   than filling the disk partway: a full disk also stops the database from being written.
 
-Both messages are plain text, which the upload dialogs show as the reason.
+A third is made once a video has arrived, since only the file itself says what it holds:
+
+* MAX_UPLOAD_RESOLUTION, the largest picture a video may have. A larger one is deleted
+  and refused with 413.
+
+Every message is plain text, which the upload dialogs show as the reason.
 """
 import os
 import shutil
@@ -19,6 +24,16 @@ from flask import Response, current_app
 from . import render_limits
 from .storage_usage import GIB, pretty_size
 
+# The names MAX_UPLOAD_RESOLUTION takes besides WIDTHxHEIGHT, as the 16:9 picture of each.
+RESOLUTION_NAMES = {
+    '480p': (854, 480),
+    '720p': (1280, 720),
+    '1080p': (1920, 1080),
+    '1440p': (2560, 1440),
+    '2160p': (3840, 2160),
+    '4k': (3840, 2160),
+}
+
 # Kept free on the disk: room for the database, posters and whatever else is running.
 SPARE_BYTES = 256 * 1024 * 1024
 
@@ -27,6 +42,61 @@ def max_bytes():
     """The largest upload allowed in bytes, or None for any size."""
     limit_gb = current_app.config.get('MAX_UPLOAD_SIZE_GB') or 0
     return int(limit_gb * GIB) if limit_gb > 0 else None
+
+
+def parse_resolution(raw):
+    """MAX_UPLOAD_RESOLUTION as (width, height), or None for no limit: a name such as
+    1440p, or WIDTHxHEIGHT. Empty and 0 are no limit. Raises ValueError for anything else."""
+    cleaned = (raw or '').strip().lower()
+    if cleaned in ('', '0'):
+        return None
+    if cleaned in RESOLUTION_NAMES:
+        return RESOLUTION_NAMES[cleaned]
+    width, x, height = cleaned.partition('x')
+    if x and width.strip().isdigit() and height.strip().isdigit() and int(width) > 0 and int(height) > 0:
+        return int(width), int(height)
+    raise ValueError(f"'{(raw or '').strip()}' is not a resolution such as 1440p or 2560x1440")
+
+
+def max_resolution():
+    """The largest picture an uploaded video may have as (width, height), or None for any."""
+    return current_app.config.get('MAX_UPLOAD_RESOLUTION') or None
+
+
+def resolution_label(resolution):
+    """A resolution as text: "1440p (2560x1440)" for one with a name, else "3440x1440"."""
+    width, height = resolution
+    name = next((name for name, size in RESOLUTION_NAMES.items() if size == (width, height)), None)
+    return f'{name} ({width}x{height})' if name else f'{width}x{height}'
+
+
+def resolution_limit():
+    """max_resolution for the pages and upload tools: {width, height, label}, or None."""
+    limit = max_resolution()
+    if limit is None:
+        return None
+    return {'width': limit[0], 'height': limit[1], 'label': resolution_label(limit)}
+
+
+def within_resolution(width, height):
+    """Whether a picture of this size is one uploads may have. It is measured in pixels,
+    not by its sides, so an upright video counts the same as it would on its side, and a
+    wider or taller shape is allowed as long as it holds no more than the limit does."""
+    limit = max_resolution()
+    if limit is None or not width or not height:
+        return True
+    return width * height <= limit[0] * limit[1]
+
+
+def check_resolution(width, height, name=None):
+    """A 413 Response when a video's picture is larger than uploads may have, else None."""
+    if within_resolution(width, height):
+        return None
+    return Response(
+        status=413,
+        response=(f"{name or 'This video'} is {width}x{height}, which is larger than this server takes. "
+                  f"The largest video it takes is {resolution_label(max_resolution())}."),
+    )
 
 
 def disk_space(path):
