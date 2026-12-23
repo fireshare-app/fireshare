@@ -16,6 +16,7 @@ import LinkIcon from '@mui/icons-material/Link'
 import PlayArrowIcon from '@mui/icons-material/PlayArrow'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import LockIcon from '@mui/icons-material/Lock'
+import WarningAmberIcon from '@mui/icons-material/WarningAmber'
 import FiberManualRecordIcon from '@mui/icons-material/FiberManualRecord'
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined'
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined'
@@ -130,6 +131,34 @@ function SaveToggle({ save, live, onChange }) {
         <Switch size="small" checked={!!save} onChange={(e) => onChange(e.target.checked)} />
       </Box>
     </Tooltip>
+  )
+}
+
+/** For whoever runs the room: the server stopped recording the stream because it has no storage
+ * left. `seconds` of it are kept, or 0 when there was none from the start. */
+function SavingStopped({ seconds }) {
+  return (
+    <Box
+      role="status"
+      sx={{
+        display: 'flex',
+        alignItems: 'flex-start',
+        gap: '10px',
+        px: '14px',
+        py: '10px',
+        borderRadius: '9px',
+        border: '1px solid rgba(255, 183, 77, 0.45)',
+        bgcolor: 'rgba(255, 183, 77, 0.1)',
+        fontSize: 14,
+      }}
+    >
+      <WarningAmberIcon sx={{ fontSize: 20, color: '#FFB74D' }} />
+      <Box>
+        {seconds
+          ? `We had to stop saving your stream because the server is out of storage space. You’re still live, and the first ${clock(seconds)} will be kept.`
+          : 'This stream isn’t being saved because the server is out of storage space. You’re still live.'}
+      </Box>
+    </Box>
   )
 }
 
@@ -410,7 +439,8 @@ export default function LiveStream() {
 
   React.useEffect(() => {
     if (status?.access) loadVods()
-  }, [status?.access, live, loadVods])
+    // A long stream is saved in parts, each a broadcast of its own.
+  }, [status?.access, live, status?.broadcast?.id, loadVods])
 
   React.useEffect(() => {
     if (!processing) return undefined
@@ -505,6 +535,9 @@ export default function LiveStream() {
         )
       }
     >
+      {live && status.broadcast?.save && status.broadcast.recorded_seconds != null && (
+        <SavingStopped seconds={status.broadcast.recorded_seconds} />
+      )}
       {live && <ShareRow url={roomUrl(room, shareToken)} />}
     </StreamHeader>
   )

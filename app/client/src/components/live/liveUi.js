@@ -284,6 +284,9 @@ export function stamp(seconds) {
   return `${pad2(s / 3600)}:${pad2((s % 3600) / 60)}:${pad2(s % 60)}`
 }
 
+/** A saved stream's title, with which part it is when a long stream was saved in several. */
+export const vodTitle = (vod) => (vod.part ? `${vod.title} (part ${vod.part})` : vod.title)
+
 export const parseIso = (value) => (value ? new Date(value) : null)
 
 export function longDate(value) {

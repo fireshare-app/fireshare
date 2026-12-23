@@ -85,7 +85,7 @@ def may_clip(user, ch, live_broadcast=None):
     if who == 'nobody':
         return None
     if live_broadcast is not None:
-        if not live.vods_allowed():
+        if not live.vods_allowed() or live_broadcast.recording_stopped_at is not None:
             return None
         if not live_broadcast.save and not host:
             return None
@@ -231,7 +231,8 @@ def capture(user, b, moment):
     folder.mkdir(parents=True, exist_ok=True)
     _make_space_for(user)
     path = live.broadcast_path(b)
-    found = _recorded_until(lambda: live.recording_segments(path, b.started_at, None), moment)
+    found = _recorded_until(lambda: live.recording_segments(path, b.started_at, None, exact=(b.part or 1) > 1),
+                            moment)
     if not found:
         raise ClipError("This stream isn't being recorded, so it can't be clipped.")
     earliest = moment - timedelta(seconds=CAPTURE_SECONDS)
@@ -285,7 +286,7 @@ def _join(pieces, out):
     if len(pieces) == 1:
         cmd += ['-i', str(pieces[0])]
     else:
-        # The streamer dropped out and came back, or an hour of recording was up.
+        # The streamer dropped out and came back, or MediaMTX started its next file.
         listing = out.with_suffix('.txt')
         listing.write_text(''.join("file '{}'\n".format(str(p).replace("'", "'\\''")) for p in pieces))
         cmd += ['-f', 'concat', '-safe', '0', '-i', str(listing)]
