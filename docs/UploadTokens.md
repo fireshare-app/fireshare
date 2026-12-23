@@ -90,7 +90,7 @@ feeds the collection itself stays out of.
 | `403` | A `collection` was named, but the token's account can't manage collections. Nothing was stored. |
 | `404` | The `collection` doesn't exist. Nothing was stored. |
 | `409` | This video is already in the library; the body identifies the existing one. If the upload named a `collection`, the existing video is added to it instead and the body says `"added_to_collection": true` (`false` if it is a private video the token's account can't edit). |
-| `413` | The file is larger than [`MAX_UPLOAD_SIZE_GB`](./Monitoring.md#upload-size-and-disk-space) allows. Nothing was stored. |
+| `413` | The file is larger than [`MAX_UPLOAD_SIZE_GB`](./Monitoring.md#upload-size-and-disk-space) allows, or the video's picture is larger than `MAX_UPLOAD_RESOLUTION` allows; the body says which. Nothing was stored. |
 | `429` | Too many invalid tokens from this address. Retry after the `Retry-After` header. |
 | `507` | It wouldn't fit in the storage limit, or on the server's disk right now; the body says which. Nothing was stored. |
 | `503` | An image was uploaded but `IMAGE_DIRECTORY` is not configured. |
@@ -341,11 +341,15 @@ curl https://fireshare.example.com/api/upload/token \
   "images_enabled": true,
   "supported_video_types": ["m4v", "mov", "mp4", "webm"],
   "supported_image_types": ["gif", "jpeg", "jpg", "png", "webp"],
-  "max_upload_bytes": null
+  "max_upload_bytes": null,
+  "max_upload_resolution": null
 }
 ```
 
 `max_upload_bytes` is the largest file the server takes, or `null` for any size.
+`max_upload_resolution` is the largest picture a video may have, such as
+`{"width": 2560, "height": 1440, "label": "1440p (2560x1440)"}`, or `null` for any. A
+video is within it when its width x height is no more than the limit's.
 
 ## How this differs from public uploads
 

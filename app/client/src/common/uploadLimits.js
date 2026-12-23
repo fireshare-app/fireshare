@@ -51,6 +51,63 @@ export const withinUploadLimit = (files, handleAlert) => {
   return files.filter((f) => f.size <= max)
 }
 
+/**
+ * The largest picture an uploaded video may have (MAX_UPLOAD_RESOLUTION): {width,
+ * height, label}, or null for any.
+ */
+export const maxUploadResolution = () => getSetting('ui_config')?.max_upload_resolution || null
+
+// How long the browser gets to read a video's size before the server is left to check.
+const READ_SIZE_MS = 5000
+
+/** A video file's picture as {width, height}, or null when the browser can't read it. */
+const pictureSize = (file) =>
+  new Promise((resolve) => {
+    const video = document.createElement('video')
+    const url = URL.createObjectURL(file)
+    const done = (size) => {
+      clearTimeout(timer)
+      video.removeAttribute('src')
+      video.load()
+      URL.revokeObjectURL(url)
+      resolve(size)
+    }
+    const timer = setTimeout(() => done(null), READ_SIZE_MS)
+    video.preload = 'metadata'
+    video.muted = true
+    video.onloadedmetadata = () =>
+      done(video.videoWidth && video.videoHeight ? { width: video.videoWidth, height: video.videoHeight } : null)
+    video.onerror = () => done(null)
+    video.src = url
+  })
+
+/**
+ * The videos whose picture is no larger than uploads may have. Tells the uploader about
+ * any that are, before any of it is sent. It is measured as the server measures it, by
+ * width x height. A video the browser can't read is let through: the server checks every
+ * one when it arrives.
+ */
+export const withinUploadResolution = async (files, handleAlert) => {
+  const max = maxUploadResolution()
+  if (!max || files.length === 0) return files
+  const sizes = await Promise.all(files.map(pictureSize))
+  const fits = (size) => !size || size.width * size.height <= max.width * max.height
+  const tooLarge = files.filter((_, i) => !fits(sizes[i]))
+  if (tooLarge.length > 0) {
+    const limit = `The largest video this server takes is ${max.label}.`
+    const size = sizes[files.indexOf(tooLarge[0])]
+    handleAlert?.({
+      type: 'error',
+      message:
+        tooLarge.length === 1
+          ? `${tooLarge[0].name} is ${size.width}x${size.height}, which is larger than this server takes. ${limit}`
+          : `${tooLarge.length} of those videos are larger than this server takes. ${limit}`,
+      open: true,
+    })
+  }
+  return files.filter((_, i) => fits(sizes[i]))
+}
+
 // What each upload under way in this tab still has to send, by its id: room on the
 // server's disk that is spoken for but not yet used.
 const toCome = new Map()

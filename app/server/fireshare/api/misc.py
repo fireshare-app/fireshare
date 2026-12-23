@@ -146,6 +146,8 @@ def config():
     # The largest file an upload may be, for the upload dialogs to say so before sending
     # one that would be refused. None is any size.
     public_config["max_upload_bytes"] = upload_limits.max_bytes()
+    # The largest picture an uploaded video may have: {width, height, label}. None is any.
+    public_config["max_upload_resolution"] = upload_limits.resolution_limit()
     # The largest video that edits well on this server, for the upload dialog to recommend.
     # None when any does.
     public_config["best_for_editing"] = upload_limits.best_for_editing()

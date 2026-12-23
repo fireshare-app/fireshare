@@ -141,6 +141,7 @@ def storage():
             "offload_delay_minutes": config['S3_OFFLOAD_DELAY_MINUTES'],
         } if config.get('S3_BUCKET') else None,
         "max_upload_bytes": upload_limits.max_bytes(),
+        "max_upload_resolution": upload_limits.resolution_limit(),
     })
 
 

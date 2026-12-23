@@ -258,6 +258,14 @@ export default function StoragePane() {
                   {storage.max_upload_bytes ? sizeLabel(storage.max_upload_bytes) : 'Any size'}
                 </Box>
               </SettingRow>
+              <SettingRow
+                title="Largest video"
+                description="The largest picture an uploaded video may have, counted as width x height."
+              >
+                <Box sx={{ fontSize: 14, color: C.soft, flexShrink: 0 }}>
+                  {storage.max_upload_resolution?.label || 'Any resolution'}
+                </Box>
+              </SettingRow>
             </SettingsCard>
           </SettingsSection>
         </>
