@@ -9,11 +9,11 @@ from flask import current_app, jsonify, request, Response, render_template, redi
 from flask_login import login_required, current_user
 from sqlalchemy import func, text
 
-from .. import db, logger, storage_usage
+from .. import access, db, logger, moderation, storage_usage
 from ..models import Image, ImageView, Video, VideoInfo, VideoView
 from ..cli import send_discord_webhook, send_generic_webhook, fill_webhook_placeholders, GENERIC_WEBHOOK_SAMPLE_VALUES
 from . import api
-from .decorators import admin_required, demo_restrict, strict_admin_required, browse_login_required
+from .decorators import admin_required, browse_login_required
 from .helpers import get_steamgriddb_api_key, load_config, public_base_url, share_video_source
 
 
@@ -91,16 +91,23 @@ def _fetch_release_notes():
 def video_metadata(video_id):
     video = Video.query.filter_by(video_id=video_id).first()
     domain = f"https://{current_app.config['DOMAIN']}" if current_app.config['DOMAIN'] else ""
-    if video:
-        derived_dir = Path(current_app.config["PROCESSED_DIRECTORY"], "derived", video_id)
-        poster_file = "custom_poster.webp" if (derived_dir / "custom_poster.webp").exists() else "poster.jpg"
-        password_protected = bool(video.info and video.info.password_hash)
-        src, src_type, src_width, src_height = share_video_source(video)
-        return render_template('metadata.html', video=video.json(), domain=public_base_url(), poster_file=poster_file,
-                               password_protected=password_protected, video_src=src, video_type=src_type,
-                               video_width=src_width, video_height=src_height)
+    # The page says why, for one whose own link is closed (access.may_open).
+    if video and (video.info is None or access.may_open(video.info)):
+        return share_card(video)
     else:
         return redirect('{}/watch/{}'.format(domain, video_id), code=302)
+
+
+def share_card(video, share=None):
+    """The page a shared link opens: what other sites make its card from, and the way on to
+    the Watch page. With `share`, the ShareLink's token, the card's own addresses carry it."""
+    derived_dir = Path(current_app.config["PROCESSED_DIRECTORY"], "derived", video.video_id)
+    poster_file = "custom_poster.webp" if (derived_dir / "custom_poster.webp").exists() else "poster.jpg"
+    password_protected = bool(video.info and video.info.password_hash)
+    src, src_type, src_width, src_height = share_video_source(video)
+    return render_template('metadata.html', video=video.json(), domain=public_base_url(), poster_file=poster_file,
+                           password_protected=password_protected, video_src=src, video_type=src_type,
+                           video_width=src_width, video_height=src_height, share=share)
 
 
 @api.route('/api/config')
@@ -111,11 +118,6 @@ def config():
     public_config["allow_public_game_tag"] = config.get("app_config", {}).get("allow_public_game_tag", False)
     public_config["allow_public_upload"] = config.get("app_config", {}).get("allow_public_upload", False)
     public_config["allow_public_folder_selection"] = config.get("app_config", {}).get("allow_public_folder_selection", False)
-    demo_mode = current_app.config.get('DEMO_MODE', False)
-    public_config["demo_mode"] = demo_mode
-    public_config["is_demo_user"] = (
-        demo_mode and current_user.is_authenticated and current_user.username == 'demo'
-    )
     public_config["transcoding_enabled"] = current_app.config.get('ENABLE_TRANSCODING', False)
     # The heights live transcoding offers, for the player to list the ones a video
     # has no copy of. None when it is off.
@@ -125,9 +127,21 @@ def config():
     # Whether a key is set (config.json or the env var), never the key itself:
     # the Games page uses it to tell an admin to add one when it has nothing to show.
     public_config["steamgriddb_configured"] = bool(get_steamgriddb_api_key())
-    limit_mb = current_app.config.get('DEMO_UPLOAD_LIMIT_MB', 0)
-    if limit_mb > 0 and current_app.config.get('DEMO_MODE'):
-        public_config["upload_limit_mb"] = limit_mb
+    # Whether the Live page exists (not with ENABLE_LIVE_STREAMING=false); the sidebar lists it
+    # only then. Whether someone is streaming comes from /api/live-stream/status.
+    from .. import live_streaming
+    public_config["live_streaming_enabled"] = live_streaming.enabled()
+    # Whether streams may be kept as VODs (ENABLE_LIVE_VODS): Settings hides the
+    # VOD options when they may not.
+    public_config["live_vods_allowed"] = live_streaming.vods_allowed()
+    # The features a deployment turned off (features.py): the pages hide them.
+    from .. import features
+    public_config["features"] = features.all_features()
+    # How many days deleted media stays in the trash; 0 when it is deleted for good.
+    # Deleting asks first only then.
+    from .. import trash
+    public_config["comments_enabled"] = moderation.settings(config)['comments']
+    public_config["trash_days"] = trash.retention_days()
     return public_config
 
 
@@ -257,8 +271,7 @@ def rss_feed():
 
 
 @api.route('/api/test-discord-webhook', methods=['POST'])
-@strict_admin_required
-@demo_restrict
+@admin_required
 def test_discord_webhook():
     data = request.get_json()
     webhook_url = data.get('webhook_url')
@@ -281,8 +294,7 @@ def test_discord_webhook():
 
 
 @api.route('/api/test-webhook', methods=['POST'])
-@strict_admin_required
-@demo_restrict
+@admin_required
 def test_webhook():
     data = request.get_json()
     webhook_url = data.get('webhook_url')
@@ -338,16 +350,18 @@ def usage():
 
     Open to a signed-in admin, or to a request with
     "Authorization: Bearer <USAGE_API_TOKEN>" when that variable is set.
-    Bytes served to viewers are not counted here; measure them at the proxy.
+    Bytes served to viewers are not counted here; measure them at the proxy. With
+    live streaming on, `live` has the streams on the air now and the last 7 and 30
+    days' streams, streaming time and watching time (live_streaming.usage_summary).
     """
     is_admin = current_user.is_authenticated and current_user.admin
     if not is_admin and not _usage_token_ok():
         return Response(status=401, response='Admin login or usage token required.')
     storage = storage_usage.summary(refresh=request.args.get('refresh') == '1')
-    return jsonify({
+    out = {
         'storage': {k: storage[k] for k in (
             'used_bytes', 'limit_bytes', 'videos_bytes', 'derived_bytes', 'images_bytes',
-            'remote_bytes', 'used_percent')},
+            'vods_bytes', 'remote_bytes', 'used_percent')},
         'library': {
             'videos': Video.query.filter_by(available=True).count(),
             'images': Image.query.filter_by(available=True).count(),
@@ -356,7 +370,12 @@ def usage():
             'videos': db.session.query(func.count(VideoView.id)).scalar() or 0,
             'images': db.session.query(func.count(ImageView.id)).scalar() or 0,
         },
-    })
+    }
+    from .. import live_streaming
+    if live_streaming.enabled():
+        # Streams on the air now, and how much was streamed and watched lately.
+        out['live'] = live_streaming.usage_summary()
+    return jsonify(out)
 
 
 @api.after_request

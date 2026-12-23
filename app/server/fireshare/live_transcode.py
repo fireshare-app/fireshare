@@ -328,7 +328,7 @@ def video_heights(info, tc=None):
     out any it has a copy of."""
     if not info or (info.is_hdr and not info.has_sdr):
         return []
-    height = info.height or 0
+    height = info.played_size[1] or 0
     return [h for h in offered_heights(tc) if height > h]
 
 
@@ -394,12 +394,10 @@ def root(app=None):
 
 
 def _duration(info):
-    """How long the video plays: the crop's length when it has one."""
-    duration = info.duration or 0
+    """How long the video plays: the crop's or the edit's length when it has one."""
     if info.has_crop:
-        end = info.end_time if info.end_time is not None else duration
-        duration = max(end - (info.start_time or 0), 0)
-    return duration
+        return max(info._cropped_duration() or 0, 0)
+    return info.duration or 0
 
 
 def _source(video):
@@ -470,7 +468,8 @@ def playlist(video, height, session):
     _, _, rendition = _rendition(video, height)
     info = video.info
     framerate = min(info.framerate or 60, 60)
-    width = round((info.width or height * 16 / 9) * height / (info.height or height) / 2) * 2
+    full_width, full_height = info.played_size
+    width = round((full_width or height * 16 / 9) * height / (full_height or height) / 2) * 2
     caps = TRANSCODE_BITRATE_CAPS.get(height)
     maxrate = caps[1 if framerate > 31 else 0][0] if caps else '8M'
     bandwidth = int(float(maxrate.rstrip('MmKk')) * (1_000_000 if maxrate[-1] in 'Mm' else 1000)) + 128_000
@@ -938,9 +937,13 @@ def _free_a_stream(own_rdir, own_state):
 
     for entry_file in entries:
         try:
-            rdir = Path(json.loads(entry_file.read_text()).get('rdir', ''))
+            rdir = json.loads(entry_file.read_text()).get('rdir')
         except (OSError, ValueError, AttributeError):
             continue
+        if not rdir:
+            # A size of a live stream (live_ladder.py), which stops by itself.
+            continue
+        rdir = Path(rdir)
         run_id = entry_file.name
         if rdir == own_rdir:
             entry = own_state['runs'].get(run_id)

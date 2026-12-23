@@ -24,13 +24,13 @@ from subprocess import Popen
 
 from flask import current_app, jsonify, request, Response
 
-from .. import db, logger, util
+from .. import db, logger, trash, util
 from ..constants import SUPPORTED_FILE_EXTENSIONS
 from ..jsonfile import write_json_atomic
 from ..models import Video, Image, MediaFolder
 from .. import permissions as P
 from . import api
-from .decorators import demo_restrict, json_body, require_perm
+from .decorators import json_body, require_perm
 from .scan import _get_or_create_media_folder
 
 # Same exclusions the library scan applies.
@@ -84,7 +84,7 @@ def _candidate_files(root, is_media, indexed_paths):
     """
     candidates = []
     for f in root.glob('**/*'):
-        if not f.is_file() or not is_media(f) or f.name.startswith('._'):
+        if not f.is_file() or not is_media(f) or f.name.startswith('._') or trash.in_trash_folder(f, root):
             continue
         rel = str(f.relative_to(root))
         if rel in indexed_paths:
@@ -247,7 +247,6 @@ def relink_status():
 
 @api.route('/api/manual/relink/scan', methods=['POST'])
 @require_perm(P.MANAGE_LIBRARY)
-@demo_restrict
 def relink_scan():
     """Start hashing in the background. Poll /api/manual/relink/status for the plan."""
     with _state_lock():
@@ -269,7 +268,6 @@ def relink_scan():
 
 @api.route('/api/manual/relink/apply', methods=['POST'])
 @require_perm(P.MANAGE_LIBRARY)
-@demo_restrict
 @json_body
 def relink_apply():
     """Point the chosen missing records at the files the scan found for them."""
@@ -310,7 +308,7 @@ def relink_apply():
         # since, so it is held to the same rule as any client-supplied folder.
         root_str = os.path.normpath(str(root))
         candidate = os.path.normpath(os.path.join(root_str, new_path))
-        if not candidate.startswith(root_str + os.sep):
+        if not candidate.startswith(root_str + os.sep) or trash.in_trash_folder(candidate, root_str):
             errors.append({'id': media_id, 'error': 'Path is outside the library.'})
             continue
         new_file = Path(candidate)

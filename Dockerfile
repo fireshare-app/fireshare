@@ -8,6 +8,24 @@ RUN npm ci --silent
 COPY app/client/ ./
 RUN npm run build
 
+# MediaMTX, the RTMP ingest and Low-Latency HLS server behind live streaming. A
+# release binary, checked against the release's own checksums.
+FROM alpine:3.20 AS mediamtx
+ARG MEDIAMTX_VERSION=v1.22.1
+ARG TARGETARCH
+# TARGETARCH is set by BuildKit; the legacy builder leaves it empty, so fall back
+# to the build machine's own architecture.
+RUN case "${TARGETARCH:-$(uname -m)}" in \
+        amd64|x86_64) arch=amd64 ;; arm64|aarch64) arch=arm64 ;; arm|armv7l) arch=armv7 ;; \
+        *) echo "No MediaMTX build for ${TARGETARCH:-$(uname -m)}" >&2; exit 1 ;; \
+    esac && \
+    file="mediamtx_${MEDIAMTX_VERSION}_linux_${arch}.tar.gz" && \
+    base="https://github.com/bluenviron/mediamtx/releases/download/${MEDIAMTX_VERSION}" && \
+    wget -q "$base/$file" "$base/checksums.sha256" && \
+    sum=$(grep " \*${file}\$" checksums.sha256 | cut -d' ' -f1) && [ -n "$sum" ] && \
+    echo "$sum  $file" | sha256sum -c - && \
+    tar -xzf "$file" mediamtx && install -m 0755 mediamtx /usr/local/bin/mediamtx
+
 # FFmpeg builder stage with CUDA development tools
 FROM nvidia/cuda:11.8.0-devel-ubuntu22.04 AS ffmpeg-builder
 WORKDIR /tmp
@@ -233,6 +251,8 @@ RUN ln -sf /dev/stdout /var/log/nginx/access.log \
 RUN mkdir /data && mkdir /processed
 COPY entrypoint.sh /
 COPY app/nginx/prod.conf /etc/nginx/nginx.conf.template
+COPY --from=mediamtx /usr/local/bin/mediamtx /usr/local/bin/mediamtx
+COPY app/mediamtx/mediamtx.yml /etc/mediamtx/mediamtx.yml
 COPY app/nginx/error.html /etc/nginx/error.html
 COPY app/nginx/api_unavailable.html /etc/nginx/api_unavailable.html
 COPY app/server/ /app/server
@@ -268,4 +288,6 @@ ENV NVIDIA_DRIVER_CAPABILITIES=compute,utility,video,graphics
 ENV PATH=/opt/python3.14/bin:/usr/local/bin:$PATH
 
 EXPOSE 80
+# RTMP ingest for live streaming (not listening when ENABLE_LIVE_STREAMING=false)
+EXPOSE 1935
 CMD ["bash", "/entrypoint.sh"]

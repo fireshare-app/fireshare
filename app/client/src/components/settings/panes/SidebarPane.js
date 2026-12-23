@@ -3,7 +3,13 @@ import Box from '@mui/material/Box'
 import { SettingsPage, SettingsSection, SettingsCard, SwitchRow, LockNote, SETTINGS_COLORS as C } from '../SettingsUI'
 import { useSettingLock } from '../../../common/settingLocks'
 import SidebarPagesEditor from '../SidebarPagesEditor'
-import { SIDEBAR_PAGES, resolveSidebarPages, sidebarPagesPatch } from '../../../common/sidebarPages'
+import {
+  SIDEBAR_PAGES,
+  resolveSidebarPages,
+  sidebarPagesPatch,
+  sidebarPageAvailable,
+} from '../../../common/sidebarPages'
+import { getSetting } from '../../../common/utils'
 
 const PAGES_BY_KEY = Object.fromEntries(SIDEBAR_PAGES.map((p) => [p.key, p]))
 
@@ -68,12 +74,22 @@ function SidebarPreview({ pages }) {
 
 export default function SidebarPane({ draft, patch, setDraft }) {
   const ui = draft.ui_config || {}
-  const pages = React.useMemo(() => resolveSidebarPages(ui), [ui])
+  // Whether this server offers pages that need a feature turned on (Live). It comes
+  // from /api/config, not from the draft: it is the server's, not a setting.
+  const server = getSetting('ui_config') || {}
+  const allPages = React.useMemo(() => resolveSidebarPages(ui), [ui])
+  const pages = React.useMemo(() => allPages.filter((p) => sidebarPageAvailable(p.key, server)), [allPages, server])
+  const liveOn = server.live_streaming_enabled === true
   // SIDEBAR_PAGES sets the whole arrangement at once.
   const pagesLock = useSettingLock('ui_config.sidebar_pages')
 
-  const setPages = (next) =>
-    setDraft((prev) => ({ ...prev, ui_config: { ...prev.ui_config, ...sidebarPagesPatch(next) } }))
+  // A page this server can't show keeps its place and state in the saved list.
+  const setPages = (next) => {
+    const hidden = allPages.filter((p) => !sidebarPageAvailable(p.key, server))
+    const merged = [...next]
+    hidden.forEach((p) => merged.splice(Math.min(allPages.indexOf(p), merged.length), 0, p))
+    setDraft((prev) => ({ ...prev, ui_config: { ...prev.ui_config, ...sidebarPagesPatch(merged) } }))
+  }
 
   return (
     <SettingsPage title="Sidebar" description="Choose which pages appear in the sidebar, and in what order.">
@@ -108,6 +124,16 @@ export default function SidebarPane({ draft, patch, setDraft }) {
             checked={ui.show_folder_dropdown === true}
             onChange={(value) => patch('ui_config', 'show_folder_dropdown', value)}
           />
+          {liveOn && (
+            <SwitchRow
+              id="live-only-while-streaming"
+              setting="ui_config.live_only_while_streaming"
+              title="Show Live only while someone is streaming"
+              description="Live drops out of the sidebar between streams. Its address keeps working, with the past streams."
+              checked={ui.live_only_while_streaming === true}
+              onChange={(value) => patch('ui_config', 'live_only_while_streaming', value)}
+            />
+          )}
         </SettingsCard>
       </SettingsSection>
     </SettingsPage>

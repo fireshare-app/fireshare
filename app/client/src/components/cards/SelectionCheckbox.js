@@ -1,4 +1,4 @@
-// The checkbox in a media card's top-left corner. In edit mode it's always shown.
+// The checkbox in a card's top-left corner. In edit mode it's always shown.
 // Otherwise, where the card can be selected, it appears while the pointer is over
 // the card (a direct parent of this box), so selecting one item starts edit mode
 // without a trip to the Edit button first. Touch screens have no hover, so they
@@ -14,6 +14,8 @@ export default function SelectionCheckbox({ editMode, selected, onToggle }) {
       role="checkbox"
       aria-checked={selected}
       aria-label={selected ? 'Deselect' : 'Select'}
+      // Keep a shift-click from selecting the text between the two cards.
+      onMouseDown={(e) => e.shiftKey && e.preventDefault()}
       onClick={(e) => {
         // The card behind would otherwise open the item, or select it a second time.
         e.stopPropagation()

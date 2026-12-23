@@ -17,6 +17,7 @@ import {
   FolderMoveIcon,
   GamepadIcon,
   HistoryIcon,
+  PlayCircleIcon,
   RefreshIcon,
   ImageIcon,
   SpinnerIcon,
@@ -144,6 +145,67 @@ export default function LibraryToolsPane({ canScanLibrary, canScanGames, missing
         onAlert({ open: true, type: 'error', message: errorText(err, 'Could not start the game scan.') })
       }
     }
+  }
+
+  // Faststart runs in the background, for as long as the library takes; its
+  // progress is polled while this page is open, and picked up again on return.
+  const faststartPoll = React.useRef(null)
+  const showFaststart = React.useCallback((data, startedAt) => {
+    const show = (value) => setStatus((prev) => ({ ...prev, faststart: value }))
+    if (data.is_running) {
+      show({
+        state: 'running',
+        text: data.total ? `Updating… ${data.current || 0} of ${data.total}` : 'Starting…',
+      })
+      return true
+    }
+    // Just started: the run may not have written its first progress yet.
+    if (startedAt && !(data.finished_at * 1000 >= startedAt) && Date.now() - startedAt < 30000) {
+      show({ state: 'running', text: 'Starting…' })
+      return true
+    }
+    if (data.finished_at) {
+      const parts = [`${plural(data.remuxed || 0, 'video', 'videos')} updated`]
+      if (data.already) parts.push(`${data.already} already done`)
+      if (data.skipped) parts.push(`${data.skipped} skipped`)
+      if (data.failed) parts.push(`${data.failed} failed`)
+      show({ state: 'done', text: `Last run: ${parts.join(', ')}` })
+    }
+    return false
+  }, [])
+  const pollFaststart = React.useCallback(
+    (startedAt) => {
+      clearTimeout(faststartPoll.current)
+      VideoService.getFaststartStatus()
+        .then((res) => {
+          if (showFaststart(res.data, startedAt)) {
+            faststartPoll.current = setTimeout(() => pollFaststart(startedAt), 2000)
+          }
+        })
+        .catch(() => {
+          faststartPoll.current = setTimeout(() => pollFaststart(startedAt), 5000)
+        })
+    },
+    [showFaststart],
+  )
+  React.useEffect(() => {
+    if (canScanLibrary) pollFaststart()
+    return () => clearTimeout(faststartPoll.current)
+  }, [canScanLibrary, pollFaststart])
+
+  const startFaststart = async () => {
+    const startedAt = Date.now()
+    set('faststart', { state: 'running', text: 'Starting…' })
+    try {
+      await VideoService.startFaststart()
+    } catch (err) {
+      if (err.response?.status !== 409) {
+        set('faststart', null)
+        onAlert({ open: true, type: 'error', message: errorText(err, 'Could not start it. Try again in a moment.') })
+        return
+      }
+    }
+    pollFaststart(startedAt)
   }
 
   const missingCount = missing ? (missing.videos || 0) + (missing.images || 0) : 0
@@ -311,6 +373,13 @@ export default function LibraryToolsPane({ canScanLibrary, canScanGames, missing
                   'Starting…',
                 )
               }
+            />
+            <ToolRow
+              icon={<PlayCircleIcon size={20} />}
+              title="Make videos start faster"
+              description="Move each video's index to the start of its file, so it starts playing and seeks without loading the end first. Quality is untouched: nothing is re-encoded. Runs in the background."
+              status={status.faststart}
+              onRun={startFaststart}
             />
             <ToolRow
               icon={<CopyIcon size={20} />}

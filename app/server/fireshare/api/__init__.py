@@ -21,4 +21,4 @@ def _filesystem_permission_denied(e):
     )
 
 
-from . import transcoding, scan, misc, admin, video, upload, game, custom_games, tag, image, folder, profile, users, relink, upload_tokens, collection, watch, setup, live, collection_media  # noqa: E402,F401
+from . import transcoding, scan, misc, admin, video, upload, game, custom_games, tag, image, folder, profile, users, relink, upload_tokens, collection, watch, setup, live, live_stream, collection_media, editor, trash, clips, comments, sharing  # noqa: E402,F401

@@ -24,6 +24,7 @@ import LoginIcon from '@mui/icons-material/Login'
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import FolderOpenIcon from '@mui/icons-material/FolderOpen'
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 
 import { useMediaQuery, useTheme } from '@mui/material'
 import { useNavigate, useLocation } from 'react-router-dom'
@@ -34,7 +35,9 @@ import Search from './Search'
 import LightTooltip from '../ui/LightTooltip'
 import SnackbarAlert from '../alert/SnackbarAlert'
 import { getSetting, setSetting, uploadsAllowed } from '../../common/utils'
-import { SIDEBAR_PAGES, resolveSidebarPages } from '../../common/sidebarPages'
+import { SIDEBAR_PAGES, resolveSidebarPages, sidebarPageAvailable } from '../../common/sidebarPages'
+import { useLiveStatus } from '../../common/liveStatus'
+import { loadUiConfig } from '../../common/uiConfig'
 import GameScanStatus from './GameScanStatus'
 import TranscodingStatus from './TranscodingStatus'
 import FolderSuggestionInline from './FolderSuggestionInline'
@@ -69,7 +72,6 @@ const UPLOAD_LABEL_SX = {
 }
 const minimizedDrawerWidth = 57
 const CARD_SIZE = 300
-const DEMO_BANNER_HEIGHT = 34
 
 // Pages that have no controls of their own in the top bar. On desktop the app
 // bar and the spacer that reserves room for it are both dropped, so the content
@@ -86,6 +88,8 @@ const allPages = [
   // manage_library would advertise a page whose every request answers 403.
   { title: 'File Manager', icon: <FolderOpenIcon />, href: '/files', private: true, adminOnly: true },
   { title: 'Settings', icon: <SettingsIcon />, href: '/settings', private: true },
+  // Only where there is a trash (Settings → General), for whoever can put something in it.
+  { title: 'Trash', icon: <DeleteOutlineIcon />, href: '/trash', private: true, trash: true },
 ]
 
 const openedMixin = (theme) => ({
@@ -285,7 +289,16 @@ function MainNavbar({
   React.useEffect(() => {
     const handleUiConfigUpdate = () => setUiConfig(getSetting('ui_config') || {})
     window.addEventListener('ui_config_updated', handleUiConfigUpdate)
-    return () => window.removeEventListener('ui_config_updated', handleUiConfigUpdate)
+    // On a browser's first visit the cache is empty until /api/config returns, and
+    // pages the server must switch on (Live) would stay hidden until a reload.
+    let active = true
+    loadUiConfig()
+      .then((config) => active && setUiConfig(config || {}))
+      .catch(() => {})
+    return () => {
+      active = false
+      window.removeEventListener('ui_config_updated', handleUiConfigUpdate)
+    }
   }, [])
 
   const withProfile = React.useMemo(() => {
@@ -307,23 +320,35 @@ function MainNavbar({
   // whichever of these renders first: My Profile only exists for a signed-in
   // account and File Manager only for an administrator, so pinning the divider
   // to a single entry would drop it for everyone else.
-  const ACCOUNT_GROUP = ['/profile', '/files', '/settings']
+  const ACCOUNT_GROUP = ['/profile', '/files', '/settings', '/trash']
 
   // Content pages appear in the order the administrator arranged them under
   // Settings → Sidebar, minus any dragged into its inactive zone. The account
   // group keeps its fixed place after them.
   const sidebarPages = React.useMemo(() => resolveSidebarPages(uiConfig), [uiConfig])
+  // Live is listed only on a server with live streaming, and not to a visitor a
+  // private room keeps out. With "only while someone is streaming" it comes and
+  // goes with the stream; while it's on, it carries a LIVE badge.
+  const liveOffered = uiConfig.live_streaming_enabled === true
+  const liveStatus = useLiveStatus(liveOffered)
+  const liveShown =
+    liveOffered &&
+    liveStatus?.access !== false &&
+    (uiConfig.live_only_while_streaming !== true || liveStatus?.live === true || page === '/live')
   const orderedPages = React.useMemo(() => {
     const content = sidebarPages
-      .filter((entry) => entry.enabled)
+      .filter((entry) => entry.enabled && sidebarPageAvailable(entry.key, uiConfig))
+      .filter((entry) => entry.key !== 'live' || liveShown)
       .map((entry) => withProfile.find((p) => p.key === entry.key))
       .filter(Boolean)
     return [...content, ...withProfile.filter((p) => !p.key)]
-  }, [withProfile, sidebarPages])
+  }, [withProfile, sidebarPages, uiConfig, liveShown])
+  const liveNow = liveStatus?.live === true
 
   const allowedPages = orderedPages.filter((p) => {
     if (p.adminOnly && !isAdmin) return false
     if (p.perm && !can(p.perm)) return false
+    if (p.trash && (uiConfig.trash_days === 0 || !(isAdmin || can('delete_own') || can('delete_any')))) return false
     return true
   })
 
@@ -445,14 +470,14 @@ function MainNavbar({
             height={42}
             onClick={() => navigate('/')}
             sx={{
-              pr: open ? 2 : 0,
+              pr: effectiveOpen ? 2 : 0,
               cursor: 'pointer',
               flexShrink: 0,
-              opacity: !open && logoHovered ? 0 : 1,
+              opacity: !effectiveOpen && logoHovered ? 0 : 1,
               transition: 'opacity 0.15s',
             }}
           />
-          {open && (
+          {effectiveOpen && (
             <>
               <Typography
                 variant="div"
@@ -482,7 +507,7 @@ function MainNavbar({
               </IconButton>
             </>
           )}
-          {!open && logoHovered && (
+          {!effectiveOpen && logoHovered && (
             <IconButton
               onClick={handleDrawerCollapse}
               sx={{
@@ -541,15 +566,33 @@ function MainNavbar({
                     // text node still flexes to fill even when clipped to zero
                     // width, which pushes the icon off to the left, so it is
                     // taken out of the flow and the icon is centred instead.
-                    ...(!open && {
+                    ...(!effectiveOpen && {
                       justifyContent: 'center',
                       px: 0,
                       '& .MuiListItemText-root': { display: 'none' },
                     }),
                   }}
                 >
-                  <ListItemIcon sx={{ minWidth: open ? 34 : 0, '& svg': { fontSize: 21 } }}>
+                  <ListItemIcon
+                    sx={{ minWidth: effectiveOpen ? 34 : 0, position: 'relative', '& svg': { fontSize: 21 } }}
+                  >
                     {p.icon}
+                    {p.key === 'live' && liveNow && !effectiveOpen && (
+                      <Box
+                        component="span"
+                        aria-label="Live now"
+                        sx={{
+                          position: 'absolute',
+                          top: -3,
+                          right: -5,
+                          width: 8,
+                          height: 8,
+                          borderRadius: '50%',
+                          bgcolor: '#FF3B4E',
+                          boxShadow: '0 0 0 2px #0A1929',
+                        }}
+                      />
+                    )}
                   </ListItemIcon>
                   <ListItemText
                     primary={p.title}
@@ -558,6 +601,25 @@ function MainNavbar({
                       fontWeight: 600,
                     }}
                   />
+                  {p.key === 'live' && liveNow && effectiveOpen && (
+                    <Box
+                      component="span"
+                      sx={{
+                        ml: 1,
+                        px: '7px',
+                        py: '2px',
+                        borderRadius: '5px',
+                        bgcolor: '#E5243B',
+                        color: '#fff',
+                        fontSize: 11,
+                        fontWeight: 800,
+                        letterSpacing: '0.06em',
+                        lineHeight: 1.4,
+                      }}
+                    >
+                      LIVE
+                    </Box>
+                  )}
                 </ListItemButton>
               </ListItem>
             </React.Fragment>
@@ -686,151 +748,93 @@ function MainNavbar({
       </Box>
     </Box>
   )
-  const isDemoUser = getSetting('is_demo_user')
-  const demoMode = getSetting('demo_mode')
-  const showDemoBanner = (isDemoUser || (demoMode && !authenticated)) && page !== '/login'
-
   return (
     <Box sx={{ display: 'flex', height: '100%', overflow: 'hidden' }}>
-      {showDemoBanner && (
-        <Box
-          sx={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            right: 0,
-            height: DEMO_BANNER_HEIGHT,
-            bgcolor: '#1a1200',
-            borderBottom: '1px solid rgba(255, 152, 0, 0.3)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 1.5,
-            zIndex: (theme) => theme.zIndex.drawer - 1,
-          }}
-        >
-          <Box
-            sx={{
-              px: 0.75,
-              py: 0.1,
-              bgcolor: 'rgba(255, 152, 0, 0.15)',
-              border: '1px solid rgba(255, 152, 0, 0.3)',
-              borderRadius: '4px',
-              fontFamily: 'monospace',
-              fontSize: '0.65rem',
-              fontWeight: 700,
-              letterSpacing: '0.08em',
-              color: '#FFB74D',
-              userSelect: 'none',
-            }}
-          >
-            DEMO
-          </Box>
-          <Typography sx={{ fontSize: '0.75rem', color: 'rgba(255, 200, 120, 0.7)', letterSpacing: '0.02em' }}>
-            Some actions are disabled
-            {!authenticated && (
-              <>
-                {' — sign in with '}
-                <Box component="span" sx={{ fontFamily: 'monospace', fontWeight: 700, color: '#FFB74D' }}>
-                  demo
-                </Box>
-                {' / '}
-                <Box component="span" sx={{ fontFamily: 'monospace', fontWeight: 700, color: '#FFB74D' }}>
-                  demo
-                </Box>
-              </>
-            )}
-          </Typography>
-        </Box>
-      )}
       {page !== '/login' && page !== '/watch' && showTopBar && (
-          <AppBar
-            position="fixed"
-            open={open}
-            sx={{
-              backgroundColor: '#0A1929D0',
-              top: showDemoBanner ? DEMO_BANNER_HEIGHT : 0,
-            }}
-          >
-            <Toolbar sx={{ backgroundColor: 'rgba(0,0,0,0)', gap: 1 }}>
-              <IconButton
-                color="inherit"
-                aria-label="open drawer"
-                edge="start"
-                onClick={handleDrawerToggle}
-                sx={{ mr: 2, display: { sm: 'none' } }}
+        <AppBar
+          position="fixed"
+          open={open}
+          sx={{ backgroundColor: '#0A1929D0' }}
+        >
+          <Toolbar sx={{ backgroundColor: 'rgba(0,0,0,0)', gap: 1 }}>
+            <IconButton
+              color="inherit"
+              aria-label="open drawer"
+              edge="start"
+              onClick={handleDrawerToggle}
+              sx={{ mr: 2, display: { sm: 'none' } }}
+            >
+              <MenuIcon />
+            </IconButton>
+            <Box sx={{ display: 'flex', width: '100%', alignItems: 'center' }}>
+              {/* Mobile: expanded search */}
+              {isMobile && mobileSearchOpen && searchable && (
+                <Box sx={{ flex: 1, minWidth: 0, mr: 1 }}>
+                  <Search
+                    key={mobileSearchKey}
+                    placeholder={searchPlaceholder}
+                    searchHandler={(value) => setSearchText(value)}
+                    autoFocus
+                  />
+                </Box>
+              )}
+              {isMobile && mobileSearchOpen && (
+                <IconButton
+                  color="inherit"
+                  size="small"
+                  onClick={() => {
+                    setMobileSearchOpen(false)
+                    setSearchText('')
+                    setMobileSearchKey((k) => k + 1)
+                  }}
+                  sx={{ flexShrink: 0 }}
+                >
+                  <CloseIcon />
+                </IconButton>
+              )}
+
+              {/* Desktop: left spacer + centered search */}
+              {!isMobile && <Box sx={{ flex: 1 }} />}
+              {searchable && !isMobile && (
+                <Box id="navbar-search-container" sx={{ width: 520, flexShrink: 1, minWidth: 0, mr: 1, ml: 2 }}>
+                  <Search placeholder={searchPlaceholder} searchHandler={(value) => setSearchText(value)} />
+                </Box>
+              )}
+
+              {/* Right controls — always in DOM so portal target stays valid */}
+              <Box
+                sx={{
+                  flex: 1,
+                  display: isMobile && mobileSearchOpen ? 'none' : 'flex',
+                  justifyContent: 'flex-end',
+                  alignItems: 'center',
+                  gap: 1,
+                }}
               >
-                <MenuIcon />
-              </IconButton>
-              <Box sx={{ display: 'flex', width: '100%', alignItems: 'center' }}>
-                {/* Mobile: expanded search */}
-                {isMobile && mobileSearchOpen && searchable && (
-                  <Box sx={{ flex: 1, minWidth: 0, mr: 1 }}>
-                    <Search
-                      key={mobileSearchKey}
-                      placeholder={searchPlaceholder}
-                      searchHandler={(value) => setSearchText(value)}
-                      autoFocus
-                    />
-                  </Box>
-                )}
-                {isMobile && mobileSearchOpen && (
+                <Box id="navbar-toolbar-extra" />
+                {searchable && isMobile && (
                   <IconButton
                     color="inherit"
                     size="small"
-                    onClick={() => {
-                      setMobileSearchOpen(false)
-                      setSearchText('')
-                      setMobileSearchKey((k) => k + 1)
+                    onClick={() => setMobileSearchOpen(true)}
+                    sx={{
+                      borderRadius: '8px',
+                      height: '38px',
+                      width: '38px',
+                      border: '1px solid #FFFFFF33',
+                      bgcolor: 'transparent',
+                      color: '#FFFFFFCC',
+                      '&:hover': { borderColor: '#FFFFFF66', bgcolor: '#FFFFFF0D' },
                     }}
-                    sx={{ flexShrink: 0 }}
                   >
-                    <CloseIcon />
+                    <SearchIcon fontSize="small" />
                   </IconButton>
                 )}
-
-                {/* Desktop: left spacer + centered search */}
-                {!isMobile && <Box sx={{ flex: 1 }} />}
-                {searchable && !isMobile && (
-                  <Box id="navbar-search-container" sx={{ width: 520, flexShrink: 1, minWidth: 0, mr: 1, ml: 2 }}>
-                    <Search placeholder={searchPlaceholder} searchHandler={(value) => setSearchText(value)} />
-                  </Box>
-                )}
-
-                {/* Right controls — always in DOM so portal target stays valid */}
-                <Box
-                  sx={{
-                    flex: 1,
-                    display: isMobile && mobileSearchOpen ? 'none' : 'flex',
-                    justifyContent: 'flex-end',
-                    alignItems: 'center',
-                    gap: 1,
-                  }}
-                >
-                  <Box id="navbar-toolbar-extra" />
-                  {searchable && isMobile && (
-                    <IconButton
-                      color="inherit"
-                      size="small"
-                      onClick={() => setMobileSearchOpen(true)}
-                      sx={{
-                        borderRadius: '8px',
-                        height: '38px',
-                        width: '38px',
-                        border: '1px solid #FFFFFF33',
-                        bgcolor: 'transparent',
-                        color: '#FFFFFFCC',
-                        '&:hover': { borderColor: '#FFFFFF66', bgcolor: '#FFFFFF0D' },
-                      }}
-                    >
-                      <SearchIcon fontSize="small" />
-                    </IconButton>
-                  )}
-                </Box>
               </Box>
-            </Toolbar>
-          </AppBar>
-        )}
+            </Box>
+          </Toolbar>
+        </AppBar>
+      )}
       {page !== '/login' && (
         <Box
           component="nav"
@@ -857,15 +861,7 @@ function MainNavbar({
           </Drawer>
           <IconDrawer
             variant="permanent"
-            sx={{
-              display: { xs: 'none', sm: 'block' },
-              ...(showDemoBanner && {
-                '& .MuiDrawer-paper': {
-                  top: DEMO_BANNER_HEIGHT,
-                  height: `calc(100% - ${DEMO_BANNER_HEIGHT}px)`,
-                },
-              }),
-            }}
+            sx={{ display: { xs: 'none', sm: 'block' } }}
             open={open}
           >
             {drawer}
@@ -894,7 +890,6 @@ function MainNavbar({
           }),
         }}
       >
-        {showDemoBanner && <Box sx={{ height: DEMO_BANNER_HEIGHT, flexShrink: 0 }} />}
         {toolbar && page !== '/watch' && showTopBar && <Toolbar />}
         <SnackbarAlert
           severity={alert.type}
@@ -934,9 +929,9 @@ function MainNavbar({
           initialState={setupInitial}
           onClose={() => setSetupOpen(false)}
           onUploadFiles={handleSetupUpload}
-          onFinish={() => {
+          onFinish={(path) => {
             setSetupOpen(false)
-            navigate('/')
+            navigate(path || '/')
           }}
         />
       )}

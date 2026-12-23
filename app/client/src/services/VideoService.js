@@ -31,8 +31,9 @@ const service = {
       },
     })
   },
-  getDetails(id) {
-    return Api().get(`/api/video/details/${id}`)
+  /** `share`: the token of the share link it was opened with. */
+  getDetails(id, share) {
+    return Api().get(`/api/video/details/${id}`, { params: share ? { share } : undefined })
   },
   getRandomVideo() {
     return Api().get('/api/video/random')
@@ -69,9 +70,10 @@ const service = {
       ...details,
     })
   },
-  addView(id) {
+  addView(id, share) {
     return Api().post(`/api/video/view`, {
       video_id: id,
+      share: share || undefined,
     })
   },
   delete(id) {
@@ -114,6 +116,13 @@ const service = {
   rebuildProcessed() {
     return Api().post('/api/manual/rebuild-processed')
   },
+  // Move each video's index to the front of its file, so it starts and seeks sooner.
+  startFaststart() {
+    return Api().post('/api/manual/faststart')
+  },
+  getFaststartStatus() {
+    return Api().get('/api/manual/faststart')
+  },
   // Keep one entry for each video and image the library lists more than once.
   mergeDuplicates() {
     return Api().post('/api/manual/merge-duplicates')
@@ -126,14 +135,6 @@ const service = {
   },
   getTonemapCapabilities() {
     return Api().get('/api/video/tonemap/capabilities')
-  },
-  // Whether saving this crop (seconds, null for the video's own start or end) would tone
-  // map the video: { operator, reason }, operator null when it would not.
-  getCropTonemap(id, startTime, endTime) {
-    const params = {}
-    if (startTime !== null) params.start_time = startTime
-    if (endTime !== null) params.end_time = endTime
-    return Api().get(`/api/video/${id}/crop/tonemap`, { params })
   },
   getTonemapFrames(id, count = 3) {
     return Api().get(`/api/video/${id}/tonemap/frames`, { params: { count } })

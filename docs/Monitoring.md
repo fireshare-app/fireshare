@@ -1,7 +1,7 @@
 # Monitoring and storage limits
 
-Fireshare has two endpoints for keeping an eye on an instance from outside, and an
-optional cap on how much space the library may use.
+Fireshare has two endpoints for keeping an eye on an instance from outside, and
+optional caps on how much space the library and each account may use.
 
 ## Health
 
@@ -80,3 +80,29 @@ the sidebar's disk indicator shows, so `1024` reads as "1.0 TB".
 - Files that the scheduled scan picks up from the video and image folders are not
   blocked, and neither are transcodes, so the library can still grow past the limit
   that way. The limit is meant for instances where uploading is the only way in.
+
+### Per-account limits
+
+Each account can have its own limit on top of the library's, so one uploader can't
+fill the space everyone shares.
+
+- **Settings → General → Storage limit per account** is the default every account
+  gets, in GB. `0` means no limit. `DEFAULT_USER_STORAGE_LIMIT_GB` sets it from the
+  environment.
+- **Settings → Users → ⋮ → Access and storage** sets one account's limit: the
+  default, no limit, or its own size. The Users table shows what each account uses.
+- Administrators are outside the default. They have a limit only when one is set on
+  their account.
+
+An account's usage is the size of the videos and images it uploaded. Posters and
+transcodes made from them are not counted against the account, only against
+`STORAGE_LIMIT_GB`. An upload that would take the account over its limit is refused
+with `507 Insufficient Storage`, on the same routes as the library's limit, and
+uploads made with an [upload token](./UploadTokens.md) count against the token's
+owner. Uploads from visitors who are not signed in belong to no account, so only
+`STORAGE_LIMIT_GB` holds them. While an account has a limit, the sidebar shows its
+own usage above the disk indicator.
+
+Media with no uploader (files a scan found on disk, or whose uploader was deleted)
+counts against nobody. An administrator who changes a video's uploader moves its
+size to that account.

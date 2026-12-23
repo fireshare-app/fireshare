@@ -13,14 +13,14 @@ from subprocess import Popen
 from flask import current_app, jsonify, request, Response
 from flask_login import login_required, current_user
 
-from .. import db, logger, storage_usage, util, remote_storage
+from .. import db, logger, storage_usage, user_storage, util, remote_storage
 from ..constants import DEFAULT_CONFIG
 from ..jsonfile import write_json_atomic
 from ..models import Video, VideoInfo, VideoGameLink, GameMetadata, FolderRule, Image, ImageGameLink, ImageFolderRule, MediaFolder
 from .. import permissions as P
 from . import api
 from .helpers import get_steamgriddb_api_key, load_config
-from .decorators import demo_restrict, require_perm
+from .decorators import require_perm
 
 
 # The game scan runs in a thread of whichever gunicorn worker took the start
@@ -109,12 +109,13 @@ def folder_size():
         "limit_bytes": usage['limit_bytes'],
         "limit_pretty": usage['limit_pretty'],
         "used_percent": usage['used_percent'],
+        # The signed-in account's own uploads, and its limit when it has one.
+        "account": user_storage.summary(current_user),
     })
 
 
 @api.route('/api/manual/scan')
 @require_perm(P.MANAGE_LIBRARY)
-@demo_restrict
 def manual_scan():
     current_app.logger.info(f"Executed manual scan")
     # It ends by moving everything ready to the S3 bucket; what it fetched back to
@@ -125,7 +126,6 @@ def manual_scan():
 
 @api.route('/api/manual/rebuild-processed', methods=['POST'])
 @require_perm(P.MANAGE_LIBRARY)
-@demo_restrict
 def manual_rebuild_processed():
     """Put back the links and forget the files gone from the processed directory,
     then scan videos and images, which make the posters, previews and transcodes
@@ -144,9 +144,32 @@ def manual_rebuild_processed():
     return jsonify(result)
 
 
+@api.route('/api/manual/faststart', methods=['GET'])
+@require_perm(P.MANAGE_LIBRARY)
+def manual_faststart_status():
+    """Progress of the faststart run going on, or of the last one."""
+    from .. import faststart_library
+    state = faststart_library.read_state()
+    return jsonify({k: state[k] for k in ('is_running', 'current', 'total', *faststart_library.OUTCOMES,
+                                          'finished_at')})
+
+
+@api.route('/api/manual/faststart', methods=['POST'])
+@require_perm(P.MANAGE_LIBRARY)
+def manual_faststart():
+    """Start `fireshare faststart-library` in the background (faststart_library.py)."""
+    from .. import faststart_library
+    if faststart_library.is_running():
+        return jsonify({'error': 'Faststart is already running.'}), 409
+    current_app.logger.info("Started faststart for the library")
+    # It moves each video it fetched back to the bucket as it goes; anything that
+    # couldn't go then is on the list for after.
+    remote_storage.wake_after(Popen(["fireshare", "faststart-library"], shell=False, start_new_session=True))
+    return jsonify({'started': True}), 202
+
+
 @api.route('/api/manual/scan-images')
 @require_perm(P.MANAGE_LIBRARY)
-@demo_restrict
 def manual_scan_images():
     current_app.logger.info(f"Executed manual image scan")
     remote_storage.wake_after(Popen(["fireshare", "scan-images"], shell=False, start_new_session=True))
@@ -155,7 +178,6 @@ def manual_scan_images():
 
 @api.route('/api/manual/scan-dates')
 @require_perm(P.MANAGE_LIBRARY)
-@demo_restrict
 def manual_scan_dates():
     """Extract recording dates from filenames for videos missing recorded_at"""
     try:
@@ -191,7 +213,6 @@ def manual_scan_dates():
 
 @api.route('/api/manual/rescan-dates')
 @require_perm(P.MANAGE_LIBRARY)
-@demo_restrict
 def manual_rescan_dates():
     """Re-extract and overwrite recorded_at for all videos and created_at for all images."""
     app = current_app._get_current_object()
@@ -256,7 +277,6 @@ def _get_or_create_media_folder(folder_cache, dirname, media_type):
 
 @api.route('/api/manual/merge-duplicates', methods=['POST'])
 @require_perm(P.MANAGE_LIBRARY)
-@demo_restrict
 def manual_merge_duplicates():
     """Keep one entry for each video and image the library lists more than once."""
     from ..duplicates import merge_duplicate_entries
@@ -265,7 +285,6 @@ def manual_merge_duplicates():
 
 @api.route('/api/manual/scan-folders')
 @require_perm(P.MANAGE_LIBRARY)
-@demo_restrict
 def manual_scan_folders():
     """Re-derive top-level folder assignments for all videos/images and clean up orphaned folders."""
     try:
@@ -409,7 +428,6 @@ def get_folder_rules():
 
 @api.route('/api/folder-rules', methods=['POST'])
 @require_perm(P.MANAGE_GAMES)
-@demo_restrict
 def create_folder_rule():
     """Create a folder rule and backfill existing untagged videos"""
     from ..cli import _load_suggestions, _save_suggestions
@@ -487,7 +505,6 @@ def create_folder_rule():
 
 @api.route('/api/folder-rules/<int:rule_id>', methods=['DELETE'])
 @require_perm(P.MANAGE_GAMES)
-@demo_restrict
 def delete_folder_rule(rule_id):
     """Delete a folder rule, optionally unlinking videos"""
     rule = db.session.get(FolderRule, rule_id)
@@ -566,7 +583,6 @@ def get_image_folder_rules():
 
 @api.route('/api/image-folder-rules', methods=['POST'])
 @require_perm(P.MANAGE_GAMES)
-@demo_restrict
 def create_image_folder_rule():
     """Create an image folder rule and backfill existing untagged images"""
     data = request.get_json()
@@ -618,7 +634,6 @@ def create_image_folder_rule():
 
 @api.route('/api/image-folder-rules/<int:rule_id>', methods=['DELETE'])
 @require_perm(P.MANAGE_GAMES)
-@demo_restrict
 def delete_image_folder_rule(rule_id):
     """Delete an image folder rule, optionally unlinking images"""
     rule = db.session.get(ImageFolderRule, rule_id)
@@ -646,7 +661,6 @@ def delete_image_folder_rule(rule_id):
 
 @api.route('/api/manual/scan-games')
 @require_perm(P.MANAGE_GAMES)
-@demo_restrict
 def manual_scan_games():
     """Start game scan in background thread"""
     from fireshare.cli import save_game_suggestions_batch, _load_suggestions

@@ -1,8 +1,8 @@
 import React from 'react'
 import { Box, Skeleton } from '@mui/material'
-import ImageIcon from '@mui/icons-material/Image'
+import CardEditButton from '../cards/CardEditButton'
 
-const GameVideosHeader = ({ game, height = 200, editMode, onEditAssets }) => {
+const GameVideosHeader = ({ game, height = 200, onEditAssets }) => {
   const bgUrl = game?.banner_url || game?.hero_url || null
   const [imgLoaded, setImgLoaded] = React.useState(false)
   const imgRef = React.useRef(null)
@@ -81,26 +81,7 @@ const GameVideosHeader = ({ game, height = 200, editMode, onEditAssets }) => {
           />
         )}
       </Box>
-      {editMode && game && (
-        <Box
-          onClick={onEditAssets}
-          sx={{
-            position: 'absolute',
-            inset: 0,
-            bgcolor: '#00000080',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 1,
-            cursor: 'pointer',
-            transition: 'background-color 0.2s',
-            '&:hover': { bgcolor: '#000000A6' },
-          }}
-        >
-          <ImageIcon sx={{ color: 'white', fontSize: 52, pointerEvents: 'none' }} />
-        </Box>
-      )}
+      {onEditAssets && game && <CardEditButton label="Edit game" onClick={onEditAssets} />}
     </Box>
   )
 }

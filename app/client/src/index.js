@@ -1,3 +1,4 @@
+import './common/storageFallback'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import '@fontsource/inter'

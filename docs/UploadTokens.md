@@ -90,7 +90,6 @@ feeds the collection itself stays out of.
 | `403` | A `collection` was named, but the token's account can't manage collections. Nothing was stored. |
 | `404` | The `collection` doesn't exist. Nothing was stored. |
 | `409` | This video is already in the library; the body identifies the existing one. If the upload named a `collection`, the existing video is added to it instead and the body says `"added_to_collection": true` (`false` if it is a private video the token's account can't edit). |
-| `413` | The file is over the demo-mode upload limit (demo instances only). |
 | `429` | Too many invalid tokens from this address. Retry after the `Retry-After` header. |
 | `503` | An image was uploaded but `IMAGE_DIRECTORY` is not configured. |
 

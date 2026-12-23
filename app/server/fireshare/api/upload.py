@@ -7,9 +7,10 @@ from subprocess import Popen
 from flask import current_app, jsonify, request, Response
 from flask_login import login_required, current_user
 
-from .. import chunked_upload, db, logger, remote_storage, storage_usage, upload_claims, util
+from .. import chunked_upload, db, logger, remote_storage, storage_usage, trash, upload_claims, user_storage, util
 from ..constants import SUPPORTED_FILE_TYPES, auto_transcode_default
 from ..models import Collection, Video
+from .. import video_hashes
 from .. import permissions as P
 from . import api
 from .decorators import require_perm
@@ -27,21 +28,14 @@ from . import transcoding as _transcoding_mod
 
 
 def _check_upload_size(file_size_bytes, check_quota=True):
-    """A 413 Response if the file exceeds DEMO_UPLOAD_LIMIT_MB, a 507 if it would
-    take the library past STORAGE_LIMIT_GB, else None.
+    """A 507 Response if the file would take the uploader past their own storage
+    limit (user_storage) or the library past STORAGE_LIMIT_GB, else None.
 
     Chunked routes pass check_quota=False and count each chunk with
     _check_chunk_room instead.
     """
-    if current_app.config.get('DEMO_MODE'):
-        limit_mb = current_app.config.get('DEMO_UPLOAD_LIMIT_MB', 0)
-        if limit_mb and limit_mb > 0 and file_size_bytes > limit_mb * 1024 * 1024:
-            return Response(
-                status=413,
-                response=f'File exceeds the {limit_mb} MB upload limit for this demo.',
-            )
     if check_quota:
-        return storage_usage.reserve(file_size_bytes)
+        return user_storage.reserve(file_size_bytes) or storage_usage.reserve(file_size_bytes)
     return None
 
 
@@ -53,6 +47,10 @@ def _release_unkept_storage(response):
     next walk of the library."""
     if 400 <= response.status_code < 500:
         storage_usage.release_reserved()
+    # Room in the uploader's own limit goes back after any failure: it is counted
+    # apart from the files on disk, so nothing else would take it off again.
+    if response.status_code >= 400:
+        user_storage.release_reserved()
     return response
 
 
@@ -69,8 +67,8 @@ def _stream_size(stream):
 def _check_chunk_room(blob, file_size, chunk_part, part_path):
     """A Response when one chunk of a chunked upload can't be taken, else None.
 
-    Every chunk counts against STORAGE_LIMIT_GB for the bytes it adds, as it
-    arrives. Counting only the declared fileSize, once, on part 1 let a client
+    Every chunk counts against STORAGE_LIMIT_GB, and against the uploader's own
+    limit (user_storage), for the bytes it adds, as it arrives. Counting only the declared fileSize, once, on part 1 let a client
     skip part 1, or declare a small file and send large parts, and write past the
     limit; parts of an upload that never completes stay on disk until the sweep.
     Part 1 still checks the whole declared size as well, so an upload that cannot
@@ -83,15 +81,19 @@ def _check_chunk_room(blob, file_size, chunk_part, part_path):
     part_bytes = _stream_size(blob.stream)
     if part_bytes > file_size:
         return Response(status=400, response='A chunk cannot be larger than the whole file.')
+    # The parts of one upload share a reservation in the uploader's limit, named
+    # for where they are stored: <folder>/<checkSum>.
+    upload_key = f"chunks:{str(part_path).rsplit('.part', 1)[0]}"
     if chunk_part == 1:
-        quota_err = storage_usage.check_room(file_size)
+        quota_err = user_storage.check_room(file_size, key=upload_key) or storage_usage.check_room(file_size)
         if quota_err:
             return quota_err
     try:
         already_here = os.path.getsize(part_path)
     except OSError:
         already_here = 0
-    return storage_usage.reserve(max(0, part_bytes - already_here))
+    added = max(0, part_bytes - already_here)
+    return user_storage.reserve(added, key=upload_key) or storage_usage.reserve(added)
 
 
 # A cap on totalChunks. Every chunk is one request and one file on disk, and the
@@ -219,11 +221,43 @@ def _current_uploader_id():
     return current_user.id if current_user.is_authenticated else None
 
 
-def _reject_duplicate(save_path, collection_id=None, uploader=None):
+def _faststart_upload(save_path):
+    """With FASTSTART_UPLOADS on, move a just-saved upload's index to the front of the
+    file (util.faststart_in_place).
+
+    It runs here, before the duplicate check hashes the file, because a video's id is
+    the hash of its first 16 MB and the remux changes them: the id is then that of the
+    file as it's kept, so a later scan of the same file, even into a new database,
+    gives the same id and the same links. Nothing else touches the path meanwhile: it's
+    claimed (upload_claims) until its scan-video run ends.
+
+    Returns the hash the file had as it arrived when the remux changed it, else None.
+    The uploader's own copy still has that hash, and so does the library's copy of a
+    file uploaded before uploads were remuxed: _reject_duplicate looks for both.
+    """
+    if not current_app.config.get('FASTSTART_UPLOADS'):
+        return None
+    path = Path(save_path)
+    if util.FASTSTART_FORMATS.get(path.suffix.lower()) is None:
+        return None
+    try:
+        received = util.video_id(path)
+        if util.faststart_in_place(path):
+            return received
+    except Exception as e:
+        logger.warning(f"Faststart skipped for {save_path}: {e}")
+    return None
+
+
+def _reject_duplicate(save_path, collection_id=None, uploader=None, received=None):
     """
     If the file just written to save_path has the same content hash as a video
     already in the library, delete it and return a 409 response pointing at the
     existing video. Returns None when the upload is genuinely new.
+
+    `received` is the hash the file arrived with, when making it faststart changed it
+    (_faststart_upload). A video known by either hash is the same video
+    (video_hashes), and a new upload is remembered by the hash it arrived with.
 
     An upload meant for a collection still gets there: the video already in the
     library is added to it instead, when the uploader may add that video. The
@@ -241,23 +275,27 @@ def _reject_duplicate(save_path, collection_id=None, uploader=None):
     except OSError as e:
         logger.warning(f"Could not hash upload {save_path} for duplicate check: {e}")
         return None
-    existing = Video.query.filter_by(video_id=video_id).first()
+    existing = video_hashes.find(video_id) or video_hashes.find(received)
     if not existing:
+        trashed = trash.find_by_hash(video_id) or trash.find_by_hash(received)
+        if trashed:
+            return _in_trash_response(save_path, trashed, uploader if uploader is not None else current_user)
+        if received and received != video_id:
+            try:
+                video_hashes.remember(received, video_id)
+                db.session.commit()
+            except Exception as e:
+                db.session.rollback()
+                logger.warning(f"Could not record the hash {save_path} arrived with: {e}")
         return None
+    video_id = existing.video_id
     existing_file = paths['video'] / existing.path
     if existing_file.resolve() == Path(save_path).resolve():
         return None
     # An original moved to the S3 bucket is still in the library.
     if not existing_file.is_file() and not remote_storage.has_original('video', video_id):
         return None
-    try:
-        os.remove(save_path)
-    except OSError as e:
-        logger.warning(f"Could not remove duplicate upload {save_path}: {e}")
-    upload_claims.release(save_path)
-    # It was counted against the storage limit as it arrived, perhaps in parts
-    # over many requests; measure again rather than keep counting it.
-    storage_usage.invalidate()
+    _discard_upload(save_path)
     logger.info(f"Rejected duplicate upload {save_path}: identical to video {video_id} at {existing.path}")
     user = uploader if uploader is not None else current_user
     added_to_collection = False
@@ -285,6 +323,44 @@ def _reject_duplicate(save_path, collection_id=None, uploader=None):
     return resp
 
 
+# What ffprobe may open an upload as: MP4/M4V, MOV, and WebM/Matroska. A file named like a
+# video but holding a playlist (ffconcat, HLS, DASH) is none of these, so it is refused
+# before the scan runs ffmpeg on it and follows it to other files (GHSA-ccq4-hh84-9v79).
+_UPLOAD_FORMATS = 'mov,matroska'
+
+
+def _reject_unreadable(save_path):
+    """None when the just-saved upload is really an MP4, MOV or WebM video; otherwise
+    delete it, free its claim, and return a 400 response. Whatever the name says."""
+    if util.get_media_info(save_path, formats=_UPLOAD_FORMATS):
+        return None
+    _discard_upload(save_path)
+    return Response(status=400, response='This file is not an MP4, MOV or WebM video.')
+
+
+def _discard_upload(save_path):
+    """Remove an upload that isn't kept because the library has the file."""
+    try:
+        os.remove(save_path)
+    except OSError as e:
+        logger.warning(f"Could not remove duplicate upload {save_path}: {e}")
+    upload_claims.release(save_path)
+    # It was counted against the storage limit as it arrived, perhaps in parts
+    # over many requests; measure again rather than keep counting it.
+    storage_usage.invalidate()
+
+
+def _in_trash_response(save_path, trashed, user):
+    """The 409 for an upload whose file is in the trash. Whoever may restore it is told
+    which video it is and offered that. Anyone else learns only that it was deleted, and
+    can't put it back by uploading it: an administrator may have removed it on purpose."""
+    _discard_upload(save_path)
+    logger.info(f"Rejected upload {save_path}: it is video {trashed.video_id}, which is in the trash")
+    resp = jsonify(trash.in_trash_json([trashed], user))
+    resp.status_code = 409
+    return resp
+
+
 def _may_see_existing(video, user):
     """Whether a duplicate upload's answer may say which video it duplicates.
 
@@ -300,7 +376,7 @@ def _may_see_existing(video, user):
 
 
 def _launch_scan_video(save_path, config, tag_ids=None, game_id=None, title=None, uploaded_by=None,
-                       client_mtime=None, collection_id=None):
+                       client_mtime=None, collection_id=None, source=None, copy_from=None, private=None, tonemap=None):
     """
     Launch scan-video and publish an initial transcoding-running status when
     auto-transcode is enabled so SSE subscribers can reflect upload-triggered work.
@@ -308,6 +384,11 @@ def _launch_scan_video(save_path, config, tag_ids=None, game_id=None, title=None
     and add it to the collection with collection_id.
     client_mtime is the uploader's original modified time (see
     helpers.parse_client_mtime), the recorded date when the file has none.
+
+    For a video made here rather than uploaded (library_video): source is what it was
+    made from, (kind, id, start in seconds), copy_from the video it starts out like,
+    private whether it starts private (None: as copy_from is, or the default), and
+    tonemap the operator its SDR version is made with.
     """
     paths = current_app.config['PATHS']
     data_path = paths['data']
@@ -326,7 +407,22 @@ def _launch_scan_video(save_path, config, tag_ids=None, game_id=None, title=None
         cmd.append(f"--client-mtime={float(client_mtime)}")
     if collection_id is not None:
         cmd.append(f"--collection-id={int(collection_id)}")
+    if source:
+        kind, source_id, start = source
+        cmd.append(f"--source-kind={kind}")
+        if source_id:
+            cmd.append(f"--source-id={source_id}")
+        if start is not None:
+            cmd.append(f"--source-start={float(start)}")
+    if copy_from:
+        cmd.append(f"--copy-from={copy_from}")
+    if private is not None:
+        cmd.append("--private" if private else "--public")
+    if tonemap:
+        cmd.append(f"--tonemap={tonemap}")
     scan_proc = Popen(cmd, shell=False, start_new_session=True)
+    # Counted against the uploader's limit as a file from here, until its row is made.
+    user_storage.settle(uploaded_by, 'video', save_path)
 
     def reap_and_cleanup():
         try:
@@ -379,7 +475,11 @@ def _receive_upload(config, upload_folder, collection_id=None):
     os.makedirs(upload_directory, exist_ok=True)
     save_path = _new_video_path(paths, upload_directory, filename)
     file.save(save_path)
-    duplicate = _reject_duplicate(save_path, collection_id)
+    unreadable = _reject_unreadable(save_path)
+    if unreadable:
+        return unreadable
+    received = _faststart_upload(save_path)
+    duplicate = _reject_duplicate(save_path, collection_id, received=received)
     if duplicate:
         return duplicate
     _launch_scan_video(save_path, config, *_parse_upload_metadata(),
@@ -446,7 +546,11 @@ def _receive_chunked_upload(config, upload_folder, collection_id=None, name_in_f
     if response is not None:
         return response
 
-    duplicate = _reject_duplicate(save_path, collection_id)
+    unreadable = _reject_unreadable(save_path)
+    if unreadable:
+        return unreadable
+    received = _faststart_upload(save_path)
+    duplicate = _reject_duplicate(save_path, collection_id, received=received)
     if duplicate:
         return duplicate
     _launch_scan_video(save_path, config, *_parse_upload_metadata(),

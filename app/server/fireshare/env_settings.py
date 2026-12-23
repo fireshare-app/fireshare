@@ -28,6 +28,8 @@ import os
 # hidden by before ui_config.sidebar_pages existed (client: common/sidebarPages.js).
 SIDEBAR_PAGES = (
     ('home', 'show_home'),
+    # Hidden while ENABLE_LIVE_STREAMING is false.
+    ('live', 'show_live'),
     ('videos', 'show_videos'),
     ('images', 'show_images'),
     ('games', 'show_games'),
@@ -61,6 +63,27 @@ def _parse_folder_name(raw):
     return name
 
 
+def _parse_live_sizes(raw):
+    """A comma-separated list of the sizes live streams can be made in: "720p, 480p"."""
+    from .live_streaming import QUALITY_SIZES
+    names = {f'{h}p': h for h in QUALITY_SIZES}
+    picked = [name.strip().lower() for name in raw.split(',') if name.strip()]
+    unknown = [name for name in picked if name not in names]
+    if unknown or not picked:
+        raise ValueError(f"'{raw.strip()}' is not a list of {', '.join(names)}")
+    return [h for name, h in names.items() if name in picked]
+
+
+def _parse_live_quality_max(raw):
+    try:
+        count = int(raw.strip())
+    except ValueError:
+        raise ValueError(f"'{raw.strip()}' is not a whole number")
+    if count < 1:
+        raise ValueError(f"'{raw.strip()}' is less than 1")
+    return count
+
+
 def _parse_name_list(raw):
     """A comma-separated list of names, e.g. games: "Replay, Clip"."""
     return [name.strip() for name in raw.split(',') if name.strip()]
@@ -84,6 +107,58 @@ def _choice(*choices):
         return cleaned
     parse.choices = choices
     return parse
+
+
+def _parse_days(raw):
+    """A whole number of days, 0 or more."""
+    try:
+        days = int(raw.strip())
+    except ValueError:
+        raise ValueError(f"'{raw.strip()}' is not a whole number of days")
+    if days < 0:
+        raise ValueError(f"'{raw.strip()}' is less than 0")
+    return days
+
+
+def _parse_gigabytes(raw):
+    """A size in GiB, 0 (no limit) or more. Fractions are fine: 0.5 is 512 MB."""
+    try:
+        size = float(raw.strip())
+    except ValueError:
+        raise ValueError(f"'{raw.strip()}' is not a number of GB")
+    if size < 0 or size != size or size == float('inf'):
+        raise ValueError(f"'{raw.strip()}' is not 0 or more")
+    return size
+
+
+def _parse_slow_mode(raw):
+    """Seconds between a viewer's chat messages: 0 (off), 3, 10, 30 or 60."""
+    cleaned = raw.strip()
+    if cleaned not in ('0', '3', '10', '30', '60'):
+        raise ValueError(f"'{cleaned}' is not one of 0, 3, 10, 30, 60")
+    return int(cleaned)
+
+
+def _parse_streams(raw):
+    """A whole number of streams live at once, 0 (no limit) or more."""
+    try:
+        count = int(raw.strip())
+    except ValueError:
+        raise ValueError(f"'{raw.strip()}' is not a whole number")
+    if count < 0:
+        raise ValueError(f"'{raw.strip()}' is less than 0")
+    return count
+
+
+def _parse_viewers(raw):
+    """A whole number of viewers, 0 (no limit) or more."""
+    try:
+        count = int(raw.strip())
+    except ValueError:
+        raise ValueError(f"'{raw.strip()}' is not a whole number")
+    if count < 0:
+        raise ValueError(f"'{raw.strip()}' is less than 0")
+    return count
 
 
 def _parse_sidebar_pages(raw):
@@ -142,6 +217,9 @@ SETTINGS = (
     Setting(('ui_config', 'shareable_link_domain'), 'SHAREABLE_LINK_DOMAIN', _parse_text),
     Setting(('ui_config', 'show_admin_upload'), 'SHOW_ADMIN_UPLOAD', parse_bool),
     Setting(('app_config', 'admin_upload_folder_name'), 'ADMIN_UPLOAD_FOLDER_NAME', _parse_folder_name),
+    Setting(('app_config', 'default_user_storage_limit_gb'), 'DEFAULT_USER_STORAGE_LIMIT_GB', _parse_gigabytes),
+    Setting(('app_config', 'trash_retention_days'), 'TRASH_RETENTION_DAYS', _parse_days),
+    Setting(('app_config', 'audio_track_cache_gb'), 'AUDIO_TRACK_CACHE_GB', _parse_gigabytes),
     Setting(('app_config', 'allow_public_upload'), 'ALLOW_PUBLIC_UPLOAD', parse_bool),
     Setting(('app_config', 'public_upload_folder_name'), 'PUBLIC_UPLOAD_FOLDER_NAME', _parse_folder_name),
     Setting(('app_config', 'allow_public_folder_selection'), 'ALLOW_PUBLIC_FOLDER_SELECTION', parse_bool),
@@ -150,6 +228,7 @@ SETTINGS = (
     # Sidebar
     Setting(('ui_config', 'sidebar_pages'), 'SIDEBAR_PAGES', _parse_sidebar_pages),
     Setting(('ui_config', 'show_folder_dropdown'), 'SHOW_FOLDER_DROPDOWN', parse_bool),
+    Setting(('ui_config', 'live_only_while_streaming'), 'LIVE_ONLY_WHILE_STREAMING', parse_bool),
     # Integrations
     Setting(('integrations', 'discord_webhook_url'), 'DISCORD_WEBHOOK_URL', _parse_text),
     Setting(('integrations', 'generic_webhook_url'), 'GENERIC_WEBHOOK_URL', _parse_text),
@@ -175,6 +254,26 @@ SETTINGS = (
     Setting(('transcoding', 'tonemap_default'), 'TONEMAP_DEFAULT',
             lambda raw: _choice(*_tonemap_choices())(raw)),
     Setting(('transcoding', 'auto_tonemap'), 'AUTO_TONEMAP', parse_bool),
+    # Comments & chat
+    Setting(('community', 'comments'), 'COMMENTS_ENABLED', parse_bool),
+    Setting(('community', 'guests_can_comment'), 'GUESTS_CAN_COMMENT', parse_bool),
+    Setting(('community', 'blocked_words'), 'BLOCKED_WORDS', _parse_name_list),
+    # Live streaming (ENABLE_LIVE_STREAMING). Each streamer sets their own room's
+    # title, game and privacy from the room; these are what every room shares.
+    Setting(('live_streaming', 'save_vods'), 'LIVE_SAVE_VODS', parse_bool),
+    Setting(('live_streaming', 'keep_chat'), 'LIVE_KEEP_CHAT', parse_bool),
+    Setting(('live_streaming', 'vod_retention_days'), 'LIVE_VOD_RETENTION_DAYS', _parse_days),
+    Setting(('live_streaming', 'chat_enabled'), 'LIVE_CHAT_ENABLED', parse_bool),
+    Setting(('live_streaming', 'guests_can_chat'), 'LIVE_GUESTS_CAN_CHAT', parse_bool),
+    Setting(('live_streaming', 'emoji_only'), 'LIVE_EMOJI_ONLY', parse_bool),
+    Setting(('live_streaming', 'slow_mode'), 'LIVE_SLOW_MODE', _parse_slow_mode),
+    Setting(('live_streaming', 'max_viewers'), 'LIVE_MAX_VIEWERS', _parse_viewers),
+    Setting(('live_streaming', 'max_streams'), 'LIVE_MAX_STREAMS', _parse_streams),
+    Setting(('live_streaming', 'delivery'), 'LIVE_DELIVERY', _choice('direct', 'bucket')),
+    Setting(('live_streaming', 'announce_discord'), 'LIVE_ANNOUNCE_DISCORD', parse_bool),
+    Setting(('live_streaming', 'qualities'), 'LIVE_QUALITIES', parse_bool),
+    Setting(('live_streaming', 'quality_sizes'), 'LIVE_QUALITY_SIZES', _parse_live_sizes),
+    Setting(('live_streaming', 'quality_max'), 'LIVE_QUALITY_MAX', _parse_live_quality_max),
 )
 
 BY_VAR = {s.var: s for s in SETTINGS}

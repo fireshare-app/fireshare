@@ -291,7 +291,7 @@ class PlaylistTest(_LiveAppTestCase):
     def test_a_crop_makes_no_new_copies(self):
         from fireshare.api.video import _wanted_heights
         with self.app.app_context():
-            self.assertEqual(_wanted_heights(SimpleNamespace(height=2160), self.app.config['PATHS'],
+            self.assertEqual(_wanted_heights(SimpleNamespace(played_size=(3840, 2160), edit=None), self.app.config['PATHS'],
                                              False, False, False), [])
 
     def test_deleting_a_video_removes_its_live_files(self):
@@ -406,7 +406,7 @@ class AskedTranscodeTest(_LiveAppTestCase):
     def test_a_crop_remakes_only_the_copies_the_video_had(self):
         from fireshare.api.video import _wanted_heights
         with self.app.app_context():
-            self.assertEqual(_wanted_heights(SimpleNamespace(height=2160), self.app.config['PATHS'],
+            self.assertEqual(_wanted_heights(SimpleNamespace(played_size=(3840, 2160), edit=None), self.app.config['PATHS'],
                                              True, False, True), [480, 1080])
 
 

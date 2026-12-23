@@ -1,6 +1,10 @@
 import copy
 import os
 
+# Where deleted media waits, inside the library and processed folders (trash.py). The
+# dot keeps it out of folder lists; everything that walks a library skips it by name.
+TRASH_DIR = '.fireshare-trash'
+
 DEFAULT_CONFIG = {
   "app_config": {
     "video_defaults": {
@@ -19,6 +23,14 @@ DEFAULT_CONFIG = {
     "require_login_to_browse": False,
     "public_upload_folder_name": "public uploads",
     "admin_upload_folder_name": "uploads",
+    # How much each account's uploads may take up, in GiB, unless a limit is set on
+    # the account itself (Settings > Users). 0: no limit. Administrators are
+    # outside it.
+    "default_user_storage_limit_gb": 0,
+    # How many days deleted videos and images stay in the trash, where they can be
+    # restored. 0: there is no trash, and deleting is for good.
+    "trash_retention_days": 30,
+    "audio_track_cache_gb": 10,
     # Suggest a game for videos with none, from the folder or file name. Off: scans
     # make no suggestions and the ones already made aren't shown.
     "game_suggestions": True,
@@ -43,7 +55,9 @@ DEFAULT_CONFIG = {
     # Start on a transcode the device decodes in hardware when the browser says it
     # would decode the source in software. Off: start on default_quality unless the
     # browser cannot play it at all.
-    "hardware_decode_fallback": True
+    "hardware_decode_fallback": True,
+    # The Live page shows in the sidebar only while someone is streaming.
+    "live_only_while_streaming": False
   },
   "integrations": {
     "discord_webhook_url": "",
@@ -79,6 +93,37 @@ DEFAULT_CONFIG = {
     "live_cache": True,
     "live_cache_size_gb": 10,
     "live_cache_storage": "local",
+  },
+  # What people may say here: comments under videos, and live chat (moderation.py).
+  "community": {
+    "comments": True,
+    "guests_can_comment": False,
+    # Words and phrases neither comments nor live chat take.
+    "blocked_words": [],
+  },
+  # Live streaming (ENABLE_LIVE_STREAMING, see api/live_stream.py). What every room
+  # shares. Each streamer's room (title, game, public or private, its link) and
+  # stream key are kept on its LiveChannel row instead.
+  "live_streaming": {
+    # Each stream is kept as a VOD when it ends. VODs are not library videos and
+    # never appear in Videos, search or folders.
+    "save_vods": True,
+    "keep_chat": True,
+    # Delete VODs older than this many days. 0 keeps them.
+    "vod_retention_days": 0,
+    "chat_enabled": True,
+    "guests_can_chat": True,
+    "emoji_only": False,
+    # Seconds each viewer waits between messages. 0 is off.
+    "slow_mode": 0,
+    # The most people who may watch at once, in every room together. 0: no limit.
+    # A room's streamer, administrators and moderators always get in.
+    "max_viewers": 0,
+    # The most streams live at once. 0: no limit. One more is refused when OBS connects.
+    "max_streams": 0,
+    # How viewers get the video: "direct" (low-latency HLS from this server) or
+    # "bucket" (segments played from the S3 bucket; needs S3_BUCKET).
+    "delivery": "direct",
   }
 }
 

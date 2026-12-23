@@ -5,10 +5,8 @@ import {
   Box,
   Grid,
   Typography,
-  IconButton,
   Checkbox,
   Button,
-  ButtonGroup,
   Dialog,
   DialogTitle,
   DialogContent,
@@ -18,10 +16,7 @@ import {
   useTheme,
   useMediaQuery,
 } from '@mui/material'
-import EditIcon from '@mui/icons-material/Edit'
 import DeleteIcon from '@mui/icons-material/Delete'
-import CheckIcon from '@mui/icons-material/Check'
-import ImageIcon from '@mui/icons-material/Image'
 import AddIcon from '@mui/icons-material/Add'
 import KeyIcon from '@mui/icons-material/Key'
 import SportsEsportsIcon from '@mui/icons-material/SportsEsports'
@@ -30,17 +25,20 @@ import { ConfigService, GameService } from '../services'
 import { dialogPaperSx, dialogTitleSx, helperTextSx, checkboxSx } from '../common/modalStyles'
 import { recordAssetBust, applyAssetBusts } from '../services/GameService'
 import { getGameAssetUrl } from '../common/utils'
+import { alsoDeleteVideos } from '../common/trash'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
 import EmptyState, { NoResults } from '../components/ui/EmptyState'
 import EditGameAssetsModal from '../components/modal/EditGameAssetsModal'
 import CustomGameModal from '../components/modal/CustomGameModal'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
+import CardEditButton from '../components/cards/CardEditButton'
+import SelectionCheckbox from '../components/cards/SelectionCheckbox'
+import SelectionToolbar from '../components/selection/SelectionToolbar'
+import useSelection from '../components/selection/useSelection'
 
 const Games = ({ authenticated, searchText, isAdmin, can }) => {
   const [games, setGames] = React.useState([])
   const [loading, setLoading] = React.useState(true)
-  const [editMode, setEditMode] = React.useState(false)
-  const [selectedGames, setSelectedGames] = React.useState(new Set())
   const [deleteDialogOpen, setDeleteDialogOpen] = React.useState(false)
   const [deleteAssociatedVideos, setDeleteAssociatedVideos] = React.useState(false)
   const [toolbarTarget, setToolbarTarget] = React.useState(null)
@@ -55,11 +53,17 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
   const isMdDown = useMediaQuery(theme.breakpoints.down('md'))
   const canManageGames = Boolean(isAdmin) || (typeof can === 'function' && can('manage_games'))
 
-  // Filter games based on search text
-  const filteredGames = React.useMemo(() => {
-    if (!searchText) return games
-    return games.filter((game) => (game.name || '').toLowerCase().includes(searchText.toLowerCase()))
-  }, [games, searchText])
+  // The games the search leaves, in the order they are shown.
+  const filteredGames = React.useMemo(
+    () =>
+      games
+        .filter((game) => (game.name || '').toLowerCase().includes((searchText || '').toLowerCase()))
+        .sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' })),
+    [games, searchText],
+  )
+
+  const selection = useSelection(React.useMemo(() => filteredGames.map((g) => g.steamgriddb_id), [filteredGames]))
+  const selectedGames = selection.selected
 
   React.useEffect(() => {
     GameService.getGames()
@@ -84,41 +88,6 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
   React.useEffect(() => {
     setToolbarTarget(document.getElementById('navbar-toolbar-extra'))
   }, [])
-
-  // Hide search bar when in edit mode on md and smaller
-  React.useEffect(() => {
-    const searchContainer = document.getElementById('navbar-search-container')
-    if (searchContainer) {
-      searchContainer.style.display = editMode && isMdDown ? 'none' : ''
-    }
-  }, [editMode, isMdDown])
-
-  const handleEditModeToggle = () => {
-    setEditMode(!editMode)
-    if (editMode) {
-      setSelectedGames(new Set())
-    }
-  }
-
-  const allSelected = filteredGames.length > 0 && selectedGames.size === filteredGames.length
-
-  const handleSelectAllToggle = () => {
-    if (allSelected) {
-      setSelectedGames(new Set())
-    } else {
-      setSelectedGames(new Set(filteredGames.map((g) => g.steamgriddb_id)))
-    }
-  }
-
-  const handleGameSelect = (gameId) => {
-    const newSelected = new Set(selectedGames)
-    if (newSelected.has(gameId)) {
-      newSelected.delete(gameId)
-    } else {
-      newSelected.add(gameId)
-    }
-    setSelectedGames(newSelected)
-  }
 
   const handleDeleteClick = () => {
     setDeleteDialogOpen(true)
@@ -146,12 +115,11 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
       // games that were refused selected and say why.
       const err = results.find((r) => r.status === 'rejected').reason
       console.error('Error deleting games:', err)
-      setSelectedGames(new Set(failedIds))
+      selection.select(failedIds)
       setAlert({ open: true, type: 'error', message: err.response?.data || 'Error deleting games' })
       return
     }
-    setSelectedGames(new Set())
-    setEditMode(false)
+    selection.stop()
   }
 
   const handleDeleteCancel = () => {
@@ -159,9 +127,9 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
     setDeleteAssociatedVideos(false)
   }
 
-  const handleGameClick = (gameId) => {
-    if (editMode) {
-      handleGameSelect(gameId)
+  const handleGameClick = (gameId, shiftKey) => {
+    if (selection.active) {
+      selection.toggle(gameId, shiftKey)
     } else {
       navigate(`/games/${gameId}`)
     }
@@ -227,64 +195,21 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
         {toolbarTarget
           ? ReactDOM.createPortal(
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'nowrap', minWidth: 0 }}>
-                {authenticated ? (
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'nowrap', minWidth: 0 }}>
-                    {editMode ? (
-                      <ButtonGroup
-                        variant="contained"
-                        sx={{
-                          height: 38,
-                          flexShrink: 1,
-                          minWidth: 0,
-                          '& .MuiButton-root': {
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            px: { xs: 1, sm: 2 },
-                          },
-                        }}
-                      >
-                        <Button color="primary" onClick={handleSelectAllToggle}>
-                          {allSelected ? 'Select None' : 'Select All'}
-                        </Button>
-                        <Button
-                          color="error"
-                          startIcon={<DeleteIcon />}
-                          onClick={handleDeleteClick}
-                          disabled={selectedGames.size === 0}
-                        >
-                          Delete{selectedGames.size > 0 && !isMdDown ? ` (${selectedGames.size})` : null}
-                        </Button>
-                      </ButtonGroup>
-                    ) : null}
-                    {!editMode && canManageGames ? (
-                      <Button
-                        variant="contained"
-                        startIcon={<AddIcon />}
-                        onClick={() => setAddingGame(true)}
-                        sx={{ height: 38, flexShrink: 0, whiteSpace: 'nowrap', px: { xs: 1.5, sm: 2 } }}
-                      >
-                        {isMdDown ? 'Add' : 'Add game'}
-                      </Button>
-                    ) : null}
-                    {games.length > 0 || editMode ? (
-                      <IconButton
-                        onClick={handleEditModeToggle}
-                        sx={{
-                          bgcolor: editMode ? 'primary.main' : '#001E3C',
-                          borderRadius: '8px',
-                          height: '38px',
-                          flexShrink: 0,
-                          border: !editMode ? '1px solid #2684FF' : 'none',
-                          '&:hover': {
-                            bgcolor: editMode ? 'primary.dark' : '#FFFFFF33',
-                          },
-                        }}
-                      >
-                        {editMode ? <CheckIcon /> : <EditIcon />}
-                      </IconButton>
-                    ) : null}
-                  </Box>
+                {!selection.active && canManageGames ? (
+                  <Button
+                    variant="contained"
+                    startIcon={<AddIcon />}
+                    onClick={() => setAddingGame(true)}
+                    sx={{ height: 38, flexShrink: 0, whiteSpace: 'nowrap', px: { xs: 1.5, sm: 2 } }}
+                  >
+                    {isMdDown ? 'Add' : 'Add game'}
+                  </Button>
+                ) : null}
+                {canManageGames && (games.length > 0 || selection.active) ? (
+                  <SelectionToolbar
+                    selection={selection}
+                    actions={[{ label: 'Delete', Icon: DeleteIcon, danger: true, onClick: handleDeleteClick }]}
+                  />
                 ) : null}
               </Box>,
               toolbarTarget,
@@ -320,9 +245,7 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
         <NoResults query={searchText} />
       ) : (
         <Grid container spacing={2}>
-          {[...filteredGames]
-            .sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }))
-            .map((game, index) => {
+          {filteredGames.map((game, index) => {
               const isSelected = selectedGames.has(game.steamgriddb_id)
 
               return (
@@ -333,7 +256,8 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
                     transition={{ duration: 0.3, delay: index * 0.05 }}
                   >
                     <Box
-                      onClick={() => handleGameClick(game.steamgriddb_id)}
+                      onClick={(e) => handleGameClick(game.steamgriddb_id, e.shiftKey)}
+                      onMouseDown={(e) => selection.active && e.shiftKey && e.preventDefault()}
                       sx={{
                         position: 'relative',
                         height: 170,
@@ -341,58 +265,24 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
                         overflow: 'hidden',
                         cursor: 'pointer',
                         transition: 'transform 0.2s ease, box-shadow 0.2s ease, border 0.2s ease',
-                        border: isSelected ? '3px solid' : '3px solid transparent',
-                        borderColor: isSelected ? 'primary.main' : 'transparent',
+                        border: '2px solid',
+                        borderColor: isSelected ? '#2684FF' : 'transparent',
                         '&:hover': {
                           transform: 'scale(1.04)',
                           boxShadow: '0 8px 24px #00000080',
                         },
                       }}
                     >
-                      {/* Checkbox for edit mode */}
-                      {editMode ? (
-                        <Checkbox
-                          checked={isSelected}
-                          onChange={(e) => {
-                            e.stopPropagation()
-                            handleGameSelect(game.steamgriddb_id)
-                          }}
-                          sx={{
-                            position: 'absolute',
-                            top: 8,
-                            left: 8,
-                            zIndex: 2,
-                            color: 'white',
-                            bgcolor: '#00000080',
-                            borderRadius: '4px',
-                            '&.Mui-checked': {
-                              color: 'primary.main',
-                            },
-                          }}
-                        />
-                      ) : null}
-
-                      {/* Edit assets button (edit mode only) */}
-                      {editMode ? (
-                        <IconButton
-                          size="small"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            setEditingGame(game)
-                          }}
-                          sx={{
-                            position: 'absolute',
-                            top: 8,
-                            right: 8,
-                            zIndex: 2,
-                            bgcolor: '#00000099',
-                            color: 'white',
-                            '&:hover': { bgcolor: '#000000D9' },
-                          }}
-                        >
-                          <ImageIcon fontSize="small" />
-                        </IconButton>
-                      ) : null}
+                      <SelectionCheckbox
+                        editMode={selection.active}
+                        selected={isSelected}
+                        onToggle={
+                          canManageGames && ((shiftKey) => selection.toggle(game.steamgriddb_id, shiftKey))
+                        }
+                      />
+                      {canManageGames && !selection.active && (
+                        <CardEditButton label="Edit game" onClick={() => setEditingGame(game)} />
+                      )}
 
                       {game.hero_url && (
                         <>
@@ -488,7 +378,7 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
                 sx={{ ...checkboxSx, '&.Mui-checked': { color: 'error.main' } }}
               />
             }
-            label={<Typography sx={helperTextSx}>Also delete associated videos</Typography>}
+            label={<Typography sx={helperTextSx}>{alsoDeleteVideos(selectedGames.size)}</Typography>}
           />
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2.5, pt: 1 }}>

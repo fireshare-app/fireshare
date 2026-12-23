@@ -22,7 +22,9 @@ Each one is marked with a `Fireshare:` comment.
 - `video/menus/settings-menu.tsx` adds `SourceMenu` from `components/player`. That menu
   lists Fireshare's separate files (the original, the SDR copy and the transcodes) as
   the quality choices. Video.js's own quality menu only lists the renditions of a
-  stream, and hides itself for these files.
+  stream, and hides itself for these files. It also adds `AudioMenu`, for the audio
+  tracks a video's owner lets viewers pick. Each is a file of its own, so Video.js's
+  own audio menu doesn't see them.
 - `video/layout/controls.tsx` drops the picture-in-picture button.
 
 ## Updating

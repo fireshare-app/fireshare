@@ -47,3 +47,7 @@ export const unsupportedVideoReason = (name) => {
 }
 export const ACCEPTED_IMAGE_TYPES =
   '.jpg,.jpeg,.png,.webp,.gif,.avif,image/jpeg,image/png,image/webp,image/gif,image/avif'
+
+// Where the toolbar of the Videos and Images pages has no room for their filters
+// beside the buttons for a selection, so the filters go while one is being made.
+export const SELECTING_HIDES_FILTERS = '(max-width:1399.95px)'

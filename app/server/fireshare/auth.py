@@ -13,7 +13,6 @@ from . import db, claim_sentinel
 from . import permissions as fs_permissions
 from .api.misc import _get_local_version, _fetch_release_notes
 from .api.decorators import browse_requires_login
-from .api.decorators import demo_restrict
 from .ip_whitelist import login_ip_required, get_client_ip, is_ip_permitted
 from . import login_throttle
 from datetime import datetime, timezone
@@ -141,15 +140,10 @@ def login_mfa():
 @auth.route('/api/mfa/status', methods=['GET'])
 @login_required
 def mfa_status():
-    is_demo = current_app.config.get('DEMO_MODE') and current_user.username == 'demo'
-    return jsonify({
-        'enabled': bool(current_user.mfa_enabled),
-        'supported': not is_demo,
-    })
+    return jsonify({'enabled': bool(current_user.mfa_enabled)})
 
 @auth.route('/api/mfa/setup', methods=['POST'])
 @login_required
-@demo_restrict
 def mfa_setup():
     if current_user.mfa_enabled:
         return jsonify({'error': 'Two-factor authentication is already enabled.'}), 400
@@ -167,7 +161,6 @@ def mfa_setup():
 
 @auth.route('/api/mfa/confirm', methods=['POST'])
 @login_required
-@demo_restrict
 def mfa_confirm():
     if current_user.mfa_enabled:
         return jsonify({'error': 'Two-factor authentication is already enabled.'}), 400
@@ -185,7 +178,6 @@ def mfa_confirm():
 
 @auth.route('/api/mfa/disable', methods=['POST'])
 @login_required
-@demo_restrict
 def mfa_disable():
     if not current_user.mfa_enabled or not current_user.totp_secret:
         return jsonify({'error': 'Two-factor authentication is not enabled.'}), 400

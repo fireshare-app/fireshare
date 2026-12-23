@@ -21,11 +21,11 @@ from flask import current_app, jsonify, request, Response
 from flask_login import login_required, current_user
 from werkzeug.security import generate_password_hash, check_password_hash
 
-from .. import db, logger
+from .. import db, logger, live_streaming, account_rows, user_storage
 from .. import permissions as perms
-from ..models import User, Video, Image, Collection, CollectionMember, CollectionVideo, VideoWatch
+from ..models import User
 from . import api
-from .decorators import demo_restrict, strict_admin_required, json_body
+from .decorators import admin_required, json_body
 from .profile import _avatar_path, _banner_path
 
 INVITE_TTL = timedelta(days=7)
@@ -80,18 +80,52 @@ def _invite_url(token):
     return f"{domain}/setup-password?token={token}"
 
 
+def _user_json(user):
+    """One account as the user list holds it, with what its uploads take up."""
+    return user.admin_json() | {'storage': user_storage.summary(user)}
+
+
+def _storage_limit_bytes(value):
+    """(bytes, None) for the storage_limit_gb an administrator sent: None for the
+    server's default, 0 for no limit, else a size in GiB. (None, a message) for
+    anything else."""
+    if value is None or value == '':
+        return None, None
+    if isinstance(value, bool):
+        return None, 'The storage limit must be a number of GB.'
+    try:
+        limit_gb = float(value)
+    except (TypeError, ValueError):
+        return None, 'The storage limit must be a number of GB.'
+    # 1,000,000 GB is far past any real library and keeps the figure in range.
+    if not 0 <= limit_gb <= 1_000_000:
+        return None, 'The storage limit must be 0 or more GB.'
+    return int(limit_gb * user_storage.GIB), None
+
+
 # ---------------------------------------------------------------------------
 # Admin: list / create / update / delete
 # ---------------------------------------------------------------------------
 
 @api.route('/api/admin/users', methods=['GET'])
-@strict_admin_required
+@admin_required
 def list_users():
     users = User.query.order_by(User.id).all()
+    stored = user_storage.stored_bytes()
+    default_limit = user_storage.default_limit_bytes()
     # is_self is request-scoped, so it is added here rather than on the model —
     # the client uses it to grey out actions nobody may perform on themselves.
     return jsonify({
-        'users': [u.admin_json() | {'is_self': u.id == current_user.id} for u in users],
+        'users': [
+            u.admin_json() | {
+                'is_self': u.id == current_user.id,
+                'storage': user_storage.summary(u, default_limit, stored),
+            }
+            for u in users
+        ],
+        # What an account without a limit of its own gets, for the limit field.
+        'default_storage_limit_bytes': default_limit,
+        'default_storage_limit_pretty': user_storage.pretty_size(default_limit) if default_limit else None,
         'permissions': [
             {'key': k, 'label': perms.PERMISSION_LABELS[k]} for k in perms.GRANTABLE_PERMISSIONS
         ],
@@ -103,8 +137,7 @@ def list_users():
 
 
 @api.route('/api/admin/users', methods=['POST'])
-@strict_admin_required
-@demo_restrict
+@admin_required
 @json_body
 def create_user():
     body = request.json_body
@@ -123,6 +156,9 @@ def create_user():
 
     make_admin = bool(body.get('admin'))
     granted = [] if make_admin else perms.clean_permissions(body.get('permissions'))
+    storage_limit, error = _storage_limit_bytes(body.get('storage_limit_gb'))
+    if error:
+        return jsonify({'error': error}), 400
 
     use_invite = bool(body.get('invite'))
     password = body.get('password')
@@ -141,6 +177,7 @@ def create_user():
         created_at=_now(),
         avatar_version=0,
         disabled=False,
+        storage_limit_bytes=storage_limit,
     )
 
     token = None
@@ -160,15 +197,14 @@ def create_user():
         f"(admin={make_admin}, invite={use_invite})"
     )
 
-    payload = {'user': user.admin_json()}
+    payload = {'user': _user_json(user)}
     if token:
         payload['invite_url'] = _invite_url(token)
     return jsonify(payload), 201
 
 
 @api.route('/api/admin/users/<int:user_id>', methods=['PUT'])
-@strict_admin_required
-@demo_restrict
+@admin_required
 @json_body
 def update_user(user_id):
     body = request.json_body
@@ -216,14 +252,19 @@ def update_user(user_id):
     if 'profile_public' in body:
         user.profile_public = bool(body['profile_public'])
 
+    if 'storage_limit_gb' in body:
+        storage_limit, error = _storage_limit_bytes(body['storage_limit_gb'])
+        if error:
+            return jsonify({'error': error}), 400
+        user.storage_limit_bytes = storage_limit
+
     db.session.commit()
     logger.info(f"Admin '{current_user.username}' updated user '{user.username}'")
-    return jsonify({'user': user.admin_json()})
+    return jsonify({'user': _user_json(user)})
 
 
 @api.route('/api/admin/users/<int:user_id>', methods=['DELETE'])
-@strict_admin_required
-@demo_restrict
+@admin_required
 def delete_user(user_id):
     user = db.session.get(User, user_id)
     if not user:
@@ -241,17 +282,15 @@ def delete_user(user_id):
 
     username = user.username
 
-    # Media outlives its uploader. Clearing the link leaves the content in the
-    # library as unattributed rather than deleting someone's whole upload history.
-    reassigned = (Video.query.filter(Video.uploaded_by == user.id)
-                  .update({'uploaded_by': None}, synchronize_session=False))
-    reassigned += (Image.query.filter(Image.uploaded_by == user.id)
-                   .update({'uploaded_by': None}, synchronize_session=False))
-    # Collections they made outlive them the same way; access granted to them goes.
-    Collection.query.filter(Collection.created_by == user.id).update({'created_by': None}, synchronize_session=False)
-    CollectionVideo.query.filter(CollectionVideo.added_by == user.id).update({'added_by': None}, synchronize_session=False)
-    CollectionMember.query.filter(CollectionMember.user_id == user.id).delete(synchronize_session=False)
-    VideoWatch.query.filter(VideoWatch.user_id == user.id).delete(synchronize_session=False)
+    had_room = live_streaming.channel_of(user.id) is not None
+    # Nothing may keep naming this id: SQLite hands the id of the last account
+    # deleted to the next one made, which would take over whatever still does.
+    # Media outlives its uploader, left in the library as unattributed rather than
+    # deleting someone's whole upload history; collections they made, the same way.
+    # What was the account's own goes: access granted to it, its upload tokens, its
+    # live room (account_rows has the list).
+    cleared = account_rows.forget(user.id)
+    reassigned = cleared['video.uploaded_by'] + cleared['image.uploaded_by']
 
     for artefact in (_avatar_path(user.id), _banner_path(user.id)):
         if artefact.is_file():
@@ -262,6 +301,13 @@ def delete_user(user_id):
 
     db.session.delete(user)
     db.session.commit()
+    user_storage.forget(user_id)
+
+    if had_room and live_streaming.enabled():
+        # A stream of theirs on now stops, and so does watching it.
+        path = live_streaming.path_for(user_id)
+        live_streaming.kick_publisher(path)
+        live_streaming.kick_hls_sessions(path)
 
     logger.info(
         f"Admin '{current_user.username}' deleted user '{username}'; "
@@ -275,8 +321,7 @@ def delete_user(user_id):
 # ---------------------------------------------------------------------------
 
 @api.route('/api/admin/users/<int:user_id>/password', methods=['POST'])
-@strict_admin_required
-@demo_restrict
+@admin_required
 @json_body
 def set_user_password(user_id):
     body = request.json_body
@@ -294,12 +339,11 @@ def set_user_password(user_id):
     db.session.commit()
 
     logger.info(f"Admin '{current_user.username}' reset the password for '{user.username}'")
-    return jsonify({'user': user.admin_json()})
+    return jsonify({'user': _user_json(user)})
 
 
 @api.route('/api/admin/users/<int:user_id>/invite', methods=['POST'])
-@strict_admin_required
-@demo_restrict
+@admin_required
 def create_user_invite(user_id):
     user = db.session.get(User, user_id)
     if not user:
@@ -314,13 +358,12 @@ def create_user_invite(user_id):
     return jsonify({
         'invite_url': _invite_url(token),
         'expires_at': user.invite_expires_at.isoformat(),
-        'user': user.admin_json(),
+        'user': _user_json(user),
     })
 
 
 @api.route('/api/admin/users/<int:user_id>/mfa/disable', methods=['POST'])
-@strict_admin_required
-@demo_restrict
+@admin_required
 def admin_disable_user_mfa(user_id):
     """Lockout recovery — mirrors the `fireshare disable-mfa` CLI command."""
     user = db.session.get(User, user_id)
@@ -333,7 +376,7 @@ def admin_disable_user_mfa(user_id):
     db.session.commit()
 
     logger.info(f"Admin '{current_user.username}' disabled two-factor authentication for '{user.username}'")
-    return jsonify({'user': user.admin_json()})
+    return jsonify({'user': _user_json(user)})
 
 
 # ---------------------------------------------------------------------------
@@ -342,7 +385,6 @@ def admin_disable_user_mfa(user_id):
 
 @api.route('/api/account/password', methods=['POST'])
 @login_required
-@demo_restrict
 @json_body
 def change_own_password():
     body = request.json_body
