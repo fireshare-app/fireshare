@@ -102,7 +102,7 @@ Cloud exists to fund the project: subscriptions pay for Fireshare's continued de
 **Edit in the browser.** Trim and cut, change speed, adjust the frame, add text, and join clips into a montage — then save over the video or keep it as a new one. Nothing round-trips to another app.
 
 <p align="center">
-  <img src=".github/images/editor.webp" alt="The Fireshare editor: a clip open with a segment timeline, trim controls and tools for speed, frame, text and audio" width="100%">
+  <img src=".github/images/editor.webp" alt="The Fireshare editor: a raid cut into five named segments joined by transitions, with the source and edit lanes below the preview" width="100%">
 </p>
 
 **Go live from OBS.** Stream to a room of your own with live chat, moderation, polls and marked moments. Every stream can be saved as a VOD with its chat replayed alongside.
