@@ -19,6 +19,17 @@ export const maxUploadLabel = () => {
 }
 
 /**
+ * The largest video that edits well on this server, as text: "1080p or smaller, up to
+ * 500 MB". Null when any does.
+ */
+export const bestForEditingLabel = () => {
+  const best = getSetting('ui_config')?.best_for_editing
+  if (!best) return null
+  const size = best.max_bytes ? `, up to ${sizeLabel(best.max_bytes).replace('.0 ', ' ')}` : ''
+  return `${best.label} or smaller${size}`
+}
+
+/**
  * The files small enough to upload. Tells the uploader about any that aren't, before
  * any of it is sent: the server would refuse them.
  */
