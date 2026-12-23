@@ -632,6 +632,51 @@ def create_video_crop(source_path, out_path, start_time=None, end_time=None, ext
     return result == 0
 
 
+def create_filmstrip(source, out, duration, frames, size, tonemap=None, assume_pq=False):
+    """Write a JPEG of `frames` frames of a video side by side, each `size` (width,
+    height) and taken at the middle of each equal stretch of its `duration` seconds.
+    `tonemap` is the operator an HDR video's frames are tone mapped with, and `assume_pq`
+    is as in tonemap_filter. Returns whether it was made."""
+    out = Path(out)
+    width, height = size
+    cmd = ['ffmpeg', '-v', 'error', '-y']
+    input_args, tonemap_vf = ([], None)
+    if tonemap:
+        try:
+            input_args, tonemap_vf = tonemap_filter(tonemap, assume_pq)
+        except ValueError:
+            tonemap_vf = None
+    cmd += input_args
+    for number in range(frames):
+        at = duration * (number + 0.5) / frames
+        # Without accurate seeking each input starts on the keyframe before the time,
+        # which is close enough for a strip, and decodes nothing it does not show.
+        cmd += ['-noaccurate_seek', '-ss', f'{at:.3f}', '-i', str(source)]
+    graph = []
+    pixel = 'yuv420p10le' if tonemap_vf else 'yuv420p'
+    for number in range(frames):
+        graph.append(f'[{number}:v:0]trim=end_frame=1,setpts=PTS-STARTPTS,'
+                     f'scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},'
+                     f'setsar=1,format={pixel}[f{number}]')
+    graph.append(''.join(f'[f{n}]' for n in range(frames)) + f'hstack=inputs={frames}'
+                 + (f',{tonemap_vf}' if tonemap_vf else '') + ',format=yuvj420p[strip]')
+    tmp = out.with_name(f'filmstrip.{os.urandom(4).hex()}.jpg')
+    cmd += ['-filter_complex', ';'.join(graph), '-map', '[strip]', '-frames:v', '1', '-q:v', '4', str(tmp)]
+    logger.debug(f"$ {' '.join(cmd)}")
+    try:
+        result = sp.run(background_priority(cmd), capture_output=True, text=True, timeout=180)
+    except sp.TimeoutExpired:
+        tmp.unlink(missing_ok=True)
+        logger.error(f'Making the filmstrip {out.name} timed out')
+        return False
+    if result.returncode != 0 or not tmp.exists():
+        tmp.unlink(missing_ok=True)
+        logger.warning(f'Could not make the filmstrip {out.name}: {result.stderr.strip()[-500:]}')
+        return False
+    os.replace(tmp, out)
+    return True
+
+
 def has_audio_stream(path):
     """True when the file has an audio stream, False when it has none, None when
     ffprobe could not tell."""
