@@ -557,6 +557,7 @@ def get_game_videos(steamgriddb_id):
     for link in shown:
         vjson = link.video.json()
         vjson["view_count"] = views.get(link.video_id, 0)
+        vjson.update(game_id=game.id, game_name=game.name)
         videos_json.append(vjson)
 
     return jsonify(videos_json)

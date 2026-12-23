@@ -3,6 +3,7 @@ import { Box } from '@mui/material'
 import CheckIcon from '@mui/icons-material/Check'
 import Select, { components } from 'react-select'
 import { folderSelectTheme } from '../../common/reactSelectThemes'
+import { tagSections } from '../../common/tagGroups'
 
 // A toolbar filter for the Home, Videos and Images pages: pick one or more tags
 // and the page shows only media carrying every one of them, the same rule the
@@ -19,7 +20,7 @@ export const tagOptionsFrom = (mediaList) => {
     }),
   )
   return [...byId.values()]
-    .map((tag) => ({ value: tag.id, label: displayName(tag.name), color: tag.color }))
+    .map((tag) => ({ value: tag.id, label: displayName(tag.name), name: tag.name, color: tag.color, game: tag.game }))
     .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }))
 }
 
@@ -92,17 +93,32 @@ const stylesFor = (active) => ({
     padding: '0 2px',
     '&:hover': { color: '#fff' },
   }),
+  group: (styles) => ({ ...styles, paddingTop: 4, paddingBottom: 4 }),
+  groupHeading: (styles) => ({
+    ...styles,
+    padding: '0 10px',
+    color: '#FFFFFF80',
+    fontSize: 12,
+    fontWeight: 600,
+    fontFamily: 'Inter, sans-serif',
+    textTransform: 'none',
+  }),
   // The control is narrow; the menu is as wide as its tag names need.
   menu: (styles) => ({ ...folderSelectTheme.menu(styles), minWidth: 200 }),
 })
 
 const TagFilter = ({ options, value, onChange }) => {
+  // Under their games, as on the Tags page, once any of them has one.
+  const listed = React.useMemo(() => {
+    const sections = tagSections(options)
+    return sections[0].title ? sections.map((s) => ({ label: s.title, options: s.tags })) : options
+  }, [options])
   const summary = value.length === 0 ? 'Tags' : value.length === 1 ? value[0].label : `${value.length} tags`
   return (
     <Select
       isMulti
       aria-label="Filter by tags"
-      options={options}
+      options={listed}
       value={value}
       onChange={(next) => onChange(next ? [...next] : [])}
       closeMenuOnSelect={false}

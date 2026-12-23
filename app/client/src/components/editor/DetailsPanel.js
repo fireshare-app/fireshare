@@ -3,29 +3,29 @@ import Icon, { P } from './icons'
 import { fmt } from './editModel'
 import GameSearch from '../game/GameSearch'
 import { UploaderSelect } from '../user/UploaderPicker'
-import { sortTagsForGame } from '../../common/tagGroups'
+import { newTagOptions, sortTagsForGame, tagKey, tagNamed } from '../../common/tagGroups'
 
 const tagName = (name) => (name || '').replace(/_/g, ' ')
 
 /** Tags as chips, with a box to add more: an existing tag from the list, or a new one. */
-const TagBox = ({ tags, allTags, gameId, onChange }) => {
+const TagBox = ({ tags, allTags, game, onChange }) => {
   const [text, setText] = React.useState('')
   const [open, setOpen] = React.useState(false)
   const [active, setActive] = React.useState(0)
-  const has = (name) => tags.some((t) => t.name.toLowerCase() === name.toLowerCase())
+  const has = (name) => tags.some((t) => tagKey(t.name) === tagKey(name))
   const query = text.trim().toLowerCase()
   // The video's game's tags first, then general ones, then other games'.
-  const matches = sortTagsForGame(allTags, gameId)
+  const matches = sortTagsForGame(allTags, game?.id)
     .filter((t) => !has(t.name) && (!query || t.name.toLowerCase().includes(query) || tagName(t.name).toLowerCase().includes(query)))
     .slice(0, 8)
+  const options = [...matches, ...newTagOptions(text, [...allTags, ...tags], game)]
   const add = (name) => {
-    const clean = name.trim()
-    if (!clean || has(clean)) return
-    const existing = allTags.find((t) => t.name.toLowerCase() === clean.toLowerCase())
-    onChange([...tags, existing || { name: clean }])
+    if (name.trim() && !has(name)) onChange([...tags, tagNamed(name, allTags)])
   }
+  const pick = (option) => (option.create ? onChange([...tags, option]) : add(option.name))
   const commit = () => {
-    if (open && matches[active] && query && matches[active].name.toLowerCase().startsWith(query)) add(matches[active].name)
+    const option = open ? options[active] : null
+    if (option && query && (option.create || option.name.toLowerCase().startsWith(query))) pick(option)
     else text.split(',').forEach(add)
     setText('')
     setActive(0)
@@ -61,23 +61,23 @@ const TagBox = ({ tags, allTags, gameId, onChange }) => {
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault()
-            if (open && matches[active] && !query) add(matches[active].name)
+            if (open && options[active] && !query) pick(options[active])
             else commit()
           } else if (e.key === 'Backspace' && !text && tags.length) onChange(tags.slice(0, -1))
           else if (e.key === 'ArrowDown') {
             e.preventDefault()
-            setActive((a) => Math.min(a + 1, matches.length - 1))
+            setActive((a) => Math.min(a + 1, options.length - 1))
           } else if (e.key === 'ArrowUp') {
             e.preventDefault()
             setActive((a) => Math.max(a - 1, 0))
           } else if (e.key === 'Escape') setOpen(false)
         }}
       />
-      {open && matches.length > 0 && (
+      {open && options.length > 0 && (
         <div className="menu" role="listbox" aria-label="Tags">
-          {matches.map((t, i) => (
+          {options.map((t, i) => (
             <button
-              key={t.id}
+              key={t.id ?? t.create}
               className="mi"
               type="button"
               role="option"
@@ -85,13 +85,13 @@ const TagBox = ({ tags, allTags, gameId, onChange }) => {
               style={i === active ? { background: '#FFFFFF0D' } : undefined}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
-                add(t.name)
+                pick(t)
                 setText('')
               }}
             >
-              <span style={{ width: 8, height: 8, borderRadius: 2, background: t.color || '#3399FF', flex: 'none' }} />
-              {tagName(t.name)}
-              {t.game && <span style={{ marginLeft: 'auto', paddingLeft: 12, fontSize: 11, color: '#FFFFFF73' }}>{t.game.name}</span>}
+              {!t.create && <span style={{ width: 8, height: 8, borderRadius: 2, background: t.color || '#3399FF', flex: 'none' }} />}
+              {t.create || tagName(t.name)}
+              {t.game && !t.create && <span style={{ marginLeft: 'auto', paddingLeft: 12, fontSize: 11, color: '#FFFFFF73' }}>{t.game.name}</span>}
             </button>
           ))}
         </div>
@@ -149,7 +149,7 @@ const DetailsPanel = ({ details, allTags, uploaders, posterUrl, thumbnail, onCha
           <div className="lbl" style={{ margin: 0 }}>
             Tags
           </div>
-          <TagBox tags={details.tags} allTags={allTags} gameId={details.game?.id} onChange={(tags) => onChange({ tags })} />
+          <TagBox tags={details.tags} allTags={allTags} game={details.game} onChange={(tags) => onChange({ tags })} />
         </div>
         <div className="sec">
           <div className="lbl" style={{ margin: 0 }}>

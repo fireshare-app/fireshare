@@ -156,7 +156,14 @@ export default function App() {
               path="/games/:gameId"
               element={
                 <AuthWrapper browse>
-                  <MainNavbar page="/games" collapsed={!drawerOpen} styleToggle searchable mainPadding={0}>
+                  <MainNavbar
+                    page="/games"
+                    collapsed={!drawerOpen}
+                    styleToggle
+                    mainPadding={0}
+                    searchable
+                    searchPlaceholder="Search title..."
+                  >
                     <GameVideos />
                   </MainNavbar>
                 </AuthWrapper>
@@ -203,7 +210,14 @@ export default function App() {
               path="/tags/:tagId"
               element={
                 <AuthWrapper browse>
-                  <MainNavbar page="/tags" collapsed={!drawerOpen} styleToggle searchable mainPadding={0}>
+                  <MainNavbar
+                    page="/tags"
+                    collapsed={!drawerOpen}
+                    styleToggle
+                    mainPadding={0}
+                    searchable
+                    searchPlaceholder="Search title..."
+                  >
                     <TagVideos />
                   </MainNavbar>
                 </AuthWrapper>

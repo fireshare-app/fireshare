@@ -6,10 +6,8 @@ import {
   Box,
   Grid,
   Typography,
-  IconButton,
   Checkbox,
   Button,
-  ButtonGroup,
   Dialog,
   DialogTitle,
   DialogContent,
@@ -18,12 +16,8 @@ import {
   Autocomplete,
   Popover,
   TextField,
-  useTheme,
-  useMediaQuery,
 } from '@mui/material'
-import EditIcon from '@mui/icons-material/Edit'
 import DeleteIcon from '@mui/icons-material/Delete'
-import CheckIcon from '@mui/icons-material/Check'
 import AddIcon from '@mui/icons-material/Add'
 import LocalOfferIcon from '@mui/icons-material/LocalOffer'
 import { useNavigate } from 'react-router-dom'
@@ -32,10 +26,14 @@ import { GameService, TagService } from '../services'
 import { TAG_COLORS, randomTagColor } from '../common/tagColors'
 import { tagSections } from '../common/tagGroups'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
-import { getPosterUrl } from '../common/utils'
-import { alsoDeleteVideos } from '../common/trash'
+import { getImageThumbnailUrl, getPosterUrl } from '../common/utils'
+import { alsoDeleteVideos, plural } from '../common/trash'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
 import EmptyState, { NoResults } from '../components/ui/EmptyState'
+import CardEditButton from '../components/cards/CardEditButton'
+import SelectionCheckbox from '../components/cards/SelectionCheckbox'
+import SelectionToolbar from '../components/selection/SelectionToolbar'
+import useSelection from '../components/selection/useSelection'
 import { labelSx, inputSx, dialogPaperSx, dialogTitleSx } from '../common/modalStyles'
 
 const DEFAULT_TAG_COLOR = '#1a3a5c'
@@ -82,13 +80,22 @@ const cardBorderColor = (hex) => {
     .join('')}`
 }
 
+// "3 videos · 1 image", without the kind there is none of.
+const mediaCounts = ({ video_count: videos = 0, image_count: images = 0 }) =>
+  [videos > 0 && plural(videos, 'video'), images > 0 && plural(images, 'image')].filter(Boolean).join(' · ') ||
+  plural(0, 'item')
+
+// A tag's card shows one of its videos, or one of its images when it has no videos.
+const previewUrl = (tag) =>
+  tag.preview_video_id
+    ? getPosterUrl(tag.preview_video_id)
+    : tag.preview_image_id && getImageThumbnailUrl(tag.preview_image_id)
+
 const Tags = ({ authenticated, searchText, can = () => false }) => {
   // Making a tag needs manage_tags; anyone else only browses them.
   const canManageTags = authenticated && can('manage_tags')
   const [tags, setTags] = React.useState([])
   const [loading, setLoading] = React.useState(true)
-  const [editMode, setEditMode] = React.useState(false)
-  const [selectedTags, setSelectedTags] = React.useState(new Set())
   const [deleteDialogOpen, setDeleteDialogOpen] = React.useState(false)
   const [deleteAssociatedVideos, setDeleteAssociatedVideos] = React.useState(false)
   const [newTagDialogOpen, setNewTagDialogOpen] = React.useState(false)
@@ -104,8 +111,6 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
   const [toolbarTarget, setToolbarTarget] = React.useState(null)
   const [alert, setAlert] = React.useState({ open: false })
   const navigate = useNavigate()
-  const theme = useTheme()
-  const isMdDown = useMediaQuery(theme.breakpoints.down('md'))
 
   const filteredTags = React.useMemo(() => {
     if (!searchText) return tags
@@ -132,13 +137,6 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
     setToolbarTarget(document.getElementById('navbar-toolbar-extra'))
   }, [])
 
-  React.useEffect(() => {
-    const searchContainer = document.getElementById('navbar-search-container')
-    if (searchContainer) {
-      searchContainer.style.display = editMode && isMdDown ? 'none' : ''
-    }
-  }, [editMode, isMdDown])
-
   // The games a tag can be put under, for the dialog.
   React.useEffect(() => {
     if (!canManageTags) return
@@ -148,6 +146,10 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
   }, [canManageTags])
 
   const sections = React.useMemo(() => tagSections(filteredTags), [filteredTags])
+  const selection = useSelection(
+    React.useMemo(() => sections.flatMap((section) => section.tags.map((t) => t.id)), [sections]),
+  )
+  const selectedTags = selection.selected
 
   const closeTagDialog = () => {
     setNewTagDialogOpen(false)
@@ -170,31 +172,6 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
     return (typeof data === 'string' ? data : data?.error) || fallback
   }
 
-  const handleEditModeToggle = () => {
-    setEditMode(!editMode)
-    if (editMode) setSelectedTags(new Set())
-  }
-
-  const allSelected = filteredTags.length > 0 && selectedTags.size === filteredTags.length
-
-  const handleSelectAllToggle = () => {
-    if (allSelected) {
-      setSelectedTags(new Set())
-    } else {
-      setSelectedTags(new Set(filteredTags.map((t) => t.id)))
-    }
-  }
-
-  const handleTagSelect = (tagId) => {
-    const newSelected = new Set(selectedTags)
-    if (newSelected.has(tagId)) {
-      newSelected.delete(tagId)
-    } else {
-      newSelected.add(tagId)
-    }
-    setSelectedTags(newSelected)
-  }
-
   const handleDeleteConfirm = async () => {
     const tagIds = Array.from(selectedTags)
     const results = await Promise.allSettled(tagIds.map((tagId) => TagService.deleteTag(tagId, deleteAssociatedVideos)))
@@ -207,17 +184,16 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
       // tags that were refused selected and say why.
       const err = results.find((r) => r.status === 'rejected').reason
       console.error('Error deleting tags:', err)
-      setSelectedTags(new Set(failedIds))
+      selection.select(failedIds)
       setAlert({ open: true, type: 'error', message: err.response?.data || 'Error deleting tags' })
       return
     }
-    setSelectedTags(new Set())
-    setEditMode(false)
+    selection.stop()
   }
 
-  const handleTagClick = (tagId) => {
-    if (editMode) {
-      handleTagSelect(tagId)
+  const handleTagClick = (tagId, shiftKey) => {
+    if (selection.active) {
+      selection.toggle(tagId, shiftKey)
     } else {
       navigate(`/tags/${tagId}`)
     }
@@ -235,8 +211,7 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
     }
   }
 
-  const handleOpenEditTag = (e, tag) => {
-    e.stopPropagation()
+  const handleOpenEditTag = (tag) => {
     setEditingTag(tag)
     setNewTagName(tag.name || '')
     setNewTagColor(tag.color || DEFAULT_TAG_COLOR)
@@ -276,37 +251,7 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
         canManageTags &&
         ReactDOM.createPortal(
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'nowrap', minWidth: 0 }}>
-            {editMode && (
-              <ButtonGroup
-                variant="contained"
-                sx={{
-                  height: 38,
-                  flexShrink: 1,
-                  minWidth: 0,
-                  borderRadius: '8px',
-                  '& .MuiButton-root': {
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    px: { xs: 1, sm: 2 },
-                  },
-                }}
-              >
-                <Button color="primary" onClick={handleSelectAllToggle} sx={{ borderRadius: '8px 0 0 8px' }}>
-                  {allSelected ? 'Select None' : 'Select All'}
-                </Button>
-                <Button
-                  color="error"
-                  startIcon={<DeleteIcon />}
-                  onClick={() => setDeleteDialogOpen(true)}
-                  disabled={selectedTags.size === 0}
-                  sx={{ borderRadius: '0 8px 8px 0' }}
-                >
-                  Delete{selectedTags.size > 0 && !isMdDown ? ` (${selectedTags.size})` : null}
-                </Button>
-              </ButtonGroup>
-            )}
-            {!editMode && (
+            {!selection.active && (
               <Button
                 variant="outlined"
                 startIcon={<AddIcon />}
@@ -324,21 +269,12 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
                 New Tag
               </Button>
             )}
-            <IconButton
-              onClick={handleEditModeToggle}
-              sx={{
-                bgcolor: editMode ? 'primary.main' : '#001E3C',
-                borderRadius: '8px',
-                height: '38px',
-                flexShrink: 0,
-                border: !editMode ? '1px solid #2684FF' : 'none',
-                '&:hover': {
-                  bgcolor: editMode ? 'primary.dark' : 'rgba(255, 255, 255, 0.2)',
-                },
-              }}
-            >
-              {editMode ? <CheckIcon /> : <EditIcon />}
-            </IconButton>
+            <SelectionToolbar
+              selection={selection}
+              actions={[
+                { label: 'Delete', Icon: DeleteIcon, danger: true, onClick: () => setDeleteDialogOpen(true) },
+              ]}
+            />
           </Box>,
           toolbarTarget,
         )}
@@ -351,8 +287,8 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
               title="No tags yet"
               description={
                 canManageTags
-                  ? 'Tags group related videos so they’re easy to find. Create one, then add it to any video.'
-                  : 'Tags group related videos so they’re easy to find. None have been made yet.'
+                  ? 'Tags group related videos and images so they’re easy to find. Create one, then add it to any video or image.'
+                  : 'Tags group related videos and images so they’re easy to find. None have been made yet.'
               }
               primaryAction={canManageTags ? { label: 'New tag', icon: AddIcon, onClick: openNewTagDialog } : undefined}
             />
@@ -384,6 +320,7 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
                 {section.tags.map((tag, index) => {
                   const isSelected = selectedTags.has(tag.id)
                   const color = normalizeTagColor(tag.color || '#1a3a5c')
+                  const preview = previewUrl(tag)
 
                   return (
                     <Grid item xs={12} sm={6} md={4} lg={3} xl={2} key={tag.id}>
@@ -393,16 +330,17 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
                         transition={{ duration: 0.25, delay: index * 0.035 }}
                       >
                         <Box
-                          onClick={() => handleTagClick(tag.id)}
+                          onClick={(e) => handleTagClick(tag.id, e.shiftKey)}
+                          onMouseDown={(e) => selection.active && e.shiftKey && e.preventDefault()}
                           sx={{
                             position: 'relative',
                             height: 140,
                             borderRadius: 2,
                             overflow: 'hidden',
                             cursor: 'pointer',
-                            border: isSelected ? '3px solid' : '2px solid',
-                            borderColor: cardBorderColor(color),
-                            ...(!tag.preview_video_id && { bgcolor: `${color}44` }),
+                            border: '2px solid',
+                            borderColor: isSelected ? '#2684FF' : cardBorderColor(color),
+                            ...(!preview && { bgcolor: `${color}44` }),
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
@@ -412,18 +350,17 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
                             '&:hover': {
                               transform: 'scale(1.03)',
                               boxShadow: `inset 0 0 0 1px ${cardBorderColor(color)}, 0 8px 32px #00000088, 0 4px 20px ${color}44`,
-                              '& .tag-edit-btn': { opacity: 1 },
                             },
                             boxShadow: `inset 0 0 0 1px ${cardBorderColor(color)}, 0 4px 16px #00000066`,
                           }}
                         >
-                          {tag.preview_video_id && (
+                          {preview && (
                             <>
                               <Box
                                 sx={{
                                   position: 'absolute',
                                   inset: 0,
-                                  backgroundImage: `url(${getPosterUrl(tag.preview_video_id)})`,
+                                  backgroundImage: `url(${preview})`,
                                   backgroundSize: 'cover',
                                   backgroundPosition: 'center',
                                   filter: 'saturate(0.25)',
@@ -449,44 +386,13 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
                               ></Box>
                             </>
                           )}
-                          {editMode && (
-                            <Checkbox
-                              checked={isSelected}
-                              onChange={(e) => {
-                                e.stopPropagation()
-                                handleTagSelect(tag.id)
-                              }}
-                              sx={{
-                                position: 'absolute',
-                                top: 8,
-                                left: 8,
-                                zIndex: 2,
-                                color: 'white',
-                                bgcolor: '#00000080',
-                                borderRadius: '4px',
-                                '&.Mui-checked': { color: 'primary.main' },
-                              }}
-                            />
-                          )}
-                          {!editMode && (
-                            <IconButton
-                              className="tag-edit-btn"
-                              onClick={(e) => handleOpenEditTag(e, tag)}
-                              size="small"
-                              sx={{
-                                position: 'absolute',
-                                top: 6,
-                                right: 6,
-                                zIndex: 2,
-                                opacity: 0,
-                                transition: 'opacity 0.2s ease',
-                                bgcolor: '#00000080',
-                                color: 'white',
-                                '&:hover': { bgcolor: '#000000BB' },
-                              }}
-                            >
-                              <EditIcon fontSize="small" />
-                            </IconButton>
+                          <SelectionCheckbox
+                            editMode={selection.active}
+                            selected={isSelected}
+                            onToggle={canManageTags && ((shiftKey) => selection.toggle(tag.id, shiftKey))}
+                          />
+                          {canManageTags && !selection.active && (
+                            <CardEditButton label="Edit tag" onClick={() => handleOpenEditTag(tag)} />
                           )}
                           <Box
                             sx={{
@@ -532,7 +438,7 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
                                 letterSpacing: '0.08em',
                               }}
                             >
-                              {tag.video_count ?? 0} video{tag.video_count !== 1 ? 's' : ''}
+                              {mediaCounts(tag)}
                             </Typography>
                           </Box>
                         </Box>

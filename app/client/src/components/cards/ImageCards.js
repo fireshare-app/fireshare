@@ -204,9 +204,7 @@ const ImageCards = React.memo(
                 key={img.image_id}
                 img={img}
                 listVersion={listVersion}
-                openImageHandler={(image, options) =>
-                  editMode && !options ? onImageSelect?.(img.image_id) : openImage(image || img, options)
-                }
+                openImageHandler={(image, options) => openImage(image || img, options)}
                 alertHandler={memoizedHandleAlert}
                 authenticated={authenticated}
                 onRemoveFromView={handleDelete}
