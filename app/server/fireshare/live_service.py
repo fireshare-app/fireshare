@@ -6,6 +6,8 @@ One asyncio process, for every room at once, that
   LiveBroadcast for each and counting its viewers;
 - makes each ended broadcast's recording into a VOD (live_streaming.finalize),
   in a thread so the chat carries on meanwhile;
+- saves long recordings in parts, and stops recording, but never the stream, before the
+  disk is full;
 - runs the chat: a WebSocket server on 127.0.0.1:5005, which nginx exposes under
   /_chat/. gunicorn has a few dozen threads in all, and a socket open for every
   viewer would take them. Each connection belongs to one room's chat;
@@ -59,7 +61,7 @@ from http import HTTPStatus
 from urllib.parse import parse_qs, urlsplit
 
 from . import (db, features, logger, live_announce, live_clips, live_emotes, live_ladder, live_markers, live_polls,
-               live_streaming as live, moderation)
+               live_streaming as live, moderation, storage_usage)
 from .live_edge import Edge, PUMP_SECONDS, new_pool, sweep
 
 POLL_SECONDS = 2.0
@@ -73,6 +75,10 @@ MAX_TEXT = 300
 TIMEOUT_CHOICES = (60, 300, 600, 3600, 86400)
 # How often each room's watching time (viewer_seconds) is written to its broadcast.
 VIEWER_SECONDS_FLUSH = 60
+RECORDING_STOPPED_TEXT = 'Saving stopped: the server is out of storage space. The stream is still live.'
+# How much of the room there is for recordings they may take before what is recorded is
+# saved and moved to the S3 bucket.
+SPLIT_SHARE = 0.8
 # A burst limit for everyone, moderators included, on top of slow mode.
 BURST = (5, 5.0)  # at most 5 messages in 5 seconds
 
@@ -183,6 +189,8 @@ class LiveService:
         # {uid: ticket_version}, for checking bucket viewers' tickets from memory.
         # None until the first tick.
         self.versions = None
+        # The paths MediaMTX was told not to record. None until it has said which.
+        self.unrecorded = None
 
     def room(self, uid):
         r = self.rooms.get(uid)
@@ -212,16 +220,22 @@ class LiveService:
             return {'live': False, 'broadcast_id': None, 'chat_enabled': conf['chat_enabled'],
                     'emoji_only': conf['emoji_only'], 'slow_mode': conf['slow_mode'],
                     'guests_can_chat': live.guests_can_chat(live.channel_of(room.uid), conf)}
-        return {'live': True, 'broadcast_id': b.id, 'chat_enabled': conf['chat_enabled'],
+        return {'live': True, 'broadcast_id': b.id, **({'part': b.part} if b.part else {}),
+                'chat_enabled': conf['chat_enabled'],
                 'emoji_only': b.emoji_only, 'slow_mode': b.slow_mode, 'guests_can_chat': b.guests_can_chat,
                 'started_at': _iso(b.started_at), 'pinned': self._pinned(b)}
 
     def _pinned(self, b):
         from .models import LiveChatMessage
         m = db.session.get(LiveChatMessage, b.pinned_message_id) if b.pinned_message_id else None
-        if m is None or m.deleted or m.broadcast_id != b.id:
+        if m is None or m.deleted or not self._in_stream(m, b):
             return None
         return {'id': m.id, 'name': m.name, 'role': m.role, 'text': m.text, 'by': b.pinned_by}
+
+    @staticmethod
+    def _in_stream(m, b):
+        """Whether a message was said in this stream, in any part of it."""
+        return b is not None and (m.broadcast_id == b.id or m.broadcast_id in [p.id for p in live.parts_of(b)])
 
     def _tell_room(self, room, b):
         """Send the room its state now, rather than on the next tick."""
@@ -273,7 +287,9 @@ class LiveService:
             if last is None:
                 return []
             bid = last.id
-        rows = (M.query.filter_by(broadcast_id=bid, deleted=False)
+        b = db.session.get(LiveBroadcast, bid)
+        parts = [p.id for p in live.parts_of(b)] if b is not None else [bid]
+        rows = (M.query.filter(M.broadcast_id.in_(parts), M.deleted.is_(False))
                 .order_by(M.id.desc()).limit(HISTORY).all())
         avatars = live.avatars_for(m.user_id for m in rows)
         return [self.message_json(m, avatars.get(m.user_id)) for m in reversed(rows)]
@@ -528,8 +544,10 @@ class LiveService:
                 self._end_broadcast(room)
                 b = None
 
-        room.edge.sync(b.id if b is not None else None, mode == 'bucket', ready)
-        room.ladder.tick(b.id if b is not None else None, conf, mode, ready, (mtx or {}).get('height'),
+        # Named for the stream, so that its next part doesn't start them again.
+        name = live.stream_key(b) if b is not None else None
+        room.edge.sync(name, mode == 'bucket', ready)
+        room.ladder.tick(name, conf, mode, ready, (mtx or {}).get('height'),
                          sessions, sizes_ready)
 
         viewers = 0
@@ -580,6 +598,92 @@ class LiveService:
             logger.info(f"Live: stopping the stream in room u{room.uid}: the account may no longer go live")
             live.kick_publisher(room.path)
 
+    def _guard_disk(self):
+        """Keep the recordings from filling the disk. When they take most of it, what is
+        recorded is saved and moved to the S3 bucket, and recording goes on (_split_all).
+        When there is no storage for that, or only the room left that making the VODs takes
+        (live_streaming.disk_floor), every stream stops being recorded: they fill the same
+        disk. A stream stopped here isn't recorded again, however much room there is later,
+        so that its VODs have no hole."""
+        if not live.vods_allowed():
+            return
+        recorded = [(room, b) for room in self.rooms.values()
+                    for b in (self._broadcast(room),) if b is not None and b.recording_stopped_at is None]
+        if not recorded:
+            return
+        free, floor = live.disk_free(self.app), live.disk_floor(self.app)
+        why = f'{free:,} bytes are free on the disk, and {floor:,} are kept free'
+        if free >= floor:
+            if not self._time_to_split(recorded, free, floor):
+                return
+            if storage_usage.room_for_recordings():
+                self._split_all(recorded)
+                return
+            why = 'the library would go over its storage limit (STORAGE_LIMIT_GB)'
+        for room, b in recorded:
+            b.recording_stopped_at = room.gone_at or datetime.utcnow()
+            logger.warning(f"Live: stopped recording room u{room.uid}, broadcast {b.id}: {why}. The stream goes on.")
+        db.session.commit()
+        for room, b in recorded:
+            if b.save:
+                self.broadcast(room.uid, {'type': 'notice', 'text': RECORDING_STOPPED_TEXT},
+                               only=lambda c: c.role in ('host', 'admin'))
+
+    def _time_to_split(self, recorded, free, floor):
+        """Whether what is recorded should go to the S3 bucket now: it takes SPLIT_SHARE of
+        the room there is for it, or, on a small disk, ten more minutes of every stream
+        (one more file each) would fill it before what was saved has moved."""
+        from . import remote_storage
+        if not remote_storage.enabled(self.app):
+            return False
+        sizes = {room.path: [] for room, _ in recorded}
+        for p, size in live.recorded_files(self.app).items():
+            path = p.parent.relative_to(live.live_root(self.app) / 'rec').as_posix()
+            if path in sizes:
+                sizes[path].append(size)
+        taken = sum(map(sum, sizes.values()))
+        soon = floor + sum(max(s, default=0) for s in sizes.values())
+        if taken < SPLIT_SHARE * (taken + free) and not (free < soon and taken >= (taken + free) / 2):
+            return False
+        # What was split off before comes first: its room isn't free yet.
+        from .models import LiveBroadcast
+        before = LiveBroadcast.query.filter(LiveBroadcast.part.isnot(None), LiveBroadcast.status.in_(
+            ('processing', 'ready')), LiveBroadcast.ended_at > datetime.utcnow() - timedelta(days=1)).all()
+        return not any(live.was_split_off(b) and (
+            b.status == 'processing' or remote_storage.vod_local_path(b.id, self.app).is_file()) for b in before)
+
+    def _split_all(self, recorded):
+        for room, b in recorded:
+            if room.gone_since is not None:
+                continue
+            self._flush_watching(room, b)
+            new = live.split(b)
+            if new is None:
+                continue
+            new.peak_viewers = room.viewers
+            db.session.commit()
+            room.broadcast_id = new.id
+            room.markers = {m.id: m.label for m in live_markers.of(new.id)}
+            logger.info(f"Live: saving part {b.part} of the stream in room u{room.uid}, broadcast {b.id}, and going "
+                        f"on in broadcast {new.id}")
+            self.finalizer.submit(self._finalize, b.id, room.path)
+
+    def _sync_recording(self):
+        """Have MediaMTX record every path but those whose recording was stopped. It is asked
+        first what it was told before, by a run of this service that has ended."""
+        if self.unrecorded is None:
+            self.unrecorded = live.unrecorded_paths()
+            if self.unrecorded is None:
+                return
+        stopped = {room.path for room in self.rooms.values()
+                   for b in (self._broadcast(room),) if b is not None and b.recording_stopped_at is not None}
+        for path in stopped - self.unrecorded:
+            if live.set_recording(path, False):
+                self.unrecorded.add(path)
+        for path in self.unrecorded - stopped:
+            if live.set_recording(path, True):
+                self.unrecorded.discard(path)
+
     def tick(self):
         """One look at MediaMTX, for every room."""
         conf = live.settings()
@@ -604,6 +708,9 @@ class LiveService:
                     and not any(c.ch == uid for c in self.conns)):
                 # Nothing going on there: let it go until it is needed again.
                 del self.rooms[uid]
+        if states is not None:
+            self._guard_disk()
+            self._sync_recording()
         try:
             live.write_now({'delivery': mode, 'viewers': total, 'rooms': per_room,
                             'sizes': {str(uid): r.ladder.heights() for uid, r in self.rooms.items() if r.ladder.sizes},
@@ -800,7 +907,7 @@ class LiveService:
         except (TypeError, ValueError):
             return None, self._refuse('target', 'That message is gone.')
         room = self.rooms.get(mod.ch)
-        if m is None or room is None or m.broadcast_id != room.broadcast_id:
+        if m is None or room is None or not self._in_stream(m, self._broadcast(room)):
             return None, self._refuse('target', 'That message is gone.')
         if RANK.get(m.role, 0) >= RANK[mod.role]:
             return None, self._refuse('rank', "You can't moderate that person.")
@@ -820,7 +927,9 @@ class LiveService:
         if kind == 'ban':
             # A ban takes what they said with it, as Twitch and YouTube do.
             from .models import LiveChatMessage as M
-            q = M.query.filter_by(broadcast_id=m.broadcast_id, deleted=False)
+            b = self._broadcast(self.rooms.get(mod.ch))
+            q = M.query.filter(M.broadcast_id.in_([p.id for p in live.parts_of(b)] if b else [m.broadcast_id]),
+                               M.deleted.is_(False))
             q = q.filter(M.user_id == m.user_id) if m.user_id is not None else q.filter(M.ip == m.ip)
             ids = [x.id for x in q.all()]
             for x in q.all():
@@ -880,7 +989,8 @@ class LiveService:
         if b is None:
             return self._refuse('offline', 'The room is offline.')
         if action == 'clear':
-            M.query.filter_by(broadcast_id=b.id, deleted=False).update({'deleted': True})
+            M.query.filter(M.broadcast_id.in_([p.id for p in live.parts_of(b)]), M.deleted.is_(False)).update(
+                {'deleted': True}, synchronize_session=False)
             db.session.commit()
             self.broadcast(conn.ch, {'type': 'cleared', 'by': conn.name})
             self._tell_room(room, b)
@@ -890,7 +1000,7 @@ class LiveService:
                 m = db.session.get(M, int(msg.get('id')))
             except (TypeError, ValueError):
                 m = None
-            if m is None or m.deleted or m.broadcast_id != b.id:
+            if m is None or m.deleted or not self._in_stream(m, b):
                 return self._refuse('target', 'That message is gone.')
             b.pinned_message_id, b.pinned_by = m.id, conn.name
             db.session.commit()
