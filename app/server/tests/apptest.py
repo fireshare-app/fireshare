@@ -2,6 +2,7 @@
 
 Not a test module itself (unittest discovers test*.py); the test modules import it.
 """
+import json
 import os
 import shutil
 import tempfile
@@ -28,6 +29,20 @@ class AppTestCase(unittest.TestCase):
         # first imported, in the system temp directory, which other tests share.
         from fireshare import util
         self._patch(mock.patch.object(util, '_VIDEO_LOCK_DIR', Path(self.tmp, 'video-locks')))
+        # Upload routes refuse a file ffprobe can't open as a real video
+        # (api.upload._reject_unreadable, for GHSA-ccq4-hh84-9v79). Route tests here send
+        # stand-in bytes, not real videos, so the check is bypassed; it is exercised for
+        # real, with an ffmpeg present, in test_upload_security.
+        # Upload routes refuse a file ffprobe can't open as a real video, by calling
+        # util.get_media_info(path, formats=...) (api.upload._reject_unreadable, for
+        # GHSA-ccq4-hh84-9v79). Route tests here send stand-in bytes, not real videos, so
+        # that one call is stubbed to accept; every other get_media_info call runs for
+        # real. The real check is exercised in test_upload_security, which restores it.
+        self._real_get_media_info = util.get_media_info
+        self._patch(mock.patch.object(
+            util, 'get_media_info',
+            lambda path, formats=None, _r=self._real_get_media_info:
+                ([{'codec_type': 'video'}] if formats else _r(path))))
         # With S3_BUCKET set, the web app's timer starts `fireshare offload --due`:
         # never from a test, and no timer outlives the test that armed it.
         from fireshare import remote_storage
@@ -85,7 +100,23 @@ class AppTestCase(unittest.TestCase):
         response = self.client.post('/api/login', json={'username': 'owner', 'password': 'secret'})
         self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
 
-    def add_video(self, content, path='clips/existing.mp4', private=False, duration=None):
+    def add_user(self, name, permissions=(), admin=False):
+        from fireshare import db
+        from fireshare.models import User
+        from werkzeug.security import generate_password_hash
+        with self.app.app_context():
+            user = User(username=name, admin=admin, permissions=json.dumps(list(permissions)),
+                        password=generate_password_hash('secret', method='pbkdf2:sha256'))
+            db.session.add(user)
+            db.session.commit()
+            return user.id
+
+    def as_user(self, name):
+        client = self.app.test_client()
+        self.assertEqual(client.post('/api/login', json={'username': name, 'password': 'secret'}).status_code, 200)
+        return client
+
+    def add_video(self, content, path='clips/existing.mp4', private=False, duration=None, title='Existing title'):
         """A video in the library whose file holds `content`; returns its id."""
         from fireshare import db, util
         from fireshare.models import Video, VideoInfo
@@ -95,7 +126,7 @@ class AppTestCase(unittest.TestCase):
         video_id = util.video_id(file_path)
         with self.app.app_context():
             db.session.add(Video(video_id=video_id, extension=file_path.suffix, path=path, available=True))
-            db.session.add(VideoInfo(video_id=video_id, title='Existing title', private=private,
+            db.session.add(VideoInfo(video_id=video_id, title=title, private=private,
                                      duration=duration))
             db.session.commit()
         return video_id

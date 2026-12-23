@@ -1,4 +1,5 @@
 import React from 'react'
+import { useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Box, Typography, IconButton, Skeleton, Tooltip } from '@mui/material'
 import UploaderMention from '../user/UploaderMention'
@@ -26,13 +27,13 @@ import {
   getGameAssetUrl,
   uploadErrorReason,
 } from '../../common/utils'
+import { deleteMedia } from '../../common/trash'
 import { GameService, VideoService, ConfigService } from '../../services'
-import UpdateDetailsModal from '../modal/UpdateDetailsModal'
-import DeleteVideoModal from '../modal/DeleteVideoModal'
 import MoveMediaModal from '../modal/MoveMediaModal'
 import PasswordModal from '../modal/PasswordModal'
 import CardMenu from './CardMenu'
 import SelectionCheckbox from './SelectionCheckbox'
+import RenderBadge from '../renders/RenderBadge'
 import CheckIcon from '@mui/icons-material/Check'
 import BlockIcon from '@mui/icons-material/Block'
 import _ from 'lodash'
@@ -71,8 +72,7 @@ const CompactVideoCard = ({
   )
   const [description, setDescription] = React.useState(video.info?.description || '')
   const [menuAnchorEl, setMenuAnchorEl] = React.useState(null)
-  const [detailsModalOpen, setDetailsModalOpen] = React.useState(false)
-  const [deleteModalOpen, setDeleteModalOpen] = React.useState(false)
+  const navigate = useNavigate()
   const [moveModalOpen, setMoveModalOpen] = React.useState(false)
   const menuOpen = Boolean(menuAnchorEl)
   const [gameSuggestion, setGameSuggestion] = React.useState(null)
@@ -418,17 +418,6 @@ const CompactVideoCard = ({
     }
   }
 
-  const handleDetailsModalClose = (update) => {
-    setDetailsModalOpen(false)
-    if (update && update !== 'delete') {
-      if (update.title !== undefined) setTitle(update.title || filenameFallback)
-      if (update.description !== undefined) setDescription(update.description || '')
-      if ('game' in update) setGame(update.game)
-      if (update.tags !== undefined) setLocalTags(update.tags)
-      if ('uploader' in update) setIntVideo((v) => ({ ...v, uploader: update.uploader }))
-    }
-  }
-
   return (
     <>
       <PasswordModal
@@ -440,15 +429,6 @@ const CompactVideoCard = ({
           setPasswordModalOpen(false)
           openVideoHandler(video.video_id)
         }}
-      />
-      <DeleteVideoModal
-        open={deleteModalOpen}
-        onClose={(result) => {
-          setDeleteModalOpen(false)
-          if (result === 'delete') onRemoveFromView?.(video.video_id)
-        }}
-        videoId={video.video_id}
-        alertHandler={alertHandler}
       />
       <MoveMediaModal
         open={moveModalOpen}
@@ -465,20 +445,6 @@ const CompactVideoCard = ({
           }
         }}
         media={intVideo}
-        alertHandler={alertHandler}
-      />
-      <UpdateDetailsModal
-        open={detailsModalOpen}
-        close={handleDetailsModalClose}
-        videoId={video.video_id}
-        currentTitle={title}
-        currentDescription={description}
-        currentRecordedAt={video.recorded_at}
-        currentGame={game}
-        currentHasPassword={intVideo?.info?.has_password}
-        currentUploader={intVideo?.uploader}
-        currentInfo={intVideo?.info}
-        onInfoChange={(info) => setIntVideo((v) => ({ ...v, info: { ...v.info, ...info } }))}
         alertHandler={alertHandler}
       />
 
@@ -603,6 +569,9 @@ const CompactVideoCard = ({
                 />
               </Box>
             )}
+
+            {/* While an edit of it renders */}
+            {!editMode && <RenderBadge videoId={video.video_id} />}
 
             {/* Duration badge */}
             <Box
@@ -1063,7 +1032,7 @@ const CompactVideoCard = ({
           onClose={() => setMenuAnchorEl(null)}
           authenticated={authenticated}
           items={[
-            { label: 'Edit', Icon: EditIcon, requiresAuth: true, onClick: () => setDetailsModalOpen(true) },
+            { label: 'Edit', Icon: EditIcon, requiresAuth: true, onClick: () => navigate(`/edit/${video.video_id}`) },
             {
               label: 'Transcode',
               Icon: SlowMotionVideoIcon,
@@ -1091,11 +1060,14 @@ const CompactVideoCard = ({
                 ),
             },
             {
-              label: 'Delete',
+              label: 'Move to trash',
               Icon: DeleteOutlineIcon,
               danger: true,
               requiresAuth: true,
-              onClick: () => setDeleteModalOpen(true),
+              onClick: async () => {
+                const gone = await deleteMedia([{ type: 'video', id: video.video_id, title }])
+                if (gone.length > 0) onRemoveFromView?.(video.video_id)
+              },
             },
           ]}
         />

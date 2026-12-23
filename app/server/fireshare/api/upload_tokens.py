@@ -19,7 +19,7 @@ The shape of the feature, and why:
 
 The upload route itself deliberately reuses the helpers behind `/api/upload` and
 `/api/upload/image` rather than reimplementing them, so the filename sanitising,
-extension allowlist, folder containment, demo size cap, duplicate rejection, and
+extension allowlist, folder containment, duplicate rejection, and
 uploader attribution are all literally the same code paths the browser uses.
 """
 import hashlib
@@ -32,10 +32,10 @@ from datetime import datetime, timezone
 from functools import wraps
 from pathlib import Path
 
-from flask import current_app, jsonify, request, Response
+from flask import current_app, g, jsonify, request, Response
 from flask_login import current_user
 
-from .. import chunked_upload, db, logger, remote_storage, storage_usage, upload_claims
+from .. import chunked_upload, db, logger, remote_storage, storage_usage, trash, upload_claims, video_hashes
 from .. import permissions as P
 from ..constants import SUPPORTED_FILE_TYPES
 from ..ip_whitelist import get_client_ip
@@ -53,9 +53,9 @@ from .helpers import (
     unique_media_path,
     with_default_folder,
 )
-from .image import SUPPORTED_IMAGE_TYPES, _launch_scan_image
-from .upload import (_check_chunk_room, _check_upload_size, _launch_scan_video, _parse_chunk_numbers,
-                     _parse_upload_metadata, _positive_int, _reject_duplicate)
+from .image import SUPPORTED_IMAGE_TYPES, _launch_scan_image, reject_trashed_image
+from .upload import (_check_chunk_room, _check_upload_size, _launch_scan_video, _reject_unreadable, _parse_chunk_numbers,
+                     _faststart_upload, _parse_upload_metadata, _positive_int, _reject_duplicate)
 
 # Identifies a Fireshare upload token on sight, the way `ghp_` does for GitHub.
 # Secret scanners and log filters can key on it, and a user who pastes the wrong
@@ -246,6 +246,8 @@ def upload_token_required(f):
         _throttle_clear(client_ip)
         _note_token_use(token)
         kwargs['token_user'] = user
+        # Whose storage limit the upload counts against (user_storage.uploader).
+        g.upload_as = user
         return f(*args, **kwargs)
     return decorated
 
@@ -501,12 +503,19 @@ def _prepare_upload(raw_filename, file_size, token_user, check_quota=True):
 def _finish_upload(plan, save_path, token_user):
     """Hand a fully written upload to the background scan and answer the caller."""
     if plan['media_type'] == 'image':
+        in_trash = reject_trashed_image(save_path, token_user)
+        if in_trash:
+            return in_trash
         _launch_scan_image(save_path, plan['config'], game_id=plan['game_id'],
                            tag_ids=plan['tag_ids'], title=plan['title'],
                            uploaded_by=token_user.id, client_mtime=plan['client_mtime'])
     else:
+        unreadable = _reject_unreadable(save_path)
+        if unreadable:
+            return unreadable
+        received = _faststart_upload(save_path)
         # A video already in the library is still added to the collection asked for.
-        duplicate = _reject_duplicate(save_path, plan['collection_id'], uploader=token_user)
+        duplicate = _reject_duplicate(save_path, plan['collection_id'], uploader=token_user, received=received)
         if duplicate:
             return duplicate
         _launch_scan_video(save_path, plan['config'], plan['tag_ids'], plan['game_id'],
@@ -820,7 +829,9 @@ def token_upload_exists(token_user):
     Pass exactly one of `video_id` or `image_id`. Both are the same identity the
     rest of Fireshare uses: an xxh3_128 hexdigest of the first 16 MB of the file,
     as `util.video_id` and `util.image_id` compute it — so a tool that can hash
-    its own file locally can ask first and skip the transfer entirely.
+    its own file locally can ask first and skip the transfer entirely. A video is
+    also found by the hash its file had when it was uploaded, before the server
+    made it faststart; the answer carries the id the library keeps it under.
 
     That saving is worth more than it looks, and differs by media type:
 
@@ -852,7 +863,11 @@ def token_upload_exists(token_user):
         }), 400
 
     if kind == 'video':
-        existing = Video.query.filter_by(video_id=media_id).first()
+        # Also by the hash the file had when it was uploaded, before it was made
+        # faststart: that is the hash the client's own copy still has.
+        existing = video_hashes.find(media_id)
+        if existing:
+            media_id = existing.video_id
         root = current_app.config['PATHS']['video']
         viewer = 'w'
     else:
@@ -873,7 +888,9 @@ def token_upload_exists(token_user):
         existing = None
 
     if not existing:
-        return jsonify({'exists': False})
+        # One in the trash isn't in the library, but uploading it would be refused.
+        in_trash = trash.find_by_hash(media_id) if kind == 'video' else trash.find('image', media_id)
+        return jsonify({'exists': False, 'in_trash': True} if in_trash else {'exists': False})
 
     title = existing.info.title if existing.info and existing.info.title else Path(existing.path).stem
     return jsonify({

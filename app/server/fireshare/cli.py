@@ -7,9 +7,9 @@ import click
 from datetime import datetime
 from contextlib import nullcontext
 from flask import current_app, has_app_context, request
-from fireshare import create_app, db, util, logger, permissions, remote_storage, upload_claims
-from fireshare import env_settings, processed_repair
-from fireshare.models import User, Video, VideoInfo, FolderRule, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageFolderRule, MediaFolder, Collection
+from fireshare import access, create_app, db, util, logger, permissions, remote_storage, trash, upload_claims
+from fireshare import env_settings, processed_repair, video_hashes
+from fireshare.models import User, Video, VideoInfo, FolderRule, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageFolderRule, MediaFolder, Collection, LiveBroadcast
 from werkzeug.security import generate_password_hash
 from pathlib import Path
 from sqlalchemy import func
@@ -481,6 +481,26 @@ def _reconcile_media_folders(media_type, model, snapshot):
         folder.updated_at = datetime.utcnow()
 
 
+def _back_from_trash(kind, media_id, path):
+    """A scan found the file of something in the trash, put back by hand or as another
+    copy: the item takes that file and returns, as itself rather than as a second, new
+    one. Returns its row, or None when it isn't in the trash."""
+    row = trash.find(kind, media_id)
+    if row is None:
+        return None
+    logger.info(f"{kind.capitalize()} {media_id} was in the trash and is at {path} again")
+    trash.restore(row, found=path)
+    return row
+
+
+def _streamer_of(source_kind, source_id):
+    """Whose stream a new video is a clip of, or None when it isn't one."""
+    if source_kind not in ('vod', 'live') or not source_id:
+        return None
+    broadcast = db.session.get(LiveBroadcast, source_id)
+    return broadcast.user_id if broadcast is not None else None
+
+
 def _resolve_uploader(user_id):
     """Validate an --uploaded-by id against the user table.
 
@@ -689,7 +709,8 @@ def scan_videos(root):
         
         # Collect all video files and filter out transcoded versions
         all_files = [f for f in (videos_path / root if root else videos_path).glob('**/*') 
-                     if f.is_file() and f.suffix.lower() in SUPPORTED_FILE_EXTENSIONS]
+                     if f.is_file() and f.suffix.lower() in SUPPORTED_FILE_EXTENSIONS
+                     and not trash.in_trash_folder(f, videos_path)]
         
         video_files = []
         skipped_count = 0
@@ -708,6 +729,7 @@ def scan_videos(root):
             logger.info(f"Skipped {skipped_count} transcoded video file(s)")
         
         video_rows = Video.query.all()
+        trashed_ids = {v.video_id for v in trash.items('video')}
         owner = _root_admin()
         # Paths whose video is in the S3 bucket: nothing is on disk there, but the
         # path is still that video's.
@@ -729,6 +751,8 @@ def scan_videos(root):
         new_videos = []
         new_ids = set()
         hashed = 0
+        # The files whose hash is not their video's id (video_hashes).
+        other_hashes = video_hashes.known()
         for vf in video_files:
             path = str(vf.relative_to(videos_path))
             try:
@@ -740,8 +764,14 @@ def scan_videos(root):
             if video_id is None:
                 video_id = util.video_id(vf)
                 hashed += 1
+                if video_id not in rows_by_id and (other_hashes.get(video_id) in rows_by_id
+                                                   or other_hashes.get(video_id) in trashed_ids):
+                    video_id = other_hashes[video_id]
             dirname = os.path.dirname(path)
             top_level = dirname.split(os.sep)[0] if dirname else None
+            if video_id in trashed_ids and not upload_claims.is_claimed(vf):
+                rows_by_id[video_id] = _back_from_trash('video', video_id, path)
+                trashed_ids.discard(video_id)
             existing = rows_by_id.get(video_id)
             if video_id in new_ids:
                 logger.debug(f"Found duplicate video {video_id} as {str(path)}, skipping...")
@@ -929,7 +959,14 @@ def scan_videos(root):
 @click.option("--uploaded-by", type=int, help="id of the user who uploaded this video", required=False, default=None)
 @click.option("--client-mtime", type=float, help="the file's modified time on the uploader's machine, in seconds since the epoch; the recorded date when the file carries none of its own", required=False, default=None)
 @click.option("--collection-id", type=int, help="id of the collection to add this video to", required=False, default=None)
-def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, collection_id):
+@click.option("--source-kind", help="what the video was made from: video, vod or live", required=False, default=None)
+@click.option("--source-id", help="id of the video or stream it was made from", required=False, default=None)
+@click.option("--source-start", type=float, help="where in that it starts, in seconds", required=False, default=None)
+@click.option("--copy-from", help="id of a video whose privacy, password, game and tags the new one starts with", required=False, default=None)
+@click.option("--private/--public", "set_private", default=None, help="whether the video starts private, whatever the default is or the video it copies says")
+@click.option("--tonemap", help="tone map operator for its SDR version, or off; the server's default when left out", required=False, default=None)
+def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, collection_id,
+               source_kind, source_id, source_start, copy_from, set_private, tonemap):
     with _app_context():
         paths = current_app.config['PATHS']
         videos_path = paths["video"]
@@ -965,8 +1002,12 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, co
             path = str(video_file.relative_to(videos_path)) 
             st = video_file.stat()
             video_id = util.video_id(video_file)
-            existing = Video.query.filter_by(video_id=video_id).order_by(Video.id).first()
+            existing = video_hashes.find(video_id)
+            if existing is None:
+                trashed = trash.find_by_hash(video_id)
+                existing = _back_from_trash('video', trashed.video_id, path) if trashed else None
             if existing:
+                video_id = existing.video_id
                 if path == existing.path:
                     _record_scan_stats(Video, existing, st)
                 if not existing.available:
@@ -1002,7 +1043,9 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, co
                 top_level = dirname.split(os.sep)[0] if dirname else None
                 folder = _get_or_create_media_folder({}, top_level, "video") if top_level else None
                 v = Video(video_id=video_id, extension=video_file.suffix, path=path, available=True, created_at=created_at, updated_at=updated_at, recorded_at=recorded_at, folder_id=folder.id if folder else None, uploaded_by=_resolve_uploader(uploaded_by),
-                          scan_size=st.st_size, scan_mtime_ns=st.st_mtime_ns)
+                          scan_size=st.st_size, scan_mtime_ns=st.st_mtime_ns,
+                          source_kind=source_kind, source_id=source_id, source_start=source_start,
+                          source_user_id=_streamer_of(source_kind, source_id))
                 logger.info(f"Adding new Video {video_id} at {str(path)} (created {created_at.isoformat()}, updated {updated_at.isoformat()}, recorded {recorded_at.isoformat() if recorded_at else 'N/A'})")
                 db.session.add(v)
                 fd = os.open(str(video_links.absolute()), os.O_DIRECTORY)
@@ -1022,9 +1065,20 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, co
                 # it doesn't show up in the public feeds the collection keeps it out of.
                 collection = db.session.get(Collection, collection_id) if collection_id else None
                 private = bool(video_config["private"]) or (collection is not None and collection.access != 'public')
-                info = VideoInfo(video_id=v.video_id, title=title or Path(v.path).stem, private=private)
+                # One made from another video is as open as that one, whatever the default
+                # is, and never without its password, not even for a moment.
+                like = VideoInfo.query.filter_by(video_id=copy_from).first() if copy_from else None
+                if like is not None:
+                    private = bool(like.private)
+                if set_private is not None:
+                    private = set_private
+                info = VideoInfo(video_id=v.video_id, title=title or Path(v.path).stem, private=private, tonemap=tonemap,
+                                 password_hash=like.password_hash if like is not None else None,
+                                 link_access=like.link_access if like is not None and private else None)
                 db.session.add(info)
                 db.session.commit()
+                if info.links_only:
+                    access.lock_poster(v.video_id, True)
                 if _lost_insert_race(Video, 'video_id', v):
                     db.session.delete(info)
                     db.session.delete(v)
@@ -1037,6 +1091,13 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, co
                     add_video_to_collection(collection, v.video_id, added_by=v.uploaded_by)
                     db.session.commit()
                     logger.info(f"Added {v.video_id} to collection {collection.uuid}")
+
+                if like is not None:
+                    like_game = VideoGameLink.query.filter_by(video_id=copy_from).first()
+                    game_id = game_id or (like_game.game_id if like_game else None)
+                    if tag_ids is None:
+                        tag_ids = ','.join(str(link.tag_id) for link in
+                                           VideoTagLink.query.filter_by(video_id=copy_from).order_by(VideoTagLink.id))
 
                 # Apply pre-upload metadata (tags and game) passed from the upload endpoint
                 if tag_ids:
@@ -1514,7 +1575,7 @@ def transcode_videos(regenerate, video, include_corrupt, asked):
                         logger.warning(f"Skipping video {vi.video_id}: source file not found at {video_path}")
                     continue
                 derived_path = Path(processed_root, "derived", vi.video_id)
-                original_height = vi.height or 0
+                original_height = vi.played_size[1] or 0
                 for height in resolutions:
                     if original_height > 0 and original_height <= height:
                         skipped_source_too_small += 1
@@ -1700,7 +1761,7 @@ def _fetch_sources_for_transcode(vinfos, processed_root, resolutions, regenerate
             continue
         if not remote_storage.has_original('video', vi.video_id):
             continue
-        source_height = vi.height or 0
+        source_height = vi.played_size[1] or 0
         needs = any(
             regenerate or not getattr(vi, f'has_{h}p', False)
             for h in resolutions if not (source_height > 0 and source_height <= h)
@@ -1743,6 +1804,30 @@ def offload(due):
             remote_storage.offload_due()
         else:
             remote_storage.offload_pass()
+
+
+@cli.command("faststart-library")
+def faststart_library_command():
+    """Move the index of every video in the library whose index is at the end of its
+    file to the front (a remux: nothing is re-encoded), keeping each video's id. The
+    Library tools button in Settings runs this in the background. See
+    faststart_library.py."""
+    from . import faststart_library
+    with _app_context():
+        faststart_library.run()
+
+
+@cli.command("live-service")
+def live_service_command():
+    """Run live streaming's service: it follows the stream, keeps each broadcast
+    as a VOD, and serves the chat. entrypoint.sh starts it with MediaMTX when
+    live streaming is on (it is unless ENABLE_LIVE_STREAMING is false)."""
+    from . import live_service, live_streaming
+    if not live_streaming.enabled():
+        logger.info("Live streaming is off (ENABLE_LIVE_STREAMING); nothing to run.")
+        return
+    app = create_app(cli=True)
+    live_service.run(app)
 
 
 @cli.command()
@@ -1864,10 +1949,12 @@ def scan_images(root):
         image_files = [
             f for f in search_root.glob('**/*')
             if f.is_file() and util.is_image_file(f) and not f.name.startswith('._')
+            and not trash.in_trash_folder(f, images_path)
         ]
         logger.info(f"Found {len(image_files)} image file(s)")
 
         image_rows = Image.query.all()
+        trashed_ids = {i.image_id for i in trash.items('image')}
         owner = _root_admin()
         in_bucket = remote_storage.remote_original_ids('image')
         bucket_paths = {ir.path: ir.image_id for ir in image_rows if ir.image_id in in_bucket}
@@ -1906,6 +1993,12 @@ def scan_images(root):
             top_level = dirname.split(os.sep)[0] if dirname else None
             folder = _get_or_create_media_folder(folder_cache, top_level, "image") if top_level else None
             folder_id = folder.id if folder else None
+            if iid in trashed_ids:
+                if upload_claims.is_claimed(img_file):
+                    # An upload being turned away because of it (api/image.py).
+                    continue
+                rows_by_id[iid] = _back_from_trash('image', iid, rel_path)
+                trashed_ids.discard(iid)
             existing = rows_by_id.get(iid)
             if iid in new_ids:
                 logger.debug(f"Found duplicate image {iid} at {rel_path}, skipping...")
@@ -2087,7 +2180,7 @@ def scan_image(ctx, path, game_id, tag_ids, title, uploaded_by, client_mtime):
         st = img_file.stat()
         iid = util.image_id(img_file)
 
-        existing = Image.query.filter_by(image_id=iid).first()
+        existing = Image.query.filter_by(image_id=iid).first() or _back_from_trash('image', iid, rel_path)
         if existing:
             if rel_path == existing.path:
                 _record_scan_stats(Image, existing, st)
@@ -2262,6 +2355,14 @@ def migrate_game_assets():
             f"migrate-game-assets: complete — {converted} converted, {skipped} already webp, "
             f"{fixed_modes} directories made readable, {errors} errors"
         )
+
+
+@cli.command()
+def purge_trash():
+    """Delete for good what has been in the trash longer than the setting keeps it."""
+    with _app_context():
+        gone = trash.purge_due()
+        click.echo(f"Deleted {gone} item(s) from the trash")
 
 
 if __name__=="__main__":

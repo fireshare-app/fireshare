@@ -8,9 +8,10 @@ import time
 from functools import wraps
 from pathlib import Path
 from datetime import datetime
-from flask import current_app, request, Response
+from flask import current_app, jsonify, request, Response
 from .. import db, logger
 from .. import env_settings
+from ..constants import TRASH_DIR
 from ..models import TranscodeJob, Video, VideoInfo, Image, MediaFolder, ImageFolderRule, ImageGameLink, CollectionVideo
 
 
@@ -161,6 +162,9 @@ def resolve_media_subfolder(root, folder):
     if candidate != root_str and not candidate.startswith(root_str + os.sep):
         return None
     relative = os.path.relpath(candidate, root_str)
+    if TRASH_DIR in Path(relative).parts:
+        # Only trash.py puts anything there.
+        return None
     return Path(candidate), ('' if relative == '.' else Path(relative).as_posix())
 
 
@@ -346,8 +350,10 @@ def remove_derived_dir(derived_path, attempts=4, delay=0.25):
     return None
 
 
-def delete_video_files(video_id, file_path, link_path, derived_path):
-    """Remove every on-disk artifact for a video.
+def delete_video_files(video_id, file_path, link_path, derived_path, media_type='video'):
+    """Remove every on-disk artifact for a video, or for an image (media_type).
+
+    Only trash.purge calls this: deleting goes through trash.delete.
 
     Each target is deleted independently so that a failure on one - most often the
     derived directory, which background jobs may still be writing into - does not
@@ -359,13 +365,13 @@ def delete_video_files(video_id, file_path, link_path, derived_path):
     try:
         if file_path.exists():
             from .. import remote_storage
-            if remote_storage.is_own_original('video', video_id, file_path):
+            if remote_storage.is_own_original(media_type, video_id, file_path):
                 file_path.unlink()
-                logger.info(f"Deleted video file: {file_path}")
+                logger.info(f"Deleted {media_type} file: {file_path}")
             else:
-                logger.warning(f"Left {file_path} in place: it is another video's file, not {video_id}'s")
+                logger.warning(f"Left {file_path} in place: it is another {media_type}'s file, not {video_id}'s")
     except OSError as e:
-        errors.append(f"video file {file_path}: {e}")
+        errors.append(f"{media_type} file {file_path}: {e}")
 
     try:
         if link_path.exists() or link_path.is_symlink():
@@ -381,15 +387,22 @@ def delete_video_files(video_id, file_path, link_path, derived_path):
     elif had_derived:
         logger.info(f"Deleted derived directory: {derived_path}")
 
-    try:
-        # Its live-transcoded segments, and any running ffmpeg making more.
-        from .. import live_transcode
-        live_transcode.purge_video(video_id)
-    except Exception as e:
-        errors.append(f"live transcodes: {e}")
+    if media_type == 'video':
+        # The editor's files, which are kept beside derived/ rather than in it.
+        from .. import editor_files
+        editor_files.remove_video(derived_path.parent.parent, video_id)
+        from .. import audio_tracks
+        audio_tracks.remove_video(derived_path.parent.parent, video_id)
+
+        try:
+            # Its live-transcoded segments, and any running ffmpeg making more.
+            from .. import live_transcode
+            live_transcode.purge_video(video_id)
+        except Exception as e:
+            errors.append(f"live transcodes: {e}")
 
     for error in errors:
-        logger.error(f"Error deleting files for video {video_id}: {error}")
+        logger.error(f"Error deleting files for {media_type} {video_id}: {error}")
     return errors
 
 
@@ -406,6 +419,31 @@ def cancel_pending_transcode_jobs(video_id):
     ).delete(synchronize_session=False)
     if removed:
         logger.info(f"Clearing {removed} queued transcode job(s) for deleted video {video_id}")
+
+
+def delete_response(row):
+    """Delete a video or image for the signed-in user (trash.delete), as the response:
+    whether it went to the trash, and for how many days."""
+    from flask_login import current_user
+    from .. import trash
+    try:
+        trashed = trash.delete(row, by=current_user)
+    except trash.TrashError as e:
+        return Response(status=500, response=str(e))
+    return jsonify({'trashed': trashed, 'retention_days': trash.retention_days() if trashed else 0})
+
+
+def delete_all(videos):
+    """Delete these videos for the signed-in user. A Response when one couldn't be, with
+    those before it already deleted, else None."""
+    from flask_login import current_user
+    from .. import trash
+    for video in videos:
+        try:
+            trash.delete(video, by=current_user)
+        except trash.TrashError as e:
+            return Response(status=500, response=str(e))
+    return None
 
 
 def refuse_unless_can_delete_all(videos, owner_label):
@@ -670,6 +708,21 @@ def image_tags(image_ids):
     return _tags_by_id(ImageTagLink, ImageTagLink.image_id, image_ids)
 
 
+def video_games(video_ids):
+    """{video id: {"game_id", "game_name"}}, for a listed video's json; both are None
+    for a video with no game."""
+    from ..models import GameMetadata, VideoGameLink
+    games = {}
+    for chunk in _id_chunks(video_ids):
+        rows = (db.session.query(VideoGameLink.video_id, GameMetadata.id, GameMetadata.name)
+                .join(GameMetadata, GameMetadata.id == VideoGameLink.game_id)
+                .filter(VideoGameLink.video_id.in_(chunk))
+                .order_by(VideoGameLink.id).all())
+        for video_id, game_id, name in rows:
+            games.setdefault(video_id, {"game_id": game_id, "game_name": name})
+    return {video_id: games.get(video_id, {"game_id": None, "game_name": None}) for video_id in video_ids}
+
+
 def image_games(image_ids):
     """{image id: game json or None} for each image's first game link, the one
     ImageGameLink.query.filter_by(image_id=...).first() found; an image with no
@@ -737,7 +790,7 @@ def share_video_source(video):
     any. Width and height are None when they aren't known."""
     vi = video.info
     vid = video.video_id
-    width, height = (vi.width, vi.height) if vi else (None, None)
+    width, height = vi.played_size if vi else (None, None)
     container = '.mp4' if vi and vi.has_crop else video.extension.lower()
     # The crop is re-encoded as H.264; the original keeps the codec it was recorded in.
     codec = 'h264' if vi and vi.has_crop else _video_codec(vi)

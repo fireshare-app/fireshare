@@ -29,7 +29,7 @@ from .. import db, logger
 from .. import permissions as P
 from ..models import GameMetadata, CUSTOM_GAME_ID_BASE
 from . import api
-from .decorators import demo_restrict, require_perm
+from .decorators import require_perm
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_DECODED_PIXELS = 50_000_000
@@ -305,7 +305,6 @@ def _staging_dir():
 
 @api.route('/api/games/custom', methods=['POST'])
 @require_perm(P.MANAGE_GAMES)
-@demo_restrict
 def create_custom_game():
     """Create a game from a name and uploaded artwork (multipart form).
 
@@ -373,7 +372,6 @@ def create_custom_game():
 
 @api.route('/api/games/custom/<int:public_id>', methods=['PUT'])
 @require_perm(P.MANAGE_GAMES)
-@demo_restrict
 def update_custom_game(public_id):
     """Rename a custom game, change its release date, or replace any of its artwork.
 

@@ -12,7 +12,7 @@ as before. Once a video or an image has been processed and left alone for
 and deletes the local copies. Nothing runs on a clock for this: whatever leaves a
 file on local disk (an upload or scan, a transcode, a crop, a fetch back from the
 bucket) puts it on a list, and the job moves just what the list names once its
-delay has passed. When a video or image is deleted, its files in the bucket go
+delay has passed. When a video or image is deleted for good, its files in the bucket go
 within about a minute.
 
 | Moved to the bucket | Kept on local disk |
@@ -45,7 +45,9 @@ for it. They go back to the bucket after the delay, without being uploaded again
 
 Moving, renaming and deleting work as usual. A file in the bucket is named after
 the video's or image's id, so moving it between folders in Fireshare never touches
-the bucket. Deleted media is removed from the bucket within a few minutes.
+the bucket. Media in the
+[trash](./Trash.md) stays in the bucket until it is deleted for good, and is removed
+within a few minutes of that.
 
 A file in the bucket keeps its place in its folder, though nothing is left on disk
 there. A new file under the same name in that folder, whether uploaded or copied in

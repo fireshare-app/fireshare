@@ -17,6 +17,7 @@ import {
 } from '../SettingsUI'
 import { CopyIcon, EyeIcon, EyeOffIcon, GamepadIcon, MessageIcon, SendIcon, WebhookIcon } from '../settingsIcons'
 import { useSettingLock } from '../../../common/settingLocks'
+import WebhookFieldsDialog from '../WebhookFieldsDialog'
 
 export const isValidDiscordWebhook = (url) => /^https:\/\/discord\.com\/api\/webhooks\/\d{17,20}\/[\w-]{60,}$/.test(url)
 const isValidGenericWebhook = (url) => /^https?:\/\/[^\s/$.?#].[^\s]*$/.test(url)
@@ -32,8 +33,28 @@ export const isValidJson = (str) => {
 const inputRowSx = { display: 'flex', gap: 1, alignItems: 'center' }
 const readOnlyBg = { bgcolor: '#041223' }
 
+/**
+ * Where a service stands: set up as saved, changed here but not saved yet, or not
+ * set up. A URL typed (and even tested) does nothing until Save changes, and the
+ * pill says so rather than "Not set up".
+ */
+function serviceStatus(saved, draft) {
+  const s = (saved || '').trim()
+  const d = (draft ?? saved ?? '').trim()
+  if (d !== s) return d ? 'unsaved' : 'removing'
+  return s ? 'connected' : 'off'
+}
+
+const STATUS_PILLS = {
+  connected: { tone: 'on', label: 'Connected' },
+  unsaved: { tone: 'warn', label: 'Save to connect' },
+  removing: { tone: 'warn', label: 'Removed on save' },
+  off: { tone: 'off', label: 'Not set up' },
+}
+
 /** One service: its icon, name, what it does and whether it is set up, then its fields. */
-function ServiceCard({ icon, title, description, connected, children }) {
+function ServiceCard({ icon, title, description, status, children }) {
+  const pill = STATUS_PILLS[status] || STATUS_PILLS.off
   return (
     <SettingsCard>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: '14px', p: { xs: '16px', sm: '18px 20px' } }}>
@@ -42,7 +63,7 @@ function ServiceCard({ icon, title, description, connected, children }) {
           <Box sx={{ fontSize: 14, fontWeight: 600 }}>{title}</Box>
           <Box sx={{ fontSize: 13, lineHeight: 1.5, color: C.muted, mt: '1px' }}>{description}</Box>
         </Box>
-        {connected ? <Pill tone="on">Connected</Pill> : <Pill tone="off">Not set up</Pill>}
+        <Pill tone={pill.tone}>{pill.label}</Pill>
       </Box>
       <Box
         sx={{
@@ -85,6 +106,7 @@ export default function IntegrationsPane({
   const webhookUrl = integrations.generic_webhook_url || ''
   const [showKey, setShowKey] = React.useState(false)
   const [testing, setTesting] = React.useState(null)
+  const [fieldsOpen, setFieldsOpen] = React.useState(false)
   // Fields the server locks (see SettingsUI's Field, which says why under each one).
   const locked = {
     discord: Boolean(useSettingLock('integrations.discord_webhook_url')),
@@ -129,7 +151,9 @@ export default function IntegrationsPane({
       'discord',
       '/api/test-discord-webhook',
       { webhook_url: discordUrl, video_url: 'https://fireshare.test.worked' },
-      'Test message sent to Discord.',
+      discordUrl.trim() === (savedIntegrations.discord_webhook_url || '').trim()
+        ? 'Test message sent to Discord.'
+        : 'Test message sent to Discord. Save changes to start posting there.',
     )
 
   const testWebhook = () => {
@@ -144,7 +168,9 @@ export default function IntegrationsPane({
       'webhook',
       '/api/test-webhook',
       { webhook_url: webhookUrl, video_url: 'https://fireshare.test.worked', payload },
-      'Test webhook sent.',
+      webhookUrl.trim() === (savedIntegrations.generic_webhook_url || '').trim()
+        ? 'Test webhook sent.'
+        : 'Test webhook sent. Save changes to start sending there.',
     )
   }
 
@@ -163,6 +189,21 @@ export default function IntegrationsPane({
       ? 'Automatic transcoding is off, so announcements go out as soon as a video is added or made public.'
       : "Hold each announcement until the video's lower qualities are ready, so the link plays smoothly for everyone who opens it right away."
 
+  const useExample = (text) => {
+    // An empty payload ({} is how an unset one shows) has nothing to lose.
+    const current = webhookJson.replace(/\s/g, '')
+    if (
+      current &&
+      current !== '{}' &&
+      current !== text.replace(/\s/g, '') &&
+      !window.confirm('Replace your JSON payload with the example?')
+    )
+      return
+    setWebhookJson(text)
+    setIntegration('generic_webhook_payload', JSON.parse(text))
+    setFieldsOpen(false)
+  }
+
   return (
     <SettingsPage
       title="Integrations"
@@ -180,7 +221,7 @@ export default function IntegrationsPane({
           icon={<MessageIcon size={20} />}
           title="Discord"
           description="Post new videos to a channel."
-          connected={Boolean(savedIntegrations.discord_webhook_url)}
+          status={serviceStatus(savedIntegrations.discord_webhook_url, discordUrl)}
         >
           <Field
             label="Webhook URL"
@@ -225,7 +266,7 @@ export default function IntegrationsPane({
           icon={<WebhookIcon size={20} />}
           title="Custom webhook"
           description="POST a JSON payload to any service that accepts webhooks."
-          connected={Boolean(savedIntegrations.generic_webhook_url)}
+          status={serviceStatus(savedIntegrations.generic_webhook_url, webhookUrl)}
         >
           <Field
             label="Endpoint URL"
@@ -248,7 +289,7 @@ export default function IntegrationsPane({
             htmlFor="hook-json"
             setting="integrations.generic_webhook_payload"
             error={jsonInvalid && "That isn't valid JSON yet. Only valid JSON is saved."}
-            hint="Use the fields your service's webhook docs ask for. Fireshare checks it's valid JSON as you type."
+            hint="Use the fields your service's webhook docs ask for, and Fireshare's own fields for the video's details. Fireshare checks it's valid JSON as you type."
           >
             <TextInput
               id="hook-json"
@@ -266,6 +307,11 @@ export default function IntegrationsPane({
               }}
               sx={readOnlyBg}
             />
+            <Box>
+              <SButton variant="outline" onClick={() => setFieldsOpen(true)}>
+                Fireshare fields
+              </SButton>
+            </Box>
           </Field>
           <Box>
             <SButton
@@ -304,7 +350,7 @@ export default function IntegrationsPane({
           icon={<GamepadIcon size={20} />}
           title="SteamGridDB"
           description="Finds games and their cover art when you tag a clip."
-          connected={Boolean(savedIntegrations.steamgriddb_api_key)}
+          status={serviceStatus(savedIntegrations.steamgriddb_api_key, integrations.steamgriddb_api_key)}
         >
           <Field
             label="API key"
@@ -434,6 +480,13 @@ export default function IntegrationsPane({
           </Box>
         </SettingsCard>
       </SettingsSection>
+      <WebhookFieldsDialog
+        open={fieldsOpen}
+        onClose={() => setFieldsOpen(false)}
+        canUse={!locked.hookJson}
+        onUseExample={useExample}
+        onAlert={onAlert}
+      />
     </SettingsPage>
   )
 }

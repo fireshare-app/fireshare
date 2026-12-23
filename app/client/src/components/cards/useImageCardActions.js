@@ -7,14 +7,14 @@ import VisibilityIcon from '@mui/icons-material/Visibility'
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import { copyLink, downloadFile, downloadName, getPublicImageUrl, mediaTitle } from '../../common/utils'
+import { deleteMedia } from '../../common/trash'
 import { ImageService } from '../../services'
-import DeleteImageModal from '../modal/DeleteImageModal'
 import MoveMediaModal from '../modal/MoveMediaModal'
 
 /**
  * What an image card can do, shared by the waterfall card and the game-page card
  * so the two offer the same ⋮ menu as a video card: Edit, Copy link, Move…,
- * Make private, Download and Delete.
+ * Make private, Download and Move to trash.
  *
  * Returns the card's visibility, a toggle for the hover button, the menu items,
  * and the dialogs the menu opens, which the card renders.
@@ -22,7 +22,6 @@ import MoveMediaModal from '../modal/MoveMediaModal'
 const useImageCardActions = ({ image, alertHandler, openImageHandler, onRemoveFromView, removeOnMove = false }) => {
   const [privateView, setPrivateView] = React.useState(image.info?.private)
   const [path, setPath] = React.useState(image.path)
-  const [deleteModalOpen, setDeleteModalOpen] = React.useState(false)
   const [moveModalOpen, setMoveModalOpen] = React.useState(false)
 
   React.useEffect(() => setPrivateView(image.info?.private), [image.info?.private])
@@ -72,25 +71,19 @@ const useImageCardActions = ({ image, alertHandler, openImageHandler, onRemoveFr
         downloadFile(ImageService.getOriginalUrl(image.image_id), downloadName(mediaTitle(image), image.extension)),
     },
     {
-      label: 'Delete',
+      label: 'Move to trash',
       Icon: DeleteOutlineIcon,
       danger: true,
       requiresAuth: true,
-      onClick: () => setDeleteModalOpen(true),
+      onClick: async () => {
+        const gone = await deleteMedia([{ type: 'image', id: image.image_id, title: mediaTitle(image) }])
+        if (gone.length > 0) onRemoveFromView?.(image.image_id)
+      },
     },
   ]
 
   const modals = (
     <>
-      <DeleteImageModal
-        open={deleteModalOpen}
-        onClose={(result) => {
-          setDeleteModalOpen(false)
-          if (result === 'delete') onRemoveFromView?.(image.image_id)
-        }}
-        imageId={image.image_id}
-        alertHandler={alertHandler}
-      />
       <MoveMediaModal
         open={moveModalOpen}
         mediaType="image"

@@ -1,10 +1,130 @@
 import React from 'react'
-import { SettingsPage, SettingsSection, SettingsCard, SettingRow, SwitchRow, Segmented, TextInput } from '../SettingsUI'
+import { useNavigate } from 'react-router-dom'
+import { Box } from '@mui/material'
+import {
+  SettingsPage,
+  SettingsSection,
+  SettingsCard,
+  SettingRow,
+  SwitchRow,
+  Segmented,
+  TextInput,
+  Note,
+  SButton,
+  SETTINGS_COLORS as C,
+} from '../SettingsUI'
+import { plural, sizeLabel } from '../../../common/trash'
+import { TrashService } from '../../../services'
 import { GlobeIcon, LockIcon } from '../settingsIcons'
 
 const fieldWidth = { xs: '100%', sm: 240 }
 
-export default function GeneralPane({ draft, patch, setDraft }) {
+// A size in GB, 0 or more. It keeps what was typed ("0." on the way to "0.5") and
+// hands back the number, 0 for anything that isn't one.
+function GigabytesInput({ value, onChange, ...rest }) {
+  const number = Number(value) > 0 ? Number(value) : 0
+  const [text, setText] = React.useState(String(number))
+  // The setting changed from outside the field: a discard, or a reload.
+  React.useEffect(() => {
+    setText((current) => ((Number(current) > 0 ? Number(current) : 0) === number ? current : String(number)))
+  }, [number])
+  return (
+    <TextInput
+      type="number"
+      min={0}
+      step="any"
+      inputMode="decimal"
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value)
+        const gb = Number(e.target.value)
+        onChange(Number.isFinite(gb) && gb > 0 ? gb : 0)
+      }}
+      {...rest}
+    />
+  )
+}
+
+function TrashSection({ value, onChange, savedValue }) {
+  const navigate = useNavigate()
+  const days = Number.isFinite(Number(value)) ? Number(value) : 30
+  const [summary, setSummary] = React.useState(null)
+  // How many items the typed number would delete as it is saved.
+  React.useEffect(() => {
+    let gone = false
+    const timer = setTimeout(
+      () =>
+        TrashService.summary(days)
+          .then((res) => !gone && setSummary({ ...res.data, days }))
+          .catch(() => {}),
+      summary ? 300 : 0,
+    )
+    return () => {
+      gone = true
+      clearTimeout(timer)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [days, savedValue])
+  const due = summary?.days === days ? summary.due : 0
+  const items = summary?.items || 0
+
+  return (
+    <SettingsSection title="Trash" description="What people delete waits in the trash, where they can restore it. Administrators can restore anyone’s.">
+      <SettingsCard>
+        <SettingRow
+          title="Keep deleted items for"
+          description="They still use the disk, and count toward each person’s storage limit, until they’re gone."
+          htmlFor="trash-retention-days"
+          setting="app_config.trash_retention_days"
+          stack
+        >
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: 14, color: C.muted }}>
+            <TextInput
+              id="trash-retention-days"
+              type="number"
+              min={0}
+              max={3650}
+              step={1}
+              inputMode="numeric"
+              value={value ?? 30}
+              onChange={(e) => onChange(e.target.value === '' ? '' : Math.max(0, Math.min(3650, Math.floor(Number(e.target.value) || 0))))}
+              onBlur={() => value === '' && onChange(savedValue ?? 30)}
+              sx={{ width: 84 }}
+            />
+            {days === 1 ? 'day' : 'days'}
+          </Box>
+        </SettingRow>
+        <SettingRow
+          title="In the trash now"
+          description={
+            !summary
+              ? 'Counting…'
+              : items === 0
+                ? 'Nothing.'
+                : `${plural(items, 'item')} from ${summary.people === 1 ? '1 person' : `${summary.people} people`}, ${sizeLabel(summary.bytes)}.`
+          }
+          stack
+        >
+          <SButton onClick={() => navigate('/trash')}>Open the trash</SButton>
+        </SettingRow>
+      </SettingsCard>
+      {value !== '' && days === 0 && (
+        <Note tone="warn">
+          With 0 days there is no trash: deleting removes a file at once.
+          {items > 0 && ` The ${plural(items, 'item')} there now ${items === 1 ? 'is' : 'are'} deleted when you save.`}
+        </Note>
+      )}
+      {days > 0 && due > 0 && (
+        <Note tone="warn">
+          {plural(due, 'item')} {due === 1 ? 'has' : 'have'} been in the trash for more than {plural(days, 'day')}.{' '}
+          {due === 1 ? 'It’s' : 'They’re'} deleted when you save.
+        </Note>
+      )}
+    </SettingsSection>
+  )
+}
+
+export default function GeneralPane({ draft, saved, patch, setDraft }) {
   const app = draft.app_config || {}
   const ui = draft.ui_config || {}
   const setApp = (key) => (value) => patch('app_config', key, value)
@@ -92,6 +212,21 @@ export default function GeneralPane({ draft, patch, setDraft }) {
               sx={{ width: fieldWidth }}
             />
           </SettingRow>
+          <SettingRow
+            title="Storage limit per account"
+            description="How much each account's uploads can take up, in GB. Leave it at 0 for no limit. Administrators are outside it, and you can set a different limit on any account in Users."
+            htmlFor="default-user-storage-limit"
+            setting="app_config.default_user_storage_limit_gb"
+            stack
+          >
+            <GigabytesInput
+              id="default-user-storage-limit"
+              aria-label="Storage limit per account in GB"
+              value={app.default_user_storage_limit_gb}
+              onChange={setApp('default_user_storage_limit_gb')}
+              sx={{ width: { xs: '100%', sm: 120 } }}
+            />
+          </SettingRow>
           <SwitchRow
             id="allow-public-upload"
             setting="app_config.allow_public_upload"
@@ -139,6 +274,12 @@ export default function GeneralPane({ draft, patch, setDraft }) {
           />
         </SettingsCard>
       </SettingsSection>
+
+      <TrashSection
+        value={app.trash_retention_days}
+        savedValue={saved?.app_config?.trash_retention_days}
+        onChange={setApp('trash_retention_days')}
+      />
 
       <SettingsSection title="Home page">
         <SettingsCard>

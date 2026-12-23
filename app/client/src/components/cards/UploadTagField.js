@@ -4,6 +4,7 @@ import React from 'react'
 import { Autocomplete, Box, Chip, TextField, Typography } from '@mui/material'
 import { inputSx, labelSx } from '../../common/modalStyles'
 import { TagService } from '../../services'
+import { tagKey, tagNamed, tagOptionProps } from '../../common/tagGroups'
 
 const splitTagInput = (raw) =>
   raw
@@ -11,14 +12,11 @@ const splitTagInput = (raw) =>
     .map((s) => s.trim())
     .filter(Boolean)
 
-// The library's tag of that name, whatever its case, or a new one.
-const tagNamed = (name, allTags) => allTags.find((t) => t.name.toLowerCase() === name.toLowerCase()) || { name }
-
 // tags, then each comma-separated name in typed that isn't among them yet.
 const withTyped = (tags, typed, allTags) => {
   const merged = [...tags]
   splitTagInput(typed).forEach((name) => {
-    if (!merged.some((t) => t.name.toLowerCase() === name.toLowerCase())) merged.push(tagNamed(name, allTags))
+    if (!merged.some((t) => tagKey(t.name) === tagKey(name))) merged.push(tagNamed(name, allTags))
   })
   return merged
 }
@@ -28,7 +26,7 @@ const withTyped = (tags, typed, allTags) => {
 // to the library are created first.
 export async function resolveUploadTags(tags, typed, allTags) {
   const resolved = await Promise.all(
-    withTyped(tags, typed, allTags).map(async (t) => (t.id ? t : (await TagService.createTag({ name: t.name })).data)),
+    withTyped(tags, typed, allTags).map(async (t) => (t.id ? t : (await TagService.findOrCreateTag(t)).data)),
   )
   return resolved.length ? resolved.map((t) => t.id).join(',') : null
 }
@@ -39,7 +37,8 @@ const chipSx = (tag) => ({
   '& .MuiChip-deleteIcon': { color: '#FFFFFF66', '&:hover': { color: 'white' } },
 })
 
-export default function UploadTagField({ allTags, value, onChange, input, onInputChange, disabled = false }) {
+// game is the one picked for the upload, whose tags are listed first.
+export default function UploadTagField({ allTags, value, onChange, input, onInputChange, game, disabled = false }) {
   return (
     <Box>
       <Typography sx={labelSx}>Tags</Typography>
@@ -47,7 +46,7 @@ export default function UploadTagField({ allTags, value, onChange, input, onInpu
         multiple
         freeSolo
         disabled={disabled}
-        options={allTags.filter((t) => !value.find((s) => s.id === t.id))}
+        {...tagOptionProps(allTags, value, game)}
         getOptionLabel={(o) => (typeof o === 'string' ? o : o.name)}
         value={value}
         inputValue={input}

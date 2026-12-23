@@ -3,6 +3,7 @@ import { Autocomplete, Box, IconButton, TextField, Typography } from '@mui/mater
 import CloseIcon from '@mui/icons-material/Close'
 import GameSearch from '../game/GameSearch'
 import TagChip from '../ui/TagChip'
+import { tagNamed, tagOptionProps } from '../../common/tagGroups'
 import { inputSx, labelSx, rowBoxSx } from './MediaModalShell'
 
 // Edit-mode fields the video and image modals share.
@@ -55,10 +56,10 @@ export const GameField = ({ game, onLinked, onUnlink, onError }) => (
 )
 
 // Tags as chips with a box to add more. Typing a name that doesn't exist yet
-// creates it; a comma adds several at once.
-export const TagsField = ({ tags, allTags, onAdd, onRemove }) => {
+// creates it; a comma adds several at once. game is the media's, whose tags are
+// listed first.
+export const TagsField = ({ tags, allTags, game, onAdd, onRemove }) => {
   const [inputValue, setInputValue] = React.useState('')
-  const findTag = (name) => allTags.find((t) => t.name.toLowerCase() === name.toLowerCase())
 
   return (
     <Box>
@@ -68,7 +69,8 @@ export const TagsField = ({ tags, allTags, onAdd, onRemove }) => {
         freeSolo
         componentsProps={{ root: { sx: { '& .MuiAutocomplete-tag': { my: 0.25 } } } }}
         sx={{ '& .MuiOutlinedInput-root': { gap: 0.5 } }}
-        options={allTags.filter((t) => !tags.find((existing) => existing.id === t.id))}
+        // Grouped by game once any tag has one, with this media's game first.
+        {...tagOptionProps(allTags, tags, game)}
         getOptionLabel={(option) => (typeof option === 'string' ? option : option.name)}
         value={tags}
         inputValue={inputValue}
@@ -80,8 +82,7 @@ export const TagsField = ({ tags, allTags, onAdd, onRemove }) => {
           if (newValues.length <= tags.length) return
           const added = newValues[newValues.length - 1]
           if (typeof added !== 'string') return onAdd(added)
-          const name = added.trim()
-          if (name) onAdd(findTag(name) || { name })
+          if (added.trim()) onAdd(tagNamed(added, allTags))
         }}
         renderTags={(value) =>
           value.map((tag) => (
@@ -103,7 +104,7 @@ export const TagsField = ({ tags, allTags, onAdd, onRemove }) => {
                   .map((s) => s.trim())
                   .filter(Boolean)
                 setInputValue('')
-                parts.forEach((p) => onAdd(findTag(p) || { name: p }))
+                parts.forEach((p) => onAdd(tagNamed(p, allTags)))
               }
             }}
           />

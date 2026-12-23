@@ -27,10 +27,12 @@ import PhotoLibraryIcon from '@mui/icons-material/PhotoLibrary'
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
 import PersonOffIcon from '@mui/icons-material/PersonOff'
 import SportsEsportsIcon from '@mui/icons-material/SportsEsports'
+import SensorsIcon from '@mui/icons-material/Sensors'
 import FileUploadOutlinedIcon from '@mui/icons-material/FileUploadOutlined'
 import { CopyToClipboard } from 'react-copy-to-clipboard'
 
-import { UserService } from '../services'
+import { LiveStreamService, UserService } from '../services'
+import PastStreams from '../components/live/PastStreams'
 import VideoCards from '../components/cards/VideoCards'
 import ImageCards from '../components/cards/ImageCards'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
@@ -41,6 +43,7 @@ import ImageModal from '../components/modal/ImageModal'
 import UserAvatar, { gradientFor } from '../components/user/UserAvatar'
 import { dialogTitleSx, inputSx, helperTextSx } from '../common/modalStyles'
 import { applyImageUpdate, uploadsAllowed, useMobileFullScreenDialog } from '../common/utils'
+import { useRestoredTick } from '../common/trash'
 
 /** Short "how long ago" label for the profile subtext. */
 const relativeTime = (iso) => {
@@ -108,6 +111,9 @@ const Profile = ({ authenticated, can }) => {
   const [tab, setTab] = React.useState(0)
   const [videos, setVideos] = React.useState(null)
   const [images, setImages] = React.useState(null)
+  // The streams this account saved from its live room, when the visitor may see that
+  // room: the server applies the room's own access (a private room's stay hidden).
+  const [streams, setStreams] = React.useState(null)
   const [games, setGames] = React.useState(null)
   // logo_url is always populated when a game has a steamgriddb id, even if the
   // asset was never downloaded. Track failures so the card can fall back to the
@@ -153,6 +159,24 @@ const Profile = ({ authenticated, can }) => {
     setBannerBroken(false)
   }, [username])
 
+  // Streams are fetched with the profile: whether there are any decides the tab.
+  React.useEffect(() => {
+    if (!profile) return undefined
+    let gone = false
+    setStreams(null)
+    LiveStreamService.listVods(username)
+      .then((res) => !gone && setStreams(res.data))
+      .catch(() => !gone && setStreams({ vods: [], processing: 0 }))
+    return () => {
+      gone = true
+    }
+  }, [profile?.username, username])
+  const hasStreams = Boolean(streams?.vods?.length || streams?.processing)
+  // Another profile with no streams can't stay on the Streams tab.
+  React.useEffect(() => {
+    if (streams && !hasStreams && tab === 3) setTab(0)
+  }, [streams, hasStreams, tab])
+
   // Media is fetched per tab, on first visit only.
   React.useEffect(() => {
     if (!profile) return
@@ -172,6 +196,14 @@ const Profile = ({ authenticated, can }) => {
         .catch(() => setGames([]))
     }
   }, [tab, profile, username, videos, images, games])
+
+  // Something of theirs came back from the trash.
+  const restoredTick = useRestoredTick()
+  React.useEffect(() => {
+    if (restoredTick === 0) return
+    setVideos(null)
+    setImages(null)
+  }, [restoredTick])
 
   const handleImageOpen = React.useCallback((image, options) => {
     setModalImage(image)
@@ -197,11 +229,7 @@ const Profile = ({ authenticated, can }) => {
   const handleImageModalClose = (update) => {
     if (update && modalImage) {
       setImages((prev) =>
-        (prev || []).map((img) =>
-          img.image_id !== modalImage.image_id
-            ? img
-            : applyImageUpdate(img, update),
-        ),
+        (prev || []).map((img) => (img.image_id !== modalImage.image_id ? img : applyImageUpdate(img, update))),
       )
     }
     setModalImage(null)
@@ -328,9 +356,7 @@ const Profile = ({ authenticated, can }) => {
   const bannerGame = profile.banner_game
   // Precedence: an uploaded banner, then the most-uploaded game's art, then the
   // generated gradient underneath.
-  const bannerArt = bannerBroken
-    ? null
-    : profile.banner_url || bannerGame?.banner_url || bannerGame?.hero_url || null
+  const bannerArt = bannerBroken ? null : profile.banner_url || bannerGame?.banner_url || bannerGame?.hero_url || null
   const bannerIsGameArt = !profile.banner_url && Boolean(bannerArt)
   const lastUpload = profile.last_upload_at ? relativeTime(profile.last_upload_at) : null
 
@@ -404,8 +430,7 @@ const Profile = ({ authenticated, can }) => {
           sx={{
             position: 'absolute',
             inset: 0,
-            background:
-              'linear-gradient(to bottom, rgba(0,30,60,0.15) 0%, rgba(0,30,60,0.6) 55%, #001E3C 100%)',
+            background: 'linear-gradient(to bottom, rgba(0,30,60,0.15) 0%, rgba(0,30,60,0.6) 55%, #001E3C 100%)',
           }}
         />
         {bannerIsGameArt && (
@@ -513,11 +538,7 @@ const Profile = ({ authenticated, can }) => {
                   '&:hover': { bgcolor: '#173A5E' },
                 }}
               >
-                {uploading ? (
-                  <CircularProgress size={16} />
-                ) : (
-                  <PhotoCameraIcon sx={{ fontSize: 17 }} />
-                )}
+                {uploading ? <CircularProgress size={16} /> : <PhotoCameraIcon sx={{ fontSize: 17 }} />}
               </IconButton>
             </Tooltip>
           )}
@@ -525,9 +546,7 @@ const Profile = ({ authenticated, can }) => {
 
         <Box sx={{ minWidth: 0, pb: 0.5 }}>
           <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.25, flexWrap: 'wrap' }}>
-            <Typography
-              sx={{ fontSize: 27, fontWeight: 800, letterSpacing: '-0.02em', textWrap: 'balance' }}
-            >
+            <Typography sx={{ fontSize: 27, fontWeight: 800, letterSpacing: '-0.02em', textWrap: 'balance' }}>
               {profile.name}
             </Typography>
             <Typography sx={{ fontFamily: 'monospace', fontSize: 14, color: '#66B2FF' }}>
@@ -552,9 +571,7 @@ const Profile = ({ authenticated, can }) => {
             )}
           </Box>
           {profile.bio && (
-            <Typography sx={{ mt: 0.9, color: '#B2BAC2', fontSize: 13.5, maxWidth: '62ch' }}>
-              {profile.bio}
-            </Typography>
+            <Typography sx={{ mt: 0.9, color: '#B2BAC2', fontSize: 13.5, maxWidth: '62ch' }}>{profile.bio}</Typography>
           )}
           {(profile.created_at || lastUpload) && (
             <Typography sx={{ mt: 0.75, fontSize: 12, color: 'rgba(255,255,255,0.4)' }}>
@@ -592,8 +609,8 @@ const Profile = ({ authenticated, can }) => {
           }}
         >
           <Typography sx={{ fontSize: 13, color: '#B2BAC2', flex: 1, minWidth: 200 }}>
-            <b style={{ color: '#fff', fontWeight: 600 }}>Add a profile picture.</b> Right now your
-            uploads show a lettered placeholder next to them.
+            <b style={{ color: '#fff', fontWeight: 600 }}>Add a profile picture.</b> Right now your uploads show a
+            lettered placeholder next to them.
           </Typography>
           <Button
             size="small"
@@ -617,11 +634,7 @@ const Profile = ({ authenticated, can }) => {
         <StatBlock value={stats.total_views.toLocaleString()} label="Total views" />
         <StatBlock value={stats.games} label="Games" />
         {profile.showing_private && stats.private_videos + stats.private_images > 0 && (
-          <StatBlock
-            value={stats.private_videos + stats.private_images}
-            label="Private"
-            tone="#FF6B6B"
-          />
+          <StatBlock value={stats.private_videos + stats.private_images} label="Private" tone="#FF6B6B" />
         )}
       </Box>
 
@@ -630,6 +643,9 @@ const Profile = ({ authenticated, can }) => {
         <Tabs
           value={tab}
           onChange={(_, v) => setTab(v)}
+          // Four tabs outgrow a phone: they scroll sideways rather than clip.
+          variant="scrollable"
+          scrollButtons={false}
           sx={{
             minHeight: 0,
             '& .MuiTab-root': { textTransform: 'none', fontWeight: 600, minHeight: 44, px: 0, mr: 3.25 },
@@ -650,6 +666,13 @@ const Profile = ({ authenticated, can }) => {
             iconPosition="start"
             label={`Games (${stats.games})`}
           />
+          {hasStreams && (
+            <Tab
+              icon={<SensorsIcon sx={{ fontSize: 17 }} />}
+              iconPosition="start"
+              label={`Streams (${streams.vods.length})`}
+            />
+          )}
         </Tabs>
       </Box>
 
@@ -672,11 +695,17 @@ const Profile = ({ authenticated, can }) => {
                   icon={VideoLibraryIcon}
                   title="No videos yet"
                   description={
-                    isSelf ? 'Videos you upload show up on your profile.' : `@${profile.username} hasn’t shared any videos yet.`
+                    isSelf
+                      ? 'Videos you upload show up on your profile.'
+                      : `@${profile.username} hasn’t shared any videos yet.`
                   }
                   primaryAction={
                     isSelf &&
-                    canUpload && { label: 'Upload videos', icon: FileUploadOutlinedIcon, onClick: () => openPicker('video') }
+                    canUpload && {
+                      label: 'Upload videos',
+                      icon: FileUploadOutlinedIcon,
+                      onClick: () => openPicker('video'),
+                    }
                   }
                 />
               }
@@ -700,16 +729,30 @@ const Profile = ({ authenticated, can }) => {
                   icon={PhotoLibraryIcon}
                   title="No images yet"
                   description={
-                    isSelf ? 'Images you upload show up on your profile.' : `@${profile.username} hasn’t shared any images yet.`
+                    isSelf
+                      ? 'Images you upload show up on your profile.'
+                      : `@${profile.username} hasn’t shared any images yet.`
                   }
                   primaryAction={
                     isSelf &&
-                    canUpload && { label: 'Upload images', icon: FileUploadOutlinedIcon, onClick: () => openPicker('image') }
+                    canUpload && {
+                      label: 'Upload images',
+                      icon: FileUploadOutlinedIcon,
+                      onClick: () => openPicker('image'),
+                    }
                   }
                 />
               }
             />
           ))}
+        {tab === 3 && hasStreams && (
+          <PastStreams
+            bare
+            vods={streams.vods}
+            processing={streams.processing}
+            onChange={(update) => setStreams((st) => ({ ...st, vods: update(st.vods) }))}
+          />
+        )}
         {tab === 2 &&
           (games === null ? (
             <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
@@ -774,9 +817,7 @@ const Profile = ({ authenticated, can }) => {
                       component="img"
                       src={game.logo_url}
                       alt={game.name}
-                      onError={() =>
-                        setBrokenLogos((prev) => new Set(prev).add(game.id))
-                      }
+                      onError={() => setBrokenLogos((prev) => new Set(prev).add(game.id))}
                       sx={{
                         position: 'absolute',
                         top: '50%',
@@ -837,13 +878,7 @@ const Profile = ({ authenticated, can }) => {
       </Box>
 
       {/* Edit dialog */}
-      <Dialog
-        open={editOpen}
-        onClose={() => setEditOpen(false)}
-        fullWidth
-        maxWidth="sm"
-        {...mobileFullScreen}
-      >
+      <Dialog open={editOpen} onClose={() => setEditOpen(false)} fullWidth maxWidth="sm" {...mobileFullScreen}>
         <DialogTitle sx={dialogTitleSx}>Edit profile</DialogTitle>
         <DialogContent>
           <Stack spacing={2.5} sx={{ mt: 1 }}>
@@ -874,9 +909,7 @@ const Profile = ({ authenticated, can }) => {
             </Box>
 
             <Box>
-              <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: '#B2BAC2', mb: 1 }}>
-                BANNER
-              </Typography>
+              <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: '#B2BAC2', mb: 1 }}>BANNER</Typography>
               <Box
                 sx={{
                   position: 'relative',
@@ -917,11 +950,7 @@ const Profile = ({ authenticated, can }) => {
                     color: 'rgba(255,255,255,0.7)',
                   }}
                 >
-                  {profile.banner_url
-                    ? 'Your image'
-                    : bannerIsGameArt
-                      ? `From ${bannerGame.name}`
-                      : 'No banner'}
+                  {profile.banner_url ? 'Your image' : bannerIsGameArt ? `From ${bannerGame.name}` : 'No banner'}
                 </Typography>
               </Box>
               <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
@@ -947,8 +976,8 @@ const Profile = ({ authenticated, can }) => {
                 )}
               </Stack>
               <Typography sx={{ mt: 0.75, fontSize: 11.5, color: 'rgba(255,255,255,0.45)' }}>
-                Wide images work best — around {BANNER_W} &times; {BANNER_H} (roughly 3:1). Anything
-                else is centre-cropped to fit, so keep the important part in the middle.
+                Wide images work best — around {BANNER_W} &times; {BANNER_H} (roughly 3:1). Anything else is
+                centre-cropped to fit, so keep the important part in the middle.
                 {bannerIsGameArt || !profile.has_banner
                   ? ' Leave this empty to use art from the game you upload most.'
                   : ''}
@@ -991,9 +1020,7 @@ const Profile = ({ authenticated, can }) => {
             >
               <Switch checked={publicDraft} onChange={(e) => setPublicDraft(e.target.checked)} />
               <Box>
-                <Typography sx={{ fontSize: 13.5, fontWeight: 600 }}>
-                  Share my profile page
-                </Typography>
+                <Typography sx={{ fontSize: 13.5, fontWeight: 600 }}>Share my profile page</Typography>
                 <Typography sx={{ fontSize: 12, color: '#B2BAC2' }}>
                   {publicDraft
                     ? `Anyone with the link can see your public uploads at /u/${profile.username}.`

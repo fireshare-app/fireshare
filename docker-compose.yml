@@ -5,6 +5,9 @@ services:
     image: shaneisrael/fireshare:latest
     ports:
       - "8080:80"
+      # RTMP ingest for live streaming: where OBS sends streams. Not needed with
+      # ENABLE_LIVE_STREAMING=false below.
+      - "1935:1935"
     volumes:
       - ./dev_root/fireshare/data:/data
       - ./dev_root/fireshare/processed:/processed
@@ -63,6 +66,9 @@ services:
       # Optional: the image already sets NVIDIA_DRIVER_CAPABILITIES=compute,utility,video.
       # If you override it, it must include "video" (or be "all") or NVENC will not be available.
       # - NVIDIA_DRIVER_CAPABILITIES=compute,utility,video
+      # Live streaming is on by default: stream from OBS to the Server and Stream Key shown
+      # in Settings > Live streaming, through port 1935 above. Uncomment to turn it off.
+      # - ENABLE_LIVE_STREAMING=false
       # Optional: inject an analytics tracking script into the frontend. Paste the full <script> tag from your analytics provider (e.g. Umami, Plausible, GoatCounter).
       # - ANALYTICS_TRACKING_SCRIPT=<script defer src="https://your-analytics-instance/script.js" data-website-id="your-id"></script>
 

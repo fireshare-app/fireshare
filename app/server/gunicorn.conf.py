@@ -106,6 +106,17 @@ def post_fork(server, worker):
         os.environ.pop('FIRESHARE_START_SCHEDULER', None)
 
 
+def post_worker_init(worker):
+    """Hand the app its worker, so a render running in one of the worker's threads
+    can put off the max_requests restart until it is done (fireshare/worker_hold.py)."""
+    try:
+        from fireshare import worker_hold
+        worker_hold.attach(worker)
+    except Exception as e:
+        worker.log.warning(f"Worker {worker.pid}: renders are not protected from the "
+                           f"max_requests restart: {e}")
+
+
 def worker_exit(server, worker):
     """When the scheduler worker exits, clear the sentinel so a replacement
     worker can take over the scheduler role on its next startup."""

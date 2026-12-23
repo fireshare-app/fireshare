@@ -31,6 +31,13 @@ def fireshare_sweep_uploads(roots):
     from .chunked_upload import sweep_abandoned
     sweep_abandoned(roots)
 
+def fireshare_purge_trash():
+    Popen(["fireshare", "purge-trash"], shell=False)
+
+# How often the trash is checked for what has been there longer than it is kept
+# (trash.purge_due). Kept in days, so a few hours late makes no difference.
+PURGE_TRASH_INTERVAL_HOURS = 6
+
 # How often abandoned chunked uploads are looked for. Startup sweeps too, but an
 # instance can run for weeks without restarting, and an abandoned upload holds
 # up to the whole size of its file on disk until it is swept.
@@ -74,6 +81,9 @@ def init_schedule(dburl, mins_between_scan=5, offload=False, upload_roots=()):
         # Whatever the scans are set to: uploads are swept either way.
         scheduler.add_job(fireshare_sweep_uploads, 'interval', minutes=SWEEP_INTERVAL_MINUTES,
                           args=[upload_roots], id='fireshare_sweep_uploads', replace_existing=True)
+    # Whenever there is a scheduler, whatever the setting: it can change while running.
+    scheduler.add_job(fireshare_purge_trash, 'interval', hours=PURGE_TRASH_INTERVAL_HOURS,
+                      id='fireshare_purge_trash', replace_existing=True)
     # Started paused so a job a previous run left in the jobstore, which this run has
     # turned off, is removed before it can fire.
     scheduler.start(paused=True)

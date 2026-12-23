@@ -1,232 +1,68 @@
 import React from 'react'
 import ReactDOM from 'react-dom'
-import { motion } from 'framer-motion'
-import {
-  Box,
-  IconButton,
-  Button,
-  ButtonGroup,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-  Typography,
-  Autocomplete,
-  TextField,
-  useTheme,
-  useMediaQuery,
-} from '@mui/material'
+import { Box, useTheme, useMediaQuery } from '@mui/material'
 import { useParams } from 'react-router-dom'
 import Select from 'react-select'
-import EditIcon from '@mui/icons-material/Edit'
-import CheckIcon from '@mui/icons-material/Check'
-import DeleteIcon from '@mui/icons-material/Delete'
-import LinkIcon from '@mui/icons-material/Link'
 import SportsEsportsIcon from '@mui/icons-material/SportsEsports'
-import { GameService, VideoService, ImageService } from '../services'
+import { GameService } from '../services'
 import { recordAssetBust, applyAssetBusts } from '../services/GameService'
-import { applyImageUpdate, getGameAssetUrl } from '../common/utils'
-import CompactVideoCard from '../components/cards/CompactVideoCard'
-import VideoModal from '../components/modal/VideoModal'
-import CompactImageCard from '../components/cards/CompactImageCard'
-import ImageModal from '../components/modal/ImageModal'
+import { useRestoredTick } from '../common/trash'
+import { getGameAssetUrl } from '../common/utils'
+import MediaGrid, { listMedia } from '../components/cards/MediaGrid'
+import MediaSelectionToolbar from '../components/selection/MediaSelectionToolbar'
+import { useMediaSelection } from '../components/selection/useSelection'
 import GameVideosHeader from '../components/game/GameVideosHeader'
-import GameSearch from '../components/game/GameSearch'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
 import EmptyState, { NoResults } from '../components/ui/EmptyState'
 import EditGameAssetsModal from '../components/modal/EditGameAssetsModal'
 import CustomGameModal from '../components/modal/CustomGameModal'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
 import { SORT_OPTIONS, SORT_SELECT_WIDTH } from '../common/constants'
-import { sortSelectTheme as selectSortTheme } from '../common/reactSelectThemes'
+import { folderSelectTheme } from '../common/reactSelectThemes'
 
-const PAGE_SIZE = 48
-
-const GameVideos = ({ cardSize, authenticated, searchText }) => {
+const GameVideos = ({ cardSize, authenticated, can, searchText }) => {
   const { gameId } = useParams()
   const theme = useTheme()
   const isMdDown = useMediaQuery(theme.breakpoints.down('md'))
 
   const [videos, setVideos] = React.useState([])
-  const [filteredVideos, setFilteredVideos] = React.useState([])
   const [images, setImages] = React.useState([])
-  const [filteredImages, setFilteredImages] = React.useState([])
-  const [modalImage, setModalImage] = React.useState(null)
-  const [modalImageEdit, setModalImageEdit] = React.useState(false)
-  const [videoModal, setVideoModal] = React.useState({ open: false })
-  const [search, setSearch] = React.useState(searchText)
   const [game, setGame] = React.useState(null)
   const [loading, setLoading] = React.useState(true)
   const [sortOrder, setSortOrder] = React.useState(SORT_OPTIONS?.[0] || { value: 'newest', label: 'Newest' })
   const [toolbarTarget, setToolbarTarget] = React.useState(null)
   const [alert, setAlert] = React.useState({ open: false })
 
-  // Edit mode
-  const [editMode, setEditMode] = React.useState(false)
-  const [selectedVideos, setSelectedVideos] = React.useState(new Set())
-  const [selectedImages, setSelectedImages] = React.useState(new Set())
-  const [deleteDialogOpen, setDeleteDialogOpen] = React.useState(false)
-  const [linkGameDialogOpen, setLinkGameDialogOpen] = React.useState(false)
-  const [games, setGames] = React.useState([])
-  const [selectedGame, setSelectedGame] = React.useState(null)
-  const [showAddNewGame, setShowAddNewGame] = React.useState(false)
+  const [mediaTick, setMediaTick] = React.useState(0)
+  const restoredTick = useRestoredTick()
 
   // Cover art editing
   const [editingAssets, setEditingAssets] = React.useState(false)
 
-  const [visibleCount, setVisibleCount] = React.useState(PAGE_SIZE)
-  const sentinelRef = React.useRef()
-
-  if (searchText !== search) {
-    setSearch(searchText)
-    const re = new RegExp(searchText, 'i')
-    setFilteredVideos(videos.filter((v) => v.info?.title?.search(re) >= 0))
-    setFilteredImages(images.filter((img) => img.info?.title?.search(re) >= 0))
-  }
+  const media = React.useMemo(
+    () => listMedia(videos, images, sortOrder, searchText),
+    [videos, images, sortOrder, searchText],
+  )
+  const selection = useMediaSelection(media)
 
   React.useEffect(() => {
     Promise.all([GameService.getGames(), GameService.getGameVideos(gameId), GameService.getGameImages(gameId)])
       .then(([gamesRes, videosRes, imagesRes]) => {
         const foundGame = applyAssetBusts(gamesRes.data).find((g) => g.steamgriddb_id === parseInt(gameId))
         setGame(foundGame)
-        const fetchedVideos = videosRes.data || []
-        setVideos(fetchedVideos)
-        setFilteredVideos(fetchedVideos)
-        const fetchedImages = imagesRes.data || []
-        setImages(fetchedImages)
-        setFilteredImages(fetchedImages)
+        setVideos(videosRes.data || [])
+        setImages(imagesRes.data || [])
         setLoading(false)
       })
       .catch((err) => {
         console.error('Error fetching game media:', err)
         setLoading(false)
       })
-  }, [gameId])
+  }, [gameId, mediaTick, restoredTick])
 
   React.useEffect(() => {
     setToolbarTarget(document.getElementById('navbar-toolbar-extra'))
   }, [])
-
-  React.useEffect(() => {
-    const searchContainer = document.getElementById('navbar-search-container')
-    if (searchContainer) {
-      searchContainer.style.display = editMode && isMdDown ? 'none' : ''
-    }
-  }, [editMode, isMdDown])
-
-  // ── Edit mode handlers ────────────────────────────────────────────────────
-
-  const handleEditModeToggle = () => {
-    setEditMode(!editMode)
-    if (editMode) {
-      setSelectedVideos(new Set())
-      setSelectedImages(new Set())
-    }
-  }
-
-  // Selecting from a card's hover checkbox, outside edit mode, starts it.
-  const handleVideoSelect = (videoId) => {
-    setEditMode(true)
-    const next = new Set(selectedVideos)
-    if (next.has(videoId)) next.delete(videoId)
-    else next.add(videoId)
-    setSelectedVideos(next)
-  }
-
-  const handleImageSelect = (imageId) => {
-    setEditMode(true)
-    const next = new Set(selectedImages)
-    if (next.has(imageId)) next.delete(imageId)
-    else next.add(imageId)
-    setSelectedImages(next)
-  }
-
-  const handleDeleteConfirm = async () => {
-    try {
-      const deletions = [
-        ...Array.from(selectedVideos).map((id) => VideoService.delete(id)),
-        ...Array.from(selectedImages).map((id) => ImageService.delete(id)),
-      ]
-      await Promise.all(deletions)
-      const count = selectedVideos.size + selectedImages.size
-      setAlert({ open: true, type: 'success', message: `Deleted ${count} item${count > 1 ? 's' : ''}` })
-      const [videosRes, imagesRes] = await Promise.all([
-        GameService.getGameVideos(gameId),
-        GameService.getGameImages(gameId),
-      ])
-      const fetchedVideos = videosRes.data || []
-      setVideos(fetchedVideos)
-      setFilteredVideos(fetchedVideos)
-      const fetchedImages = imagesRes.data || []
-      setImages(fetchedImages)
-      setFilteredImages(fetchedImages)
-      setSelectedVideos(new Set())
-      setSelectedImages(new Set())
-      setDeleteDialogOpen(false)
-      setEditMode(false)
-    } catch (err) {
-      setAlert({ open: true, type: 'error', message: err.response?.data || 'Error deleting items' })
-    }
-  }
-
-  const handleLinkGameClick = async () => {
-    try {
-      const res = await GameService.getGames()
-      setGames(res.data)
-      setLinkGameDialogOpen(true)
-      setShowAddNewGame(false)
-      setSelectedGame(null)
-    } catch (err) {
-      setAlert({ open: true, type: 'error', message: err.response?.data || 'Error fetching games' })
-    }
-  }
-
-  const handleLinkGameConfirm = async () => {
-    if (!selectedGame) return
-    try {
-      const links = [
-        ...Array.from(selectedVideos).map((id) => GameService.linkVideoToGame(id, selectedGame.id)),
-        ...Array.from(selectedImages).map((id) => ImageService.linkGame(id, selectedGame.id)),
-      ]
-      await Promise.all(links)
-      const count = selectedVideos.size + selectedImages.size
-      setAlert({
-        open: true,
-        type: 'success',
-        message: `Linked ${count} item${count > 1 ? 's' : ''} to ${selectedGame.name}`,
-      })
-      setSelectedVideos(new Set())
-      setSelectedImages(new Set())
-      setLinkGameDialogOpen(false)
-      setSelectedGame(null)
-      setEditMode(false)
-    } catch (err) {
-      setAlert({ open: true, type: 'error', message: err.response?.data || 'Error linking items' })
-    }
-  }
-
-  const handleNewGameCreated = async (newGame) => {
-    try {
-      const links = [
-        ...Array.from(selectedVideos).map((id) => GameService.linkVideoToGame(id, newGame.id)),
-        ...Array.from(selectedImages).map((id) => ImageService.linkGame(id, newGame.id)),
-      ]
-      await Promise.all(links)
-      const count = selectedVideos.size + selectedImages.size
-      setAlert({
-        open: true,
-        type: 'success',
-        message: `Linked ${count} item${count > 1 ? 's' : ''} to ${newGame.name}`,
-      })
-      setSelectedVideos(new Set())
-      setSelectedImages(new Set())
-      setLinkGameDialogOpen(false)
-      setShowAddNewGame(false)
-      setEditMode(false)
-    } catch (err) {
-      setAlert({ open: true, type: 'error', message: err.response?.data || 'Error linking items to new game' })
-    }
-  }
 
   // ── Cover art handlers ────────────────────────────────────────────────────
 
@@ -254,131 +90,7 @@ const GameVideos = ({ cardSize, authenticated, searchText }) => {
     setAlert({ open: true, type: 'success', message: `Updated ${saved.name}` })
   }
 
-  // ── Sorting ───────────────────────────────────────────────────────────────
-
-  const sortedVideos = React.useMemo(() => {
-    if (!filteredVideos || !Array.isArray(filteredVideos)) return []
-    return [...filteredVideos].sort((a, b) => {
-      if (sortOrder.value === 'most_views') return (b.view_count || 0) - (a.view_count || 0)
-      if (sortOrder.value === 'least_views') return (a.view_count || 0) - (b.view_count || 0)
-      if (sortOrder.value === 'name_asc' || sortOrder.value === 'name_desc') {
-        const cmp = (a.info?.title || '').toLowerCase().localeCompare((b.info?.title || '').toLowerCase())
-        return sortOrder.value === 'name_asc' ? cmp : -cmp
-      }
-      const dateA = a.recorded_at ? new Date(a.recorded_at) : new Date(0)
-      const dateB = b.recorded_at ? new Date(b.recorded_at) : new Date(0)
-      return sortOrder.value === 'newest' ? dateB - dateA : dateA - dateB
-    })
-  }, [filteredVideos, sortOrder])
-
-  // Mixed sorted list of videos + images for the game page
-  const sortedMedia = React.useMemo(() => {
-    const tagged = [
-      ...sortedVideos.map((v) => ({
-        type: 'video',
-        item: v,
-        date: v.recorded_at ? new Date(v.recorded_at) : new Date(0),
-        views: v.view_count || 0,
-      })),
-      ...(filteredImages || []).map((img) => ({
-        type: 'image',
-        item: img,
-        date: img.created_at ? new Date(img.created_at) : new Date(0),
-        views: img.view_count || 0,
-      })),
-    ]
-    return tagged.sort((a, b) => {
-      if (sortOrder.value === 'most_views') return b.views - a.views
-      if (sortOrder.value === 'least_views') return a.views - b.views
-      if (sortOrder.value === 'name_asc' || sortOrder.value === 'name_desc') {
-        const cmp = (a.item.info?.title || '').toLowerCase().localeCompare((b.item.info?.title || '').toLowerCase())
-        return sortOrder.value === 'name_asc' ? cmp : -cmp
-      }
-      return sortOrder.value === 'newest' ? b.date - a.date : a.date - b.date
-    })
-  }, [sortedVideos, filteredImages, sortOrder])
-
-  React.useEffect(() => {
-    setVisibleCount(PAGE_SIZE)
-  }, [sortedMedia])
-
-  React.useEffect(() => {
-    const sentinel = sentinelRef.current
-    if (!sentinel) return
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) setVisibleCount((prev) => Math.min(prev + PAGE_SIZE, sortedMedia.length))
-      },
-      { rootMargin: '400px' },
-    )
-    observer.observe(sentinel)
-    return () => observer.disconnect()
-  }, [sortedMedia.length])
-
-  const totalSelected = selectedVideos.size + selectedImages.size
-
-  const allMediaSelected = sortedMedia.length > 0 && totalSelected === sortedMedia.length
-
-  const handleSelectAllToggle = () => {
-    if (allMediaSelected) {
-      setSelectedVideos(new Set())
-      setSelectedImages(new Set())
-    } else {
-      setSelectedVideos(new Set(sortedMedia.filter((m) => m.type === 'video').map((m) => m.item.video_id)))
-      setSelectedImages(new Set(sortedMedia.filter((m) => m.type === 'image').map((m) => m.item.image_id)))
-    }
-  }
-
-  const handleImageOpen = React.useCallback((image, options) => {
-    setModalImage(image)
-    setModalImageEdit(Boolean(options?.edit))
-  }, [])
-
-  const handleImageModalClose = (update) => {
-    if (update) {
-      setImages((prev) =>
-        prev.map((img) => {
-          if (img.image_id !== modalImage?.image_id) return img
-          return applyImageUpdate(img, update)
-        }),
-      )
-      setFilteredImages((prev) =>
-        prev.map((img) => {
-          if (img.image_id !== modalImage?.image_id) return img
-          return applyImageUpdate(img, update)
-        }),
-      )
-    }
-    setModalImage(null)
-  }
-
-  const handleVideoUpdate = ({ id, ...rest }) => {
-    const apply = (vs) => vs.map((v) => (v.video_id === id ? { ...v, info: { ...v.info, ...rest } } : v))
-    setVideos(apply)
-    setFilteredVideos(apply)
-  }
-
-  const handleImageModalNext = React.useCallback(() => {
-    setModalImage((cur) => {
-      if (!cur) return cur
-      const imageItems = sortedMedia.filter((m) => m.type === 'image').map((m) => m.item)
-      const idx = imageItems.findIndex((img) => img.image_id === cur.image_id)
-      return idx >= 0 && idx < imageItems.length - 1 ? imageItems[idx + 1] : cur
-    })
-  }, [sortedMedia])
-
-  const handleImageModalPrev = React.useCallback(() => {
-    setModalImage((cur) => {
-      if (!cur) return cur
-      const imageItems = sortedMedia.filter((m) => m.type === 'image').map((m) => m.item)
-      const idx = imageItems.findIndex((img) => img.image_id === cur.image_id)
-      return idx > 0 ? imageItems[idx - 1] : cur
-    })
-  }, [sortedMedia])
-
   if (loading) return <LoadingSpinner />
-
-  const isAllSelected = allMediaSelected
 
   return (
     <>
@@ -389,13 +101,13 @@ const GameVideos = ({ cardSize, authenticated, searchText }) => {
       {toolbarTarget &&
         ReactDOM.createPortal(
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'nowrap', minWidth: 0 }}>
-            {!(editMode && isMdDown) && (
+            {!(selection.active && isMdDown) && (
               <Box sx={{ minWidth: SORT_SELECT_WIDTH, flexShrink: 0 }}>
                 <Select
                   value={sortOrder}
                   options={SORT_OPTIONS}
                   onChange={setSortOrder}
-                  styles={selectSortTheme}
+                  styles={folderSelectTheme}
                   menuPortalTarget={document.body}
                   menuPosition="fixed"
                   blurInputOnSelect
@@ -404,95 +116,26 @@ const GameVideos = ({ cardSize, authenticated, searchText }) => {
               </Box>
             )}
             {authenticated && (
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'nowrap', minWidth: 0 }}>
-                {editMode && (
-                  <ButtonGroup
-                    variant="contained"
-                    sx={{
-                      height: 38,
-                      flexShrink: 1,
-                      minWidth: 0,
-                      '& .MuiButton-root': {
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        px: { xs: 1, sm: 2 },
-                      },
-                    }}
-                  >
-                    <Button color="primary" onClick={handleSelectAllToggle}>
-                      {isAllSelected ? 'Select None' : 'Select All'}
-                    </Button>
-                    <Button
-                      color="primary"
-                      startIcon={<LinkIcon />}
-                      onClick={handleLinkGameClick}
-                      disabled={totalSelected === 0}
-                    >
-                      Link{totalSelected > 0 && !isMdDown ? ` (${totalSelected})` : null}
-                    </Button>
-                    <Button
-                      color="error"
-                      startIcon={<DeleteIcon />}
-                      onClick={() => setDeleteDialogOpen(true)}
-                      disabled={totalSelected === 0}
-                    >
-                      Delete{totalSelected > 0 && !isMdDown ? ` (${totalSelected})` : null}
-                    </Button>
-                  </ButtonGroup>
-                )}
-                <IconButton
-                  onClick={handleEditModeToggle}
-                  sx={{
-                    bgcolor: editMode ? 'primary.main' : '#001E3C',
-                    borderRadius: '8px',
-                    height: '38px',
-                    flexShrink: 0,
-                    border: !editMode ? '1px solid #2684FF' : 'none',
-                    '&:hover': { bgcolor: editMode ? 'primary.dark' : '#FFFFFF33' },
-                  }}
-                >
-                  {editMode ? <CheckIcon /> : <EditIcon />}
-                </IconButton>
-              </Box>
+              <MediaSelectionToolbar
+                selection={selection}
+                videos={videos}
+                images={images}
+                can={can}
+                alertHandler={setAlert}
+                onChanged={() => setMediaTick((t) => t + 1)}
+              />
             )}
           </Box>,
           toolbarTarget,
         )}
 
-      <GameVideosHeader game={game} editMode={editMode} onEditAssets={() => setEditingAssets(true)} />
-      <VideoModal
-        open={videoModal.open}
-        onClose={() => setVideoModal({ open: false })}
-        videoId={videoModal.id}
-        feedView={false}
-        authenticated={authenticated}
-        updateCallback={handleVideoUpdate}
-        onSuggestionSelect={(id) => setVideoModal({ open: true, id })}
-        onNext={() => {
-          const videoItems = sortedMedia.filter((m) => m.type === 'video').map((m) => m.item)
-          const i = videoItems.findIndex((v) => v.video_id === videoModal.id)
-          if (i < videoItems.length - 1) setVideoModal({ open: true, id: videoItems[i + 1].video_id })
-        }}
-        onPrev={() => {
-          const videoItems = sortedMedia.filter((m) => m.type === 'video').map((m) => m.item)
-          const i = videoItems.findIndex((v) => v.video_id === videoModal.id)
-          if (i > 0) setVideoModal({ open: true, id: videoItems[i - 1].video_id })
-        }}
-      />
-      <ImageModal
-        open={Boolean(modalImage)}
-        onClose={handleImageModalClose}
-        image={modalImage}
-        startInEditMode={modalImageEdit}
-        alertHandler={setAlert}
-        authenticated={authenticated}
-        onNext={handleImageModalNext}
-        onPrev={handleImageModalPrev}
+      <GameVideosHeader
+        game={game}
+        onEditAssets={can('manage_games') ? () => setEditingAssets(true) : undefined}
       />
 
       <Box sx={{ px: 2 }}>
-        {sortedMedia.length === 0 ? (
+        {media.length === 0 ? (
           videos.length + images.length === 0 ? (
             <EmptyState
               icon={SportsEsportsIcon}
@@ -503,159 +146,18 @@ const GameVideos = ({ cardSize, authenticated, searchText }) => {
             <NoResults query={searchText} />
           )
         ) : (
-          <Box
-            sx={{
-              display: 'grid',
-              gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${cardSize}px), 1fr))`,
-              gap: 2,
-            }}
-          >
-            {sortedMedia.slice(0, visibleCount).map((media, index) => (
-              <motion.div
-                key={media.type === 'video' ? `v-${media.item.video_id}` : `i-${media.item.image_id}`}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.3, delay: Math.min(index % PAGE_SIZE, 12) * 0.04 }}
-              >
-                {media.type === 'video' ? (
-                  <CompactVideoCard
-                    video={media.item}
-                    openVideoHandler={(id) => setVideoModal({ open: true, id })}
-                    alertHandler={setAlert}
-                    authenticated={authenticated}
-                    editMode={editMode}
-                    selected={selectedVideos.has(media.item.video_id)}
-                    onSelect={authenticated ? handleVideoSelect : undefined}
-                    onRemoveFromView={(id) => {
-                      setVideos((vs) => vs.filter((v) => v.video_id !== id))
-                      setFilteredVideos((vs) => vs.filter((v) => v.video_id !== id))
-                    }}
-                    removeOnMove={true}
-                    showTypeIndicator={true}
-                  />
-                ) : (
-                  <CompactImageCard
-                    image={media.item}
-                    openImageHandler={handleImageOpen}
-                    alertHandler={setAlert}
-                    authenticated={authenticated}
-                    editMode={editMode}
-                    selected={selectedImages.has(media.item.image_id)}
-                    onSelect={authenticated ? handleImageSelect : undefined}
-                    onRemoveFromView={(id) => {
-                      setImages((imgs) => imgs.filter((img) => img.image_id !== id))
-                      setFilteredImages((imgs) => imgs.filter((img) => img.image_id !== id))
-                    }}
-                    showTypeIndicator={true}
-                  />
-                )}
-              </motion.div>
-            ))}
-          </Box>
+          <MediaGrid
+            media={media}
+            cardSize={cardSize}
+            authenticated={authenticated}
+            selection={authenticated ? selection : undefined}
+            setVideos={setVideos}
+            setImages={setImages}
+            alertHandler={setAlert}
+            removeOnMove
+          />
         )}
-        <div ref={sentinelRef} style={{ height: 1 }} />
       </Box>
-
-      {/* Delete Confirmation Dialog */}
-      <Dialog open={deleteDialogOpen} onClose={() => setDeleteDialogOpen(false)}>
-        <DialogTitle>
-          Delete {totalSelected} Item{totalSelected > 1 ? 's' : ''}?
-        </DialogTitle>
-        <DialogContent>
-          <Typography>
-            Are you sure you want to delete the selected {totalSelected > 1 ? `${totalSelected} items` : 'item'}? This
-            will permanently delete the file{totalSelected > 1 ? 's' : ''}.
-          </Typography>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setDeleteDialogOpen(false)}>Cancel</Button>
-          <Button onClick={handleDeleteConfirm} variant="contained" color="error">
-            Delete
-          </Button>
-        </DialogActions>
-      </Dialog>
-
-      {/* Link to Game Dialog */}
-      <Dialog
-        open={linkGameDialogOpen}
-        onClose={() => {
-          setLinkGameDialogOpen(false)
-          setSelectedGame(null)
-        }}
-        maxWidth="sm"
-        fullWidth
-      >
-        <DialogTitle>
-          Link {totalSelected} Item{totalSelected !== 1 ? 's' : ''} to Game
-        </DialogTitle>
-        <DialogContent sx={{ pt: 3 }}>
-          {!showAddNewGame ? (
-            <Autocomplete
-              options={[...games, { id: 'add-new', name: 'Add a new game...', isAddNew: true }]}
-              getOptionLabel={(option) => option.name || ''}
-              value={selectedGame}
-              onChange={(_, newValue) => {
-                if (newValue?.isAddNew) {
-                  setShowAddNewGame(true)
-                  setSelectedGame(null)
-                } else setSelectedGame(newValue)
-              }}
-              renderInput={(params) => <TextField {...params} placeholder="Select a game..." />}
-              renderOption={(props, option) => (
-                <Box
-                  component="li"
-                  {...props}
-                  sx={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 1,
-                    fontStyle: option.isAddNew ? 'italic' : 'normal',
-                    color: option.isAddNew ? 'primary.main' : 'inherit',
-                  }}
-                >
-                  {option.icon_url && (
-                    <img
-                      src={option.icon_url}
-                      alt={option.name}
-                      style={{ width: 32, height: 32, objectFit: 'contain' }}
-                    />
-                  )}
-                  <Typography>{option.name}</Typography>
-                </Box>
-              )}
-            />
-          ) : (
-            <GameSearch
-              onGameLinked={handleNewGameCreated}
-              onError={(err) =>
-                setAlert({ open: true, type: 'error', message: err.response?.data || 'Error adding game' })
-              }
-              onWarning={(msg) => setAlert({ open: true, type: 'warning', message: msg })}
-              placeholder="Search SteamGridDB..."
-            />
-          )}
-        </DialogContent>
-        <DialogActions>
-          {showAddNewGame && (
-            <Button onClick={() => setShowAddNewGame(false)} sx={{ mr: 'auto' }}>
-              Back to List
-            </Button>
-          )}
-          <Button
-            onClick={() => {
-              setLinkGameDialogOpen(false)
-              setSelectedGame(null)
-            }}
-          >
-            Cancel
-          </Button>
-          {!showAddNewGame && (
-            <Button onClick={handleLinkGameConfirm} variant="contained" disabled={!selectedGame}>
-              Link
-            </Button>
-          )}
-        </DialogActions>
-      </Dialog>
 
       {/* Cover Art Modal (SteamGridDB games pick from a pool, custom games upload) */}
       <EditGameAssetsModal

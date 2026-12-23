@@ -7,6 +7,7 @@ import MasonryImageCard from '../components/cards/MasonryImageCard'
 import VideoModal from '../components/modal/VideoModal'
 import ImageModal from '../components/modal/ImageModal'
 import { applyImageUpdate } from '../common/utils'
+import { useRestoredTick } from '../common/trash'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
 import LibraryEmptyState from '../components/ui/LibraryEmptyState'
 import { NoResults } from '../components/ui/EmptyState'
@@ -21,6 +22,7 @@ import {
   PRIVACY_SELECT_WIDTH,
   TAG_SELECT_WIDTH,
 } from '../common/constants'
+import { mediaSearch } from '../common/mediaSearch'
 import TagFilter, { hasAllTags, useTagFilter } from '../components/nav/TagFilter'
 
 const TYPE_OPTIONS = [
@@ -73,8 +75,6 @@ const countLabel = (items) => {
     .filter(Boolean)
     .join(' · ')
 }
-
-const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 const estimateHeight = (item, columnWidth) => {
   if (item.kind === 'video') return Math.round((columnWidth * 9) / 16) + VIDEO_INFO_HEIGHT
@@ -172,6 +172,7 @@ const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
     setToolbarTarget(document.getElementById('navbar-toolbar-extra'))
   }, [])
 
+  const restoredTick = useRestoredTick()
   const fetchAll = React.useCallback(async () => {
     const videoReq = authenticated ? VideoService.getHomeVideos() : VideoService.getPublicVideos()
     const imageReq = authenticated ? ImageService.getHomeImages() : ImageService.getPublicImages()
@@ -207,7 +208,7 @@ const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
     return () => {
       cancelled = true
     }
-  }, [fetchAll])
+  }, [fetchAll, restoredTick])
 
   // An upload is indexed by a background process, so the new file is not in
   // the database when the upload response arrives. Poll until the count grows.
@@ -257,23 +258,12 @@ const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
   const { options: tagOptions, selected: tagFilter, setSelected: handleTagChange } = useTagFilter(allMedia)
 
   const displayItems = React.useMemo(() => {
-    const tagMatches = (searchText || '').match(/#(\w+)/g) || []
-    const tagNames = tagMatches.map((t) => t.slice(1).toLowerCase())
-    const textQuery = (searchText || '').replace(/#\w+/g, '').trim()
-    const pattern = textQuery ? new RegExp(escapeRegExp(textQuery), 'i') : null
+    const matches = mediaSearch(searchText)
 
     const filtered = items.filter((item) => {
       if (typeFilter.value !== 'all' && item.kind !== typeFilter.value) return false
       if (privacyFilter.value !== 'all' && item.raw.info?.private !== (privacyFilter.value === 'private')) return false
-      const title = item.raw.info?.title || ''
-      const gameName = item.raw.game?.name || ''
-      if (pattern && !pattern.test(title) && !pattern.test(gameName)) return false
-      if (!hasAllTags(item.raw, tagFilter)) return false
-      return tagNames.every((tagName) =>
-        (item.raw.tags || []).some(
-          (t) => t.name.toLowerCase() === tagName || t.name.replace(/_/g, ' ').toLowerCase() === tagName,
-        ),
-      )
+      return hasAllTags(item.raw, tagFilter) && matches(item.raw)
     })
 
     return filtered.sort((a, b) => {

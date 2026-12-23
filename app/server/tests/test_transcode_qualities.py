@@ -204,7 +204,7 @@ class RestrictedServerTest(_AppTestCase):
     def test_crop_and_tone_map_rebuilds_do_not_remake_left_out_qualities(self):
         from fireshare.api.video import _wanted_heights
         paths = self.app.config['PATHS']
-        video = SimpleNamespace(height=2160)
+        video = SimpleNamespace(height=2160, edit=None, played_size=(3840, 2160))
         with self.app.app_context():
             # A video transcoded to 480p before the variable was set.
             self.store_transcoding(auto_transcode=True)
@@ -224,7 +224,7 @@ class NoQualitiesServerTest(_AppTestCase):
         self.assertFalse(any(config['transcoding'][f'enable_{h}p'] for h in TRANSCODE_HEIGHTS))
         with self.app.app_context():
             self.assertEqual(enabled_heights({}), [])
-            video = SimpleNamespace(height=2160)
+            video = SimpleNamespace(height=2160, edit=None, played_size=(3840, 2160))
             self.assertEqual(_wanted_heights(video, self.app.config['PATHS'], True, True, True), [])
 
 

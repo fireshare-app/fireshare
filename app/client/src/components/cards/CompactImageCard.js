@@ -125,7 +125,8 @@ const CompactImageCard = ({
         {/* Thumbnail — fixed 16:9 with contain + black bars to match video card height */}
         <Box
           sx={{ aspectRatio: '16 / 9', overflow: 'hidden', position: 'relative', bgcolor: '#000', cursor: 'pointer' }}
-          onClick={() => (editMode ? onSelect?.(image.image_id) : openImageHandler?.(image))}
+          onClick={(e) => (editMode ? onSelect?.(image.image_id, e.shiftKey) : openImageHandler?.(image))}
+          onMouseDown={(e) => editMode && e.shiftKey && e.preventDefault()}
           onMouseEnter={() => setThumbnailHover(true)}
           onMouseLeave={() => setThumbnailHover(false)}
         >
@@ -258,7 +259,7 @@ const CompactImageCard = ({
           <SelectionCheckbox
             editMode={editMode}
             selected={selected}
-            onToggle={onSelect && (() => onSelect(image.image_id))}
+            onToggle={onSelect && ((shiftKey) => onSelect(image.image_id, shiftKey))}
           />
         </Box>
 
@@ -279,7 +280,7 @@ const CompactImageCard = ({
           {/* Game icon */}
           {game?.icon_url && (
             <a
-              href={`games/${game.steamgriddb_id}`}
+              href={`/games/${game.steamgriddb_id}`}
               onClick={(e) => e.stopPropagation()}
               style={{ flexShrink: 0, lineHeight: 0, alignSelf: 'flex-start' }}
             >
@@ -332,7 +333,7 @@ const CompactImageCard = ({
             {game?.name && (
               <Typography
                 component={game.steamgriddb_id ? 'a' : 'span'}
-                href={game.steamgriddb_id ? `games/${game.steamgriddb_id}` : undefined}
+                href={game.steamgriddb_id ? `/games/${game.steamgriddb_id}` : undefined}
                 onClick={game.steamgriddb_id ? (e) => e.stopPropagation() : undefined}
                 sx={{
                   fontSize: 14,

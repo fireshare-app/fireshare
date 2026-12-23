@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import posixpath
@@ -13,15 +14,15 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, unquote
 
-from flask import current_app, jsonify, request, Response, send_file, session
+from flask import current_app, jsonify, request, Response, send_file
 from flask_login import login_required, current_user
 from werkzeug.security import generate_password_hash, check_password_hash
 from sqlalchemy import func
 from sqlalchemy.sql import text
 
-from .. import db, logger, util, remote_storage
-from .. import env_settings
-from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, FolderRule, MediaFolder, Collection, CollectionVideo, VideoWatch
+from .. import access, audio_tracks, db, logger, util, remote_storage, video_edit, editor_files, worker_hold
+from .. import env_settings, live_clips
+from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, FolderRule, Collection, CollectionVideo, ShareLink
 from .. import permissions as P
 from ..transcode_qualities import allowed_heights, enabled_heights
 from ..constants import auto_transcode_default
@@ -29,8 +30,7 @@ from . import api
 from .helpers import (
     add_cache_headers,
     add_poster_cache_headers,
-    cancel_pending_transcode_jobs,
-    delete_video_files,
+    delete_response,
     ensure_media_folder,
     get_video_path,
     home_feed_own_uploads_only,
@@ -38,11 +38,12 @@ from .helpers import (
     post_held_webhooks,
     withhold_collection_links,
     resolve_media_subfolder,
+    video_games,
     video_tags,
     video_view_counts,
     viewer_sees_private,
 )
-from .decorators import demo_restrict, require_perm, browse_login_required
+from .decorators import require_perm, browse_login_required
 
 
 def _download_name():
@@ -141,6 +142,10 @@ def _reusable_copies(video_id, video_info, derived_dir, old_crop, new_crop):
         return None
     if _quality_path(derived_dir, video_id, 'sdr', 'full').exists():
         return 'kept'
+    if video_info.edit:
+        # The copies that play are of an edit, not of a stretch of the original that a
+        # crop could be cut from.
+        return None
     # Copies an earlier save set aside are only still here while its rebuild has not
     # finished: it was replaced part-way, or its worker stopped. Unlike the ones that
     # play, which it was still making, they are there for every quality.
@@ -263,7 +268,10 @@ def _wanted_heights(video_info, paths, had_480p, had_720p, had_1080p):
     """
     from .. import live_transcode
     allowed = allowed_heights()
-    heights = {h for h, had in ((480, had_480p), (720, had_720p), (1080, had_1080p)) if had and h in allowed}
+    played = video_info.played_size[1]
+    # One as tall as what plays now is left out: an edit may have made it less tall.
+    heights = {h for h, had in ((480, had_480p), (720, had_720p), (1080, had_1080p))
+               if had and h in allowed and (not video_info.edit or not played or played > h)}
     if live_transcode.mode():
         return sorted(heights)
     if current_app.config.get('ENABLE_TRANSCODING'):
@@ -272,7 +280,7 @@ def _wanted_heights(video_info, paths, had_480p, had_720p, had_1080p):
             # Same rule as the scan: only heights below the source's, or all of them
             # when its height is unknown.
             heights |= {h for h in enabled_heights(transcoding, allowed)
-                        if not video_info.height or video_info.height > h}
+                        if not played or played > h}
     return sorted(heights)
 
 
@@ -296,7 +304,8 @@ def _thumbnail_skip():
     return 0
 
 
-def _clear_crop(video, video_info, paths, had_480p, had_720p, had_1080p, keep_full=True, old_crop=(None, None)):
+def _clear_crop(video, video_info, paths, had_480p, had_720p, had_1080p, keep_full=True, old_crop=(None, None),
+                job=None, deferred=False):
     """Delete all crop-related files and reset DB flags, then re-transcode from original.
 
     keep_full: the tone map is unchanged, so the tone-mapped qualities' copies of the
@@ -311,12 +320,14 @@ def _clear_crop(video, video_info, paths, had_480p, had_720p, had_1080p, keep_fu
     # transcodes to make, so it removes a crop that was still being made.
     heights = _with_copied_heights(_wanted_heights(video_info, paths, had_480p, had_720p, had_1080p),
                                    video.video_id, video_info, derived_dir, keep_full, part_offset)
-    _rebuild_derived_async(video, paths, heights, thumbnail_skip=_thumbnail_skip(), tonemap=video_info.tonemap_operator,
-                           keep_full=keep_full, part_offset=part_offset)
+    return _rebuild_derived_async(video, paths, heights, thumbnail_skip=_thumbnail_skip(), tonemap=video_info.tonemap_operator,
+                           keep_full=keep_full, part_offset=part_offset, job=job, deferred=deferred)
 
 
-def _apply_crop_async(video, video_info, start_time, end_time, paths, keep_full=True, old_crop=(None, None)):
+def _apply_crop_async(video, video_info, start_time, end_time, paths, keep_full=True, old_crop=(None, None),
+                      job=None, deferred=False, precut=None):
     """Clear old crop files, then create new crop and re-transcode in a background thread.
+    precut is the new crop, cut already (an editor job cuts it before anything is cleared).
 
     keep_full: the tone map is unchanged, so the tone-mapped qualities are cut to the
     crop from their copies of the whole video, or of old_crop (the crop being replaced)
@@ -333,12 +344,54 @@ def _apply_crop_async(video, video_info, start_time, end_time, paths, keep_full=
     heights = _with_copied_heights(heights, video.video_id, video_info, derived_dir, keep_full, part_offset)
     _reset_derived_videos(video.video_id, video_info, derived_dir, keep_full=keep_full, keep_part=part_offset is not None)
 
-    _rebuild_derived_async(video, paths, heights, start_time, end_time, _thumbnail_skip(), tonemap=video_info.tonemap_operator,
-                           keep_full=keep_full, part_offset=part_offset)
+    return _rebuild_derived_async(video, paths, heights, start_time, end_time, _thumbnail_skip(), tonemap=video_info.tonemap_operator,
+                           keep_full=keep_full, part_offset=part_offset, job=job, deferred=deferred, precut=precut)
 
 
-def _rebuild_for_tonemap(video, video_info, paths):
-    """Make (or remove) the SDR copy and remake the transcodes from it, keeping the crop."""
+def _edit_summary(video_id, paths):
+    """What a finished edit is, for the editor's done panel: its length, size and codec
+    against the original's, what it plays as, and its audio."""
+    video = Video.query.filter_by(video_id=video_id).first()
+    if not video or not video.info:
+        return None
+    vi = video.info
+
+    def size(path):
+        try:
+            return Path(path).stat().st_size
+        except (OSError, TypeError):
+            return None
+
+    def codec(path):
+        streams = util.get_media_info(path) if isinstance(path, Path) and path.exists() else None
+        video_streams = [st for st in streams or [] if st.get('codec_type') == 'video']
+        return video_streams[0].get('codec_name') if video_streams else None
+
+    playing, duration = util.playback_source(vi, paths['processed'])
+    edit = vi.edit_spec
+    audio = (edit or {}).get('audio')
+    streams = vi.audio_streams
+    if audio and audio['mode'] == 'mix':
+        names = [video_edit.track_label(streams[t['index']], t['index'])
+                 for t in audio['tracks'] if t['on'] and t['index'] < len(streams)]
+        audio_text = (f"{', '.join(names)} mixed" if len(names) > 1 else (names[0] if names else 'Silent'))
+    elif audio:
+        audio_text = video_edit.track_label(streams[audio['one']], audio['one']) if audio['one'] < len(streams) else None
+    else:
+        audio_text = None
+    return {
+        'before': {'duration': vi.duration, 'size': size(_original_path(video)), 'codec': (vi.vcodec or {}).get('codec_name')},
+        'after': {'duration': duration, 'size': size(playing), 'codec': codec(playing)},
+        'plays_as': 'SDR' if vi.has_sdr or not vi.is_hdr else 'HDR',
+        'height': vi.played_size[1],
+        'heights': [h for h in (1080, 720, 480) if getattr(vi, f'has_{h}p')],
+        'audio': audio_text,
+    }
+
+
+def _rebuild_for_tonemap(video, video_info, paths, job=None, deferred=False):
+    """Make (or remove) the SDR copy and remake the transcodes from it, keeping the crop
+    (or the edit)."""
     heights = _wanted_heights(video_info, paths, video_info.has_480p, video_info.has_720p, video_info.has_1080p)
 
     derived_dir = paths["processed"] / "derived" / video.video_id
@@ -346,12 +399,13 @@ def _rebuild_for_tonemap(video, video_info, paths):
 
     _reset_derived_videos(video.video_id, video_info, derived_dir, keep_crop=True)
 
-    _rebuild_derived_async(video, paths, heights, video_info.start_time, video_info.end_time, _thumbnail_skip(),
-                           tonemap=video_info.tonemap_operator, keep_crop=True)
+    return _rebuild_derived_async(video, paths, heights, video_info.start_time, video_info.end_time, _thumbnail_skip(),
+                                  tonemap=video_info.tonemap_operator, keep_crop=True, edit=video_info.edit_spec,
+                                  job=job, deferred=deferred)
 
 
 def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None, thumbnail_skip=0, tonemap=None, keep_crop=False,
-                           keep_full=False, part_offset=None):
+                           keep_full=False, part_offset=None, edit=None, job=None, deferred=False, precut=None):
     """
     Make the crop (when start_time or end_time is set), the SDR copy (when tonemap is
     set), the thumbnail, and then the transcodes in heights, each from the previous step's
@@ -374,6 +428,18 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
     or transcoded again; with the crop cleared, the copy plays as it is. The copies are
     kept for the next crop change. With part_offset, the qualities were the previous
     crop's, starting at that second of the video, and the new crop is cut from them.
+
+    edit: the editor's edit list (video_edit) the crop file is a render of, already in
+    place (keep_crop), for an edit a plain crop can't express; start_time and end_time
+    are then None.
+
+    job: an edit_render.Tracker the editor follows the rebuild through, step by step.
+    deferred returns the rebuild for the caller to run, in its own thread (an editor
+    render's, which already waited its turn in the render queue), instead of starting
+    a new one. The rebuild sees the job to its end.
+
+    precut: the crop, cut from the original already (the editor's _save_crop, which cuts
+    it before the old cut is deleted). It is moved into place instead of cut again.
     """
     video_id = video.video_id
     derived_dir = paths["processed"] / "derived" / video_id
@@ -386,10 +452,14 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
     use_gpu = current_app.config.get('TRANSCODE_GPU', False)
     encoder_preference = _transcoding_settings(paths).get('encoder_preference', 'auto')
 
+    edit_json = video_edit.dump(edit) if edit else None
+
     def current_info():
-        """The video's info, or None once a newer save has replaced this crop or tone map."""
+        """The video's info, or None once a newer save has replaced this crop, edit or tone map."""
         vi = VideoInfo.query.filter_by(video_id=video_id).first()
-        return vi if vi and (vi.start_time, vi.end_time, vi.tonemap_operator) == (start_time, end_time, tonemap) else None
+        if not vi or (vi.start_time, vi.end_time, vi.tonemap_operator) != (start_time, end_time, tonemap):
+            return None
+        return vi if (video_edit.dump(vi.edit_spec) if vi.edit_spec else None) == edit_json else None
 
     def still_current():
         with app.app_context():
@@ -399,7 +469,7 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
     requested_at = _time.time()
 
     def cancelled():
-        return util.transcode_cancel_requested_since(data_path, requested_at)
+        return util.transcode_cancel_requested_since(data_path, requested_at) or bool(job and job.stopped())
 
     def should_stop():
         return cancelled() or not still_current()
@@ -408,7 +478,7 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
         """The copy to cut this quality to the crop from, and the second of the video it
         starts at; (None, None) when there is none. A tone map change deletes the copies
         and stops this thread (current_info), so one still here has this tone map."""
-        if not tonemap:
+        if not tonemap or edit:
             return None, None
         full = _quality_path(derived_dir, video_id, quality, 'full')
         if keep_full and full.exists():
@@ -435,15 +505,47 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
 
     # The editor follows the rebuild through this until run() is done with it.
     rebuild_token = util.mark_video_rebuilding(video_id)
+    # Why the rebuild could not finish, for the job.
+    failure = {}
+
+    def job_step(key, label=None):
+        return job.step(key, label) if job else contextlib.nullcontext()
 
     def run():
         try:
-            _run_with_lock()
+            if job:
+                with util.ffmpeg_listener(job.progress, job.keep_log):
+                    _run_with_lock()
+            else:
+                _run_with_lock()
+        except Exception as ex:
+            failure.setdefault('error', f'The rebuild stopped: {ex}')
+            logger.exception(f'Rebuild of video {video_id} failed')
         finally:
+            if precut is not None:
+                # Not used after all: a newer save replaced this one.
+                Path(precut).unlink(missing_ok=True)
             util.unmark_video_rebuilding(video_id, rebuild_token)
             # The new crop and copies are local files: on the list for the S3 bucket.
             remote_storage.queue('video', video_id, app)
             remote_storage.wake(app)
+            if job:
+                _finish_job()
+
+    def _finish_job():
+        if failure.get('error'):
+            job.finish('failed', failure['error'])
+        elif cancelled():
+            job.finish('cancelled', 'Cancelled')
+        elif not still_current():
+            job.finish('cancelled', 'The video was changed again before this finished')
+        else:
+            for planned in ('render', 'tonemap', 'poster', 'copies'):
+                if job.step_status(planned) == 'queued':
+                    job.skip_step(planned)
+            with app.app_context():
+                summary = _edit_summary(video_id, paths)
+            job.finish('done', summary=summary)
 
     def _run_with_lock():
         with util.video_lock(video_id):
@@ -460,22 +562,26 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
                     _drop_part_copies(derived_dir, video_id)
 
     def _run_locked():
-        with app.app_context():
-            vi = current_info()
-            if not vi:
-                return
-            # The crop and the transcodes are cut from the original, which has to be on
-            # local disk for that: bring it back from the S3 bucket if it was moved.
-            if not remote_storage.ensure_local_video(vi.video):
-                logger.error(f"Could not rebuild video {video_id}: its files could not be fetched from S3")
-                return
-            # Cleared again now that the lock is held: a transcode that was part-way
-            # through this video when the save came in has since written its output.
-            _reset_derived_videos(video_id, vi, derived_dir, keep_crop=keep_crop, keep_full=keep_full,
-                                  keep_part=part_offset is not None)
-            duration = vi.duration or 0
-            title = vi.title
-            assume_pq = util.stream_needs_pq_assumed(vi.vcodec) if vi.is_hdr else False
+        with job_step('check', 'Checked the original'):
+            with app.app_context():
+                vi = current_info()
+                if not vi:
+                    return
+                # The crop and the transcodes are cut from the original, which has to be on
+                # local disk for that: bring it back from the S3 bucket if it was moved.
+                if not remote_storage.ensure_local_video(vi.video):
+                    logger.error(f"Could not rebuild video {video_id}: its files could not be fetched from S3")
+                    failure['error'] = 'The original could not be fetched from the S3 bucket'
+                    if job:
+                        job.fail_step('check')
+                    return
+                # Cleared again now that the lock is held: a transcode that was part-way
+                # through this video when the save came in has since written its output.
+                _reset_derived_videos(video_id, vi, derived_dir, keep_crop=keep_crop, keep_full=keep_full,
+                                      keep_part=part_offset is not None)
+                duration = vi.duration or 0
+                title = vi.title
+                assume_pq = util.stream_needs_pq_assumed(vi.vcodec) if vi.is_hdr else False
 
         sdr_to_cut = copy_to_cut('sdr')[0] is not None
         heights_to_cut = [height for height in heights if copy_to_cut(f'{height}p')[0] is not None]
@@ -488,13 +594,23 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
         step = 0
 
         source_path, source_duration = original_path, duration
-        if start_time is not None or end_time is not None:
+        if start_time is not None or end_time is not None or edit:
             # A tone map change keeps the crop it already has; only a crop change
-            # (or a missing file) cuts a new one.
+            # (or a missing file) cuts a new one. An edit's render is always in place.
             if not (keep_crop and cropped_path.exists()):
-                if not util.create_video_crop(original_path, cropped_path, start_time, end_time):
-                    logger.error(f"Crop failed for video {video_id}")
+                if edit:
+                    logger.error(f"The render of video {video_id}'s edit is missing")
+                    failure['error'] = "The edit's render is missing"
                     return
+                with job_step('render'):
+                    if precut is not None and Path(precut).exists():
+                        os.replace(precut, cropped_path)
+                    elif not util.create_video_crop(original_path, cropped_path, start_time, end_time):
+                        logger.error(f"Crop failed for video {video_id}")
+                        failure['error'] = 'ffmpeg could not cut the clip; see the server log'
+                        if job:
+                            job.fail_step('render')
+                        return
             # Marked even when the crop was already on disk: one cut by a save that was
             # replaced before it could mark it is the source of everything made below,
             # and an SDR copy made while it is unmarked would pass for the whole video's.
@@ -505,98 +621,123 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
                 if not vi.has_crop:
                     vi.has_crop = True
                     db.session.commit()
-            source_path, source_duration = cropped_path, (end_time or duration) - (start_time or 0)
+            source_path = cropped_path
+            source_duration = video_edit.output_duration(edit) if edit else (end_time or duration) - (start_time or 0)
+        elif job and job.step_status('render') == 'queued':
+            # Back to the whole video: nothing to cut.
+            job.set_step('render', status='done', seconds=0)
+        if job:
+            job.live = True
 
         if tonemap:
             if not still_current():
                 return
-            success = False
-            if sdr_to_cut:
-                success = cut('sdr')
-                if success:
-                    logger.info(f"SDR copy of {video_id} cut to the crop from its existing copy; no tone mapping needed")
-                else:
-                    logger.warning(f"Could not cut the SDR copy of {video_id} from its existing copy; "
-                                   f"tone mapping the crop instead")
-                    steps_total += 1
-            if success:
-                failure_reason = None
-            elif cancelled():
-                success, failure_reason = False, 'cancelled'
-            else:
-                step += 1
-                util.write_transcoding_status(data_path, step, steps_total, title, resolution='SDR', editor=True)
-                success, failure_reason = util.create_sdr_video(
-                    source_path, sdr_path, tonemap, use_gpu, encoder_preference, data_path=data_path,
-                    assume_pq=assume_pq, should_stop=should_stop,
-                )
-            with app.app_context():
-                vi = current_info()
-                if not vi:
-                    return
-                if success:
-                    vi.has_sdr = True
-                    vi.sdr_error = None
-                    source_path = sdr_path
-                else:
-                    # The transcodes are still made, from the HDR source, so the video
-                    # keeps playing; the editor sees why there is no SDR copy.
-                    vi.sdr_error = util.sdr_failure_message(failure_reason)
-                    if failure_reason == 'cancelled':
-                        logger.info(f"SDR copy of {video_id} cancelled")
+            with job_step('tonemap', 'Tone mapped to SDR'):
+                success = False
+                if sdr_to_cut:
+                    success = cut('sdr')
+                    if success:
+                        logger.info(f"SDR copy of {video_id} cut to the crop from its existing copy; no tone mapping needed")
                     else:
-                        logger.error(f"SDR copy of {video_id} failed: {vi.sdr_error}")
-                db.session.commit()
+                        logger.warning(f"Could not cut the SDR copy of {video_id} from its existing copy; "
+                                       f"tone mapping the crop instead")
+                        steps_total += 1
+                if success:
+                    failure_reason = None
+                elif cancelled():
+                    success, failure_reason = False, 'cancelled'
+                else:
+                    step += 1
+                    util.write_transcoding_status(data_path, step, steps_total, title, resolution='SDR', editor=True)
+                    success, failure_reason = util.create_sdr_video(
+                        source_path, sdr_path, tonemap, use_gpu, encoder_preference, data_path=data_path,
+                        assume_pq=assume_pq, should_stop=should_stop,
+                    )
+                with app.app_context():
+                    vi = current_info()
+                    if not vi:
+                        return
+                    if success:
+                        vi.has_sdr = True
+                        vi.sdr_error = None
+                        source_path = sdr_path
+                    else:
+                        # The transcodes are still made, from the HDR source, so the video
+                        # keeps playing; the editor sees why there is no SDR copy.
+                        vi.sdr_error = util.sdr_failure_message(failure_reason)
+                        if failure_reason == 'cancelled':
+                            logger.info(f"SDR copy of {video_id} cancelled")
+                        else:
+                            logger.error(f"SDR copy of {video_id} failed: {vi.sdr_error}")
+                            failure['error'] = f'The new cut is live, but its SDR copy failed: {vi.sdr_error}'
+                        if job and failure_reason == 'cancelled':
+                            job.set_step('tonemap', status='cancelled')
+                        elif job:
+                            job.fail_step('tonemap', vi.sdr_error)
+                    db.session.commit()
 
         # Regenerate the thumbnail, and the hover preview if there is one, from whichever file now plays
         if not still_current():
             return
-        util.create_poster(source_path, derived_dir / "poster.jpg", int(source_duration * thumbnail_skip))
         boomerang_path = derived_dir / "boomerang-preview.mp4"
-        if boomerang_path.exists():
-            util.create_boomerang_preview(source_path, boomerang_path)
+        with job_step('poster', 'New poster and preview clip' if boomerang_path.exists() else 'New poster'):
+            util.create_poster(source_path, derived_dir / "poster.jpg", int(source_duration * thumbnail_skip))
+            if boomerang_path.exists():
+                util.create_boomerang_preview(source_path, boomerang_path)
 
-        if heights_to_cut:
-            if not still_current():
+        if not heights_to_cut and not heights_to_make:
+            return
+        copies_label = f"Made {' and '.join(f'{h}p' for h in sorted(heights, reverse=True))} " \
+                       f"cop{'ies' if len(heights) != 1 else 'y'}"
+        with job_step('copies', copies_label):
+            if heights_to_cut:
+                if not still_current():
+                    return
+                cut_heights = [height for height in heights_to_cut if cut(f'{height}p')]
+                # One that could not be cut is transcoded from the crop's SDR copy instead.
+                uncut = [height for height in heights_to_cut if height not in cut_heights]
+                heights_to_make += uncut
+                steps_total += len(uncut)
+                with app.app_context():
+                    vi = current_info()
+                    if not vi:
+                        return
+                    for height in cut_heights:
+                        setattr(vi, f'has_{height}p', True)
+                    db.session.commit()
+                if cut_heights:
+                    logger.info(f"Cut {', '.join(f'{h}p' for h in cut_heights)} of {video_id} to the crop "
+                                f"from their existing copies; no transcoding needed")
+
+            if not heights_to_make or not still_current() or cancelled():
                 return
-            cut_heights = [height for height in heights_to_cut if cut(f'{height}p')]
-            # One that could not be cut is transcoded from the crop's SDR copy instead.
-            uncut = [height for height in heights_to_cut if height not in cut_heights]
-            heights_to_make += uncut
-            steps_total += len(uncut)
+            heights_to_make.sort()
+            # Every quality in one ffmpeg run that decodes the source once. A newer save
+            # stops it within a few seconds, as it stopped the per-quality runs between steps.
+            util.write_transcoding_status(data_path, step + 1, steps_total, title,
+                                          resolution=', '.join(f'{height}p' for height in heights_to_make), editor=True)
+            results = util.transcode_video_qualities(
+                source_path, [(height, derived_dir / f"{video_id}-{height}p.mp4") for height in heights_to_make],
+                use_gpu, encoder_preference, data_path=data_path, should_stop=should_stop,
+            )
             with app.app_context():
                 vi = current_info()
                 if not vi:
                     return
-                for height in cut_heights:
+                made = [height for height in heights_to_make if results[height][0]]
+                for height in made:
                     setattr(vi, f'has_{height}p', True)
-                db.session.commit()
-            if cut_heights:
-                logger.info(f"Cut {', '.join(f'{h}p' for h in cut_heights)} of {video_id} to the crop "
-                            f"from their existing copies; no transcoding needed")
+                if made:
+                    db.session.commit()
+                missed = [height for height in heights_to_make if height not in made]
+                if missed and job and not cancelled():
+                    job.set_step('copies', detail=f"{' and '.join(f'{h}p' for h in missed)} could not be made")
 
-        if not heights_to_make or not still_current() or cancelled():
-            return
-        heights_to_make.sort()
-        # Every quality in one ffmpeg run that decodes the source once. A newer save
-        # stops it within a few seconds, as it stopped the per-quality runs between steps.
-        util.write_transcoding_status(data_path, step + 1, steps_total, title,
-                                      resolution=', '.join(f'{height}p' for height in heights_to_make), editor=True)
-        results = util.transcode_video_qualities(
-            source_path, [(height, derived_dir / f"{video_id}-{height}p.mp4") for height in heights_to_make],
-            use_gpu, encoder_preference, data_path=data_path, should_stop=should_stop,
-        )
-        with app.app_context():
-            vi = current_info()
-            if not vi:
-                return
-            made = [height for height in heights_to_make if results[height][0]]
-            for height in made:
-                setattr(vi, f'has_{height}p', True)
-            if made:
-                db.session.commit()
-
-    threading.Thread(target=run, daemon=True).start()
+    if deferred:
+        return run
+    # Not restarted by gunicorn's max_requests while this runs (worker_hold.py).
+    threading.Thread(target=worker_hold.held(run), daemon=True).start()
+    return None
 
 
 @api.route('/api/videos')
@@ -630,14 +771,15 @@ def get_videos():
         videos = query.order_by(text(sort)).all()
 
     ids = [v.video_id for v in videos]
-    views, tags = video_view_counts(ids), video_tags(ids)
+    views, tags, games = video_view_counts(ids), video_tags(ids), video_games(ids)
     videos_json = []
     for v in videos:
         vjson = v.json()
         vjson["view_count"] = views.get(v.video_id, 0)
         vjson["tags"] = tags.get(v.video_id, [])
+        vjson.update(games[v.video_id])
         if vjson.get("info", {}).get("has_password"):
-            vjson["info"]["session_unlocked"] = _is_session_unlocked(v.video_id)
+            vjson["info"]["session_unlocked"] = access.session_unlocked(v.video_id)
         videos_json.append(vjson)
 
     if sort == "views asc":
@@ -839,7 +981,7 @@ def get_public_videos():
         videos = Video.query.join(VideoInfo).filter_by(private=False).order_by(text(sort)).all()
 
     ids = [v.video_id for v in videos if v.available]
-    views, tags = video_view_counts(ids), video_tags(ids)
+    views, tags, games = video_view_counts(ids), video_tags(ids), video_games(ids)
     videos_json = []
     for v in videos:
         vjson = v.json()
@@ -847,8 +989,9 @@ def get_public_videos():
             continue
         vjson["view_count"] = views.get(v.video_id, 0)
         vjson["tags"] = tags.get(v.video_id, [])
+        vjson.update(games[v.video_id])
         if vjson.get("info", {}).get("has_password"):
-            vjson["info"]["session_unlocked"] = _is_session_unlocked(v.video_id)
+            vjson["info"]["session_unlocked"] = access.session_unlocked(v.video_id)
         videos_json.append(vjson)
 
     if sort == "views asc":
@@ -902,44 +1045,17 @@ def get_videos_by_date(date):
 
 @api.route('/api/video/delete/<id>', methods=["DELETE"])
 @require_perm(P.DELETE_OWN, P.DELETE_ANY)
-@demo_restrict
 def delete_video(id):
     video = Video.query.filter_by(video_id=id).first()
     if video and not current_user.can_modify(video, 'delete'):
         return Response(status=403, response='You can only delete your own uploads.')
-    if video:
-        logger.info(f"Deleting video: {video.video_id}")
-
-        paths = current_app.config['PATHS']
-        file_path = paths['video'] / video.path
-        link_path = paths['processed'] / 'video_links' / f"{id}{video.extension}"
-        derived_path = paths['processed'] / 'derived' / id
-
-        folder_id = video.folder_id
-
-        cancel_pending_transcode_jobs(id)
-
-        VideoInfo.query.filter_by(video_id=id).delete()
-        VideoGameLink.query.filter_by(video_id=id).delete()
-        VideoTagLink.query.filter_by(video_id=id).delete()
-        CollectionVideo.query.filter_by(video_id=id).delete()
-        VideoWatch.query.filter_by(video_id=id).delete()
-        VideoView.query.filter_by(video_id=id).delete()
-        Video.query.filter_by(video_id=id).delete()
-        db.session.commit()
-
-        MediaFolder.cleanup_if_orphaned(folder_id, Video)
-
-        delete_video_files(id, file_path, link_path, derived_path)
-        return Response(status=200)
-
-    else:
+    if not video:
         return Response(status=404, response=f"A video with id: {id}, does not exist.")
+    return delete_response(video)
 
 
 @api.route('/api/video/move/<id>', methods=['POST'])
 @require_perm(P.EDIT_OWN, P.EDIT_ANY)
-@demo_restrict
 def move_video(id):
     _mv = Video.query.filter_by(video_id=id).first()
     if _mv and not current_user.can_modify(_mv, 'edit'):
@@ -1015,12 +1131,72 @@ def _password_collections(video):
             for link in links if password_opens_link(link)]
 
 
+# A field left out of a save, as against one set to None.
+_UNSET = object()
+
+
+def _save_crop_and_tonemap(video, video_info, paths, crop=_UNSET, tonemap=_UNSET, force_crop=False, job=None,
+                           deferred=False, precut=None):
+    """Save a crop ((start, end) seconds, None for the video's own start or end) and a
+    tone map operator (None for none), either left out as _UNSET, and rebuild what they
+    change. A crop replaces any edit the editor rendered; force_crop saves the crop
+    even when it is the one the video already has, as when an edit is replaced by it.
+
+    Returns the rebuild with deferred, for the caller to run, else None. precut is the
+    crop's file, cut already, for the rebuild to put in place.
+    """
+    # A tone map change is persisted first, so a crop saved in the same request
+    # rebuilds with it. Re-applying the operator the video already plays with
+    # does nothing; re-applying one whose copy failed or is missing retries it.
+    tonemap_changed = False
+    if tonemap is not _UNSET:
+        tonemap_changed = tonemap != video_info.tonemap_operator or (tonemap is not None and not video_info.has_sdr)
+        # Removal is recorded as an explicit choice, so the automatic scan does
+        # not put the default back.
+        video_info.tonemap = tonemap or util.TONEMAP_OFF
+        video_info.sdr_error = None
+        db.session.commit()
+
+    if crop is _UNSET and force_crop:
+        crop = (video_info.start_time, video_info.end_time)
+    if crop is not _UNSET:
+        had_edit = bool(video_info.edit)
+        start, end = crop
+        old_crop = (video_info.start_time, video_info.end_time)
+        video_info.start_time = start
+        video_info.end_time = end
+        # The crop file the rebuild replaces is the edit's render, if it had one.
+        video_info.edit = None
+        db.session.commit()
+        # The tone-mapped copies of an edit can't be cut to a crop, nor played whole.
+        keep_full = not tonemap_changed and not had_edit
+        if start is None and end is None:
+            # Clearing the crop — delete crop files and re-transcode from original
+            return _clear_crop(video, video_info, paths, video_info.has_480p, video_info.has_720p,
+                               video_info.has_1080p, keep_full=keep_full, old_crop=old_crop, job=job,
+                               deferred=deferred)
+        # Creating / replacing the crop
+        return _apply_crop_async(video, video_info, start, end, paths, keep_full=keep_full, old_crop=old_crop,
+                                 job=job, deferred=deferred, precut=precut)
+    if tonemap_changed:
+        return _rebuild_for_tonemap(video, video_info, paths, job=job, deferred=deferred)
+    return None
+
+
 @api.route('/api/video/details/<id>', methods=["GET", "PUT"])
 def handle_video_details(id):
     if request.method == 'GET':
         # db lookup and get the details title/views/etc
         video = Video.query.filter_by(video_id=id).first()
+        if video and video.info and not access.may_open(video.info):
+            # Nothing of the video, its title included. Which of the two pages to show:
+            # a link that has ended, or the video's own, which was never one to share.
+            return jsonify({'message': 'This video opens only through a link from its owner.',
+                            'reason': 'expired' if request.args.get('share') else 'links_only'}), 403
         if video:
+            share = access.live_share(request.args.get('share'), id)
+            if share is not None:
+                access.remember_share(share)
             vjson = video.json()
             vjson["view_count"] = VideoView.count(video.video_id)
             derived_dir = Path(current_app.config["PROCESSED_DIRECTORY"], "derived", video.video_id)
@@ -1030,11 +1206,13 @@ def handle_video_details(id):
                 # following it until this goes false.
                 vjson["info"]["rebuilding"] = util.video_rebuilding(video.video_id)
             if video.info and video.info.password_hash:
-                vjson["info"]["session_unlocked"] = (
-                    current_user.is_authenticated or _is_session_unlocked(video.video_id)
-                )
+                vjson["info"]["session_unlocked"] = access.past_password(video.info)
+            source = live_clips.source_json(video, current_user if current_user.is_authenticated else None)
+            if source:
+                vjson["clip_of"] = source
             if current_user.is_authenticated and current_user.can_modify(video, 'edit'):
                 vjson["password_collections"] = _password_collections(video)
+                vjson["can_edit"] = True
             return jsonify(vjson)
         else:
             return jsonify({
@@ -1057,7 +1235,6 @@ def handle_video_details(id):
             # Handle password fields — must be popped before the generic update to
             # prevent direct hash manipulation and ensure the hash is always derived
             # from the plain-text password here in the server.
-            _UNSET = object()
             new_password   = data.pop('password', _UNSET)
             remove_password = data.pop('remove_password', False)
 
@@ -1082,14 +1259,26 @@ def handle_video_details(id):
             # hashing directly below).
             editable = {
                 field: data[field]
-                for field in ('title', 'description', 'private')
+                for field in ('title', 'description', 'private', 'comments_off')
                 if field in data
             }
+            if 'viewer_tracks' in data:
+                try:
+                    editable['viewer_tracks'] = audio_tracks.clean(data['viewer_tracks'], video_info)
+                except ValueError as e:
+                    return jsonify({'message': str(e)}), 400
+            if 'comments_off' in editable:
+                editable['comments_off'] = bool(editable['comments_off'])
             if 'private' in editable:
                 editable['private'] = bool(editable['private'])
+                if not editable['private'] and video_info.private and live_clips.must_stay_private(current_user, video):
+                    return jsonify({'message': 'This is a clip from a private live room, so it stays private.'}), 409
                 # Made private: it stops being listed in public collections too.
                 if editable['private'] and video_info.private is False:
                     withhold_collection_links([id])
+                if not editable['private']:
+                    # On the feed anyone can open it.
+                    editable['link_access'] = None
             if editable:
                 db.session.query(VideoInfo).filter_by(video_id=id).update(editable)
 
@@ -1123,53 +1312,20 @@ def handle_video_details(id):
                             video.recorded_at = None
 
             db.session.commit()
+            if 'link_access' in editable:
+                access.lock_poster(id, False)
 
             # Made public: the webhooks held back while it was private can go out.
             if editable.get('private') is False:
                 post_held_webhooks([id])
 
-            # A tone map change is persisted first, so a crop saved in the same request
-            # rebuilds with it. Re-applying the operator the video already plays with
-            # does nothing; re-applying one whose copy failed or is missing retries it.
-            tonemap_changed = False
-            if new_tonemap is not _UNSET:
-                tonemap_changed = new_tonemap != video_info.tonemap_operator or (new_tonemap is not None and not video_info.has_sdr)
-                # Removal is recorded as an explicit choice, so the automatic scan does
-                # not put the default back.
-                video_info.tonemap = new_tonemap or util.TONEMAP_OFF
-                video_info.sdr_error = None
-                db.session.commit()
-
-            # Handle crop pipeline if start_time / end_time were included in the payload
-            crop_changed = new_start is not _UNSET or new_end is not _UNSET
-            if crop_changed:
-                resolved_start = new_start if new_start is not _UNSET else video_info.start_time
-                resolved_end   = new_end   if new_end   is not _UNSET else video_info.end_time
-
-                old_crop = (video_info.start_time, video_info.end_time)
-                # Persist the new crop time values
-                video_info.start_time = resolved_start
-                video_info.end_time   = resolved_end
-                db.session.commit()
-
-                paths = current_app.config['PATHS']
-                video = Video.query.filter_by(video_id=id).first()
-
-                if resolved_start is None and resolved_end is None:
-                    # Clearing the crop — delete crop files and re-transcode from original
-                    had_480p  = video_info.has_480p
-                    had_720p  = video_info.has_720p
-                    had_1080p = video_info.has_1080p
-                    _clear_crop(video, video_info, paths, had_480p, had_720p, had_1080p,
-                                keep_full=not tonemap_changed, old_crop=old_crop)
-                else:
-                    # Creating / replacing the crop
-                    _apply_crop_async(video, video_info, resolved_start, resolved_end, paths,
-                                      keep_full=not tonemap_changed, old_crop=old_crop)
-            elif tonemap_changed:
-                paths = current_app.config['PATHS']
-                video = Video.query.filter_by(video_id=id).first()
-                _rebuild_for_tonemap(video, video_info, paths)
+            crop = _UNSET
+            if new_start is not _UNSET or new_end is not _UNSET:
+                crop = (new_start if new_start is not _UNSET else video_info.start_time,
+                        new_end if new_end is not _UNSET else video_info.end_time)
+            if crop is not _UNSET or new_tonemap is not _UNSET:
+                _save_crop_and_tonemap(Video.query.filter_by(video_id=id).first(), video_info,
+                                       current_app.config['PATHS'], crop=crop, tonemap=new_tonemap)
 
             if generated_password is not None:
                 return jsonify({"generated_password": generated_password}), 201
@@ -1185,6 +1341,14 @@ def _derived_dir(video):
     than the one in the request, so a crafted id such as ../../x can't point it
     anywhere else on disk."""
     return Path(current_app.config["PROCESSED_DIRECTORY"], "derived", video.video_id)
+
+
+def _editor_dir(video):
+    """Where a video's editor files are kept (editor_files): the audio extracts, their
+    peaks, the filmstrip and the tone-map frames of the original. All are cut from the
+    uncut original, so they stay out of derived/, which nginx serves to anyone who may
+    watch the video. Built from the id stored in the database, like _derived_dir."""
+    return editor_files.editor_dir(current_app.config["PROCESSED_DIRECTORY"], video.video_id)
 
 
 def _uncut_original_access(video_id):
@@ -1206,7 +1370,7 @@ def get_video_poster():
     # Only a video that exists has a poster to serve. Joining the raw id into the
     # path let ?id=../../x read a poster.jpg from anywhere the app could reach.
     video = Video.query.filter_by(video_id=request.args['id']).first()
-    if not video:
+    if not video or (video.info and not access.may_open(video.info)):
         return Response(status=404)
     video_id = video.video_id
     derived_dir = _derived_dir(video)
@@ -1307,7 +1471,16 @@ def add_video_view():
         ip_address = request.headers.getlist("X-Forwarded-For")[0].split(",")[0]
     else:
         ip_address = request.remote_addr
+    # A page left open can still report a view of a video deleted since.
+    video = Video.query.filter_by(video_id=video_id).first()
+    if video is None or (video.info and not access.may_open(video.info)):
+        return Response(status=404)
     VideoView.add_view(video_id, ip_address)
+    share = access.live_share(request.json.get('share'), video_id)
+    if share is not None:
+        ShareLink.query.filter_by(id=share.id).update(
+            {'views': ShareLink.views + 1, 'last_viewed_at': datetime.utcnow()}, synchronize_session=False)
+        db.session.commit()
     return Response(status=200)
 
 
@@ -1340,7 +1513,7 @@ def get_original_video():
 def get_video_audio():
     """
     Serves a tiny mono MP3 extract of the original video, used by the waveform editor.
-    The extract is created on first request and cached at derived/{id}/{id}-audio.mp3.
+    The extract is created on first request and cached at editor/{id}/{id}-audio.mp3.
     Much smaller than the full video, so WaveSurfer loads and decodes it much faster.
     It is cut from the uncut original, so it carries the audio of anything the owner
     cropped out, and asks for the same edit permission as the original itself.
@@ -1351,24 +1524,76 @@ def get_video_audio():
     video, error = _uncut_original_access(video_id)
     if error:
         return error
+    # ?track=n: that audio track alone, for the editor's lane of each track.
+    track = request.args.get('track')
+    if track is not None:
+        if not track.isdigit() or int(track) >= max(len(video.info.audio_streams), 1):
+            return Response(status=404)
+        track = int(track)
     try:
-        derived_dir = _derived_dir(video)
-        audio_path = derived_dir / f'{video.video_id}-audio.mp3'
-
-        if not audio_path.exists():
-            video_path = get_video_path(video.video_id, subid=None, quality=None)
-            # ffmpeg reads the audio track straight from the bucket when the original is there.
-            video_path = remote_storage.media_source(
-                _original_path(video), 'video', video.video_id, 'original') \
-                if not Path(video_path).exists() else video_path
-            derived_dir.mkdir(parents=True, exist_ok=True)
-            if not util.create_audio_extract(video_path, audio_path):
-                return Response(status=500)
-
+        audio_path = _audio_extract(video, track)
+        if audio_path is None:
+            return Response(status=500)
         return send_file(audio_path, mimetype='audio/mpeg', conditional=True)
     except Exception as e:
         logger.error(f"Error serving audio extract for {video_id}: {e}")
         return Response(status=404)
+
+
+@api.route('/api/video/<video_id>/audio-track/<int:track>', methods=['POST'])
+def ask_audio_track(video_id, track):
+    """{quality}: where this quality's copy with another audio track stands (audio_tracks),
+    making it if it isn't there: {state, name}. The player asks until it is ready."""
+    video = Video.query.filter_by(video_id=video_id).first()
+    if video is None or video.info is None:
+        return jsonify({'message': 'Video not found'}), 404
+    if not access.may_watch(video.video_id):
+        return jsonify({'message': 'Password required'}), 403
+    state = audio_tracks.ask(video, track, (request.get_json(silent=True) or {}).get('quality', 'source'))
+    if state is None:
+        return jsonify({'message': 'This track isn’t offered.'}), 404
+    return jsonify(state)
+
+
+@api.route('/api/video/<video_id>/audio-track/<name>', methods=['GET'])
+def get_audio_track(video_id, name):
+    """The copy itself. nginx serves it instead where there is one."""
+    path = _audio_track_file(video_id, name)
+    return _stream_video_file(path) if path else Response(status=404)
+
+
+@api.route('/api/video/nginx-auth-track')
+def nginx_audio_track_auth():
+    """nginx's question before it serves /_content/audio-track/<id>/<name>."""
+    return ('', 200) if _audio_track_file(request.headers.get('X-Fireshare-Video-Id'),
+                                          request.headers.get('X-Fireshare-Track')) else ('', 403)
+
+
+def _audio_track_file(video_id, name):
+    video = Video.query.filter_by(video_id=video_id).first() if video_id else None
+    if video is None or video.info is None or not access.may_watch(video.video_id):
+        return None
+    return audio_tracks.current_path(video, name)
+
+
+def _audio_extract(video, track=None):
+    """The path of the video's audio extract (one track's, by its number among the audio
+    tracks, else the one it plays), made first if there is none yet; None when ffmpeg
+    could not make it. Kept with the video's editor files, never in derived/: it holds
+    the sound of whatever was cut out or muted."""
+    editor_dir = _editor_dir(video)
+    audio_path = editor_dir / (f'{video.video_id}-audio.mp3' if track is None
+                               else f'{video.video_id}-audio-{track}.mp3')
+    if not audio_path.exists():
+        video_path = get_video_path(video.video_id, subid=None, quality=None)
+        # ffmpeg reads the audio track straight from the bucket when the original is there.
+        video_path = remote_storage.media_source(
+            _original_path(video), 'video', video.video_id, 'original') \
+            if not Path(video_path).exists() else video_path
+        editor_dir.mkdir(parents=True, exist_ok=True)
+        if not util.create_audio_extract(video_path, audio_path, track=track):
+            return None
+    return audio_path
 
 
 @api.route('/api/video/<video_id>/unlock', methods=['POST'])
@@ -1378,12 +1603,7 @@ def unlock_video(video_id):
         return jsonify({"error": "Video is not password protected"}), 400
     submitted = (request.json or {}).get('password', '')
     if check_password_hash(video_info.password_hash, submitted):
-        session.permanent = True
-        unlocked = session.get('unlocked_videos', {})
-        if not isinstance(unlocked, dict):
-            unlocked = {}
-        unlocked[video_id] = _time.time()
-        session['unlocked_videos'] = unlocked
+        access.remember_unlock(video_id)
         return jsonify({"unlocked": True})
     return jsonify({"error": "Incorrect password"}), 403
 
@@ -1450,6 +1670,11 @@ def _video_id_from_original_uri(original_uri):
     return None
 
 
+def _share_in_uri(original_uri):
+    """The share link's token in the address of a file, as share cards give it."""
+    return (parse_qs(original_uri.partition('?')[2]).get('share') or [None])[0]
+
+
 @api.route('/api/video/nginx-auth')
 def nginx_video_auth():
     """
@@ -1469,26 +1694,7 @@ def nginx_video_auth():
             f"{request.headers.get('X-Original-URI', '')!r}; denying request"
         )
         return '', 403
-    return ('', 200) if _passes_password_gate(video_id) else ('', 403)
-
-
-def _passes_password_gate(video_id):
-    """Whether the requester may play this video's files, as far as its media
-    password goes. Videos without one are open to anyone holding the link."""
-    video_info = VideoInfo.query.filter_by(video_id=video_id).first()
-    if not video_info or not video_info.password_hash:
-        return True
-    # The media password is for visitors without an account: the people the owner shares
-    # a link with. Signed-in accounts never need it, here or in any route that checks it,
-    # so a signed-in user playing a password-protected video is expected, not a bypass.
-    if current_user.is_authenticated:
-        return True
-    unlocked = session.get('unlocked_videos', {})
-    if isinstance(unlocked, dict):
-        ts = unlocked.get(video_id)
-        if ts and (_time.time() - ts) < 3600:
-            return True
-    return False
+    return ('', 200) if access.may_watch(video_id, _share_in_uri(request.headers.get('X-Original-URI', ''))) else ('', 403)
 
 
 _REMOTE_PLAY_RE = re.compile(r'^/_content/video/([\w-]+)\.[a-z0-9]+$', re.IGNORECASE)
@@ -1527,24 +1733,11 @@ def remote_video_content():
         if not m or m.group(1) != m.group(2):
             return Response(status=404)
         video_id, quality, fallback = m.group(1), m.group(3), False
-    if not _passes_password_gate(video_id):
+    if not access.may_watch(video_id):
         return Response(status=403)
     video = Video.query.filter_by(video_id=video_id).first()
     moved = remote_storage.video_redirect(video, quality, fallback=fallback, download_name=download)
     return moved or Response(status=404)
-
-
-def _is_session_unlocked(video_id):
-    """Whether this browser entered the video's media password in the last hour.
-
-    Only asked for visitors who aren't signed in. The media password is for the people
-    an owner shares a link with; signed-in accounts don't need it (see nginx_video_auth).
-    """
-    unlocked = session.get('unlocked_videos', {})
-    if not isinstance(unlocked, dict):
-        return False
-    ts = unlocked.get(video_id)
-    return bool(ts and (_time.time() - ts) < 3600)
 
 
 # The qualities the player can ask /api/video for. Anything else, including no quality,
@@ -1560,11 +1753,8 @@ def get_video():
     quality = request.args.get('quality')
     if quality not in _PLAYER_QUALITIES:
         quality = 'cropped'
-    if not current_user.is_authenticated:
-        video_info = VideoInfo.query.filter_by(video_id=video_id).first()
-        if video_info and video_info.password_hash:
-            if not _is_session_unlocked(video_id):
-                return Response(status=403, response="Password required")
+    if not access.may_watch(video_id):
+        return Response(status=403, response="Password required")
     if not subid:
         moved = remote_storage.video_redirect(Video.query.filter_by(video_id=video_id).first(), quality,
                                               download_name=_download_name())
@@ -1714,10 +1904,15 @@ def tonemap_preview(video_id):
     """One frame of the video at ?t= seconds through ?op= (an operator, or `as_stored`),
     as WebP: scaled to 1920 wide for the compare tile, or a 1280x720 native-pixel
     centre crop with ?zoom=1.
-    Rendered on first request and kept under the video's derived directory."""
+    Rendered on first request and kept under the video's derived directory.
+
+    ?source=original takes the frame from the uncut original, at its own seconds, for
+    the editor, which plays the original whatever the video's crop or edit. Those
+    frames are kept with the video's editor files instead."""
     video, video_info, error = _editable_video(video_id)
     if error:
         return error
+    from_original = request.args.get('source') == 'original'
     operator = request.args.get('op') or 'as_stored'
     if operator != 'as_stored' and operator not in util.TONEMAP_OPERATORS:
         return jsonify({'message': f'Unknown tone map operator: {operator}'}), 400
@@ -1725,18 +1920,19 @@ def tonemap_preview(video_id):
         seconds = float(request.args.get('t', ''))
     except ValueError:
         return jsonify({'message': 't must be a number of seconds'}), 400
-    duration = video_info._cropped_duration() or 0
+    duration = (video_info.duration if from_original else video_info._cropped_duration()) or 0
     if seconds < 0 or (duration and seconds > duration):
         return jsonify({'message': 't is outside the video'}), 400
 
     paths = current_app.config['PATHS']
-    derived_dir = paths["processed"] / "derived" / video_id
-    cropped_path = derived_dir / f"{video_id}-cropped.mp4"
-    source_path = cropped_path if video_info.has_crop and cropped_path.exists() else \
-        paths["processed"] / "video_links" / f"{video_id}{video.extension}"
+    derived_dir = paths["processed"] / "derived" / video.video_id
+    cropped_path = derived_dir / f"{video.video_id}-cropped.mp4"
+    use_crop = video_info.has_crop and not from_original
+    source_path = cropped_path if use_crop and cropped_path.exists() else \
+        paths["processed"] / "video_links" / f"{video.video_id}{video.extension}"
     if not source_path.exists():
         # A frame read from the copy in the S3 bucket, when the files were moved there.
-        if video_info.has_crop:
+        if use_crop:
             source_path = remote_storage.media_source(cropped_path, 'video', video_id, cropped_path.name)
         if not isinstance(source_path, str):
             source_path = remote_storage.media_source(source_path, 'video', video_id, 'original')
@@ -1744,11 +1940,15 @@ def tonemap_preview(video_id):
         return jsonify({'message': 'The video file is missing'}), 404
 
     assume_pq = util.stream_needs_pq_assumed(video_info.vcodec)
-    key = (video_id, round(seconds, 1), operator)
+    key = (video.video_id, round(seconds, 1), operator, from_original)
     with _preview_lock(key):
+        # The original's frames are kept apart: a new crop clears the crop's, and the
+        # same second of each is a different frame. They show what was cut out, so
+        # they go with the editor's files, which viewers are never served.
         rendered = util.render_tonemap_preview(
             source_path, seconds, None if operator == 'as_stored' else operator,
-            derived_dir / "tonemap-preview", width=_PREVIEW_WIDTH, zoom=_PREVIEW_ZOOM, assume_pq=assume_pq,
+            _editor_dir(video) / "tonemap-preview" if from_original else derived_dir / "tonemap-preview",
+            width=_PREVIEW_WIDTH, zoom=_PREVIEW_ZOOM, assume_pq=assume_pq,
         )
     with _preview_locks_guard:
         # Rendered once, the file serves every later request, so the lock can go.

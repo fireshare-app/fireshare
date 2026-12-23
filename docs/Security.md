@@ -177,7 +177,6 @@ with its password alone, and MFA can be set up again from Settings.
 
 ### Notes and limitations
 
-- **The demo account is excluded.**
 - **Sessions are signed with the instance's session key**, including the short-lived state between the
   password and code steps. Fireshare generates and persists one for you — see
   [The session signing key](#the-session-signing-key).

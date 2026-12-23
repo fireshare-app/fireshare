@@ -1,5 +1,5 @@
 import React from 'react'
-import { Box, Divider, IconButton, Modal, Paper, Typography } from '@mui/material'
+import { Box, ButtonBase, Divider, IconButton, Modal, Paper, Typography } from '@mui/material'
 import CloseIcon from '@mui/icons-material/Close'
 import { motion } from 'framer-motion'
 import UploaderMention from '../user/UploaderMention'
@@ -43,18 +43,24 @@ export const rowBoxSx = {
   py: 1,
 }
 
+// Every button in the panel's action row is this tall.
+export const ACTION_HEIGHT = 36
+
 export const actionBtnSx = {
+  width: ACTION_HEIGHT,
+  height: ACTION_HEIGHT,
   color: '#FFFFFFB3',
   bgcolor: '#FFFFFF0D',
   border: '1px solid #FFFFFF1A',
   borderRadius: '8px',
-  p: 1,
+  p: 0,
   '&:hover': { bgcolor: '#FFFFFF1A', color: 'white' },
 }
 
 // The Edit / Save button at the right end of the panel's action row.
 export const panelButtonSx = {
   ml: 'auto',
+  height: ACTION_HEIGHT,
   fontSize: 12,
   fontWeight: 400,
   color: '#FFFFFF',
@@ -207,7 +213,9 @@ const MediaModalShell = ({ open, onClose, aspectRatio, stage, stageSx, panel, be
 
 // The panel's contents: a header with its label and the close button, the
 // scrolling body, and the row of actions pinned to the bottom.
-export const MediaPanel = ({ label, onClose, children, actions }) => (
+/** The panel beside the video or image. With `tabs` ([key, label, count]) its heading
+ * becomes them, and `tab` and `onTab` say which is shown. */
+export const MediaPanel = ({ label, tabs, tab, onTab, onClose, children, actions }) => (
   <>
     <Box
       sx={{
@@ -215,22 +223,52 @@ export const MediaPanel = ({ label, onClose, children, actions }) => (
         alignItems: 'center',
         justifyContent: 'space-between',
         px: 2.5,
-        pt: 2,
-        pb: 1.75,
+        ...(tabs ? { height: 58 } : { pt: 2, pb: 1.75 }),
         flexShrink: 0,
       }}
     >
-      <Typography
-        sx={{
-          fontWeight: 700,
-          fontSize: 12,
-          color: '#FFFFFF66',
-          textTransform: 'uppercase',
-          letterSpacing: '0.12em',
-        }}
-      >
-        {label}
-      </Typography>
+      {tabs ? (
+        <Box role="tablist" sx={{ display: 'flex', gap: '18px', height: '100%' }}>
+          {tabs.map(([key, name, count]) => (
+            <ButtonBase
+              key={key}
+              role="tab"
+              aria-selected={tab === key}
+              onClick={() => onTab(key)}
+              sx={{
+                gap: '6px',
+                fontFamily: 'inherit',
+                fontSize: 13.5,
+                fontWeight: 700,
+                color: tab === key ? '#fff' : '#FFFFFF80',
+                borderBottom: `2px solid ${tab === key ? '#3399FF' : 'transparent'}`,
+                mb: '-1px',
+                zIndex: 1,
+                '&:hover, &.Mui-focusVisible': { color: '#fff' },
+              }}
+            >
+              {name}
+              {count > 0 && (
+                <Box component="span" sx={{ fontWeight: 600, color: tab === key ? '#99CCF3' : 'inherit' }}>
+                  {count.toLocaleString()}
+                </Box>
+              )}
+            </ButtonBase>
+          ))}
+        </Box>
+      ) : (
+        <Typography
+          sx={{
+            fontWeight: 700,
+            fontSize: 12,
+            color: '#FFFFFF66',
+            textTransform: 'uppercase',
+            letterSpacing: '0.12em',
+          }}
+        >
+          {label}
+        </Typography>
+      )}
       <IconButton
         onClick={onClose}
         size="small"

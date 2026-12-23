@@ -1,0 +1,46 @@
+/* The renders tray, the "is ready" toast, and the badge on a card whose video renders. */
+.rtray{position:fixed;right:24px;bottom:24px;z-index:1250;width:400px;max-width:calc(100vw - 32px);background:#0A1929;border:1px solid rgba(194,224,255,.14);border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.6);overflow:hidden;color:#fff;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;letter-spacing:-.01em;-webkit-font-smoothing:antialiased}
+.rtray *{box-sizing:border-box}
+/* In a live room the chat is the 400px column at the right (LiveStream.js, LiveVod.js), with
+   the box to write in at its foot. The tray sits beside it; on a narrow screen, where the
+   chat opens over the page, it stays out of the way until the room is left. */
+.rtray.beside-chat{right:424px;max-width:calc(100vw - 456px)}
+@media (max-width:999.98px){.rtray.beside-chat{display:none}}
+.rtray .rhd{display:flex;align-items:center;gap:10px;padding:12px 10px 12px 16px}
+.rtray h2{font-size:15px;font-weight:700;flex:1;margin:0}
+.rtray .pill{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:11px;font-size:11px;font-weight:600;color:#B2BAC2;border:1px solid rgba(194,224,255,.18);background:rgba(194,224,255,.06);white-space:nowrap}
+.rtray .ib{width:32px;height:32px;flex:none;display:grid;place-items:center;border:0;border-radius:8px;background:none;color:#B2BAC2;cursor:pointer;padding:0}
+.rtray .ib:hover{background:#FFFFFF14;color:#fff}
+.rtray .ib svg{width:18px;height:18px;fill:currentColor}
+.rtray .rlist{max-height:min(60vh,420px);overflow-y:auto}
+.rtray .rj{display:flex;gap:12px;padding:12px 14px;border-top:1px solid rgba(194,224,255,.08)}
+.rtray .rj .th{width:72px;height:40px;border-radius:6px;flex:none;position:relative;overflow:hidden;background:#041223 center/cover no-repeat}
+.rtray .rj .th .ov{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.4)}
+.rtray .rj .th svg{width:20px;height:20px;fill:currentColor}
+.rtray .grow{flex:1;min-width:0}
+.rtray .rtt{font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rtray .st{font-size:12px;color:#FFFFFF99;margin-top:3px}
+.rtray .st.bad{color:#F5C3A3}
+.rtray .acts{display:flex;gap:6px;margin-top:8px}
+.rtray .btn{display:inline-flex;align-items:center;height:28px;padding:0 10px;border-radius:6px;border:1px solid transparent;background:none;color:#B2BAC2;font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit}
+.rtray .btn:hover{color:#fff;background:#FFFFFF0D}
+.rtray .btn.outl{border-color:#FFFFFF44;color:#fff}
+.rtray .btn.outl:hover{border-color:#FFFFFF99}
+.rtray .prog{height:4px;border-radius:2px;background:#FFFFFF1A;overflow:hidden;margin-top:8px}
+.rtray .prog i{display:block;height:100%;background:#fff;transition:width .4s ease}
+.rtray .meta{display:flex;justify-content:space-between;font-size:11.5px;color:#FFFFFF99;margin-top:5px}
+.rtray .tc{font-family:Consolas,Menlo,Monaco,'Ubuntu Mono',monospace;letter-spacing:0;font-variant-numeric:tabular-nums}
+.rtray .foot{padding:10px 16px;border-top:1px solid rgba(194,224,255,.08);font-size:12px;color:#8A9BAD;line-height:1.5}
+.rspin{display:inline-block;width:12px;height:12px;flex:none;border-radius:50%;border:2px solid #FFFFFF33;border-top-color:#fff;animation:rspin 1s linear infinite}
+.rtoast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:1260;display:flex;align-items:center;gap:12px;padding:10px 10px 10px 14px;border-radius:10px;background:#fff;color:#041223;box-shadow:0 10px 30px rgba(0,0,0,.5);font-size:14px;font-weight:600;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:calc(100vw - 48px)}
+.rtoast.bad{background:#F5C3A3}
+.rtoast svg{width:20px;height:20px;fill:currentColor;flex:none}
+.rtoast span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rtoast button{color:#041223;font-weight:800;padding:6px 10px;border-radius:6px;background:rgba(4,18,35,.08);border:0;cursor:pointer;font:inherit;font-weight:800;white-space:nowrap}
+.rtoast button:hover{background:rgba(4,18,35,.16)}
+.rtoast button.x{background:none;padding:6px;display:grid;place-items:center}
+.rbadge{position:absolute;left:8px;top:8px;z-index:3;display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:6px;background:rgba(0,0,0,.75);color:#fff;font-size:12px;font-weight:700;pointer-events:none}
+.rbar{position:absolute;left:0;right:0;bottom:0;z-index:3;height:4px;background:rgba(255,255,255,.2);pointer-events:none}
+.rbar i{display:block;height:100%;background:#fff;transition:width .4s ease}
+@keyframes rspin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.rspin{animation:none}}

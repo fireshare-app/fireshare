@@ -1,10 +1,9 @@
 import React from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Box, Typography, TextField, Button, Divider } from '@mui/material'
-import { AuthService, ConfigService } from '../../services'
+import { AuthService } from '../../services'
 import SnackbarAlert from '../alert/SnackbarAlert'
 import logo from '../../assets/logo.png'
-import { getSetting, setSetting } from '../../common/utils'
 
 const inputSx = {
   '& .MuiOutlinedInput-root': {
@@ -41,7 +40,6 @@ export const nextPath = () => {
 }
 
 const LoginForm = function () {
-  const demoMode = getSetting('demo_mode')
   const [username, setUsername] = React.useState('')
   const [password, setPassword] = React.useState('')
   const [step, setStep] = React.useState('credentials')
@@ -50,10 +48,7 @@ const LoginForm = function () {
   const [alert, setAlert] = React.useState({ open: false })
   const navigate = useNavigate()
 
-  async function completeLogin() {
-    const config = (await ConfigService.getConfig()).data
-    setSetting('demo_mode', config.demo_mode || false)
-    setSetting('is_demo_user', config.is_demo_user || false)
+  function completeLogin() {
     navigate(nextPath())
   }
 
@@ -167,40 +162,6 @@ const LoginForm = function () {
       </Box>
 
       <Divider sx={{ borderColor: 'rgba(194, 224, 255, 0.08)', mb: 3 }} />
-
-      {/* Demo mode callout */}
-      {step === 'credentials' && demoMode && (
-        <Box
-          sx={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 1.5,
-            bgcolor: 'rgba(255, 167, 38, 0.08)',
-            border: '1px solid rgba(255, 167, 38, 0.25)',
-            borderRadius: '10px',
-            px: 2,
-            py: 1.25,
-            mb: 3,
-          }}
-        >
-          <Box
-            sx={{
-              width: 6,
-              height: 6,
-              borderRadius: '50%',
-              bgcolor: '#FFA726',
-              flexShrink: 0,
-            }}
-          />
-          <Typography sx={{ fontSize: 13, color: '#FFD180', lineHeight: 1.5 }}>
-            <Box component="span" sx={{ fontWeight: 700 }}>Demo Mode</Box>
-            {' — sign in with '}
-            <Box component="span" sx={{ fontFamily: 'monospace', fontWeight: 700, color: '#FFE0B2' }}>demo</Box>
-            {' / '}
-            <Box component="span" sx={{ fontFamily: 'monospace', fontWeight: 700, color: '#FFE0B2' }}>demo</Box>
-          </Typography>
-        </Box>
-      )}
 
       {step === 'credentials' ? (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>

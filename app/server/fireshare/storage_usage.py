@@ -1,8 +1,8 @@
 """How much space the library takes up, and the optional limit on it.
 
 STORAGE_LIMIT_GB caps what the library may use: videos, their derived files
-(posters, transcodes, crops) and images, on local disk and in the S3 bucket
-together when the S3 tier is on. Uploads that would take it past the
+(posters, transcodes, crops), images and saved live streams (VODs), on local
+disk and in the S3 bucket together when the S3 tier is on. Uploads that would take it past the
 limit are refused with 507. The limit is in GiB (1024**3 bytes), the same unit
 the disk indicator in the sidebar shows, so a limit of 1024 reads as "1.0 TB".
 
@@ -28,6 +28,7 @@ from contextlib import contextmanager
 from flask import Response, current_app, g, has_request_context
 
 from . import logger
+from .constants import TRASH_DIR
 
 _TTL = 60  # seconds
 # A refresh asked for within this long of the last walk gets that walk's figure:
@@ -96,8 +97,9 @@ def _remote_sizes():
     counted it there: a source brought back for a transcode run or the crop
     editor keeps its bucket copy until the next offload removes the local one,
     and the offload stores a file a moment before it removes it."""
+    from sqlalchemy import func
     from .models import RemoteObject, Video, Image
-    from . import db
+    from . import db, trash
     rows = db.session.query(RemoteObject.media_type, RemoteObject.media_id,
                             RemoteObject.name, RemoteObject.size).all()
     if not rows:
@@ -106,16 +108,24 @@ def _remote_sizes():
     roots = {'video': paths['video'], 'image': paths.get('images')}
     originals = {'video': {}, 'image': {}}
     if any(media_type == 'video' and name == 'original' for media_type, _, name, _ in rows):
-        originals['video'] = dict(db.session.query(Video.video_id, Video.path).all())
+        with trash.included():
+            originals['video'] = dict(db.session.query(
+                Video.video_id, func.coalesce(Video.trash_path, Video.path)).all())
     if any(media_type == 'image' and name == 'original' for media_type, _, name, _ in rows):
-        originals['image'] = dict(db.session.query(Image.image_id, Image.path).all())
+        with trash.included():
+            originals['image'] = dict(db.session.query(
+                Image.image_id, func.coalesce(Image.trash_path, Image.path)).all())
 
     def local_copy(media_type, media_id, name):
         if name == 'original':
             rel = originals.get(media_type, {}).get(media_id)
             root = roots.get(media_type)
             return os.path.join(str(root), rel) if rel and root else None
-        return os.path.join(str(paths['processed']), 'derived', media_id, name)
+        for folder in (('derived', media_id), (TRASH_DIR, f'video-{media_id}')):
+            path = os.path.join(str(paths['processed']), *folder, name)
+            if os.path.isfile(path):
+                return path
+        return None
 
     videos = derived = images = 0
     for media_type, media_id, name, size in rows:
@@ -134,21 +144,50 @@ def _remote_sizes():
 def _measure():
     paths = current_app.config['PATHS']
     videos = folder_size(paths['video'])
-    derived = folder_size(paths['processed'] / 'derived')
+    # The editor's files are made from the videos too, and are counted with the rest.
+    # So are those of what is in the trash. Its originals are inside the library folders.
+    derived = folder_size(paths['processed'] / 'derived', paths['processed'] / 'editor',
+                          paths['processed'] / TRASH_DIR)
     images = folder_size(paths['images']) if paths.get('images') else 0
     remote = 0
     if current_app.config.get('S3_BUCKET'):
         r_videos, r_derived, r_images = _remote_sizes()
         videos, derived, images = videos + r_videos, derived + r_derived, images + r_images
         remote = r_videos + r_derived + r_images
+    vods, remote_vods = _vod_bytes()
+    remote += remote_vods
     return {
         'videos_bytes': videos,
         'derived_bytes': derived,
         'images_bytes': images,
+        # Saved live streams, wherever their video is (live_streaming.py).
+        'vods_bytes': vods,
         # Of the total, how much is in the S3 bucket rather than on local disk.
         'remote_bytes': remote,
-        'used_bytes': videos + derived + images,
+        'used_bytes': videos + derived + images + vods,
     }
+
+
+def _vod_bytes():
+    """What saved live streams take up, as (all of it, the part in the bucket): each
+    VOD's video, from its row, whether it is on disk or in the bucket. They live outside the library's folders, so the walk
+    above doesn't see them, but they are the server's media all the same."""
+    from sqlalchemy import func
+    from . import db
+    from .models import LiveBroadcast, RemoteObject
+    try:
+        total = db.session.query(func.coalesce(func.sum(LiveBroadcast.file_size), 0)) \
+            .filter(LiveBroadcast.status == 'ready').scalar()
+        remote = 0
+        if current_app.config.get('S3_BUCKET'):
+            remote = db.session.query(func.coalesce(func.sum(RemoteObject.size), 0)) \
+                .join(LiveBroadcast, LiveBroadcast.id == RemoteObject.media_id) \
+                .filter(RemoteObject.media_type == 'vod', LiveBroadcast.status == 'ready').scalar()
+    except Exception as e:
+        db.session.rollback()
+        logger.warning(f"Could not count live stream VODs in the storage used: {e}")
+        return 0, 0
+    return int(total or 0), int(remote or 0)
 
 
 @contextmanager

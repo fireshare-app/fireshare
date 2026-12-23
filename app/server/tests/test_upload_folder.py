@@ -111,6 +111,16 @@ class _PublicUploadTest(unittest.TestCase):
             patcher = mock.patch.object(module, name)
             patcher.start()
             self.addCleanup(patcher.stop)
+        # These uploads are stand-in bytes, not real videos; accept them past the content
+        # check (util.get_media_info's whitelist path, GHSA-ccq4), which is tested for real
+        # in test_upload_security. Every other get_media_info call still runs.
+        from fireshare import util
+        _real = util.get_media_info
+        p2 = mock.patch.object(util, 'get_media_info',
+                               lambda path, formats=None, _r=_real:
+                                   ([{'codec_type': 'video'}] if formats else _r(path)))
+        p2.start()
+        self.addCleanup(p2.stop)
 
     def set_app_config(self, **values):
         import json

@@ -3,25 +3,15 @@ import ReactDOM from 'react-dom'
 import {
   Box,
   Grid,
-  Button,
   IconButton,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-  Typography,
   useTheme,
   useMediaQuery,
 } from '@mui/material'
-import EditIcon from '@mui/icons-material/Edit'
-import CheckIcon from '@mui/icons-material/Check'
-import DeleteIcon from '@mui/icons-material/Delete'
 import CasinoIcon from '@mui/icons-material/Casino'
-import DoneAllIcon from '@mui/icons-material/DoneAll'
-import RemoveDoneIcon from '@mui/icons-material/RemoveDone'
 import Select from 'react-select'
 import ImageCards from '../components/cards/ImageCards'
 import ImageModal from '../components/modal/ImageModal'
+import { useRestoredTick } from '../common/trash'
 import { applyImageUpdate } from '../common/utils'
 import { ImageService } from '../services'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
@@ -29,7 +19,6 @@ import LibraryEmptyState from '../components/ui/LibraryEmptyState'
 import { NoResults } from '../components/ui/EmptyState'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
 import { folderSelectTheme as selectFolderTheme } from '../common/reactSelectThemes'
-import OutlinedIconButton from '../components/ui/OutlinedIconButton'
 import MarqueeSingleValue, { MarqueeOption } from '../components/ui/MarqueeSingleValue'
 import {
   SORT_OPTIONS,
@@ -37,70 +26,48 @@ import {
   SORT_SELECT_WIDTH,
   PRIVACY_SELECT_WIDTH,
   TAG_SELECT_WIDTH,
+  SELECTING_HIDES_FILTERS,
 } from '../common/constants'
+import { mediaSearch } from '../common/mediaSearch'
 import TagFilter, { hasAllTags, useTagFilter } from '../components/nav/TagFilter'
 import ToolbarFilterMenu from '../components/nav/ToolbarFilterMenu'
+import MediaSelectionToolbar from '../components/selection/MediaSelectionToolbar'
+import { useMediaSelection } from '../components/selection/useSelection'
 
 const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFolder, onImageFoldersLoaded, onImageFolderChange, showFolderDropdown, uploadTick }) => {
   const [images, setImages] = React.useState([])
-  const [filteredImages, setFilteredImages] = React.useState([])
+  const filteredImages = React.useMemo(() => images.filter(mediaSearch(searchText)), [images, searchText])
   const [loading, setLoading] = React.useState(true)
   const imageCountRef = React.useRef(0)
-  const [search, setSearch] = React.useState(searchText)
   const [alert, setAlert] = React.useState({ open: false })
   const [modalImage, setModalImage] = React.useState(null)
   const [modalImageEdit, setModalImageEdit] = React.useState(false)
   const [sortOrder, setSortOrder] = React.useState(SORT_OPTIONS?.[0] || { value: 'newest', label: 'Newest' })
   const [privacyFilter, setPrivacyFilter] = React.useState(PRIVACY_OPTIONS[0])
   const [randomized, setRandomized] = React.useState(false)
-  const [randomizedImages, setRandomizedImages] = React.useState([])
+  // Each image's place in the shuffled order, by id.
+  const [shuffledPlaces, setShuffledPlaces] = React.useState(() => new Map())
   const [randomizeKey, setRandomizeKey] = React.useState(0)
   const [sortKey, setSortKey] = React.useState(0)
   const [imageFolderList, setImageFolderList] = React.useState([])
   const [toolbarTarget, setToolbarTarget] = React.useState(null)
   const { options: tagOptions, selected: tagFilter, setSelected: setTagFilter } = useTagFilter(images)
 
-  // Edit mode state
-  const [editMode, setEditMode] = React.useState(false)
-  const [selectedImages, setSelectedImages] = React.useState(new Set())
-  const [deleteDialogOpen, setDeleteDialogOpen] = React.useState(false)
   const theme = useTheme()
-  const isMdDown = useMediaQuery(theme.breakpoints.down('md'))
+  const selectingHidesFilters = useMediaQuery(SELECTING_HIDES_FILTERS)
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'))
 
   React.useEffect(() => {
     setToolbarTarget(document.getElementById('navbar-toolbar-extra'))
   }, [])
 
-  if (searchText !== search) {
-    setSearch(searchText)
-    const tagMatches = (searchText || '').match(/#(\w+)/g) || []
-    const tagNames = tagMatches.map((t) => t.slice(1).toLowerCase())
-    const textQuery = (searchText || '').replace(/#\w+/g, '').trim()
-    setFilteredImages(
-      images.filter((img) => {
-        const titleMatch =
-          !textQuery ||
-          img.info?.title?.search(new RegExp(textQuery, 'i')) >= 0 ||
-          (img.game?.name && img.game.name.search(new RegExp(textQuery, 'i')) >= 0)
-        const tagMatch = tagNames.every(
-          (tagName) =>
-            img.tags &&
-            img.tags.some(
-              (t) => t.name.toLowerCase() === tagName || t.name.replace(/_/g, ' ').toLowerCase() === tagName,
-            ),
-        )
-        return titleMatch && tagMatch
-      }),
-    )
-  }
+  const restoredTick = useRestoredTick()
 
   function fetchImages() {
     const fetchFn = authenticated ? ImageService.getImages : ImageService.getPublicImages
     fetchFn()
       .then((res) => {
         setImages(res.data.images)
-        setFilteredImages(res.data.images)
         const tfolders = []
         res.data.images.forEach((img) => {
           const split = img.path
@@ -129,7 +96,7 @@ const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFold
   React.useEffect(() => {
     fetchImages()
     // eslint-disable-next-line
-  }, [authenticated])
+  }, [authenticated, restoredTick])
 
   React.useEffect(() => {
     if (uploadTick === 0) return
@@ -143,7 +110,6 @@ const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFold
         if (fetched.length > imageCountRef.current || attempts >= 8) {
           clearInterval(interval)
           setImages(fetched)
-          setFilteredImages(fetched)
           const tfolders = []
           fetched.forEach((img) => {
             const split = img.path
@@ -174,8 +140,6 @@ const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFold
   }, [folder.value])
 
   const displayImages = React.useMemo(() => {
-    if (!filteredImages) return filteredImages
-
     const folderFiltered =
       folder.value === 'All Images'
         ? filteredImages
@@ -214,7 +178,13 @@ const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFold
     })
   }, [displayImages, sortOrder])
 
-  const finalImages = randomized ? randomizedImages : sortedImages
+  // Shuffling only changes the order, so the search and filters go on applying. An
+  // image that came since goes last.
+  const finalImages = React.useMemo(() => {
+    if (!randomized) return sortedImages
+    const placeOf = (img) => shuffledPlaces.get(img.image_id) ?? shuffledPlaces.size
+    return [...sortedImages].sort((a, b) => placeOf(a) - placeOf(b))
+  }, [randomized, sortedImages, shuffledPlaces])
 
   const handleSortChange = (option) => {
     setSortOrder(option)
@@ -275,8 +245,13 @@ const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFold
   ]
 
   const handleRandomize = () => {
-    const shuffled = [...displayImages].sort(() => Math.random() - 0.5)
-    setRandomizedImages(shuffled)
+    // All of them, for the ones a search or filter hides now to have a place later.
+    const ids = images.map((img) => img.image_id)
+    for (let i = ids.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      ;[ids[i], ids[j]] = [ids[j], ids[i]]
+    }
+    setShuffledPlaces(new Map(ids.map((id, i) => [id, i])))
     setRandomized(true)
     setRandomizeKey((k) => k + 1)
     window.scrollTo({ top: 0 })
@@ -287,53 +262,9 @@ const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFold
     setModalImageEdit(Boolean(options?.edit))
   }, [])
 
-  // Edit mode handlers
-  const handleEditModeToggle = () => {
-    setEditMode(!editMode)
-    if (editMode) setSelectedImages(new Set())
-  }
-
-  // Selecting from a card's hover checkbox, outside edit mode, starts it.
-  const handleImageSelect = React.useCallback((imageId) => {
-    setEditMode(true)
-    setSelectedImages((prev) => {
-      const next = new Set(prev)
-      if (next.has(imageId)) next.delete(imageId)
-      else next.add(imageId)
-      return next
-    })
-  }, [])
-
-  const allSelected = finalImages.length > 0 && selectedImages.size === finalImages.length
-
-  const handleSelectAllToggle = () => {
-    if (allSelected) setSelectedImages(new Set())
-    else setSelectedImages(new Set(finalImages.map((img) => img.image_id)))
-  }
-
-  const handleDeleteClick = () => setDeleteDialogOpen(true)
-  const handleDeleteCancel = () => setDeleteDialogOpen(false)
-
-  const handleDeleteConfirm = async () => {
-    try {
-      await Promise.all(Array.from(selectedImages).map((id) => ImageService.delete(id)))
-      setAlert({
-        open: true,
-        type: 'success',
-        message: `Deleted ${selectedImages.size} image${selectedImages.size > 1 ? 's' : ''}`,
-      })
-      fetchImages()
-      setSelectedImages(new Set())
-      setDeleteDialogOpen(false)
-      setEditMode(false)
-    } catch (err) {
-      setAlert({
-        open: true,
-        type: 'error',
-        message: err.response?.data || 'Error deleting images',
-      })
-    }
-  }
+  const selection = useMediaSelection(
+    React.useMemo(() => finalImages.map((item) => ({ type: 'image', item })), [finalImages]),
+  )
 
   const handleNext = React.useCallback(() => {
     setModalImage((cur) => {
@@ -359,7 +290,6 @@ const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFold
         return applyImageUpdate(img, update)
       }
       setImages((prev) => prev.map(updateImage))
-      setFilteredImages((prev) => prev.map(updateImage))
     }
     setModalImage(null)
   }
@@ -372,7 +302,7 @@ const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFold
       {toolbarTarget &&
         ReactDOM.createPortal(
           <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 0.5, sm: 1 }, flexWrap: 'nowrap', minWidth: 0 }}>
-            {!(editMode && isMdDown) && (
+            {!(selection.active && selectingHidesFilters) && (
               <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 0.5, sm: 1 }, flexShrink: 0 }}>
                 {isMobile ? (
                   <ToolbarFilterMenu filters={mobileFilters} />
@@ -446,47 +376,13 @@ const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFold
               </Box>
             )}
             {authenticated && (
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'nowrap', minWidth: 0 }}>
-                {editMode && (
-                  <Box sx={{ display: 'flex', gap: { xs: 0.5, sm: 1 }, flexShrink: 1, minWidth: 0 }}>
-                    <OutlinedIconButton
-                      onClick={handleSelectAllToggle}
-                      icon={
-                        isMdDown ? (
-                          allSelected ? <RemoveDoneIcon sx={{ fontSize: 16 }} /> : <DoneAllIcon sx={{ fontSize: 16 }} />
-                        ) : undefined
-                      }
-                      title={allSelected ? 'Select None' : 'Select All'}
-                    >
-                      {!isMdDown ? (allSelected ? 'Select None' : 'Select All') : null}
-                    </OutlinedIconButton>
-                    <OutlinedIconButton
-                      icon={<DeleteIcon sx={{ fontSize: 16 }} />}
-                      onClick={handleDeleteClick}
-                      disabled={selectedImages.size === 0}
-                      sx={{ color: selectedImages.size > 0 ? '#FF6B6B' : undefined, borderColor: selectedImages.size > 0 ? '#FF6B6B66' : undefined }}
-                    >
-                      {!isMdDown ? `Delete${selectedImages.size > 0 ? ` (${selectedImages.size})` : ''}` : null}
-                    </OutlinedIconButton>
-                  </Box>
-                )}
-                <IconButton
-                  onClick={handleEditModeToggle}
-                  sx={{
-                    border: '1px solid',
-                    borderColor: editMode ? '#FFFFFF55' : '#FFFFFF33',
-                    borderRadius: '8px',
-                    height: '38px',
-                    width: '38px',
-                    flexShrink: 0,
-                    bgcolor: editMode ? '#FFFFFF18' : 'transparent',
-                    color: '#FFFFFFCC',
-                    '&:hover': { borderColor: '#FFFFFF66', bgcolor: '#FFFFFF0D' },
-                  }}
-                >
-                  {editMode ? <CheckIcon /> : <EditIcon />}
-                </IconButton>
-              </Box>
+              <MediaSelectionToolbar
+                selection={selection}
+                images={images}
+                can={can}
+                alertHandler={setAlert}
+                onChanged={fetchImages}
+              />
             )}
           </Box>,
           toolbarTarget,
@@ -515,9 +411,9 @@ const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFold
                     feedView={!authenticated}
                     size={cardSize}
                     onImageOpen={handleImageOpen}
-                    editMode={editMode}
-                    selectedImages={selectedImages}
-                    onImageSelect={authenticated ? handleImageSelect : undefined}
+                    editMode={selection.active}
+                    selectedImages={selection.imageIds}
+                    onImageSelect={authenticated ? selection.toggleImage : undefined}
                     emptyState={
                       images.length === 0 ? (
                         <LibraryEmptyState kind="image" authenticated={authenticated} can={can} />
@@ -533,24 +429,6 @@ const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFold
         </Grid>
       </Box>
 
-      {/* Delete Confirmation Dialog */}
-      <Dialog open={deleteDialogOpen} onClose={handleDeleteCancel}>
-        <DialogTitle>
-          Delete {selectedImages.size} Image{selectedImages.size > 1 ? 's' : ''}?
-        </DialogTitle>
-        <DialogContent>
-          <Typography>
-            Are you sure you want to delete the selected image{selectedImages.size > 1 ? 's' : ''}? This will
-            permanently delete the original file{selectedImages.size > 1 ? 's' : ''}.
-          </Typography>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={handleDeleteCancel}>Cancel</Button>
-          <Button onClick={handleDeleteConfirm} variant="contained" color="error">
-            Delete
-          </Button>
-        </DialogActions>
-      </Dialog>
     </>
   )
 }

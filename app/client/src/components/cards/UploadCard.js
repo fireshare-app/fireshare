@@ -20,8 +20,9 @@ import styled from '@emotion/styled'
 import { keyframes } from '@emotion/react'
 import { VideoService, GameService, TagService, CollectionService } from '../../services'
 import { appendLastModified, getSetting, uploadErrorReason, uploadsAllowed } from '../../common/utils'
+import { foundInTrash } from '../../common/trash'
 
-const FINISHED_STATUSES = new Set(['done', 'error', 'duplicate'])
+const FINISHED_STATUSES = new Set(['done', 'error', 'duplicate', 'in_trash'])
 const isFinished = (item) => FINISHED_STATUSES.has(item.status)
 
 function summarizeBatch(succeeded, duplicates, failed, total) {
@@ -81,14 +82,6 @@ function checkVideoType(file, handleAlert) {
   return false
 }
 
-function checkUploadLimit(file, handleAlert) {
-  const limitMb = getSetting('upload_limit_mb') || 0
-  if (limitMb > 0 && file.size > limitMb * 1024 * 1024) {
-    handleAlert?.({ type: 'error', message: `File exceeds the ${limitMb} MB upload limit for this demo.`, open: true })
-    return false
-  }
-  return true
-}
 import { dialogTitleSx, inputSx, labelSx, checkboxSx, helperTextSx } from '../../common/modalStyles'
 import { useMobileFullScreenDialog } from '../../common/utils'
 import logo from '../../assets/logo.png'
@@ -223,7 +216,7 @@ const UploadCard = React.forwardRef(function UploadCard(
   // dialog closes, or straight away when none of the files can be uploaded.
   const intakeFiles = (files, options = {}) => {
     onClosedRef.current = options.onClosed || null
-    const accepted = (files || []).filter((f) => checkVideoType(f, handleAlert) && checkUploadLimit(f, handleAlert))
+    const accepted = (files || []).filter((f) => checkVideoType(f, handleAlert))
     if (accepted.length === 0) {
       runOnClosed()
       return
@@ -607,6 +600,12 @@ const UploadCard = React.forwardRef(function UploadCard(
         if (duplicate.added_to_collection && onUploadComplete) onUploadComplete()
         return
       }
+      // Someone deleted this same file and it is still in the trash. Asked about once
+      // the rest of the batch is through.
+      if (duplicate?.error === 'in_trash') {
+        updateQueueItem(item.id, { status: 'in_trash', progress: 1, inTrash: duplicate })
+        return
+      }
       updateQueueItem(item.id, { status: 'error' })
       const reason = uploadErrorReason(err)
       handleAlert({
@@ -640,13 +639,15 @@ const UploadCard = React.forwardRef(function UploadCard(
     if (uploadQueue.every(isFinished)) {
       const succeeded = uploadQueue.filter((i) => i.status === 'done').length
       const duplicates = uploadQueue.filter((i) => i.status === 'duplicate')
-      const failed = uploadQueue.length - succeeded - duplicates.length
+      const inTrash = uploadQueue.filter((i) => i.status === 'in_trash')
+      const failed = uploadQueue.length - succeeded - duplicates.length - inTrash.length
+      if (inTrash.length > 0) foundInTrash(inTrash.map((i) => i.inTrash), succeeded)
       if (succeeded > 0 || duplicates.length > 0) {
         handleAlert({
           type: failed > 0 ? 'warning' : succeeded > 0 ? 'success' : 'info',
           message: (
             <>
-              {summarizeBatch(succeeded, duplicates, failed, uploadQueue.length)}
+              {summarizeBatch(succeeded, duplicates, failed, uploadQueue.length - inTrash.length)}
               {duplicates.some((i) => i.duplicate?.added_to_collection) && (
                 <> The existing copy was added to the collection.</>
               )}
@@ -1100,6 +1101,7 @@ const UploadCard = React.forwardRef(function UploadCard(
               </Box>
               <UploadTagField
                 allTags={allTags}
+                game={selectedGame}
                 value={selectedTags}
                 onChange={setSelectedTags}
                 input={tagInput}
@@ -1285,7 +1287,9 @@ const UploadCard = React.forwardRef(function UploadCard(
                                         ? 'Failed'
                                         : item.status === 'duplicate'
                                           ? 'Already exists'
-                                          : `${(100 * item.progress).toFixed(0)}%`}
+                                          : item.status === 'in_trash'
+                                            ? 'In the trash'
+                                            : `${(100 * item.progress).toFixed(0)}%`}
                               </Typography>
                             </Box>
                             <Box
@@ -1514,6 +1518,7 @@ const UploadCard = React.forwardRef(function UploadCard(
 
               <UploadTagField
                 allTags={allTags}
+                game={selectedGame}
                 value={selectedTags}
                 onChange={setSelectedTags}
                 input={tagInput}

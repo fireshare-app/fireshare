@@ -95,21 +95,6 @@ done
 rm -f "$DATA_DIRECTORY"/*.lock 2>/dev/null || true
 rm -f "$DATA_DIRECTORY/jobs.sqlite" 2>/dev/null || true
 
-# ── Demo mode ─────────────────────────────────────────────────────────────────
-DEMO_MODE=${DEMO_MODE:-false}
-DEMO_MODE_DELETE_ALL=${DEMO_MODE_DELETE_ALL:-false}
-if [ "$DEMO_MODE" = "true" ] && [ "$DEMO_MODE_DELETE_ALL" = "true" ]; then
-    section "Demo Reset"
-    log "DEMO_MODE_DELETE_ALL — wiping all data"
-    for dir in "$DATA_DIRECTORY" "$PROCESSED_DIRECTORY" "$VIDEO_DIRECTORY" "$IMAGE_DIRECTORY"; do
-        if [ -n "$dir" ] && [ -d "$dir" ]; then
-            log "Wiping $dir"
-            find "$dir" -mindepth 1 -delete
-        fi
-    done
-    log "Wipe complete"
-fi
-
 # ── Analytics injection ───────────────────────────────────────────────────────
 if [ -n "$ANALYTICS_TRACKING_SCRIPT" ]; then
     section "Analytics"
@@ -213,6 +198,43 @@ if [ ! -f "$BOOMERANG_FLAG" ]; then
     gosu appuser env PATH="$PATH" LD_LIBRARY_PATH="$LD_LIBRARY_PATH" python -m fireshare.cli create-boomerang-posters || true
     touch "$BOOMERANG_FLAG"
     log "Boomerang generation complete"
+fi
+
+# ── Live streaming ────────────────────────────────────────────────────
+# MediaMTX takes RTMP from OBS on :1935 and serves Low-Latency HLS to nginx on
+# loopback. It asks gunicorn whether each publish/read is allowed, so it can start
+# first: a stream that arrives before gunicorn is up is refused and OBS retries.
+# The live service follows the stream, keeps each broadcast as a VOD under
+# $PROCESSED_DIRECTORY/streams (outside the video folders, so scans never see it)
+# and serves the chat on 127.0.0.1:5005, behind nginx's /_chat/.
+# On unless ENABLE_LIVE_STREAMING turns it off. The same values Flask takes
+# (live_streaming.enabled): false, 0, no or off, any case.
+LIVE_FLAG=$(printf '%s' "${ENABLE_LIVE_STREAMING:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
+if [ "$LIVE_FLAG" = "false" ] || [ "$LIVE_FLAG" = "0" ] || [ "$LIVE_FLAG" = "no" ] || [ "$LIVE_FLAG" = "off" ]; then
+    log "Live streaming is off (ENABLE_LIVE_STREAMING)"
+else
+    section "Live Streaming"
+    gosu appuser mkdir -p "$PROCESSED_DIRECTORY/streams/rec" "$PROCESSED_DIRECTORY/streams/vods"
+    export MTX_PATHDEFAULTS_RECORDPATH="$PROCESSED_DIRECTORY/streams/rec/%path/%Y-%m-%d_%H-%M-%S-%f%z"
+    # ENABLE_LIVE_VODS=false: no stream is ever kept, so none is recorded either,
+    # and a long stream can't fill the disk. The same values Flask takes
+    # (live_streaming.vods_allowed): false, 0, no or off, any case.
+    VODS_FLAG=$(printf '%s' "${ENABLE_LIVE_VODS:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
+    if [ "$VODS_FLAG" = "false" ] || [ "$VODS_FLAG" = "0" ] || [ "$VODS_FLAG" = "no" ] || [ "$VODS_FLAG" = "off" ]; then
+        export MTX_PATHDEFAULTS_RECORD=no
+        log "VODs are off (ENABLE_LIVE_VODS); streams are not recorded"
+    fi
+    log "Starting MediaMTX (RTMP :1935)"
+    gosu appuser /usr/local/bin/mediamtx /etc/mediamtx/mediamtx.yml &
+    log "Starting the live service (chat, VODs)"
+    (
+        # Restarted if it stops, so a crash doesn't take the chat down for good.
+        while true; do
+            gosu appuser env PATH="$PATH" LD_LIBRARY_PATH="$LD_LIBRARY_PATH" fireshare live-service
+            warn "The live service stopped (exit $?); restarting in 5s"
+            sleep 5
+        done
+    ) &
 fi
 
 # ── Application ───────────────────────────────────────────────────────────────

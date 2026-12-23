@@ -6,21 +6,20 @@ from datetime import datetime
 from pathlib import Path
 
 from sqlalchemy.orm import joinedload
-from flask import current_app, jsonify, request, Response, send_file
+from flask import current_app, g, has_request_context, jsonify, request, Response, send_file
 from flask_login import login_required, current_user
 
-from .. import db, env_settings, logger, util
+from .. import access, db, env_settings, logger, trash, util
 from ..jsonfile import write_json_atomic
-from ..models import Video, VideoInfo, VideoView, GameMetadata, VideoGameLink, Image, ImageInfo, ImageGameLink, ImageView, CUSTOM_GAME_ID_BASE
+from ..models import Video, VideoInfo, VideoView, GameMetadata, CustomTag, VideoGameLink, Image, ImageInfo, ImageGameLink, ImageView, CUSTOM_GAME_ID_BASE
 from ..steamgrid import SteamGridDBClient
 from .. import permissions as P
 from . import api
 from .decorators import require_perm, browse_login_required
 from .custom_games import search_custom_games, find_custom_game, is_custom_game_id
 from .helpers import (
-    cancel_pending_transcode_jobs,
     config_file_path,
-    delete_video_files,
+    delete_all,
     get_steamgriddb_api_key,
     load_config,
     login_required_unless_public_game_tag,
@@ -199,55 +198,75 @@ def update_game_asset(steamgriddb_id):
     return Response(status=200)
 
 
-@api.route('/api/games', methods=["GET"])
-@browse_login_required()
-def get_games():
+def _listed_games_filter():
+    """The games the Games list shows this viewer, as a filter on GameMetadata: those
+    with a linked video or image (public ones only, for a viewer who can't see private
+    media), and custom games for a viewer who can."""
     from sqlalchemy import or_, exists
-
-    # Sub-queries to check for linked videos / images
-    has_video = exists().where(VideoGameLink.game_id == GameMetadata.id).where(
-        VideoGameLink.video_id == Video.video_id
-    )
-    has_image = exists().where(ImageGameLink.game_id == GameMetadata.id).where(
-        ImageGameLink.image_id == Image.image_id
-    )
 
     if viewer_sees_private():
         # Show games that have at least one linked video OR image. Custom games
         # are always listed: someone just added one by hand, and it has to be
         # visible to link media to, and to edit or delete.
-        games = (
-            db.session.query(GameMetadata)
-            .filter(or_(has_video, has_image, GameMetadata.is_custom.is_(True)))
-            .distinct()
-            .order_by(GameMetadata.name)
-            .all()
+        has_video = exists().where(VideoGameLink.game_id == GameMetadata.id).where(
+            VideoGameLink.video_id == Video.video_id
         )
-    else:
-        # For public users, only show games that have at least one public video OR image
-        has_public_video = (
-            exists()
-            .where(VideoGameLink.game_id == GameMetadata.id)
-            .where(VideoGameLink.video_id == Video.video_id)
-            .where(Video.video_id == VideoInfo.video_id)
-            .where(Video.available.is_(True))
-            .where(VideoInfo.private.is_(False))
+        has_image = exists().where(ImageGameLink.game_id == GameMetadata.id).where(
+            ImageGameLink.image_id == Image.image_id
         )
-        has_public_image = (
-            exists()
-            .where(ImageGameLink.game_id == GameMetadata.id)
-            .where(ImageGameLink.image_id == Image.image_id)
-            .where(Image.image_id == ImageInfo.image_id)
-            .where(Image.available.is_(True))
-            .where(ImageInfo.private.is_(False))
-        )
-        games = (
-            db.session.query(GameMetadata)
-            .filter(or_(has_public_video, has_public_image))
-            .distinct()
-            .order_by(GameMetadata.name)
-            .all()
-        )
+        return or_(has_video, has_image, GameMetadata.is_custom.is_(True))
+    # For public users, only show games that have at least one public video OR image
+    has_public_video = (
+        exists()
+        .where(VideoGameLink.game_id == GameMetadata.id)
+        .where(VideoGameLink.video_id == Video.video_id)
+        .where(Video.video_id == VideoInfo.video_id)
+        .where(Video.available.is_(True))
+        .where(VideoInfo.private.is_(False))
+    )
+    has_public_image = (
+        exists()
+        .where(ImageGameLink.game_id == GameMetadata.id)
+        .where(ImageGameLink.image_id == Image.image_id)
+        .where(Image.image_id == ImageInfo.image_id)
+        .where(Image.available.is_(True))
+        .where(ImageInfo.private.is_(False))
+    )
+    return or_(has_public_video, has_public_image)
+
+
+def tag_game_visible(game):
+    """Whether a tag's JSON may name its game to this viewer. A viewer who can't
+    see private media is told only of games the Games list shows them: a tag must
+    not give away a game whose media is all private."""
+    if not has_request_context() or viewer_sees_private():
+        return True
+    seen = g.setdefault('tag_game_visible', {})
+    if game.id not in seen:
+        seen[game.id] = bool(game_is_listed(game))
+    return seen[game.id]
+
+
+def game_is_listed(game):
+    """Whether the Games list shows this game to this viewer, and so whether its page
+    (which finds the game in that list) has anything to show."""
+    if game is None or game.id is None:
+        return False
+    return db.session.query(
+        GameMetadata.query.filter(GameMetadata.id == game.id).filter(_listed_games_filter()).exists()
+    ).scalar()
+
+
+@api.route('/api/games', methods=["GET"])
+@browse_login_required()
+def get_games():
+    games = (
+        db.session.query(GameMetadata)
+        .filter(_listed_games_filter())
+        .distinct()
+        .order_by(GameMetadata.name)
+        .all()
+    )
 
     result = [game_json_with_assets(game) for game in games]
     resp = jsonify(result)
@@ -269,22 +288,37 @@ def create_game():
     if not data.get('steamgriddb_id'):
         return Response(status=400, response='SteamGridDB ID is required.')
 
-    existing_game = GameMetadata.query.filter_by(steamgriddb_id=data['steamgriddb_id']).first()
+    game, status, error, missing = ensure_game(data['steamgriddb_id'], data['name'], data.get('release_date'))
+    if game is None:
+        return Response(status=status, response=error)
+    response_data = game.json()
+    if missing:
+        response_data['missing_assets'] = missing
+    return jsonify(response_data), status
+
+
+def ensure_game(steamgriddb_id, name, release_date=None):
+    """The library's game with this SteamGridDB id, added with its artwork from
+    SteamGridDB when it isn't there yet. Returns (game, status, error, missing):
+    status 200 for a game already there, 201 for one added now; game None with an
+    HTTP status and error otherwise. `missing` names the kinds of artwork
+    SteamGridDB had none of."""
+    existing_game = GameMetadata.query.filter_by(steamgriddb_id=steamgriddb_id).first()
     if existing_game:
         # Return the game as it is. This route used to copy the caller's name and
         # release date onto it, which let anyone who could reach it rename any game
         # in the library.
-        return jsonify(existing_game.json()), 200
+        return existing_game, 200, None, []
 
-    if is_custom_game_id(data['steamgriddb_id']):
+    if is_custom_game_id(steamgriddb_id):
         # The id is in the custom range but no such game exists any more, so there
         # is nothing upstream to fetch it from.
-        return Response(status=404, response='Custom game not found.')
+        return None, 404, 'Custom game not found.', []
 
     # Get API key and initialize client
     api_key = get_steamgriddb_api_key()
     if not api_key:
-        return Response(status=503, response='SteamGridDB API key not configured.')
+        return None, 503, 'SteamGridDB API key not configured.', []
 
     client = SteamGridDBClient(api_key)
 
@@ -292,25 +326,22 @@ def create_game():
     paths = current_app.config['PATHS']
     game_assets_dir = paths['data'] / 'game_assets'
 
-    result = client.download_and_save_assets(data['steamgriddb_id'], game_assets_dir)
+    result = client.download_and_save_assets(steamgriddb_id, game_assets_dir)
 
     if not result['success']:
-        current_app.logger.error(f"Failed to download assets for game {data['name']}: {result['error']}")
-        return Response(
-            status=500,
-            response=f"Failed to download game assets: {result['error']}"
-        )
+        current_app.logger.error(f"Failed to download assets for game {name}: {result['error']}")
+        return None, 500, f"Failed to download game assets: {result['error']}", []
 
     # Re-check for existing game after asset download (handles race condition)
-    existing_game = GameMetadata.query.filter_by(steamgriddb_id=data['steamgriddb_id']).first()
+    existing_game = GameMetadata.query.filter_by(steamgriddb_id=steamgriddb_id).first()
     if existing_game:
-        current_app.logger.info(f"Game {data['name']} was created by another request, returning existing")
-        return jsonify(existing_game.json()), 200
+        current_app.logger.info(f"Game {name} was created by another request, returning existing")
+        return existing_game, 200, None, []
 
     game = GameMetadata(
-        steamgriddb_id=data['steamgriddb_id'],
-        name=data['name'],
-        release_date=data.get('release_date'),
+        steamgriddb_id=steamgriddb_id,
+        name=name,
+        release_date=release_date,
         created_at=datetime.utcnow(),
         updated_at=datetime.utcnow()
     )
@@ -318,14 +349,8 @@ def create_game():
     db.session.add(game)
     db.session.commit()
 
-    current_app.logger.info(f"Created game {data['name']} with assets: {result['assets']}")
-
-    response_data = game.json()
-    missing = [k for k, v in result['assets'].items() if v == 0]
-    if missing:
-        response_data['missing_assets'] = missing
-
-    return jsonify(response_data), 201
+    current_app.logger.info(f"Created game {name} with assets: {result['assets']}")
+    return game, 201, None, [k for k, v in result['assets'].items() if v == 0]
 
 
 @api.route('/api/videos/<video_id>/game', methods=["POST"])
@@ -374,6 +399,9 @@ def link_video_to_game(video_id):
 
 @api.route('/api/videos/<video_id>/game', methods=["GET"])
 def get_video_game(video_id):
+    info = VideoInfo.query.filter_by(video_id=video_id).first()
+    if info is not None and not access.may_open(info):
+        return Response(status=404)
     link = VideoGameLink.query.filter_by(video_id=video_id).first()
     if not link:
         return jsonify(None)
@@ -529,6 +557,7 @@ def get_game_videos(steamgriddb_id):
     for link in shown:
         vjson = link.video.json()
         vjson["view_count"] = views.get(link.video_id, 0)
+        vjson.update(game_id=game.id, game_name=game.name)
         videos_json.append(vjson)
 
     return jsonify(videos_json)
@@ -581,49 +610,17 @@ def delete_game(steamgriddb_id):
 
     logger.info(f"Deleting game {game.name} (steamgriddb_id: {steamgriddb_id}), delete_videos={delete_videos}")
 
-    # Get all video links for this game
-    video_links = VideoGameLink.query.filter_by(game_id=game.id).all()
-
-    if delete_videos and video_links:
-        refusal = refuse_unless_can_delete_all(
-            [link.video for link in video_links if link.video is not None], 'game'
-        )
+    if delete_videos:
+        videos = [link.video for link in VideoGameLink.query.filter_by(game_id=game.id).all()
+                  if link.video is not None]
+        refusal = refuse_unless_can_delete_all(videos, 'game') or delete_all(videos)
         if refusal:
             return refusal
-        # Delete all associated videos
-        paths = current_app.config['PATHS']
-        from ..models import VideoInfo, VideoView, VideoTagLink, MediaFolder, CollectionVideo, VideoWatch
-        orphaned_folder_ids = set()
-        for link in video_links:
-            video = link.video
-            if video is None:
-                # Orphaned link - just delete it
-                db.session.delete(link)
-                continue
-            logger.info(f"Deleting video: {video.video_id}")
 
-            if video.folder_id is not None:
-                orphaned_folder_ids.add(video.folder_id)
-
-            file_path = paths['video'] / video.path
-            link_path = paths['processed'] / 'video_links' / f"{video.video_id}{video.extension}"
-            derived_path = paths['processed'] / 'derived' / video.video_id
-
-            cancel_pending_transcode_jobs(video.video_id)
-
-            # Delete from database
-            VideoGameLink.query.filter_by(video_id=video.video_id).delete()
-            CollectionVideo.query.filter_by(video_id=video.video_id).delete()
-            VideoWatch.query.filter_by(video_id=video.video_id).delete()
-            VideoView.query.filter_by(video_id=video.video_id).delete()
-            VideoInfo.query.filter_by(video_id=video.video_id).delete()
-            Video.query.filter_by(video_id=video.video_id).delete()
-
-            delete_video_files(video.video_id, file_path, link_path, derived_path)
-    else:
-        # Just unlink videos from the game
-        for link in video_links:
-            db.session.delete(link)
+    # Unlink what is left, the trash's included: this game's id goes to the next one made.
+    with trash.included():
+        VideoGameLink.query.filter_by(game_id=game.id).delete(synchronize_session=False)
+        ImageGameLink.query.filter_by(game_id=game.id).delete(synchronize_session=False)
 
     # Delete game assets
     paths = current_app.config['PATHS']
@@ -635,13 +632,12 @@ def delete_game(steamgriddb_id):
         except OSError as e:
             logger.error(f"Error deleting game assets for {steamgriddb_id}: {e}")
 
+    # Its tags stay, as general ones.
+    CustomTag.query.filter_by(game_id=game.id).update({'game_id': None})
+
     # Delete game from database
     db.session.delete(game)
     db.session.commit()
-
-    if delete_videos and video_links:
-        for folder_id in orphaned_folder_ids:
-            MediaFolder.cleanup_if_orphaned(folder_id, Video)
 
     logger.info(f"Successfully deleted game {game.name}")
     return Response(status=200)

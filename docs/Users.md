@@ -22,6 +22,9 @@ individual permissions.
 | `manage_games` | Manage game metadata and artwork, add custom games, and manage folder rules |
 | `transcode` | Start and cancel transcoding jobs |
 | `manage_library` | Use the bulk File Manager and trigger library scans |
+| `live_stream` | **Go live**: a [live streaming](./LiveStreaming.md) room and stream key of their own (unless `ENABLE_LIVE_STREAMING=false`) |
+| `moderate_live_chat` | **Moderate live chat** in every room: delete messages, time out and ban |
+| `moderate_comments` | **Moderate comments** on every video: delete comments, time out and ban. An uploader does this on their own videos without it |
 
 Server configuration and user management are administrator-only and cannot be
 granted individually — that is what keeps "administrator" a meaningful role.
@@ -81,7 +84,9 @@ enrollment there — the same recovery the `fireshare disable-mfa` command perfo
 ## Profiles
 
 Every account has a profile page at `/u/<username>` showing what they uploaded,
-their upload counts, and total views. The link renders Open Graph metadata, so it
+their upload counts, and total views. A streamer's profile also has a **Streams**
+tab with their saved [live streams](./LiveStreaming.md#saving-streams-vods), when
+the visitor may watch their room. The link renders Open Graph metadata, so it
 previews properly when pasted into Discord or similar.
 
 What a visitor sees:

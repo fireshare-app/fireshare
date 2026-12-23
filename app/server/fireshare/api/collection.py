@@ -28,11 +28,11 @@ from pathlib import Path
 
 from flask import current_app, jsonify, request, Response, send_file, session
 from flask_login import current_user
-from sqlalchemy import func, or_, true
+from sqlalchemy import and_, false, func, or_, true
 from sqlalchemy.orm import joinedload
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from .. import db, logger
+from .. import access, db, logger, trash
 from .. import permissions as P
 from ..models import (
     COLLECTION_ACCESS_MODES,
@@ -48,9 +48,8 @@ from ..models import (
 from . import api
 from ..ip_whitelist import get_client_ip
 from .custom_games import AssetError, process_asset_upload
-from .decorators import browse_login_required, browse_requires_login, demo_restrict, json_body, require_perm
+from .decorators import browse_login_required, browse_requires_login, json_body, require_perm
 from .helpers import add_poster_cache_headers, viewer_sees_private
-from .video import _is_session_unlocked
 from .watch import watch_states
 
 TITLE_MAX_LENGTH = 128
@@ -259,13 +258,22 @@ def _withheld_link(collection, link):
 def _shown_links_filter():
     """The links the current visitor is shown, as a condition on a query of
     CollectionVideo joined to Collection and (outer) VideoInfo."""
+    # As link_shown: a links-only video is shown only to those who may open it.
+    if current_user.is_authenticated and (viewer_sees_private() or current_user.can(P.EDIT_ANY)):
+        opens = true()
+    else:
+        mine = false()
+        if current_user.is_authenticated:
+            mine = CollectionVideo.video_id.in_(
+                Video.query.filter_by(uploaded_by=current_user.id).with_entities(Video.video_id))
+        opens = or_(VideoInfo.link_access.is_(None), VideoInfo.private.isnot(True), mine)
     if _sees_withheld():
-        return true()
-    return or_(
+        return opens
+    return and_(opens, or_(
         Collection.access != 'public',
         CollectionVideo.withheld.isnot(True),
         VideoInfo.private.isnot(True),
-    )
+    ))
 
 
 def _private_links_refused(collection):
@@ -408,6 +416,7 @@ def ordered_links(collection, include_unavailable=False, include_withheld=False)
         if link.video is not None and link.video.info is not None
         and (include_unavailable or link.video.available)
         and (include_withheld or not _withheld_link(collection, link))
+        and (link.video.info is None or access.may_open(link.video.info))
     ]
     if collection.manual_order:
         links.sort(key=lambda link: (link.position, link.id))
@@ -429,11 +438,13 @@ def ordered_links(collection, include_unavailable=False, include_withheld=False)
 _INFO_FIELDS = (
     'title', 'description', 'width', 'height', 'duration', 'framerate', 'codec', 'bitrate',
     'has_480p', 'has_720p', 'has_1080p', 'start_time', 'end_time', 'has_crop',
+    # The version of an edit's render, which the page's player keys its URLs on.
+    'edit_summary',
     'is_hdr', 'hdr_format', 'tonemap', 'has_sdr', 'has_password',
 )
 
 # How long a video password entered on a collection page keeps that video open
-# there, as its own page does (video._is_session_unlocked).
+# there, as its own page does (access.session_unlocked).
 LINK_UNLOCK_SECONDS = 60 * 60
 # The most of those kept at once. Each is a few dozen bytes of the session cookie,
 # which a browser drops whole past 4 KB, taking every other unlock with it.
@@ -461,6 +472,9 @@ def find_link(collection, link_id, by_video_id=False):
 def link_shown(collection, link):
     """Whether the current visitor, who may open the collection, is shown this link."""
     if link is None or link.video is None or link.video.info is None:
+        return False
+    # A collection isn't one of the "links I create" for a video that opens only by those.
+    if not access.may_open(link.video.info):
         return False
     return _sees_withheld() or not _withheld_link(collection, link)
 
@@ -508,7 +522,7 @@ def link_unlocked(link):
         return True
     if _session_unlocked(link.collection) and password_opens_link(link):
         return True
-    if _is_session_unlocked(link.video_id):
+    if access.session_unlocked(link.video_id):
         return True
     unlocked = session.get('unlocked_collection_videos')
     entry = unlocked.get(link.uuid) if isinstance(unlocked, dict) else None
@@ -824,13 +838,17 @@ def update_collection(uuid):
 
 @api.route('/api/collections/<uuid>', methods=['DELETE'])
 @require_perm(P.MANAGE_COLLECTIONS)
-@demo_restrict
 def delete_collection(uuid):
     """Delete the collection. Its videos stay in the library."""
     collection = find_collection(uuid)
     if not collection:
         return _not_found()
     thumbnail_dir = _thumbnail_dir(collection)
+    # With its links to videos in the trash: this collection's id goes to the next one made.
+    # By query: the collection was loaded without them, so its own cascade misses them.
+    with trash.included():
+        CollectionVideo.query.filter_by(collection_id=collection.id).delete(synchronize_session=False)
+    db.session.expire(collection, ['links'])
     db.session.delete(collection)
     db.session.commit()
     shutil.rmtree(thumbnail_dir, ignore_errors=True)
