@@ -429,8 +429,9 @@ export default function LiveVod() {
         onTime={onTime}
         clip={{ allowed: vod.clip, onClip: startClip }}
         marks={
-          vod.markers.length > 0 &&
-          ((bar) => <MarkPins {...bar} markers={vod.markers} frames={frames} onWant={showFrames} />)
+          vod.markers.length > 0
+            ? (bar) => <MarkPins {...bar} markers={vod.markers} frames={frames} onWant={showFrames} />
+            : undefined
         }
       />
       {info}
