@@ -4,15 +4,35 @@ from sqlalchemy.pool import StaticPool
 
 import logging
 import os
-from subprocess import Popen
+import threading
+from subprocess import Popen, TimeoutExpired
 
 logger = logging.getLogger('fireshare')
 logger.setLevel(logging.DEBUG)
 
+# How long a scheduled scan's videos wait for its images. Looking over images that
+# haven't changed takes a second or two; an import of thousands of new ones carries on
+# beside the video scan rather than holding it up.
+IMAGE_SCAN_WAIT_SECONDS = 60
+
 def fireshare_scan():
+    """Start the image scan, then the video scan once it ends. Each is a whole copy of
+    the app in memory, so running them together took twice as much every few minutes.
+    Images go first because the video scan may go on to transcode for hours."""
     logger.info('Starting scheduled scan...')
+    # In a thread of its own, not the scheduler's: those are joined when the web worker
+    # exits, which would hold up its restart. Should the worker exit during the wait,
+    # the videos are left for the next scheduled scan.
+    threading.Thread(target=_scan_images_then_videos, name='scheduled-scan', daemon=True).start()
+
+def _scan_images_then_videos():
+    try:
+        Popen(["fireshare", "scan-images"], shell=False).wait(timeout=IMAGE_SCAN_WAIT_SECONDS)
+    except TimeoutExpired:
+        logger.debug('The image scan is still running; starting the video scan beside it')
+    except OSError as e:
+        logger.error(f'Could not start the image scan: {e}')
     Popen(["fireshare", "bulk-import"], shell=False)
-    Popen(["fireshare", "scan-images"], shell=False)
 
 def fireshare_offload():
     # No longer scheduled (see init_schedule). Kept so the job an earlier version
