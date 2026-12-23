@@ -1,4 +1,6 @@
+import gc
 import glob
+import importlib
 import multiprocessing
 import os
 import tempfile
@@ -12,9 +14,10 @@ backlog = 2048  # Number of pending connections
 # Worker processes
 # Two by default. Fireshare is I/O-bound: nginx serves the media itself, and the API
 # answers from SQLite, so gthread workers with plenty of threads carry the load.
-# Each worker is a full copy of the app, about 75 MB idle, so the four this used
-# to cap at cost around 150 MB more for no gain. High core-count machines would
-# otherwise spawn cpu_count * 2 + 1 workers and run into container PID limits.
+# Workers share the memory of the app's modules (share_modules below) but each has its
+# own app, connections and whatever its requests leave behind, so more of them cost
+# memory for no gain. High core-count machines would otherwise spawn
+# cpu_count * 2 + 1 workers and run into container PID limits.
 # Override with GUNICORN_WORKERS; set GUNICORN_WORKER_CAP=0 to remove the cap.
 _default_workers = multiprocessing.cpu_count() * 2 + 1
 _worker_cap = int(os.environ.get("GUNICORN_WORKER_CAP", 2))
@@ -50,8 +53,10 @@ user = None  # Set by command line
 group = None  # Set by command line
 tmp_upload_dir = None
 
-# Preload app (be careful with SQLite - might need to disable)
-preload_app = False  # Changed from True - SQLite doesn't like forking
+# The app is built in each worker, not here: create_app() opens SQLite connections and
+# starts threads, and neither survives a fork. Its modules are another matter, see
+# share_modules.
+preload_app = False
 
 # Worker tmp directory
 worker_tmp_dir = "/dev/shm"  # Use RAM for worker tmp files
@@ -67,6 +72,31 @@ _SCHEDULER_SENTINEL = os.path.join(_SHM_DIR, "fireshare_scheduler.lock")
 _SENTINEL_GLOB = os.path.join(_SHM_DIR, "fireshare_*")
 
 
+# What create_app() imports for a web worker. Importing these must not start a thread or
+# open a connection; test_memory.py checks both, and that nothing is missing here.
+_SHARED_MODULES = ("fireshare", "fireshare.api", "fireshare.auth", "fireshare.main", "fireshare.schedule")
+
+
+def share_modules(log):
+    """Import the app's modules in the master, before it forks the workers.
+
+    The modules, Flask, SQLAlchemy and the rest, are most of an idle worker's memory.
+    Imported by each worker, every one held a copy of its own; imported here, the workers
+    share the master's pages, and one that restarts (max_requests) starts sooner.
+    A reload (SIGHUP) therefore doesn't pick up changed code: restart instead.
+    """
+    try:
+        for name in _SHARED_MODULES:
+            importlib.import_module(name)
+    except Exception as e:
+        # The workers import what is missing, and report it properly if they can't.
+        log.warning(f"Could not import the app before starting the workers: {e}")
+    # Keep the workers' garbage collector off these objects. It writes to every object it
+    # looks at, which would give each worker its own copy of the page after all.
+    gc.collect()
+    gc.freeze()
+
+
 def on_starting(server):
     """Called just before the master process is initialized."""
     # Remove stale sentinels from a previous run, and any the entrypoint's CLI
@@ -77,6 +107,7 @@ def on_starting(server):
             os.unlink(sentinel)
         except Exception:
             pass
+    share_modules(server.log)
     server.log.info("Starting Fireshare")
 
 
