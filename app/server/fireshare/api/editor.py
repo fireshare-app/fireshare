@@ -1049,43 +1049,11 @@ def _viewer_extract(video, info):
 
 
 def _make_filmstrip(source, out, duration, tonemap, info):
-    width, height = _FILMSTRIP_SIZE
-    cmd = ['ffmpeg', '-v', 'error', '-y']
-    input_args, tonemap_vf = ([], None)
-    if tonemap:
-        try:
-            input_args, tonemap_vf = util.tonemap_filter(tonemap, util.stream_needs_pq_assumed(info.vcodec))
-        except ValueError:
-            tonemap_vf = None
-    cmd += input_args
-    for number in range(_FILMSTRIP_FRAMES):
-        at = duration * (number + 0.5) / _FILMSTRIP_FRAMES
-        # Without accurate seeking each input starts on the keyframe before the time,
-        # which is close enough for a strip, and decodes nothing it does not show.
-        cmd += ['-noaccurate_seek', '-ss', f'{at:.3f}', '-i', str(source)]
-    graph = []
-    pixel = 'yuv420p10le' if tonemap_vf else 'yuv420p'
-    for number in range(_FILMSTRIP_FRAMES):
-        graph.append(f'[{number}:v:0]trim=end_frame=1,setpts=PTS-STARTPTS,'
-                     f'scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},'
-                     f'setsar=1,format={pixel}[f{number}]')
-    graph.append(''.join(f'[f{n}]' for n in range(_FILMSTRIP_FRAMES)) + f'hstack=inputs={_FILMSTRIP_FRAMES}'
-                 + (f',{tonemap_vf}' if tonemap_vf else '') + ',format=yuvj420p[strip]')
-    tmp = out.with_name(f'filmstrip.{os.urandom(4).hex()}.jpg')
-    cmd += ['-filter_complex', ';'.join(graph), '-map', '[strip]', '-frames:v', '1', '-q:v', '4', str(tmp)]
-    logger.debug(f"$ {' '.join(cmd)}")
-    try:
-        result = sp.run(util.background_priority(cmd), capture_output=True, text=True, timeout=180)
-    except sp.TimeoutExpired:
-        tmp.unlink(missing_ok=True)
-        logger.error(f'Making the filmstrip of {info.video_id} timed out')
-        return False
-    if result.returncode != 0 or not tmp.exists():
-        tmp.unlink(missing_ok=True)
-        logger.warning(f'Could not make the filmstrip of {info.video_id}: {result.stderr.strip()[-500:]}')
-        return False
-    os.replace(tmp, out)
-    return True
+    made = util.create_filmstrip(source, out, duration, _FILMSTRIP_FRAMES, _FILMSTRIP_SIZE, tonemap=tonemap,
+                                 assume_pq=bool(tonemap) and util.stream_needs_pq_assumed(info.vcodec))
+    if not made:
+        logger.warning(f'Could not make the filmstrip of {info.video_id}')
+    return made
 
 
 @api.route('/api/video/<video_id>/peaks', methods=['GET'])
