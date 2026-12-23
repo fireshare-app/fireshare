@@ -7,7 +7,8 @@ from subprocess import Popen
 from flask import current_app, jsonify, request, Response
 from flask_login import login_required, current_user
 
-from .. import chunked_upload, db, logger, remote_storage, storage_usage, trash, upload_claims, user_storage, util
+from .. import (chunked_upload, db, logger, remote_storage, storage_usage, trash, upload_claims, upload_limits,
+                user_storage, util)
 from ..constants import SUPPORTED_FILE_TYPES, auto_transcode_default
 from ..models import Collection, Video
 from .. import video_hashes
@@ -28,12 +29,16 @@ from . import transcoding as _transcoding_mod
 
 
 def _check_upload_size(file_size_bytes, check_quota=True):
-    """A 507 Response if the file would take the uploader past their own storage
-    limit (user_storage) or the library past STORAGE_LIMIT_GB, else None.
+    """A 413 Response if the file is larger than uploads may be (upload_limits), or a
+    507 if it would take the uploader past their own storage limit (user_storage) or
+    the library past STORAGE_LIMIT_GB, else None.
 
     Chunked routes pass check_quota=False and count each chunk with
     _check_chunk_room instead.
     """
+    size_err = upload_limits.check_size(file_size_bytes)
+    if size_err:
+        return size_err
     if check_quota:
         return user_storage.reserve(file_size_bytes) or storage_usage.reserve(file_size_bytes)
     return None
@@ -72,7 +77,9 @@ def _check_chunk_room(blob, file_size, chunk_part, part_path):
     skip part 1, or declare a small file and send large parts, and write past the
     limit; parts of an upload that never completes stay on disk until the sweep.
     Part 1 still checks the whole declared size as well, so an upload that cannot
-    fit is turned away before the rest of it is sent.
+    fit is turned away before the rest of it is sent. The disk is checked the same
+    way: the whole file on part 1, then each part, since other uploads may have taken
+    the room meanwhile. Joining the parts takes one part's size more for a moment.
 
     part_path is where this part is stored. A part sent again (a retry after a
     dropped connection) replaces the copy already there, so only what it adds
@@ -84,15 +91,21 @@ def _check_chunk_room(blob, file_size, chunk_part, part_path):
     # The parts of one upload share a reservation in the uploader's limit, named
     # for where they are stored: <folder>/<checkSum>.
     upload_key = f"chunks:{str(part_path).rsplit('.part', 1)[0]}"
-    if chunk_part == 1:
-        quota_err = user_storage.check_room(file_size, key=upload_key) or storage_usage.check_room(file_size)
-        if quota_err:
-            return quota_err
     try:
         already_here = os.path.getsize(part_path)
     except OSError:
         already_here = 0
     added = max(0, part_bytes - already_here)
+    if chunk_part == 1:
+        quota_err = user_storage.check_room(file_size, key=upload_key) or storage_usage.check_room(file_size)
+        if quota_err:
+            return quota_err
+        to_come = max(added, file_size - chunked_upload.bytes_here(part_path)) + part_bytes
+    else:
+        to_come = added
+    disk_err = upload_limits.check_disk(to_come, os.path.dirname(part_path))
+    if disk_err:
+        return disk_err
     return user_storage.reserve(added, key=upload_key) or storage_usage.reserve(added)
 
 
@@ -464,14 +477,14 @@ def _receive_upload(config, upload_folder, collection_id=None):
     filetype = filename.split('.')[-1]
     if filetype.lower() not in SUPPORTED_FILE_TYPES:
         return _unsupported_type(filetype)
-    file.seek(0, 2)
-    size_err = _check_upload_size(file.tell())
-    file.seek(0)
-    if size_err:
-        return size_err
     upload_directory = resolve_upload_directory(paths['video'], upload_folder)
     if upload_directory is None:
         return Response(status=400, response='That upload folder is not inside the video directory.')
+    file_size = _stream_size(file.stream)
+    size_err = (upload_limits.check_size(file_size) or upload_limits.check_disk(file_size, upload_directory)
+                or _check_upload_size(file_size))
+    if size_err:
+        return size_err
     os.makedirs(upload_directory, exist_ok=True)
     save_path = _new_video_path(paths, upload_directory, filename)
     file.save(save_path)
@@ -610,6 +623,22 @@ def public_upload_videoChunked():
     if refused:
         return refused
     return _receive_chunked_upload(config, folder, name_in_form=False)
+
+
+@api.route('/api/upload-room', methods=['GET'])
+@require_perm(P.UPLOAD)
+def upload_room():
+    """How much an upload may add to the disk now, for the upload queue: it holds the next
+    file back until there is room for it, when room will come (`frees_up`: finished uploads
+    move to the S3 bucket). `capacity_bytes` is the most there could ever be. Both are None
+    when the disk's size can't be told."""
+    space = upload_limits.disk_space(current_app.config['PATHS']['video'])
+    total, free = space or (None, None)
+    return jsonify({
+        'room_bytes': None if space is None else max(0, free - upload_limits.SPARE_BYTES),
+        'capacity_bytes': None if space is None else max(0, total - upload_limits.SPARE_BYTES),
+        'frees_up': bool(current_app.config.get('S3_BUCKET')),
+    })
 
 
 @api.route('/api/upload-folders', methods=['GET'])

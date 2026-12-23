@@ -10,7 +10,7 @@ from flask_login import login_required, current_user
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.sql import text
 
-from .. import db, logger, remote_storage, storage_usage, trash, upload_claims, user_storage, util
+from .. import db, logger, remote_storage, storage_usage, trash, upload_claims, upload_limits, user_storage, util
 from ..models import Image, ImageInfo, ImageView, ImageGameLink, ImageTagLink, GameMetadata, MediaFolder
 from .. import permissions as P
 from . import api
@@ -134,6 +134,14 @@ def _discard(save_path):
         logger.warning(f"Could not remove duplicate upload {save_path}: {e}")
 
 
+def _file_size(file):
+    """Bytes in an uploaded file, which is left at its start."""
+    file.stream.seek(0, os.SEEK_END)
+    size = file.stream.tell()
+    file.stream.seek(0)
+    return size
+
+
 def _receive_images(config, image_directory, upload_folder, title=None):
     """Save the images sent in the `file` fields into upload_folder and start their
     scans. title is given to an image only when it is the only one sent. Files
@@ -144,7 +152,12 @@ def _receive_images(config, image_directory, upload_folder, title=None):
     files = request.files.getlist('file')
     if not files:
         return Response(status=400)
-    room_err = (user_storage.reserve(request.content_length or 0)
+    for file in files:
+        size_err = upload_limits.check_size(_file_size(file), file.filename)
+        if size_err:
+            return size_err
+    room_err = (upload_limits.check_disk(request.content_length or 0, image_directory)
+                or user_storage.reserve(request.content_length or 0)
                 or storage_usage.reserve(request.content_length or 0))
     if room_err:
         return room_err

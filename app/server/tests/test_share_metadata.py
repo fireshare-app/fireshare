@@ -80,6 +80,26 @@ class ShareMetadataTest(AppTestCase):
         html = self.page('/i/i1', Host='clips.example.com')
         self.assertEqual(_meta(html, 'og:image'), 'http://clips.example.com/_content/derived/i1/thumbnail.webp')
 
+    def test_the_site_name_is_fireshare(self):
+        self.assertEqual(_meta(self.page(f"/w/{self.add_video(b'clip')}"), 'og:site_name'), 'Fireshare')
+
+
+class SiteNameTest(ShareMetadataTest):
+    env = {'SHARE_SITE_NAME': '  Hosted on "Clips" & Co\n '}
+    NAME = 'Hosted on &#34;Clips&#34; &amp; Co'
+
+    def test_the_site_name_is_fireshare(self):
+        from fireshare import db
+        from fireshare.models import Image, ImageInfo
+        with self.app.app_context():
+            db.session.add(Image(image_id='i1', extension='.png', path='a.png', available=True))
+            db.session.add(ImageInfo(image_id='i1', title='shot'))
+            db.session.commit()
+        for path in (f"/w/{self.add_video(b'clip')}", '/i/i1', '/u/owner'):
+            with self.subTest(path):
+                self.assertEqual(_meta(self.page(path), 'og:site_name'), self.NAME)
+        self.assertEqual(self.client.get('/api/config').get_json()['share_site_name'], 'Hosted on "Clips" & Co')
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -10,6 +10,10 @@ const StatsService = {
       throw error
     }
   },
+  // What Settings > Storage shows. Administrators only.
+  async getStorage(refresh = false) {
+    return (await Api().get('/api/storage', { params: refresh ? { refresh: 1 } : {} })).data
+  },
   getGameScanStatus() {
     return Api().get('/api/scan-games/status')
   },

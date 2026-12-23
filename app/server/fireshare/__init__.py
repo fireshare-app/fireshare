@@ -257,6 +257,15 @@ def create_app(init_schedule=False, cli=False):
     if app.config['STORAGE_LIMIT_GB'] < 0:
         logger.error("FATAL: STORAGE_LIMIT_GB cannot be negative")
         sys.exit(1)
+    # The largest file an upload may be (upload_limits.py). 0 is any size.
+    from . import env_settings
+    try:
+        app.config['MAX_UPLOAD_SIZE_GB'] = env_settings._parse_gigabytes(os.getenv('MAX_UPLOAD_SIZE_GB') or '0')
+    except ValueError as e:
+        logger.error(f"FATAL: MAX_UPLOAD_SIZE_GB: {e}")
+        sys.exit(1)
+    # The site name on the previews other apps make of shared links (og:site_name).
+    app.config['SHARE_SITE_NAME'] = ' '.join((os.getenv('SHARE_SITE_NAME') or '').split()) or 'Fireshare'
     # A shared secret for /api/usage, so a monitoring job can read it without an
     # admin login. Unset means only a signed-in admin can.
     app.config['USAGE_API_TOKEN'] = os.getenv('USAGE_API_TOKEN') or None
@@ -325,7 +334,6 @@ def create_app(init_schedule=False, cli=False):
 
     # Settings an environment variable locks or sets the default of (env_settings.py).
     # A value the setting can't take stops the server here, not at the first request.
-    from . import env_settings
     _setting_errors = env_settings.validate()
     if _setting_errors:
         for _message in _setting_errors:

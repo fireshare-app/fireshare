@@ -25,7 +25,7 @@ services:
 
 Restart the container. **Live** is in the sidebar, and **Settings → Live streaming** shows your stream details.
 
-To turn live streaming off, set `ENABLE_LIVE_STREAMING=false` on the container. The RTMP server and the live service are then not started, and the Live page, its settings and every room are gone until it is on again.
+To turn live streaming off, set `ENABLE_LIVE_STREAMING=false` on the container. The RTMP server and the live service are then not started, and the live settings and every room are gone until it is on again. The Live page stays in the sidebar and tells administrators why there is nothing on it: hide it under **Settings → Sidebar**. `LIVE_STREAMING_OFF_MESSAGE` replaces that explanation with your own, for example `Live streaming isn't included in your plan.`
 
 Port `1935` only takes streams in, and only with a valid stream key: viewers never use it. They watch through the same address and port as the rest of Fireshare.
 

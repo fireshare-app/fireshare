@@ -1,16 +1,20 @@
 import React from 'react'
 import ButtonBase from '@mui/material/ButtonBase'
 import LightTooltip from '../ui/LightTooltip'
+import { maxUploadLabel } from '../../common/uploadLimits'
 
 /*
  * One of the sidebar's two Upload buttons, Videos or Images: an outline button in
  * the Settings style. In the collapsed sidebar it is a 40px square that names
- * itself in a tooltip.
+ * itself in a tooltip. The tooltip also gives the largest file the server takes, when
+ * it has a limit.
  */
 const SidebarUploadButton = React.forwardRef(function SidebarUploadButton({ icon, label, mini, sx, ...rest }, ref) {
   const name = `Upload ${label.toLowerCase()}`
+  const limit = maxUploadLabel()
+  const hint = limit ? `Up to ${limit} per file` : ''
   return (
-    <LightTooltip arrow title={mini ? name : ''} placement="right">
+    <LightTooltip arrow title={mini ? [name, hint].filter(Boolean).join('. ') : hint} placement="right">
       <ButtonBase
         ref={ref}
         aria-label={name}

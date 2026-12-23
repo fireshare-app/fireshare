@@ -14,6 +14,18 @@ The code for a player to put in another site's page. The video plays there witho
 - Your site has to be reachable, over HTTPS if the other page is, from wherever that page is read.
 - If a reverse proxy in front of Fireshare adds `X-Frame-Options` or a `frame-ancestors` rule, leave it off for `/embed/`, or browsers won't show the player.
 
+## Link previews
+
+Apps such as Discord and Slack show a preview of a shared video, image or profile, with
+the site it came from. That name is `Fireshare` unless `SHARE_SITE_NAME` sets another:
+
+```yaml
+SHARE_SITE_NAME=Clips by the Tuesday squad
+```
+
+Discord shows it above the title. Apps keep a preview for a while, so a link posted
+before the change may go on showing the old name.
+
 ## Expiring links
 
 For whoever may edit the video: links that stop working after an hour, a day, 7 days, or at a time you pick. Each can have a name, to remember who it was for, and shows how many times it was opened. **Turn off** ends one at once.

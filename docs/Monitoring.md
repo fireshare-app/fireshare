@@ -81,6 +81,26 @@ the sidebar's disk indicator shows, so `1024` reads as "1.0 TB".
   blocked, and neither are transcodes, so the library can still grow past the limit
   that way. The limit is meant for instances where uploading is the only way in.
 
+### Upload size and disk space
+
+An upload lands on the server's disk even when the library is
+[kept in an S3 bucket](./S3Storage.md), so a small disk can fill up while the storage
+limit still has room. Two checks come before any of a file is kept, on every upload
+route:
+
+- **`MAX_UPLOAD_SIZE_GB`** is the largest file an upload may be, in GiB. The upload
+  dialogs show it and turn away larger files before sending them, and the server
+  refuses them with `413 Payload Too Large`. `0`, the default, means any size.
+- **Free disk space.** An upload that would leave less than 256 MB free on the disk is
+  refused with `507 Insufficient Storage`. With an S3 bucket, the web uploader holds a
+  signed-in user's upload back as "Waiting for space" for up to 30 minutes while earlier
+  uploads move to the bucket, then sends it.
+
+**Settings → Storage** shows administrators how full the disk is, how much of the
+library is on it and in the bucket, and what the storage limit leaves. S3 has no way to
+report how much room a bucket has left, so for cloud storage only `STORAGE_LIMIT_GB`
+gives an amount available.
+
 ### Per-account limits
 
 Each account can have its own limit on top of the library's, so one uploader can't
