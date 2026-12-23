@@ -5,7 +5,6 @@ from .jsonfile import write_json_atomic
 from flask import Flask
 from flask.logging import default_handler
 from flask_sqlalchemy import SQLAlchemy
-from flask_migrate import Migrate
 from flask_login import LoginManager
 from flask_cors import CORS
 from pathlib import Path
@@ -104,7 +103,6 @@ def set_sqlite_pragma(dbapi_conn, connection_record):
         
 # init SQLAlchemy so we can use it later in our models
 db = SQLAlchemy()
-migrate = Migrate()
 
 def update_config(path):
     logger.debug("Validating configuration file...")
@@ -508,7 +506,12 @@ def create_app(init_schedule=False, cli=False):
         update_config(paths['data'] / 'config.json')
 
     db.init_app(app)
-    migrate.init_app(app, db)
+    if not init_schedule and not cli:
+        # `flask db`, which entrypoint.sh runs before the server starts. The web workers,
+        # the live service and the scans never migrate, and Alembic is about 8 MB in
+        # each process that loads it.
+        from flask_migrate import Migrate
+        Migrate().init_app(app, db)
 
     # Recover the transcode queue once per server start: purge completed/failed
     # rows from the previous session so their counts don't bleed into the next
