@@ -190,6 +190,14 @@ def _vod_bytes():
     return int(total or 0), int(remote or 0)
 
 
+def room_for_recordings():
+    """Whether everything being recorded now would fit in STORAGE_LIMIT_GB as VODs. Always,
+    without a limit."""
+    from . import live_streaming
+    limit = limit_bytes()
+    return not limit or library_usage()['used_bytes'] + sum(live_streaming.recorded_files().values()) <= limit
+
+
 @contextmanager
 def _shared_state():
     """The cached usage, {'usage', 'expires_at', 'added'}, read and written under

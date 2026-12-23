@@ -57,7 +57,8 @@ class LiveStreamOffTest(AppTestCase):
 class LiveTestCase(AppTestCase):
     """An app with live streaming on and a stand-in MediaMTX: self.paths is what it
     has ({path: state}), self.sessions its HLS sessions ([{id, path}]), and
-    self.mtx_up whether it answers. Kicks are recorded, not sent."""
+    self.mtx_up whether it answers. Kicks are recorded, not sent. self.unrecorded is
+    the paths it was told not to record, and self.free the free disk space."""
 
     env = {'ENABLE_LIVE_STREAMING': 'true'}
 
@@ -69,6 +70,12 @@ class LiveTestCase(AppTestCase):
         self.mtx_up = True
         self.kicked_hls = []
         self.kicked_publishers = []
+        self.unrecorded = set()
+        self.free = 100 * 1024 ** 3
+        self._patch(mock.patch.object(live_streaming, 'unrecorded_paths',
+                                      lambda: set(self.unrecorded) if self.mtx_up else None))
+        self._patch(mock.patch.object(live_streaming, 'set_recording', self._set_recording))
+        self._patch(mock.patch.object(live_streaming, 'disk_free', lambda app=None: self.free))
         self._patch(mock.patch.object(live_streaming, 'paths_state', self._paths_state))
         self._patch(mock.patch.object(live_streaming, 'path_state', self._path_state))
         self._patch(mock.patch.object(live_streaming, 'hls_sessions', self._hls_sessions))
@@ -85,6 +92,11 @@ class LiveTestCase(AppTestCase):
         if not self.mtx_up:
             return None
         return dict(self.paths.get(path) or OFF)
+
+    def _set_recording(self, path, on):
+        if self.mtx_up:
+            (self.unrecorded.discard if on else self.unrecorded.add)(path)
+        return self.mtx_up
 
     def _hls_sessions(self, path=None):
         return [s for s in self.sessions if path is None or s['path'] == path]

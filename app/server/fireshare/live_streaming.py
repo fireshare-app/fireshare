@@ -25,6 +25,14 @@ the room's "save" switch say: nothing is recorded (entrypoint.sh turns MediaMTX'
 recording off), no broadcast is kept, and the VOD settings are hidden. VODs made
 before it was set stay listed until they are deleted or pruned.
 
+The recordings share a disk with the database, so they may not fill it. With S3_BUCKET
+set, the live service saves what is recorded once it takes most of the disk (split): it
+becomes a VOD that moves to the bucket at once, and the recording goes on in a new part.
+When the server's storage limit has no room for it, or the disk fills up all the same, it
+stops recording every stream while there is still room for their VODs to be made and
+SPARE_BYTES to spare (disk_floor). The streams stay live, and each keeps what was
+recorded.
+
 VODs are not library videos. Their files live under <processed>/streams/vods/<id>/,
 outside the video folders, so a library scan never sees them; they are listed and
 played only from the live room. With S3_BUCKET set, a VOD's video moves to the
@@ -52,7 +60,7 @@ import requests
 from flask import current_app
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
-from . import db, logger
+from . import db, fmp4_join, logger
 
 # OBS sends its Server URL's path as the RTMP app and the Stream Key as the stream
 # name, and MediaMTX joins them: Server rtmp://host:1935/live + Stream Key
@@ -744,6 +752,32 @@ def kick_publisher(path):
                 pass
 
 
+def unrecorded_paths():
+    """The paths MediaMTX was told not to record (set_recording), or None when it can't be
+    reached."""
+    try:
+        items = mediamtx_get('/v3/config/paths/list?itemsPerPage=1000').get('items') or []
+    except (requests.RequestException, ValueError):
+        return None
+    return {p['name'] for p in items if isinstance(p, dict) and uid_from_path(p.get('name')) is not None
+            and p.get('record') is False}
+
+
+def set_recording(path, on):
+    """Stop recording a path, or go back to recording it as mediamtx.yml says. MediaMTX
+    applies it to a stream that is on without interrupting it: a path of its own settings
+    takes the place of the pattern in mediamtx.yml, and all it changes is `record`. It lasts
+    until it is undone, or MediaMTX restarts. Whether MediaMTX took it."""
+    try:
+        if on:
+            r = requests.delete(f'{MEDIAMTX_API}/v3/config/paths/delete/{path}', timeout=2)
+            return r.ok or r.status_code == 404
+        return requests.post(f'{MEDIAMTX_API}/v3/config/paths/replace/{path}', json={'record': False},
+                             timeout=2).ok
+    except requests.RequestException:
+        return False
+
+
 # ---------------------------------------------------------------------------
 # Files
 # ---------------------------------------------------------------------------
@@ -812,7 +846,128 @@ def vod_dir(broadcast_id, app=None):
     return live_root(app) / 'vods' / broadcast_id
 
 
+# Kept free beside what making the VODs takes, for the database, uploads and thumbnails.
+SPARE_BYTES = 1024 ** 3
+# A stream whose recording was stopped this soon started on a full disk: there is no VOD
+# in it.
+LEAST_KEPT_SECONDS = 10
+
+
+def recorded_files(app=None):
+    """{path of a recorded file: its size}, for everything recorded that isn't a VOD yet."""
+    out = {}
+    for p in (live_root(app) / 'rec').rglob('*.mp4'):
+        try:
+            out[p] = p.stat().st_size
+        except OSError:
+            pass
+    return out
+
+
+def disk_floor(app=None):
+    """How much of the disk has to stay free while streams are recorded: SPARE_BYTES, and
+    the largest recorded file there is. Making a VOD on a nearly full disk takes room for
+    one file of its recording at a time (fmp4_join), and the VODs are made one after
+    another, so that is enough for all of the streams there are."""
+    return SPARE_BYTES + max(recorded_files(app).values(), default=0)
+
+
+def disk_free(app=None):
+    """Free bytes where streams are recorded."""
+    root = live_root(app)
+    return shutil.disk_usage(root if root.is_dir() else root.parent).free
+
+
+def recorded_seconds(b):
+    """How much of a broadcast was recorded before recording was stopped, or None when
+    nothing stopped it. 0 when it is too little to keep."""
+    if b.recording_stopped_at is None:
+        return None
+    seconds = (b.recording_stopped_at - b.started_at).total_seconds() - (b.gap_ms or 0) / 1000
+    return seconds if seconds >= LEAST_KEPT_SECONDS else 0
+
+
+# ---------------------------------------------------------------------------
+# Long streams, saved in parts
+# ---------------------------------------------------------------------------
+
+def parts_of(b):
+    """Every part there is of a broadcast's stream, in order: just itself, unless it was
+    split."""
+    from .models import LiveBroadcast
+    if not b.stream_id:
+        return [b]
+    return LiveBroadcast.query.filter_by(stream_id=b.stream_id).order_by(LiveBroadcast.part).all()
+
+
+def stream_key(b):
+    """One id for a stream, whichever part is on."""
+    return b.stream_id or b.id
+
+
+def stream_started_at(b):
+    return min(p.started_at for p in parts_of(b))
+
+
+def stream_recorded_seconds(b):
+    """recorded_seconds of the whole stream, the parts saved before this one included."""
+    last = recorded_seconds(b)
+    if last is None:
+        return None
+    return last + sum((p.ended_at - p.started_at).total_seconds() - (p.gap_ms or 0) / 1000
+                      for p in parts_of(b) if p.id != b.id and p.ended_at)
+
+
+def was_split_off(b):
+    """Whether the stream went on in another part after this one."""
+    return bool(b.stream_id) and parts_of(b)[-1].id != b.id
+
+
+def split(b):
+    """End a broadcast that is live where the file being recorded now starts, and go on in a
+    new one from there. Returns it, with everything that happened since moved to it, or
+    None when there is nothing to split off yet. Nothing is lost between the two: MediaMTX
+    starts each file on the frame after the last one's."""
+    from .live_clips import CAPTURE_SECONDS
+    from .models import LiveBroadcast, LiveChatMessage, LiveMarker, LivePoll, Video
+    files = recording_segments(broadcast_path(b), b.started_at, None, exact=(b.part or 1) > 1)
+    if len(files) < 2:
+        return None
+    at = segment_start(files[-1])
+    if at <= b.started_at or (datetime.utcnow() - at).total_seconds() < CAPTURE_SECONDS + 10:
+        # The new part has to hold as much as a clip of the last moments takes.
+        return None
+    b.stream_id, b.part = stream_key(b), b.part or 1
+    new = LiveBroadcast(
+        id=new_broadcast_id(), status='live', user_id=b.user_id, path=b.path, title=b.title, game=b.game,
+        game_id=b.game_id, started_at=at, save=b.save, emoji_only=b.emoji_only, slow_mode=b.slow_mode,
+        guests_can_chat=b.guests_can_chat, pinned_message_id=b.pinned_message_id, pinned_by=b.pinned_by,
+        stream_id=b.stream_id, part=b.part + 1)
+    db.session.add(new)
+    # On the clock of the part that ends, which has no gap after the file started: a
+    # stream that drops out and comes back is recorded to another.
+    passed = int((at - b.started_at).total_seconds() * 1000) - (b.gap_ms or 0)
+    for model in (LiveChatMessage, LiveMarker):
+        model.query.filter(model.broadcast_id == b.id, model.offset_ms >= passed).update(
+            {'broadcast_id': new.id, 'offset_ms': model.offset_ms - passed}, synchronize_session=False)
+    for poll in LivePoll.query.filter(LivePoll.broadcast_id == b.id, db.or_(
+            LivePoll.offset_ms >= passed, LivePoll.closed_at.is_(None))).all():
+        poll.broadcast_id, poll.offset_ms = new.id, max(0, poll.offset_ms - passed)
+    # Clips taken since say where in the saved stream they are from.
+    Video.query.filter(Video.source_kind == 'live', Video.source_id == b.id,
+                       Video.source_start >= passed / 1000).update(
+        {'source_id': new.id, 'source_start': Video.source_start - passed / 1000}, synchronize_session=False)
+    # Just before the file the new part begins with, which finalize then leaves to it.
+    b.ended_at = at - timedelta(microseconds=1)
+    b.status = 'processing'
+    db.session.commit()
+    return new
+
+
 VOD_FILE = 'vod.mp4'
+VOD_TMP_FILE = 'vod.tmp.mp4'
+# There while a VOD is made one recorded file at a time (fmp4_join): which are to go where.
+JOIN_FILE = 'join.json'
 POSTER_FILE = 'poster.jpg'
 # Where a broadcast whose VOD could not be made keeps its recording, and for how
 # long, whatever the retention setting.
@@ -883,17 +1038,18 @@ def segment_start(path):
     return dt - sign * timedelta(hours=int(digits[:2]), minutes=int(digits[2:]))
 
 
-def recording_segments(path, started_at, ended_at, app=None):
+def recording_segments(path, started_at, ended_at, app=None, exact=False):
     """The recorded files that belong to a broadcast, oldest first: those that
     started between its start (less a little, for clocks) and its end, when the
     stream went away. A file the next broadcast is writing started after that, so
-    it is never taken, however soon the streamer came back."""
+    it is never taken, however soon the streamer came back. `exact` is for a part of a
+    stream that was split, which starts with the file it is said to and not before."""
     folder = rec_dir(path, app)
     try:
         files = [p for p in folder.iterdir() if p.is_file() and p.suffix == '.mp4']
     except OSError:
         return []
-    start = started_at - timedelta(seconds=5) if started_at else datetime.min
+    start = started_at - timedelta(seconds=0 if exact else 5) if started_at else datetime.min
     end = ended_at or datetime.utcnow()
     picked = []
     for p in files:
@@ -912,9 +1068,63 @@ def _delete_chat(broadcast_ids):
     live_polls.delete_of(broadcast_ids)
 
 
+def _drop_unkept_chat(b):
+    """Delete the chat of a broadcast that has ended when nothing will replay it. The parts
+    of a long stream wait for its last, since the room shows their chat until then."""
+    parts = parts_of(b)
+    if any(p.status == 'live' for p in parts):
+        return
+    keep = settings().get('keep_chat', True)
+    _delete_chat([p.id for p in parts if p.status == 'discarded' or (p.status == 'ready' and not keep)])
+
+
 def _delete_markers(broadcast_ids):
     from .models import LiveMarker
     LiveMarker.query.filter(LiveMarker.broadcast_id.in_(broadcast_ids)).delete(synchronize_session=False)
+
+
+def _copy_join(segments, out_dir, tmp):
+    """Join the recorded files with ffmpeg, which leaves them as they are. Returns what
+    went wrong, or None."""
+    concat = out_dir / 'segments.txt'
+    concat.write_text(''.join("file '{}'\n".format(str(p).replace("'", "'\\''")) for p in segments))
+    cmd = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0',
+           '-i', str(concat), '-c', 'copy', '-movflags', '+faststart', str(tmp)]
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=6 * 3600)
+        if result.returncode == 0 and tmp.exists() and tmp.stat().st_size > 0:
+            return None
+        return (result.stderr or '').strip()[-500:] or 'ffmpeg failed'
+    except (OSError, subprocess.SubprocessError) as e:
+        return str(e)
+    finally:
+        concat.unlink(missing_ok=True)
+
+
+def _join(segments, out_dir, tmp):
+    """Make the recorded files into one, `tmp`. Returns what went wrong, or None.
+
+    With room to spare, ffmpeg writes a second copy of them. Without, they are moved into
+    the new file one at a time (fmp4_join), which a restart in the middle carries on with."""
+    joining = out_dir / JOIN_FILE
+    try:
+        if not joining.exists():
+            left = disk_free() - sum(p.stat().st_size for p in segments)
+            if left >= disk_floor():
+                return _copy_join(segments, out_dir, tmp)
+            try:
+                fmp4_join.begin(segments, tmp, joining)
+            except fmp4_join.Mp4Error as e:
+                # Only ffmpeg can try these, with a whole copy.
+                if left >= fmp4_join.SPARE_BYTES:
+                    return _copy_join(segments, out_dir, tmp)
+                return f'the disk has no room for a copy of the recording, which it needs: {e}'
+        fmp4_join.carry_on(tmp, joining)
+    except fmp4_join.NoRoom as e:
+        return f'the disk is too full: {e}'
+    except (OSError, ValueError, fmp4_join.Mp4Error) as e:
+        return str(e)
+    return None
 
 
 def finalize(broadcast_id, path=None):
@@ -927,57 +1137,60 @@ def finalize(broadcast_id, path=None):
     b = db.session.get(LiveBroadcast, broadcast_id)
     if b is None or b.status not in ('processing', 'live'):
         return
-    segments = recording_segments(path or broadcast_path(b), b.started_at, b.ended_at)
+    segments = recording_segments(path or broadcast_path(b), b.started_at, b.ended_at,
+                                  exact=(b.part or 1) > 1)
     if not segments and b.user_id is not None:
         # A stream the single-streamer version was still recording when the server
         # was upgraded: the upgrade gave it its streamer, but its files are where
         # that version kept them.
         segments = recording_segments(LEGACY_PATH, b.started_at, b.ended_at)
     allowed = vods_allowed()
-    if not b.save or not allowed or not segments:
+    out_dir = vod_dir(b.id)
+    out = out_dir / VOD_FILE
+    tmp = out_dir / VOD_TMP_FILE
+    joining = out_dir / JOIN_FILE
+    # A restart cut this off while the recording was being moved into the VOD, so some of
+    # it is only there.
+    resumed = joining.exists()
+    if not resumed and (not b.save or not allowed or not segments or recorded_seconds(b) == 0):
         for p in segments:
             p.unlink(missing_ok=True)
         b.status = 'discarded'
         # Nothing will replay it, so its chat (names, and guests' IP addresses) goes too.
-        _delete_chat([b.id])
+        _drop_unkept_chat(b)
         _delete_markers([b.id])
         db.session.commit()
         logger.info(f"Live: broadcast {b.id} ended and was not kept"
                     + (" (VODs are off: ENABLE_LIVE_VODS)" if not allowed
-                       else "" if b.save else " (saving was off)"))
+                       else " (saving was off)" if not b.save
+                       else " (there was no storage left when it started)" if b.recording_stopped_at else ""))
         return
-    out_dir = vod_dir(b.id)
     out_dir.mkdir(parents=True, exist_ok=True)
-    out = out_dir / VOD_FILE
-    tmp = out_dir / 'vod.tmp.mp4'
-    concat = out_dir / 'segments.txt'
-    concat.write_text(''.join("file '{}'\n".format(str(p).replace("'", "'\\''")) for p in segments))
-    cmd = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0',
-           '-i', str(concat), '-c', 'copy', '-movflags', '+faststart', str(tmp)]
-    try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=6 * 3600)
-        ok = result.returncode == 0 and tmp.exists() and tmp.stat().st_size > 0
-        err = (result.stderr or '').strip()[-500:]
-    except (OSError, subprocess.SubprocessError) as e:
-        ok, err = False, str(e)
-    concat.unlink(missing_ok=True)
-    if not ok:
-        tmp.unlink(missing_ok=True)
+    # Already in place when it was cut off after the last file was in.
+    err = None if resumed and out.exists() else _join(segments, out_dir, tmp)
+    if err is not None:
         # The recording moves in with the broadcast, so deleting or pruning it
         # (FAILED_KEEP_DAYS) clears it, rather than leaving it in rec/ for good.
         kept = out_dir / FAILED_RECORDING_DIR
         kept.mkdir(exist_ok=True)
+        if joining.exists() and fmp4_join.moved(joining):
+            # The start of the recording is in the new file only. It plays as far as it goes.
+            os.replace(tmp, kept / VOD_FILE)
+        tmp.unlink(missing_ok=True)
+        joining.unlink(missing_ok=True)
         for p in segments:
             try:
                 shutil.move(str(p), str(kept / p.name))
             except OSError:
                 pass
         b.status = 'failed'
+        _drop_unkept_chat(b)
         db.session.commit()
         logger.error(f"Live: could not make the VOD of broadcast {b.id}: {err}. Its recording is in "
                      f"{kept} for {FAILED_KEEP_DAYS} days.")
         return
-    os.replace(tmp, out)
+    if tmp.exists():
+        os.replace(tmp, out)
     duration, width, height = _probe(out)
     poster_at = min(10.0, (duration or 0) / 2)
     try:
@@ -993,10 +1206,14 @@ def finalize(broadcast_id, path=None):
     b.file_size = out.stat().st_size
     b.status = 'ready'
     db.session.commit()
-    if not settings().get('keep_chat', True):
-        _delete_chat([b.id])
-        db.session.commit()
-    remote_storage.queue('vod', b.id)
+    joining.unlink(missing_ok=True)
+    _drop_unkept_chat(b)
+    db.session.commit()
+    if was_split_off(b):
+        # The stream is still being recorded, and needs the room this takes.
+        remote_storage.queue('vod', b.id, now=True)
+    else:
+        remote_storage.queue('vod', b.id)
     logger.info(f"Live: VOD of broadcast {b.id} is ready ({b.file_size:,} bytes, {int(b.duration or 0)} s)")
 
 
@@ -1058,7 +1275,7 @@ def usage_summary(now=None):
                 len(watching.get(uid_from_path(path)) or ())
             out_now.append({
                 'streamer': b.user.username if b.user else None,
-                'started_at': b.started_at.isoformat() + 'Z',
+                'started_at': stream_started_at(b).isoformat() + 'Z',
                 'viewers': viewers,
                 'peak_viewers': max(b.peak_viewers or 0, viewers),
             })
@@ -1068,19 +1285,19 @@ def usage_summary(now=None):
         rows = LiveBroadcast.query.filter(
             LiveBroadcast.started_at <= now,
             db.or_(LiveBroadcast.ended_at.is_(None), LiveBroadcast.ended_at >= start)).all()
-        streams, stream_s, viewer_s, longest = 0, 0.0, 0.0, 0.0
+        stream_s, viewer_s, lengths = 0.0, 0.0, {}
         for b in rows:
             end = b.ended_at or now
             whole = max(0.0, (end - b.started_at).total_seconds())
             inside = max(0.0, (min(end, now) - max(b.started_at, start)).total_seconds())
             if whole == 0 and b.started_at < start:
                 continue
-            streams += 1
             stream_s += inside
             viewer_s += (b.viewer_seconds or 0) * (inside / whole if whole else 1)
-            longest = max(longest, whole)
-        return {'streams': streams, 'stream_seconds': round(stream_s), 'viewer_seconds': round(viewer_s),
-                'longest_seconds': round(longest)}
+            # The parts of a long stream are one stream.
+            lengths[stream_key(b)] = lengths.get(stream_key(b), 0) + whole
+        return {'streams': len(lengths), 'stream_seconds': round(stream_s), 'viewer_seconds': round(viewer_s),
+                'longest_seconds': round(max(lengths.values(), default=0))}
 
     return {'now': out_now, 'last_7_days': window(7), 'last_30_days': window(30)}
 
@@ -1119,6 +1336,8 @@ def vod_json(b, conf=None):
     return {
         'id': b.id,
         'title': b.title or 'Untitled stream',
+        # Which part of a long stream this is, or null for one in one piece.
+        'part': b.part,
         'game': b.game or None,
         'game_info': game_json(b.game, b.game_meta),
         'streamer': streamer_json(b.user),
