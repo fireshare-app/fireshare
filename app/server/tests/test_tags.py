@@ -1,10 +1,12 @@
-"""Tests for tags: duplicate names, the colour a new tag gets, and the game a tag
-belongs to.
+"""Tests for tags: duplicate names, the colour a new tag gets, the game a tag belongs
+to, and the videos and images a tag is on.
 
 Run from app/server, with the server's requirements installed:
 
     python -m unittest discover -s tests
 """
+from unittest import mock
+
 from apptest import AppTestCase
 
 
@@ -148,3 +150,104 @@ class TagGameTest(TagTestCase):
         self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
         listed = self.client.get('/api/tags').json
         self.assertEqual([(t['id'], t['game_id'], t['game']) for t in listed], [(tag['id'], None, None)])
+
+
+class TagMediaTest(TagTestCase):
+    """The videos and images a tag is on, as the Tags page and a tag's own page list them."""
+
+    def setUp(self):
+        super().setUp()
+        # A video newly tagged has its background redrawn by ffmpeg, on a thread.
+        from fireshare.api import tag
+        self._patch(mock.patch.object(tag, '_regenerate_boomerang_bg'))
+        self.tag_id = self.client.post('/api/tags', json={'name': 'clutch'}).json['id']
+
+    def add_image(self, image_id, private=False, available=True):
+        from fireshare import db
+        from fireshare.models import Image, ImageInfo
+        with self.app.app_context():
+            db.session.add(Image(image_id=image_id, extension='.png', path=f'shots/{image_id}.png',
+                                 available=available))
+            db.session.add(ImageInfo(image_id=image_id, title=image_id, private=private))
+            db.session.commit()
+        return image_id
+
+    def assign(self, **ids):
+        return self.client.post('/api/tags/bulk-assign', json={'tag_id': self.tag_id, **ids})
+
+    def listed_images(self, client):
+        response = client.get(f'/api/tags/{self.tag_id}/images')
+        self.assertEqual(response.status_code, 200)
+        return [img['image_id'] for img in response.json]
+
+    def test_videos_and_images_are_tagged_together(self):
+        video, image = self.add_video(b'video'), self.add_image('shot')
+        response = self.assign(video_ids=[video], image_ids=[image, image, 'deleted-since'])
+        self.assertEqual(response.json, {'created': 2, 'skipped': 2})
+        self.assertEqual(self.assign(video_ids=[video], image_ids=[image]).json, {'created': 0, 'skipped': 2})
+        tag = self.client.get('/api/tags').json[0]
+        self.assertEqual((tag['video_count'], tag['image_count']), (1, 1))
+        self.assertEqual((tag['preview_video_id'], tag['preview_image_id']), (video, image))
+        removed = self.client.post('/api/tags/bulk-remove', json={'tag_id': self.tag_id, 'image_ids': [image]})
+        self.assertEqual(removed.json, {'removed': 1})
+        tag = self.client.get('/api/tags').json[0]
+        self.assertEqual((tag['video_count'], tag['image_count'], tag['preview_image_id']), (1, 0, None))
+
+    def test_a_bulk_request_without_media_is_refused(self):
+        self.assertEqual(self.assign().status_code, 400)
+        self.assertEqual(self.assign(video_ids=[], image_ids=[]).status_code, 400)
+
+    def test_a_tags_images_come_with_their_tags_and_views(self):
+        self.assign(image_ids=[self.add_image('shot')])
+        self.client.post('/api/image/view', json={'image_id': 'shot'})
+        image = self.client.get(f'/api/tags/{self.tag_id}/images').json[0]
+        self.assertEqual(image['view_count'], 1)
+        self.assertEqual([t['name'] for t in image['tags']], ['clutch'])
+        self.assertIsNone(image['game'])
+        self.assertEqual(self.client.get('/api/tags/999/images').status_code, 404)
+
+    def test_a_visitor_sees_a_tag_that_is_only_on_a_public_image(self):
+        self.assign(image_ids=[self.add_image('public'), self.add_image('private', private=True),
+                               self.add_image('missing', available=False)])
+        visitor = self.app.test_client()
+        tag = visitor.get('/api/tags').json[0]
+        self.assertEqual((tag['video_count'], tag['image_count'], tag['preview_image_id']), (0, 1, 'public'))
+        self.assertEqual(self.listed_images(visitor), ['public'])
+        self.assertEqual(self.client.get('/api/tags').json[0]['image_count'], 2)
+
+    def test_a_visitor_is_not_told_of_a_tag_on_private_images_only(self):
+        self.assign(image_ids=[self.add_image('private', private=True)])
+        visitor = self.app.test_client()
+        self.assertEqual(visitor.get('/api/tags').json, [])
+        self.assertEqual(self.listed_images(visitor), [])
+        self.assertEqual(self.listed_images(self.client), ['private'])
+
+    def test_an_image_in_the_trash_is_not_counted_or_listed(self):
+        from datetime import datetime
+        from fireshare import db
+        from fireshare.models import Image
+        self.assign(image_ids=[self.add_image('kept'), self.add_image('gone')])
+        with self.app.app_context():
+            Image.query.filter_by(image_id='gone').one().deleted_at = datetime.utcnow()
+            db.session.commit()
+        tag = self.client.get('/api/tags').json[0]
+        self.assertEqual((tag['image_count'], tag['preview_image_id']), (1, 'kept'))
+        self.assertEqual(self.listed_images(self.client), ['kept'])
+
+    def test_listed_videos_say_which_game_they_are_of(self):
+        game_id = self.add_game()
+        linked, other = self.add_video(b'linked'), self.add_video(b'other')
+        self.assign(video_ids=[linked, other])
+        self.assertEqual(
+            self.client.post(f'/api/videos/{linked}/game', json={'game_id': game_id}).status_code, 201)
+        expected = {linked: (game_id, 'Rocket League'), other: (None, None)}
+        listings = {
+            'videos': self.client.get('/api/videos?sort=updated_at desc').json['videos'],
+            'public videos': self.app.test_client().get('/api/videos/public?sort=updated_at desc').json['videos'],
+            'tag': self.client.get(f'/api/tags/{self.tag_id}/videos').json,
+        }
+        for name, videos in listings.items():
+            with self.subTest(name):
+                self.assertEqual({v['video_id']: (v['game_id'], v['game_name']) for v in videos}, expected)
+        in_game = self.client.get('/api/games/1234/videos').json
+        self.assertEqual([(v['game_id'], v['game_name']) for v in in_game], [expected[linked]])

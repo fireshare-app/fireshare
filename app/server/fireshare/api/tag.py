@@ -6,22 +6,23 @@ from pathlib import Path
 
 from flask import current_app, jsonify, request, Response
 from flask_login import login_required, current_user
-from sqlalchemy import func
 from sqlalchemy.orm import joinedload
 from sqlalchemy.exc import IntegrityError
 
 from .. import access, db, logger, remote_storage, trash, util
-from ..models import Video, VideoInfo, VideoTagLink, ImageTagLink, CustomTag, GameMetadata
+from ..models import Video, VideoInfo, VideoTagLink, Image, ImageInfo, ImageTagLink, CustomTag, GameMetadata
 from .. import permissions as P
 from . import api
 from .decorators import require_perm, browse_login_required
 from .helpers import (
     delete_all,
     refuse_unless_can_delete_all,
+    video_games,
     video_tags,
     video_view_counts,
     viewer_sees_private,
 )
+from .image import _image_list_json
 
 
 def _regenerate_boomerang_bg(video_id, extension, processed_directory):
@@ -105,39 +106,41 @@ def _duplicate_tag(existing):
     return jsonify(existing.json() | {'error': f'A tag named "{shown}" already exists.'}), 409
 
 
+def _listed_by_tag(link_model, media_model, info_model, id_name):
+    """{tag id: [video or image ids]} for the media this viewer's listings show."""
+    media_id = getattr(link_model, id_name)
+    query = (db.session.query(link_model.tag_id, media_id)
+             .join(media_model, getattr(media_model, id_name) == media_id)
+             .filter(media_model.available.is_(True)))
+    if not viewer_sees_private():
+        query = (query.join(info_model, getattr(info_model, id_name) == media_id)
+                 .filter(info_model.private.is_(False)))
+    listed = {}
+    for tag_id, found in query.distinct():
+        listed.setdefault(tag_id, []).append(found)
+    return listed
+
+
 @api.route('/api/tags', methods=["GET"])
 @browse_login_required()
 def get_tags():
-    if viewer_sees_private():
-        tags = CustomTag.query.order_by(CustomTag.name).all()
-    else:
-        tags = (
-            db.session.query(CustomTag)
-            .join(VideoTagLink)
-            .join(Video)
-            .join(VideoInfo)
-            .filter(
-                Video.available.is_(True),
-                VideoInfo.private.is_(False),
-            )
-            .distinct()
-            .order_by(CustomTag.name)
-            .all()
-        )
+    """Every tag with how many videos and images it is on, and one of each, picked at
+    random, for its card. A viewer who can't see private media gets only the tags on
+    something public."""
+    videos = _listed_by_tag(VideoTagLink, Video, VideoInfo, 'video_id')
+    images = _listed_by_tag(ImageTagLink, Image, ImageInfo, 'image_id')
+    sees_private = viewer_sees_private()
 
     result = []
-    for tag in tags:
+    for tag in CustomTag.query.order_by(CustomTag.name).all():
+        tag_videos, tag_images = videos.get(tag.id, []), images.get(tag.id, [])
+        if not sees_private and not tag_videos and not tag_images:
+            continue
         t = tag.json()
-        links = (
-            db.session.query(VideoTagLink)
-            .join(Video, Video.video_id == VideoTagLink.video_id)
-            .filter(VideoTagLink.tag_id == tag.id, Video.available.is_(True))
-        )
-        if not viewer_sees_private():
-            links = links.join(VideoInfo, VideoInfo.video_id == VideoTagLink.video_id).filter(VideoInfo.private.is_(False))
-        t["video_count"] = links.count()
-        random_link = links.order_by(func.random()).first()
-        t["preview_video_id"] = random_link.video_id if random_link else None
+        t["video_count"] = len(tag_videos)
+        t["image_count"] = len(tag_images)
+        t["preview_video_id"] = random.choice(tag_videos) if tag_videos else None
+        t["preview_image_id"] = random.choice(tag_images) if tag_images else None
         result.append(t)
     return jsonify(result)
 
@@ -280,15 +283,32 @@ def get_tag_videos(tag_id):
                 continue
         shown.append(link)
     ids = [link.video_id for link in shown]
-    views, tags = video_view_counts(ids), video_tags(ids)
+    views, tags, games = video_view_counts(ids), video_tags(ids), video_games(ids)
     videos_json = []
     for link in shown:
         vjson = link.video.json()
         vjson["view_count"] = views.get(link.video_id, 0)
         vjson["tags"] = tags.get(link.video_id, [])
+        vjson.update(games[link.video_id])
         videos_json.append(vjson)
 
     return jsonify(videos_json)
+
+
+@api.route('/api/tags/<int:tag_id>/images', methods=["GET"])
+@browse_login_required()
+def get_tag_images(tag_id):
+    tag = db.session.get(CustomTag, tag_id)
+    if not tag:
+        return Response(status=404, response='Tag not found.')
+
+    links = (ImageTagLink.query.options(joinedload(ImageTagLink.image))
+             .filter(ImageTagLink.tag_id == tag.id)
+             .order_by(ImageTagLink.id).all())
+    images = [link.image for link in links if link.image]
+    if not viewer_sees_private():
+        images = [img for img in images if img.available and img.info and not img.info.private]
+    return jsonify(_image_list_json(images))
 
 
 @api.route('/api/videos/<video_id>/tags', methods=["GET"])
@@ -350,53 +370,67 @@ def remove_tag_from_video(video_id, tag_id):
     return Response(status=204)
 
 
+def _bulk_request():
+    """(tag id, video ids, image ids, None) from a bulk tag request, else a 400 last."""
+    data = request.json or {}
+    video_ids, image_ids = data.get('video_ids') or [], data.get('image_ids') or []
+    if not data.get('tag_id') or not (video_ids or image_ids):
+        return None, None, None, Response(status=400, response='tag_id and video_ids or image_ids are required.')
+    return data['tag_id'], video_ids, image_ids, None
+
+
+def _link_missing(link_model, media_model, id_name, tag_id, media_ids):
+    """Put the tag on each of these videos or images that doesn't have it, without
+    committing. Returns the ids it was added to."""
+    media_id, link_id = getattr(media_model, id_name), getattr(link_model, id_name)
+    # Only media there is: a selection can hold one that was deleted since.
+    there = {found for (found,) in db.session.query(media_id).filter(media_id.in_(media_ids))}
+    tagged = {found for (found,) in db.session.query(link_id).filter(link_model.tag_id == tag_id,
+                                                                    link_id.in_(media_ids))}
+    # Each once, however often it was sent.
+    added = [found for found in dict.fromkeys(media_ids) if found in there and found not in tagged]
+    for found in added:
+        db.session.add(link_model(**{id_name: found}, tag_id=tag_id, created_at=datetime.utcnow()))
+    return added
+
+
 @api.route('/api/tags/bulk-assign', methods=["POST"])
 @require_perm(P.MANAGE_TAGS)
 def bulk_assign_tag():
-    data = request.json
-    if not data or not data.get('tag_id') or not data.get('video_ids'):
-        return Response(status=400, response='tag_id and video_ids are required.')
+    tag_id, video_ids, image_ids, error = _bulk_request()
+    if error:
+        return error
 
-    tag = db.session.get(CustomTag, data['tag_id'])
+    tag = db.session.get(CustomTag, tag_id)
     if not tag:
         return Response(status=404, response='Tag not found.')
 
-    created = 0
-    new_video_ids = []
-    # Only videos there are: a selection can hold one that was deleted since.
-    there = {vid for (vid,) in db.session.query(Video.video_id).filter(Video.video_id.in_(data['video_ids']))}
-    for video_id in [vid for vid in data['video_ids'] if vid in there]:
-        existing = VideoTagLink.query.filter_by(video_id=video_id, tag_id=data['tag_id']).first()
-        if not existing:
-            link = VideoTagLink(
-                video_id=video_id,
-                tag_id=data['tag_id'],
-                created_at=datetime.utcnow(),
-            )
-            db.session.add(link)
-            created += 1
-            new_video_ids.append(video_id)
-
+    new_video_ids = _link_missing(VideoTagLink, Video, 'video_id', tag.id, video_ids)
+    new_image_ids = _link_missing(ImageTagLink, Image, 'image_id', tag.id, image_ids)
     db.session.commit()
+
     processed_dir = current_app.config["PROCESSED_DIRECTORY"]
     for video_id in new_video_ids:
         v = Video.query.filter_by(video_id=video_id).first()
         if v:
             _regenerate_boomerang_bg(v.video_id, v.extension, processed_dir)
-    return jsonify({"created": created, "skipped": len(data['video_ids']) - created}), 200
+    created = len(new_video_ids) + len(new_image_ids)
+    return jsonify({"created": created, "skipped": len(video_ids) + len(image_ids) - created}), 200
 
 
 @api.route('/api/tags/bulk-remove', methods=["POST"])
 @require_perm(P.MANAGE_TAGS)
 def bulk_remove_tag():
-    data = request.json
-    if not data or not data.get('tag_id') or not data.get('video_ids'):
-        return Response(status=400, response='tag_id and video_ids are required.')
+    tag_id, video_ids, image_ids, error = _bulk_request()
+    if error:
+        return error
 
-    removed = VideoTagLink.query.filter(
-        VideoTagLink.tag_id == data['tag_id'],
-        VideoTagLink.video_id.in_(data['video_ids'])
-    ).delete(synchronize_session=False)
+    removed = 0
+    for link_model, link_id, ids in ((VideoTagLink, VideoTagLink.video_id, video_ids),
+                                     (ImageTagLink, ImageTagLink.image_id, image_ids)):
+        if ids:
+            removed += (link_model.query.filter(link_model.tag_id == tag_id, link_id.in_(ids))
+                        .delete(synchronize_session=False))
 
     db.session.commit()
     return jsonify({"removed": removed}), 200

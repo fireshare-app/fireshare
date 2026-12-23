@@ -22,7 +22,7 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import { VideoService, GameService, TagService } from '../../services'
 import Api from '../../services/Api'
 import GameSearch from '../game/GameSearch'
-import { tagOptionProps } from '../../common/tagGroups'
+import { tagKey, tagNamed, tagOptionProps } from '../../common/tagGroups'
 import DateField from './DateField'
 import { UploaderSelect, useUploaderCandidates } from '../user/UploaderPicker'
 import { labelSx, inputSx, rowBoxSx, dialogPaperSx } from '../../common/modalStyles'
@@ -95,17 +95,14 @@ const LinkedGameField = ({ game, onLink, onUnlink, alertHandler }) => {
   )
 }
 
-const TagsField = ({ localTags, allTags, gameId, tagInput, setTagInput, setLocalTags, inputSx }) => (
+const TagsField = ({ localTags, allTags, game, tagInput, setTagInput, setLocalTags, inputSx }) => (
   <Autocomplete
     multiple
     freeSolo
     componentsProps={{ root: { sx: { '& .MuiAutocomplete-tag': { my: 0.25 } } } }}
     sx={{ '& .MuiOutlinedInput-root': { gap: 0.5 } }}
     // Grouped by game once any tag has one, with this video's game first.
-    {...tagOptionProps(
-      allTags.filter((t) => !localTags.find((lt) => lt.id === t.id)),
-      gameId,
-    )}
+    {...tagOptionProps(allTags, localTags, game)}
     getOptionLabel={(o) => (typeof o === 'string' ? o : o.name)}
     value={localTags}
     inputValue={tagInput}
@@ -114,9 +111,9 @@ const TagsField = ({ localTags, allTags, gameId, tagInput, setTagInput, setLocal
       const seen = new Set()
       setLocalTags(
         values
-          .map((v) => (typeof v === 'string' ? { name: v } : v))
+          .map((v) => (typeof v === 'string' ? tagNamed(v, allTags) : v))
           .filter((t) => {
-            const key = (t.name || '').toLowerCase()
+            const key = tagKey(t.name)
             if (!key || seen.has(key)) return false
             seen.add(key)
             return true
@@ -150,9 +147,7 @@ const TagsField = ({ localTags, allTags, gameId, tagInput, setTagInput, setLocal
             setLocalTags((prev) => {
               const merged = [...prev]
               parts.forEach((p) => {
-                if (!merged.find((t) => (t.name || '').toLowerCase() === p.toLowerCase())) {
-                  merged.push(allTags.find((t) => t.name.toLowerCase() === p.toLowerCase()) || { name: p })
-                }
+                if (!merged.some((t) => tagKey(t.name) === tagKey(p))) merged.push(tagNamed(p, allTags))
               })
               return merged
             })
@@ -407,7 +402,7 @@ const UpdateDetailsModal = ({
 
       const createdTags = await Promise.all(
         toCreate.map(async (t) => {
-          const res = await TagService.createTag({ name: t.name })
+          const res = await TagService.findOrCreateTag(t)
           return res.data
         }),
       )
@@ -514,7 +509,7 @@ const UpdateDetailsModal = ({
             <TagsField
               localTags={localTags}
               allTags={allTags}
-              gameId={linkedGame?.id}
+              game={linkedGame}
               tagInput={tagInput}
               setTagInput={setTagInput}
               setLocalTags={setLocalTags}

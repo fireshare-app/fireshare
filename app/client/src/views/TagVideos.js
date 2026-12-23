@@ -1,97 +1,92 @@
 import React from 'react'
 import ReactDOM from 'react-dom'
-import { Box, Typography } from '@mui/material'
+import { Box, Typography, useMediaQuery, useTheme } from '@mui/material'
 import { useParams } from 'react-router-dom'
 import Select from 'react-select'
 import { TagService } from '../services'
 import { useRestoredTick } from '../common/trash'
-import VideoCards from '../components/cards/VideoCards'
+import { getImageUrl } from '../common/utils'
+import MediaGrid, { listMedia } from '../components/cards/MediaGrid'
+import MediaSelectionToolbar from '../components/selection/MediaSelectionToolbar'
+import { useMediaSelection } from '../components/selection/useSelection'
+import SnackbarAlert from '../components/alert/SnackbarAlert'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
 import EmptyState, { NoResults } from '../components/ui/EmptyState'
 import LocalOfferIcon from '@mui/icons-material/LocalOffer'
 import { SORT_OPTIONS, SORT_SELECT_WIDTH } from '../common/constants'
-import { sortSelectTheme as selectSortTheme } from '../common/reactSelectThemes'
+import { folderSelectTheme } from '../common/reactSelectThemes'
 
-const TagVideos = ({ cardSize, authenticated, searchText }) => {
+const BANNER_SLIDES = 6
+
+const TagVideos = ({ cardSize, authenticated, can, searchText }) => {
   const { tagId } = useParams()
+  const theme = useTheme()
+  const isMdDown = useMediaQuery(theme.breakpoints.down('md'))
   const [videos, setVideos] = React.useState([])
-  const [filteredVideos, setFilteredVideos] = React.useState([])
-  const [search, setSearch] = React.useState(searchText)
+  const [images, setImages] = React.useState([])
   const [tag, setTag] = React.useState(null)
   const [loading, setLoading] = React.useState(true)
+  const [alert, setAlert] = React.useState({ open: false })
   const [sortOrder, setSortOrder] = React.useState(SORT_OPTIONS?.[0] || { value: 'newest', label: 'Newest' })
   const [toolbarTarget, setToolbarTarget] = React.useState(null)
-  const [currentClipIndex, setCurrentClipIndex] = React.useState(0)
-  const videoRefs = React.useRef([])
+  const [currentSlide, setCurrentSlide] = React.useState(0)
+  const slideRefs = React.useRef([])
 
-  if (searchText !== search) {
-    setSearch(searchText)
-    setFilteredVideos(videos.filter((v) => v.info?.title?.search(new RegExp(searchText, 'i')) >= 0))
-  }
+  const media = React.useMemo(
+    () => listMedia(videos, images, sortOrder, searchText),
+    [videos, images, sortOrder, searchText],
+  )
+  const selection = useMediaSelection(media)
 
+  const [mediaTick, setMediaTick] = React.useState(0)
   const restoredTick = useRestoredTick()
+
   React.useEffect(() => {
-    Promise.all([TagService.getTags(), TagService.getTagVideos(tagId)])
-      .then(([tagsRes, videosRes]) => {
+    Promise.all([TagService.getTags(), TagService.getTagVideos(tagId), TagService.getTagImages(tagId)])
+      .then(([tagsRes, videosRes, imagesRes]) => {
         const foundTag = tagsRes.data.find((t) => t.id === parseInt(tagId))
         setTag(foundTag || null)
-        const fetchedVideos = videosRes.data || []
-        setVideos(fetchedVideos)
-        setFilteredVideos(fetchedVideos)
+        setVideos(videosRes.data || [])
+        setImages(imagesRes.data || [])
         setLoading(false)
       })
       .catch((err) => {
-        console.error('Error fetching tag videos:', err)
+        console.error('Error fetching tag media:', err)
         setLoading(false)
       })
-  }, [tagId, restoredTick])
+  }, [tagId, mediaTick, restoredTick])
 
   React.useEffect(() => {
     setToolbarTarget(document.getElementById('navbar-toolbar-extra'))
   }, [])
 
-  const clips = React.useMemo(
+  // What cycles behind the tag's name: its videos' previews, then images while there
+  // is room.
+  const slides = React.useMemo(
     () =>
-      videos
-        .filter((v) => (v.info?.duration || 0) >= 5)
-        .slice(0, 6)
-        .map((v) => `/api/video/poster?id=${v.video_id}&animated=true`),
-    [videos],
+      [
+        ...videos
+          .filter((v) => (v.info?.duration || 0) >= 5)
+          .map((v) => ({ type: 'video', src: `/api/video/poster?id=${v.video_id}&animated=true` })),
+        ...images.map((img) => ({ type: 'image', src: getImageUrl(img.image_id) })),
+      ].slice(0, BANNER_SLIDES),
+    [videos, images],
   )
 
   React.useEffect(() => {
-    if (clips.length <= 1) return
+    setCurrentSlide(0)
+    if (slides.length <= 1) return
     const timer = setInterval(() => {
-      setCurrentClipIndex((i) => (i + 1) % clips.length)
+      setCurrentSlide((i) => (i + 1) % slides.length)
     }, 3000)
     return () => clearInterval(timer)
-  }, [clips.length])
+  }, [slides.length])
 
   React.useEffect(() => {
-    videoRefs.current.forEach((v) => {
-      if (v) v.play().catch(() => {})
+    slideRefs.current.forEach((el) => {
+      el?.play?.().catch(() => {})
     })
-  }, [clips])
-
-  const sortedVideos = React.useMemo(() => {
-    if (!filteredVideos || !Array.isArray(filteredVideos)) return []
-    return [...filteredVideos].sort((a, b) => {
-      if (sortOrder.value === 'most_views') {
-        return (b.view_count || 0) - (a.view_count || 0)
-      } else if (sortOrder.value === 'least_views') {
-        return (a.view_count || 0) - (b.view_count || 0)
-      } else if (sortOrder.value === 'name_asc' || sortOrder.value === 'name_desc') {
-        const nameA = (a.info?.title || '').toLowerCase()
-        const nameB = (b.info?.title || '').toLowerCase()
-        const cmp = nameA.localeCompare(nameB)
-        return sortOrder.value === 'name_asc' ? cmp : -cmp
-      } else {
-        const dateA = a.recorded_at ? new Date(a.recorded_at) : new Date(0)
-        const dateB = b.recorded_at ? new Date(b.recorded_at) : new Date(0)
-        return sortOrder.value === 'newest' ? dateB - dateA : dateA - dateB
-      }
-    })
-  }, [filteredVideos, sortOrder])
+  }, [slides])
 
   if (loading) return <LoadingSpinner />
 
@@ -99,19 +94,36 @@ const TagVideos = ({ cardSize, authenticated, searchText }) => {
 
   return (
     <>
+      <SnackbarAlert severity={alert.type} open={alert.open} setOpen={(open) => setAlert({ ...alert, open })}>
+        {alert.message}
+      </SnackbarAlert>
       {toolbarTarget &&
         ReactDOM.createPortal(
-          <Box sx={{ minWidth: SORT_SELECT_WIDTH }}>
-            <Select
-              value={sortOrder}
-              options={SORT_OPTIONS}
-              onChange={setSortOrder}
-              styles={selectSortTheme}
-              menuPortalTarget={document.body}
-              menuPosition="fixed"
-              blurInputOnSelect
-              isSearchable={false}
-            />
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'nowrap', minWidth: 0 }}>
+            {!(selection.active && isMdDown) && (
+              <Box sx={{ minWidth: SORT_SELECT_WIDTH, flexShrink: 0 }}>
+                <Select
+                  value={sortOrder}
+                  options={SORT_OPTIONS}
+                  onChange={setSortOrder}
+                  styles={folderSelectTheme}
+                  menuPortalTarget={document.body}
+                  menuPosition="fixed"
+                  blurInputOnSelect
+                  isSearchable={false}
+                />
+              </Box>
+            )}
+            {authenticated && (
+              <MediaSelectionToolbar
+                selection={selection}
+                videos={videos}
+                images={images}
+                can={can}
+                alertHandler={setAlert}
+                onChanged={() => setMediaTick((t) => t + 1)}
+              />
+            )}
           </Box>,
           toolbarTarget,
         )}
@@ -127,29 +139,38 @@ const TagVideos = ({ cardSize, authenticated, searchText }) => {
           bgcolor: '#0A1929',
         }}
       >
-        {/* Video clips cycling in background */}
-        {clips.map((src, i) => (
+        {/* Videos and images cycling in the background */}
+        {slides.map(({ type, src }, i) => (
           <Box
             key={src}
-            component="video"
+            component={type === 'video' ? 'video' : 'img'}
             ref={(el) => {
-              videoRefs.current[i] = el
+              slideRefs.current[i] = el
             }}
             src={src}
-            autoPlay
-            muted
-            loop
-            playsInline
-            onLoadedMetadata={(e) => {
-              e.target.currentTime = (e.target.duration / clips.length) * i
-            }}
+            {...(type === 'video'
+              ? {
+                  autoPlay: true,
+                  muted: true,
+                  loop: true,
+                  playsInline: true,
+                  onLoadedMetadata: (e) => {
+                    e.target.currentTime = (e.target.duration / slides.length) * i
+                  },
+                }
+              : {
+                  alt: '',
+                  onError: (e) => {
+                    e.currentTarget.style.display = 'none'
+                  },
+                })}
             sx={{
               position: 'absolute',
               inset: 0,
               width: '100%',
               height: '100%',
               objectFit: 'cover',
-              opacity: i === currentClipIndex ? 0.45 : 0,
+              opacity: i === currentSlide ? 0.45 : 0,
               transition: 'opacity 1.5s ease',
               pointerEvents: 'none',
             }}
@@ -217,23 +238,27 @@ const TagVideos = ({ cardSize, authenticated, searchText }) => {
       </Box>
 
       <Box sx={{ p: 3 }}>
-        <VideoCards
-          videos={sortedVideos}
-          authenticated={authenticated}
-          size={cardSize}
-          feedView={false}
-          emptyState={
-            videos.length === 0 ? (
-              <EmptyState
-                icon={LocalOfferIcon}
-                title="No videos with this tag"
-                description={`Add the ${(tag?.name || 'tag').replace(/_/g, ' ')} tag to a video and it shows up here.`}
-              />
-            ) : (
-              <NoResults query={searchText} />
-            )
-          }
-        />
+        {media.length === 0 ? (
+          videos.length + images.length === 0 ? (
+            <EmptyState
+              icon={LocalOfferIcon}
+              title="Nothing with this tag"
+              description={`Add the ${(tag?.name || 'tag').replace(/_/g, ' ')} tag to a video or image and it shows up here.`}
+            />
+          ) : (
+            <NoResults query={searchText} />
+          )
+        ) : (
+          <MediaGrid
+            media={media}
+            cardSize={cardSize}
+            authenticated={authenticated}
+            selection={authenticated ? selection : undefined}
+            setVideos={setVideos}
+            setImages={setImages}
+            alertHandler={setAlert}
+          />
+        )}
       </Box>
       </Box>
     </>

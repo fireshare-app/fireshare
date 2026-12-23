@@ -708,6 +708,21 @@ def image_tags(image_ids):
     return _tags_by_id(ImageTagLink, ImageTagLink.image_id, image_ids)
 
 
+def video_games(video_ids):
+    """{video id: {"game_id", "game_name"}}, for a listed video's json; both are None
+    for a video with no game."""
+    from ..models import GameMetadata, VideoGameLink
+    games = {}
+    for chunk in _id_chunks(video_ids):
+        rows = (db.session.query(VideoGameLink.video_id, GameMetadata.id, GameMetadata.name)
+                .join(GameMetadata, GameMetadata.id == VideoGameLink.game_id)
+                .filter(VideoGameLink.video_id.in_(chunk))
+                .order_by(VideoGameLink.id).all())
+        for video_id, game_id, name in rows:
+            games.setdefault(video_id, {"game_id": game_id, "game_name": name})
+    return {video_id: games.get(video_id, {"game_id": None, "game_name": None}) for video_id in video_ids}
+
+
 def image_games(image_ids):
     """{image id: game json or None} for each image's first game link, the one
     ImageGameLink.query.filter_by(image_id=...).first() found; an image with no

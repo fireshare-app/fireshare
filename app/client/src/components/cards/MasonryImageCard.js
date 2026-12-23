@@ -101,9 +101,22 @@ const MasonryImageCard = ({
         border: imgLoaded ? '2px solid #000' : 'none',
       }}
     >
+      {selected && (
+        <Box
+          sx={{
+            position: 'absolute',
+            inset: 0,
+            border: '2px solid #2684FF',
+            borderRadius: { xs: 0, sm: '8px' },
+            zIndex: 10,
+            pointerEvents: 'none',
+          }}
+        />
+      )}
       <Box
         sx={{ overflow: 'hidden', position: 'relative', lineHeight: 0, cursor: 'pointer' }}
-        onClick={() => openImageHandler?.(image)}
+        onClick={(e) => (editMode ? onSelect?.(image.image_id, e.shiftKey) : openImageHandler?.(image))}
+        onMouseDown={(e) => editMode && e.shiftKey && e.preventDefault()}
         onMouseEnter={() => setThumbnailHover(true)}
         onMouseLeave={() => setThumbnailHover(false)}
       >
@@ -342,7 +355,7 @@ const MasonryImageCard = ({
         <SelectionCheckbox
           editMode={editMode}
           selected={selected}
-          onToggle={onSelect && (() => onSelect(image.image_id))}
+          onToggle={onSelect && ((shiftKey) => onSelect(image.image_id, shiftKey))}
         />
       </Box>
 
