@@ -7,8 +7,8 @@ From a stream that is on now, pressing Clip first makes a capture: the last 90 s
 of what the viewer saw, copied out of the recording MediaMTX is writing (fmp4.py), so
 the moment is safe while they trim it and type a title. The clip is then a range of the
 capture. A capture is one file under <processed>/streams/captures/ with a JSON file
-beside it, belongs to whoever pressed Clip, and is deleted after an hour, or once its
-clip is saved.
+beside it (and a filmstrip, once the dialog asks for it), belongs to whoever pressed
+Clip, and is deleted after an hour, or once its clip is saved.
 
 Either way the clip becomes a library video like any other (library_video.add). It
 belongs to whoever made it, and Video.source_user_id keeps whose stream it was: they are
@@ -44,6 +44,9 @@ CAPTURES_PER_ACCOUNT = 3
 # The frame a viewer sees can be ahead of what the recording has on disk, by the second
 # MediaMTX is still filling. How long to wait for it.
 CATCH_UP_SECONDS = 4.0
+# Frames in a capture's filmstrip, and the size of each.
+STRIP_FRAMES = 12
+STRIP_SIZE = (160, 90)
 # Kept free on the disk after a capture.
 SPARE_BYTES = 200 * 1024 * 1024
 
@@ -148,8 +151,19 @@ def capture_file(capture):
     return captures_dir() / f"{capture['id']}.mp4"
 
 
+def strip_file(capture):
+    """The capture's filmstrip, made the first time it is asked for, or None. The dialog
+    would otherwise draw it from a second copy of the video, whose download competes with
+    the one being played."""
+    out = captures_dir() / f"{capture['id']}.jpg"
+    if not out.is_file() and not util.create_filmstrip(capture_file(capture), out, capture['duration'],
+                                                       STRIP_FRAMES, STRIP_SIZE):
+        return None
+    return out
+
+
 def drop_capture(capture_id, app=None):
-    for suffix in ('.json', '.mp4'):
+    for suffix in ('.json', '.mp4', '.jpg'):
         (captures_dir(app) / f'{capture_id}{suffix}').unlink(missing_ok=True)
 
 

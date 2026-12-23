@@ -456,6 +456,41 @@ class LiveClipTest(ClipTestCase):
         self.assertEqual(mika.get(got['video_url']).status_code, 404)
         self.assertEqual(mika.get('/api/live-stream/captures/..%2f..%2fx/video').status_code, 404)
 
+    def test_its_filmstrip_is_made_once_and_goes_with_it(self):
+        from fireshare import live_clips, util
+        self.live_stream()
+        mika = self.as_user('mika')
+        got = self.capture(mika)
+        self.assertEqual(got['strip']['frames'], live_clips.STRIP_FRAMES)
+
+        def ffmpeg(cmd, **_):
+            Path(cmd[-1]).write_bytes(b'strip')
+            return mock.Mock(returncode=0, stderr='')
+        with mock.patch.object(util.sp, 'run', side_effect=ffmpeg) as run:
+            for _ in range(2):
+                r = mika.get(got['strip']['url'])
+                self.assertEqual((r.status_code, r.mimetype, r.data), (200, 'image/jpeg', b'strip'))
+                r.close()
+            self.assertEqual(run.call_count, 1)
+            cmd = run.call_args.args[0]
+            self.assertEqual(cmd.count('-i'), live_clips.STRIP_FRAMES)
+            self.assertTrue(cmd[cmd.index('-i') + 1].endswith(f"{got['id']}.mp4"))
+            self.assertEqual(self.as_user('nova').get(got['strip']['url']).status_code, 404)
+            self.assertEqual(self.app.test_client().get(got['strip']['url']).status_code, 401)
+        mika.delete(f"/api/live-stream/captures/{got['id']}")
+        self.assertEqual(mika.get(got['strip']['url']).status_code, 404)
+        with self.app.app_context():
+            self.assertEqual(list(live_clips.captures_dir().iterdir()), [])
+
+    def test_a_filmstrip_that_fails_leaves_the_capture(self):
+        from fireshare import util
+        self.live_stream()
+        mika = self.as_user('mika')
+        got = self.capture(mika)
+        with mock.patch.object(util.sp, 'run', return_value=mock.Mock(returncode=1, stderr='no')):
+            self.assertEqual(mika.get(got['strip']['url']).status_code, 404)
+        self.assertEqual(mika.get(got['video_url']).status_code, 200)
+
     def test_unused_captures_go_after_an_hour_and_a_fourth_pushes_out_the_first(self):
         from fireshare import live_clips
         self.live_stream()
