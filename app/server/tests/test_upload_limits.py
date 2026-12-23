@@ -1,5 +1,6 @@
-"""Tests for the largest upload allowed (MAX_UPLOAD_SIZE_GB), the check for room on the
-disk, and what Settings > Storage is told.
+"""Tests for the largest upload allowed (MAX_UPLOAD_SIZE_GB), the largest picture a video
+may have (MAX_UPLOAD_RESOLUTION), the check for room on the disk, and what Settings >
+Storage is told.
 
 Run from app/server, with the server's requirements installed:
 
@@ -79,6 +80,96 @@ class BadMaxUploadSizeTest(unittest.TestCase):
             with self.subTest(value):
                 case = NoMaxUploadSizeTest('test_any_size_is_taken')
                 case.env = {'MAX_UPLOAD_SIZE_GB': value}
+                try:
+                    with self.assertRaises(SystemExit):
+                        case.setUp()
+                finally:
+                    case.doCleanups()
+
+
+class MaxUploadResolutionTest(UploadCase):
+    env = {'MAX_UPLOAD_RESOLUTION': '1440p'}
+
+    def video(self, width, height, *more):
+        """Have the next uploads be videos of this size, as ffprobe would report them."""
+        from fireshare import util
+        streams = [{'codec_type': 'audio'}, {'codec_type': 'video', 'width': width, 'height': height}, *more]
+        self._patch(mock.patch.object(util, 'get_media_info', lambda path, formats=None: streams))
+
+    def test_a_video_at_the_limit_is_taken(self):
+        self.video(2560, 1440)
+        self.assertEqual(self.whole(100).status_code, 201)
+        self.assertEqual(self.files(), ['clip.mp4'])
+
+    def test_a_larger_one_is_deleted_and_refused_with_the_limit(self):
+        self.video(3440, 1440)
+        response = self.whole(100)
+        self.assertEqual(response.status_code, 413)
+        self.assertEqual(response.get_data(as_text=True),
+                         'This video is 3440x1440, which is larger than this server takes. '
+                         'The largest video it takes is 1440p (2560x1440).')
+        self.assertEqual(self.files(), [])
+
+    def test_it_is_counted_in_pixels_so_an_upright_video_is_the_same(self):
+        self.video(1440, 2560)
+        self.assertEqual(self.whole(100).status_code, 201)
+        self.video(1440, 2562)
+        self.assertEqual(self.whole(100, name='tall.mp4').status_code, 413)
+
+    def test_cover_art_is_not_the_picture(self):
+        self.video(1920, 1080, {'codec_type': 'video', 'width': 4000, 'height': 4000,
+                                'disposition': {'attached_pic': 1}})
+        self.assertEqual(self.whole(100).status_code, 201)
+
+    def test_a_chunked_upload_is_refused_once_it_is_whole(self):
+        self.video(3840, 2160)
+        self.assertEqual(self.part(1, 2, 200, 100).status_code, 202)
+        self.assertEqual(self.part(2, 2, 200, 100).status_code, 413)
+        self.assertEqual(self.files(), [])
+
+    def test_a_token_upload_is_refused_too(self):
+        from fireshare.api import upload_tokens
+        self._patch(mock.patch.object(upload_tokens, '_launch_scan_video'))
+        self.login()
+        made = self.client.post('/api/account/upload-tokens', json={'name': 'test'})
+        headers = {'Authorization': f"Bearer {made.get_json()['token']['secret']}"}
+        self.video(3440, 1440)
+        response = self.app.test_client().post('/api/upload/token', headers=headers, data={
+            'file': (io.BytesIO(b'a' * 100), 'clip.mp4')}, content_type='multipart/form-data')
+        self.assertEqual(response.status_code, 413)
+        self.assertEqual(self.files(), [])
+        told = self.app.test_client().get('/api/upload/token', headers=headers).get_json()
+        self.assertEqual(told['max_upload_resolution'], {'width': 2560, 'height': 1440, 'label': '1440p (2560x1440)'})
+
+    def test_the_pages_are_told(self):
+        self.assertEqual(self.client.get('/api/config').get_json()['max_upload_resolution'],
+                         {'width': 2560, 'height': 1440, 'label': '1440p (2560x1440)'})
+
+
+class NoMaxUploadResolutionTest(UploadCase):
+    def test_any_video_is_taken(self):
+        from fireshare import util
+        self._patch(mock.patch.object(util, 'get_media_info', lambda path, formats=None: [
+            {'codec_type': 'video', 'width': 7680, 'height': 4320}]))
+        self.assertEqual(self.whole(100).status_code, 201)
+        self.assertIsNone(self.client.get('/api/config').get_json()['max_upload_resolution'])
+
+
+class MaxUploadResolutionSettingTest(unittest.TestCase):
+    def test_what_it_takes(self):
+        from fireshare.upload_limits import parse_resolution, resolution_label
+        for value, expected in ((None, None), ('', None), ('0', None), ('1440p', (2560, 1440)), (' 4K ', (3840, 2160)),
+                                ('3440x1440', (3440, 1440)), ('1920X1080', (1920, 1080))):
+            with self.subTest(value):
+                self.assertEqual(parse_resolution(value), expected)
+        self.assertEqual(resolution_label((3440, 1440)), '3440x1440')
+        self.assertEqual(resolution_label((1920, 1080)), '1080p (1920x1080)')
+
+    def test_the_server_does_not_start_on_anything_else(self):
+        for value in ('big', '1440', '0x1440', '2560x', '-1'):
+            with self.subTest(value):
+                case = NoMaxUploadResolutionTest('test_any_video_is_taken')
+                case.env = {'MAX_UPLOAD_RESOLUTION': value}
                 try:
                     with self.assertRaises(SystemExit):
                         case.setUp()
