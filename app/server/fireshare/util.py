@@ -633,49 +633,112 @@ def create_video_crop(source_path, out_path, start_time=None, end_time=None, ext
     return result == 0
 
 
+# How long making a filmstrip may take in all, in seconds.
+_FILMSTRIP_TIMEOUT = 180
+
+
 def create_filmstrip(source, out, duration, frames, size, tonemap=None, assume_pq=False):
     """Write a JPEG of `frames` frames of a video side by side, each `size` (width,
     height) and taken at the middle of each equal stretch of its `duration` seconds.
     `tonemap` is the operator an HDR video's frames are tone mapped with, and `assume_pq`
-    is as in tonemap_filter. Returns whether it was made."""
+    is as in tonemap_filter. Returns whether it was made.
+
+    The frames are taken one at a time, each by an ffmpeg that opens the video once and
+    decodes on one thread, and are joined afterwards at the strip's size. One ffmpeg
+    with the video opened once per frame holds a decoder's frames for every one of them
+    at once: gigabytes for a 1440p video, more than a small server has.
+    """
     out = Path(out)
     width, height = size
-    cmd = ['ffmpeg', '-v', 'error', '-y']
     input_args, tonemap_vf = ([], None)
     if tonemap:
         try:
             input_args, tonemap_vf = tonemap_filter(tonemap, assume_pq)
         except ValueError:
             tonemap_vf = None
-    cmd += input_args
-    for number in range(frames):
-        at = duration * (number + 0.5) / frames
-        # Without accurate seeking each input starts on the keyframe before the time,
-        # which is close enough for a strip, and decodes nothing it does not show.
-        cmd += ['-noaccurate_seek', '-ss', f'{at:.3f}', '-i', str(source)]
-    graph = []
     pixel = 'yuv420p10le' if tonemap_vf else 'yuv420p'
-    for number in range(frames):
-        graph.append(f'[{number}:v:0]trim=end_frame=1,setpts=PTS-STARTPTS,'
-                     f'scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},'
-                     f'setsar=1,format={pixel}[f{number}]')
-    graph.append(''.join(f'[f{n}]' for n in range(frames)) + f'hstack=inputs={frames}'
-                 + (f',{tonemap_vf}' if tonemap_vf else '') + ',format=yuvj420p[strip]')
+    if tonemap_vf and not assume_pq:
+        # The frames come to the tone mapping by way of files, which don't reliably keep
+        # the tags that say how the video's colours are stored. It is told them again.
+        tonemap_vf = _colour_tags_filter(source) + tonemap_vf
+    # The keyframe's time is before the one asked for, so below zero once ffmpeg counts
+    # from there, and ffmpeg drops such a frame and decodes on to the first that isn't.
+    # setpts counts from the keyframe instead.
+    shape = (f'setpts=PTS-STARTPTS,scale={width}:{height}:force_original_aspect_ratio=increase,'
+             f'crop={width}:{height},setsar=1,format={pixel}')
+    deadline = time.monotonic() + _FILMSTRIP_TIMEOUT
     tmp = out.with_name(f'filmstrip.{os.urandom(4).hex()}.jpg')
-    cmd += ['-filter_complex', ';'.join(graph), '-map', '[strip]', '-frames:v', '1', '-q:v', '4', str(tmp)]
-    logger.debug(f"$ {' '.join(cmd)}")
     try:
-        result = sp.run(background_priority(cmd), capture_output=True, text=True, timeout=180)
+        with tempfile.TemporaryDirectory(prefix='filmstrip-') as folder:
+            pieces = []
+            for number in range(frames):
+                at = duration * (number + 0.5) / frames
+                # Lossless, at the depth the tone mapping below reads.
+                piece = Path(folder) / f'{number:03d}.mkv'
+                # Without accurate seeking the input starts on the keyframe before the
+                # time, which is close enough for a strip, and decodes nothing it does
+                # not show.
+                cmd = ['ffmpeg', '-v', 'error', '-y', '-threads', '1', '-noaccurate_seek', '-ss', f'{at:.3f}',
+                       '-i', str(source), '-map', '0:v:0', '-frames:v', '1', '-vf', shape,
+                       '-c:v', 'ffv1', str(piece)]
+                error = _filmstrip_step(cmd, deadline)
+                if error is None and not (piece.exists() and piece.stat().st_size):
+                    error = f'no frame at {at:.3f}s'
+                if error is not None:
+                    logger.warning(f'Could not make the filmstrip {out.name}: {error}')
+                    return False
+                pieces.append(piece)
+            cmd = ['ffmpeg', '-v', 'error', '-y', *input_args]
+            for piece in pieces:
+                cmd += ['-i', str(piece)]
+            graph = (''.join(f'[{n}:v:0]' for n in range(frames)) + f'hstack=inputs={frames}'
+                     + (f',{tonemap_vf}' if tonemap_vf else '') + ',format=yuvj420p[strip]')
+            cmd += ['-filter_complex', graph, '-map', '[strip]', '-frames:v', '1', '-q:v', '4', str(tmp)]
+            error = _filmstrip_step(cmd, deadline)
+            if error is None and not tmp.exists():
+                error = 'ffmpeg wrote no strip'
+            if error is not None:
+                logger.warning(f'Could not make the filmstrip {out.name}: {error}')
+                return False
+        os.replace(tmp, out)
+        return True
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+# ffprobe's name for each colour tag of a video stream, and setparams' name for it.
+_COLOUR_TAGS = (('color_primaries', 'color_primaries'), ('color_transfer', 'color_trc'),
+                ('color_space', 'colorspace'), ('color_range', 'range'))
+
+
+def _colour_tags_filter(source):
+    """A setparams filter, with its comma, that puts a video's colour tags on frames
+    which lost them. Empty when the video has none or ffprobe could not read it."""
+    try:
+        cmd = ['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries',
+               'stream=' + ','.join(name for name, _ in _COLOUR_TAGS), '-of', 'json', str(source)]
+        logger.debug(f"$ {' '.join(cmd)}")
+        stream = json.loads(sp.run(cmd, capture_output=True, text=True, timeout=60).stdout)['streams'][0]
+    except (OSError, sp.SubprocessError, ValueError, KeyError, IndexError):
+        return ''
+    tags = [f'{option}={stream[name]}' for name, option in _COLOUR_TAGS
+            if re.fullmatch(r'[a-z0-9-]+', str(stream.get(name) or '')) and stream[name] != 'unknown']
+    return f"setparams={':'.join(tags)}," if tags else ''
+
+
+def _filmstrip_step(cmd, deadline):
+    """Run one of a filmstrip's ffmpeg commands. Returns what went wrong, or None."""
+    logger.debug(f"$ {' '.join(cmd)}")
+    left = deadline - time.monotonic()
+    if left <= 0:
+        return 'it timed out'
+    try:
+        result = sp.run(background_priority(cmd), capture_output=True, text=True, timeout=left)
     except sp.TimeoutExpired:
-        tmp.unlink(missing_ok=True)
-        logger.error(f'Making the filmstrip {out.name} timed out')
-        return False
-    if result.returncode != 0 or not tmp.exists():
-        tmp.unlink(missing_ok=True)
-        logger.warning(f'Could not make the filmstrip {out.name}: {result.stderr.strip()[-500:]}')
-        return False
-    os.replace(tmp, out)
-    return True
+        return 'it timed out'
+    if result.returncode != 0:
+        return result.stderr.strip()[-500:] or f'ffmpeg exit code {result.returncode}'
+    return None
 
 
 def has_audio_stream(path):

@@ -471,10 +471,15 @@ class LiveClipTest(ClipTestCase):
                 r = mika.get(got['strip']['url'])
                 self.assertEqual((r.status_code, r.mimetype, r.data), (200, 'image/jpeg', b'strip'))
                 r.close()
-            self.assertEqual(run.call_count, 1)
-            cmd = run.call_args.args[0]
-            self.assertEqual(cmd.count('-i'), live_clips.STRIP_FRAMES)
-            self.assertTrue(cmd[cmd.index('-i') + 1].endswith(f"{got['id']}.mp4"))
+            # A frame at a time, the video opened once by each, then one to join them.
+            self.assertEqual(run.call_count, live_clips.STRIP_FRAMES + 1)
+            *frames, join = [call.args[0] for call in run.call_args_list]
+            for cmd in frames:
+                self.assertEqual(cmd.count('-i'), 1)
+                self.assertTrue(cmd[cmd.index('-i') + 1].endswith(f"{got['id']}.mp4"))
+                self.assertEqual(cmd[cmd.index('-threads') + 1], '1')
+            self.assertEqual(join.count('-i'), live_clips.STRIP_FRAMES)
+            self.assertFalse(any(part.endswith(f"{got['id']}.mp4") for part in join))
             self.assertEqual(self.as_user('nova').get(got['strip']['url']).status_code, 404)
             self.assertEqual(self.app.test_client().get(got['strip']['url']).status_code, 401)
         mika.delete(f"/api/live-stream/captures/{got['id']}")
