@@ -63,7 +63,15 @@ const DiskSpaceIndicator = ({ open, visible }) => {
     : limited
       ? `Disk Usage: ${usage.size_pretty} of ${usage.limit_pretty} (${Math.round(percent)}%)`
       : `Disk Usage: ${usage.size_pretty}`
-  const tooltip = accountLine ? `${diskLine} · ${accountLine}` : diskLine
+  // With an S3 bucket the library is on the disk and in the cloud together.
+  const split = !loading && usage.cloud_bytes != null
+  const lines = [
+    split ? diskLine.replace('Disk Usage', 'Storage') : diskLine,
+    split && `Disk: ${usage.disk_pretty}`,
+    split && `Cloud: ${usage.cloud_pretty}`,
+    accountLine,
+  ].filter(Boolean)
+  const tooltip = lines.map((line) => <div key={line}>{line}</div>)
 
   // A thin fill along the bottom edge shows how close the library is to its limit.
   const fillBar = limited && (
@@ -169,57 +177,58 @@ const DiskSpaceIndicator = ({ open, visible }) => {
       >
         {fillBar}
         {/* Left: icon + label + value */}
-        <Box
-          sx={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 0.75,
-            flex: 1,
-            minWidth: 0,
-            px: 1.25,
-            height: '100%',
-          }}
-        >
-          <StorageIcon sx={{ fontSize: 16, color: 'rgba(194, 224, 255, 0.6)', flexShrink: 0 }} />
-          {/* With a limit set, the used / limit text needs the room; the icon says what it is. */}
-          {!limited && (
+        <LightTooltip arrow title={tooltip} placement="top">
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 0.75,
+              flex: 1,
+              minWidth: 0,
+              px: 1.25,
+              height: '100%',
+            }}
+          >
+            <StorageIcon sx={{ fontSize: 16, color: 'rgba(194, 224, 255, 0.6)', flexShrink: 0 }} />
+            {/* With a limit set, the used / limit text needs the room; the icon says what it is. */}
+            {!limited && (
+              <Typography
+                sx={{
+                  fontFamily: 'monospace',
+                  fontWeight: 600,
+                  fontSize: 12,
+                  color: 'rgba(194, 224, 255, 0.6)',
+                  userSelect: 'none',
+                  flexShrink: 0,
+                }}
+              >
+                {split ? 'Storage' : 'Disk'}
+              </Typography>
+            )}
             <Typography
               sx={{
                 fontFamily: 'monospace',
-                fontWeight: 600,
+                fontWeight: 700,
                 fontSize: 12,
-                color: 'rgba(194, 224, 255, 0.6)',
+                color: loading ? 'rgba(194, 224, 255, 0.3)' : color,
+                letterSpacing: limited ? 0 : '0.04em',
                 userSelect: 'none',
-                flexShrink: 0,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
               }}
             >
-              Disk
+              {label}
             </Typography>
-          )}
-          <Typography
-            title={tooltip}
-            sx={{
-              fontFamily: 'monospace',
-              fontWeight: 700,
-              fontSize: 12,
-              color: loading ? 'rgba(194, 224, 255, 0.3)' : color,
-              letterSpacing: limited ? 0 : '0.04em',
-              userSelect: 'none',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {label}
-          </Typography>
-        </Box>
+          </Box>
+        </LightTooltip>
 
         {/* Divider */}
         <Box sx={{ width: '1px', height: 24, bgcolor: 'rgba(194, 224, 255, 0.12)', flexShrink: 0 }} />
 
         {/* Right: refresh */}
         <Box sx={{ display: 'flex', alignItems: 'center', px: 0.5 }}>
-          <LightTooltip arrow title="Refresh disk usage">
+          <LightTooltip arrow title="Refresh">
             <IconButton
               aria-label="refresh-disk-usage"
               size="small"

@@ -50,8 +50,17 @@ class LiveStreamOffTest(AppTestCase):
         self.assertEqual(self.client.get('/api/live-stream/streams').status_code, 404)
         self.assertEqual(self.client.get('/api/live-stream/key').status_code, 404)
         self.assertEqual(self.client.get('/api/live-stream/vods').status_code, 404)
-        self.assertFalse(self.client.get('/api/config').get_json()['live_streaming_enabled'])
+        config = self.client.get('/api/config').get_json()
+        self.assertFalse(config['live_streaming_enabled'])
+        self.assertIsNone(config['live_streaming_off_message'])
         self.assertNotIn('live', self.client.get('/api/usage').get_json())
+
+
+    def test_the_operator_can_say_why(self):
+        with mock.patch.dict(os.environ, {'LIVE_STREAMING_OFF_MESSAGE': ' Not in your plan. '}):
+            self.assertEqual(self.client.get('/api/config').get_json()['live_streaming_off_message'], 'Not in your plan.')
+            with mock.patch.dict(os.environ, {'ENABLE_LIVE_STREAMING': 'true'}):
+                self.assertIsNone(self.client.get('/api/config').get_json()['live_streaming_off_message'])
 
 
 class LiveTestCase(AppTestCase):
