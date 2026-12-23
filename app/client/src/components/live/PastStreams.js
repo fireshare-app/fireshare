@@ -12,7 +12,7 @@ import { dialogTitleSx } from '../../common/modalStyles'
 import { LiveStreamService } from '../../services'
 import GamePicker from './GamePicker'
 import StreamCard, { cardGridSx } from './StreamCard'
-import { longDate, vodUrl, LIVE_COLORS as C } from './liveUi'
+import { longDate, vodTitle, vodUrl, LIVE_COLORS as C } from './liveUi'
 import { Field, SButton, TextInput } from '../settings/SettingsUI'
 
 // The room's saved streams (VODs), as cards like the library's. They are not
@@ -112,7 +112,7 @@ export function VodDeleteDialog({ vod, open, onClose, onDeleted }) {
       icon={<DeleteIcon />}
       onConfirm={del}
     >
-      “{vod?.title}” and its chat replay are deleted for good, from this server and from S3 storage if it was moved
+      “{vod && vodTitle(vod)}” and its chat replay are deleted for good, from this server and from S3 storage if it was moved
       there. This can’t be undone.
       {failed && (
         <Box component="span" sx={{ display: 'block', mt: 1.5, color: '#FF99A2' }}>
@@ -130,7 +130,7 @@ function VodCard({ vod, token, streamer, canManage, onChanged, onDeleted }) {
   return (
     <>
       <StreamCard
-        title={vod.title}
+        title={vodTitle(vod)}
         poster={`${getUrl()}${vod.poster_url}`}
         views={vod.views}
         duration={vod.duration}

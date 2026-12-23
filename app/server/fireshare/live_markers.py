@@ -23,8 +23,9 @@ def clean_label(value):
 
 def may_mark(role, b):
     """Whether someone with this role may mark the stream that is on. One that isn't
-    being saved has nothing to mark for."""
-    return bool(role in live.MODERATOR_ROLES and b is not None and b.save and live.vods_allowed())
+    being saved, or no longer recorded, has nothing to mark for."""
+    return bool(role in live.MODERATOR_ROLES and b is not None and b.save and b.recording_stopped_at is None
+                and live.vods_allowed())
 
 
 def may_change(user, marker):
