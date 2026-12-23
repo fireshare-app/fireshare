@@ -35,7 +35,7 @@ import Search from './Search'
 import LightTooltip from '../ui/LightTooltip'
 import SnackbarAlert from '../alert/SnackbarAlert'
 import { getSetting, setSetting, uploadsAllowed } from '../../common/utils'
-import { SIDEBAR_PAGES, resolveSidebarPages, sidebarPageAvailable } from '../../common/sidebarPages'
+import { SIDEBAR_PAGES, resolveSidebarPages } from '../../common/sidebarPages'
 import { useLiveStatus } from '../../common/liveStatus'
 import { loadUiConfig } from '../../common/uiConfig'
 import GameScanStatus from './GameScanStatus'
@@ -326,18 +326,18 @@ function MainNavbar({
   // Settings → Sidebar, minus any dragged into its inactive zone. The account
   // group keeps its fixed place after them.
   const sidebarPages = React.useMemo(() => resolveSidebarPages(uiConfig), [uiConfig])
-  // Live is listed only on a server with live streaming, and not to a visitor a
-  // private room keeps out. With "only while someone is streaming" it comes and
+  // Live isn't listed to a visitor a private room keeps out. Without live streaming on
+  // the server it stays, and says so, until it is hidden under Settings → Sidebar. With "only while someone is streaming" it comes and
   // goes with the stream; while it's on, it carries a LIVE badge.
   const liveOffered = uiConfig.live_streaming_enabled === true
   const liveStatus = useLiveStatus(liveOffered)
   const liveShown =
-    liveOffered &&
+    (liveOffered || uiConfig.live_streaming_enabled === false) &&
     liveStatus?.access !== false &&
     (uiConfig.live_only_while_streaming !== true || liveStatus?.live === true || page === '/live')
   const orderedPages = React.useMemo(() => {
     const content = sidebarPages
-      .filter((entry) => entry.enabled && sidebarPageAvailable(entry.key, uiConfig))
+      .filter((entry) => entry.enabled)
       .filter((entry) => entry.key !== 'live' || liveShown)
       .map((entry) => withProfile.find((p) => p.key === entry.key))
       .filter(Boolean)

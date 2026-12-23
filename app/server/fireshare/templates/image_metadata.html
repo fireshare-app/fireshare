@@ -28,7 +28,7 @@
     <meta property="og:url" content="{{ domain }}/i/{{ image.image_id }}" data-react-helmet="true">
     <meta property="og:image" content="{{ domain }}/_content/derived/{{ image.image_id }}/thumbnail.webp" data-react-helmet="true">
     <meta property="og:image:secure_url" content="{{ domain }}/_content/derived/{{ image.image_id }}/thumbnail.webp" data-react-helmet="true">
-    <meta property="og:site_name" content="Fireshare" data-react-helmet="true">
+    <meta property="og:site_name" content="{{ config.SHARE_SITE_NAME }}" data-react-helmet="true">
     <meta property="og:title" content="{{ image.info.title if image.info else image.image_id }}" data-react-helmet="true">
     <meta property="og:description" content="{% if game %}{{ game.name }} — {% endif %}{{ summary }}" data-react-helmet="true">
     {% if image.uploader %}

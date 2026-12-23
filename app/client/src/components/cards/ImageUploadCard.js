@@ -24,6 +24,8 @@ import { foundInTrash } from '../../common/trash'
 import { dialogTitleSx, inputSx, labelSx } from '../../common/modalStyles'
 import { useMobileFullScreenDialog } from '../../common/utils'
 import { ACCEPTED_IMAGE_TYPES } from '../../common/constants'
+import { withinUploadLimit } from '../../common/uploadLimits'
+import UploadLimitNote from './UploadLimitNote'
 import SidebarUploadButton from './SidebarUploadButton'
 import UploadTagField, { resolveUploadTags } from './UploadTagField'
 import { ImageIcon as ImageStrokeIcon } from '../settings/settingsIcons'
@@ -64,7 +66,10 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
 
   const openDialog = (files) => {
     if (!files || files.length === 0) return
-    const imageFiles = files.filter((f) => f.type.startsWith('image/'))
+    const imageFiles = withinUploadLimit(
+      files.filter((f) => f.type.startsWith('image/')),
+      handleAlert,
+    )
     if (imageFiles.length === 0) return
     setPendingFiles(imageFiles)
     // Generate previews
@@ -454,6 +459,7 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
           />
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2.5, gap: 1 }}>
+          <UploadLimitNote />
           <Button onClick={handleCancel} disabled={uploading} sx={{ color: '#FFFFFF77' }}>
             Cancel
           </Button>

@@ -23,6 +23,8 @@ import { appendLastModified, getSetting, uploadErrorReason, uploadsAllowed } fro
 import { foundInTrash } from '../../common/trash'
 
 const FINISHED_STATUSES = new Set(['done', 'error', 'duplicate', 'in_trash'])
+// Still to be sent, all or in part. `waiting` is for room on the server's disk.
+const NOT_SENT_STATUSES = new Set(['queued', 'waiting', 'uploading'])
 const isFinished = (item) => FINISHED_STATUSES.has(item.status)
 
 function summarizeBatch(succeeded, duplicates, failed, total) {
@@ -87,7 +89,9 @@ import { useMobileFullScreenDialog } from '../../common/utils'
 import logo from '../../assets/logo.png'
 import LightTooltip from '../ui/LightTooltip'
 import { ACCEPTED_VIDEO_TYPES, unsupportedVideoReason } from '../../common/constants'
+import { releaseUploadRoom, uploadRemaining, waitForUploadRoom, withinUploadLimit } from '../../common/uploadLimits'
 import SidebarUploadButton from './SidebarUploadButton'
+import UploadLimitNote from './UploadLimitNote'
 import UploadTagField, { resolveUploadTags } from './UploadTagField'
 import { VideoIcon } from '../settings/settingsIcons'
 
@@ -96,7 +100,7 @@ const Input = styled('input')({
 })
 
 // A finished file's status and bar. White for done, as the navy theme's accents are.
-const QUEUE_STATUS_COLOR = { done: '#FFFFFF', duplicate: '#FFDC48', error: '#FF99A2' }
+const QUEUE_STATUS_COLOR = { waiting: '#B2BAC2', done: '#FFFFFF', duplicate: '#FFDC48', error: '#FF99A2' }
 
 const uploadButtonSx = {
   background: 'linear-gradient(90deg, #BC00E6, #FF3729)',
@@ -216,7 +220,10 @@ const UploadCard = React.forwardRef(function UploadCard(
   // dialog closes, or straight away when none of the files can be uploaded.
   const intakeFiles = (files, options = {}) => {
     onClosedRef.current = options.onClosed || null
-    const accepted = (files || []).filter((f) => checkVideoType(f, handleAlert))
+    const accepted = withinUploadLimit(
+      (files || []).filter((f) => checkVideoType(f, handleAlert)),
+      handleAlert,
+    )
     if (accepted.length === 0) {
       runOnClosed()
       return
@@ -483,6 +490,7 @@ const UploadCard = React.forwardRef(function UploadCard(
     let lastUpdate = 0
     const reportProgress = (progress, rate) => {
       if (progress < 0 || progress > 1) return
+      uploadRemaining(item.id, file.size * (1 - progress))
       const now = Date.now()
       if (progress === 1 || now - lastUpdate >= 1000) {
         lastUpdate = now
@@ -503,6 +511,11 @@ const UploadCard = React.forwardRef(function UploadCard(
     }
 
     try {
+      // The room is only told to accounts that may upload; the public form just tries.
+      if (authenticated) {
+        await waitForUploadRoom(item.id, file.size, () => updateQueueItem(item.id, { status: 'waiting' }))
+        updateQueueItem(item.id, { status: 'uploading' })
+      }
       if (file.size > chunkSize) {
         const totalChunks = Math.ceil(file.size / chunkSize)
 
@@ -615,6 +628,8 @@ const UploadCard = React.forwardRef(function UploadCard(
           : `An error occurred while uploading ${file.name}.`,
         open: true,
       })
+    } finally {
+      releaseUploadRoom(item.id)
     }
   }
 
@@ -624,7 +639,7 @@ const UploadCard = React.forwardRef(function UploadCard(
     if (uploadQueue.length === 0) return
 
     // Start queued uploads up to the concurrency limit
-    const active = uploadQueue.filter((i) => i.status === 'uploading' || i.status === 'processing').length
+    const active = uploadQueue.filter((i) => ['waiting', 'uploading', 'processing'].includes(i.status)).length
     let slots = MAX_CONCURRENT_UPLOADS - active
     for (const item of uploadQueue) {
       if (slots <= 0) break
@@ -709,13 +724,16 @@ const UploadCard = React.forwardRef(function UploadCard(
   const totalQueueBytes = uploadQueue.reduce((sum, i) => sum + i.file.size, 0)
   const loadedQueueBytes = uploadQueue.reduce(
     // Anything past the uploading stage (processing, done, or failed) counts as fully transferred
-    (sum, i) =>
-      sum + (i.status === 'queued' || i.status === 'uploading' ? i.progress * i.file.size : i.file.size),
+    (sum, i) => sum + (NOT_SENT_STATUSES.has(i.status) ? i.progress * i.file.size : i.file.size),
     0,
   )
   const aggregateProgress = totalQueueBytes > 0 ? Math.min(loadedQueueBytes / totalQueueBytes, 1) : 0
   const finishedCount = uploadQueue.filter(isFinished).length
-  const allSent = isUploading && uploadQueue.every((i) => i.status !== 'queued' && i.status !== 'uploading')
+  const allSent = isUploading && uploadQueue.every((i) => !NOT_SENT_STATUSES.has(i.status))
+  // Nothing is moving: what is left waits for room on the server's disk.
+  const allWaiting =
+    uploadQueue.some((i) => i.status === 'waiting') &&
+    uploadQueue.every((i) => i.status === 'waiting' || i.status === 'queued' || isFinished(i))
   const singleUpload = uploadQueue.length === 1 ? uploadQueue[0] : null
   const overallProgress = singleUpload ? singleUpload.progress : aggregateProgress
 
@@ -726,6 +744,7 @@ const UploadCard = React.forwardRef(function UploadCard(
     if (isUploading) progressRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }, [isUploading])
   const percentText = `${(100 * overallProgress).toFixed(0)}%`
+  const stateText = allWaiting ? 'Waiting for space' : allSent ? 'Processing...' : `Uploading ${percentText}`
 
   const inlineTitleEl = isBatchPending ? (
     <Box sx={{ mb: 2 }}>
@@ -1112,6 +1131,7 @@ const UploadCard = React.forwardRef(function UploadCard(
           </Box>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2.5, pt: 1 }}>
+          <UploadLimitNote />
           <Button
             onClick={handleDialogCancel}
             sx={{ color: '#FFFFFF80', '&:hover': { color: 'white', bgcolor: '#FFFFFF0F' } }}
@@ -1152,11 +1172,7 @@ const UploadCard = React.forwardRef(function UploadCard(
         onDragOver={dragOverHandler}
       />
       {isUploading && (
-        <LightTooltip
-          arrow
-          title={mini ? (allSent ? 'Processing...' : `Uploading ${percentText}`) : ''}
-          placement="right"
-        >
+        <LightTooltip arrow title={mini ? stateText : ''} placement="right">
           {/* Below both buttons, across the row: the spinning gradient ring around it
               is the upload's border, the card itself sits 2px inside. */}
           <Box
@@ -1221,7 +1237,7 @@ const UploadCard = React.forwardRef(function UploadCard(
                         <Typography
                           sx={{ fontWeight: 700, fontSize: 14, color: 'white', lineHeight: 1.3, whiteSpace: 'nowrap' }}
                         >
-                          {allSent ? 'Processing...' : `Uploading ${percentText}`}
+                          {stateText}
                         </Typography>
                         {singleUpload && (
                           <Typography
@@ -1238,13 +1254,15 @@ const UploadCard = React.forwardRef(function UploadCard(
                           </Typography>
                         )}
                         <Typography sx={{ fontSize: 11, color: '#B2BAC2', lineHeight: 1.3, whiteSpace: 'nowrap' }}>
-                          {allSent
-                            ? 'Please wait...'
-                            : singleUpload
-                              ? singleUpload.rate
-                                ? `${numberFormat.format(singleUpload.rate.loaded.toFixed(0))} / ${numberFormat.format(singleUpload.rate.total.toFixed(0))} MB`
-                                : 'Starting...'
-                              : `${finishedCount} of ${uploadQueue.length} complete`}
+                          {allWaiting
+                            ? 'Starts by itself soon'
+                            : allSent
+                              ? 'Please wait...'
+                              : singleUpload
+                                ? singleUpload.rate
+                                  ? `${numberFormat.format(singleUpload.rate.loaded.toFixed(0))} / ${numberFormat.format(singleUpload.rate.total.toFixed(0))} MB`
+                                  : 'Starting...'
+                                : `${finishedCount} of ${uploadQueue.length} complete`}
                         </Typography>
                       </Box>
                     </Box>
@@ -1279,17 +1297,19 @@ const UploadCard = React.forwardRef(function UploadCard(
                               >
                                 {item.status === 'queued'
                                   ? 'Queued'
-                                  : item.status === 'processing'
-                                    ? 'Processing'
-                                    : item.status === 'done'
-                                      ? 'Done'
-                                      : item.status === 'error'
-                                        ? 'Failed'
-                                        : item.status === 'duplicate'
-                                          ? 'Already exists'
-                                          : item.status === 'in_trash'
-                                            ? 'In the trash'
-                                            : `${(100 * item.progress).toFixed(0)}%`}
+                                  : item.status === 'waiting'
+                                    ? 'Waiting for space'
+                                    : item.status === 'processing'
+                                      ? 'Processing'
+                                      : item.status === 'done'
+                                        ? 'Done'
+                                        : item.status === 'error'
+                                          ? 'Failed'
+                                          : item.status === 'duplicate'
+                                            ? 'Already exists'
+                                            : item.status === 'in_trash'
+                                              ? 'In the trash'
+                                              : `${(100 * item.progress).toFixed(0)}%`}
                               </Typography>
                             </Box>
                             <Box
@@ -1529,6 +1549,7 @@ const UploadCard = React.forwardRef(function UploadCard(
           </Box>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2.5, pt: 1 }}>
+          <UploadLimitNote />
           <Button
             onClick={handleDialogCancel}
             sx={{ color: '#FFFFFF80', '&:hover': { color: 'white', bgcolor: '#FFFFFF0F' } }}

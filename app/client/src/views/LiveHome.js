@@ -9,6 +9,9 @@ import SensorsIcon from '@mui/icons-material/Sensors'
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline'
 import EmptyState from '../components/ui/EmptyState'
 import { LiveStreamService } from '../services'
+import { getSetting } from '../common/utils'
+import { loadUiConfig } from '../common/uiConfig'
+import LiveOff from '../components/live/LiveOff'
 import PastStreams from '../components/live/PastStreams'
 import { Avatar, GamePill, OverlayPill, ago, clock, roomPath, LIVE_COLORS as C } from '../components/live/liveUi'
 
@@ -211,7 +214,26 @@ function RoomRow({ room, onOpen }) {
   )
 }
 
-export default function LiveHome() {
+/** Which page /live is: this one, or why there is none on a server without live streaming. */
+export default function LiveHome({ isAdmin }) {
+  const [config, setConfig] = React.useState(() => getSetting('ui_config'))
+  React.useEffect(() => {
+    let current = true
+    loadUiConfig()
+      .then((c) => current && setConfig(c))
+      .catch(() => current && setConfig((c) => c || {}))
+    return () => {
+      current = false
+    }
+  }, [])
+  if (!config) return <Box sx={{ minHeight: '100vh', bgcolor: C.page }} />
+  if (config.live_streaming_enabled === false) {
+    return <LiveOff isAdmin={isAdmin} message={config.live_streaming_off_message} />
+  }
+  return <LiveBrowser />
+}
+
+function LiveBrowser() {
   const navigate = useNavigate()
   const [data, setData] = React.useState(null)
   const [vods, setVods] = React.useState(null)

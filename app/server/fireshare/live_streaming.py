@@ -119,6 +119,12 @@ def enabled():
     return os.getenv('ENABLE_LIVE_STREAMING', '').strip().lower() not in ('false', '0', 'no', 'off')
 
 
+def off_message():
+    """Why live streaming is off, in the operator's words (LIVE_STREAMING_OFF_MESSAGE), for
+    administrators on the Live page. None while it is on, or with nothing to say."""
+    return None if enabled() else ' '.join(os.getenv('LIVE_STREAMING_OFF_MESSAGE', '').split()) or None
+
+
 def stream_name_for(uid):
     return f'u{int(uid)}'
 

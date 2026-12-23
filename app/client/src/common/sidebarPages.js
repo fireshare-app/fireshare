@@ -20,8 +20,8 @@ import SensorsIcon from '@mui/icons-material/Sensors'
 // preview read it from here too, so the rows there always match the real thing.
 export const SIDEBAR_PAGES = [
   { key: 'home', href: '/home', title: 'Home', Icon: HomeIcon, legacyFlag: 'show_home' },
-  // Not on a server with ENABLE_LIVE_STREAMING=false (ui_config.live_streaming_enabled):
-  // elsewhere it is left out of the sidebar and of Settings → Sidebar alike.
+  // On a server with ENABLE_LIVE_STREAMING=false (ui_config.live_streaming_enabled) it
+  // says why there is nothing there (LiveOff.js), so "/" doesn't open on it.
   { key: 'live', href: '/live', title: 'Live', Icon: SensorsIcon, legacyFlag: 'show_live', requiresLive: true },
   { key: 'videos', href: '/videos', title: 'Videos', Icon: VideoLibraryIcon, legacyFlag: 'show_videos' },
   { key: 'images', href: '/images', title: 'Images', Icon: PhotoLibraryIcon, legacyFlag: 'show_images' },
@@ -90,13 +90,11 @@ export function sidebarPagesPatch(pages) {
 // here.
 export function landingHref(uiConfig) {
   if (!uiConfig) return undefined
-  const first = resolveSidebarPages(uiConfig).find((p) => p.enabled && sidebarPageAvailable(p.key, uiConfig))
+  const first = resolveSidebarPages(uiConfig).find((p) => p.enabled && canOpenOn(p.key, uiConfig))
   return first ? KNOWN.get(first.key).href : '/videos'
 }
 
-// Whether a page can be shown on this server at all: Live needs live streaming on.
-export function sidebarPageAvailable(key, uiConfig) {
-  const page = KNOWN.get(key)
-  if (!page) return false
-  return !page.requiresLive || uiConfig?.live_streaming_enabled === true
+// Whether a page has anything to open on: Live needs live streaming on.
+function canOpenOn(key, uiConfig) {
+  return !KNOWN.get(key).requiresLive || uiConfig.live_streaming_enabled === true
 }
