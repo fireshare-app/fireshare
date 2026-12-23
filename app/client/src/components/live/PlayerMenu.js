@@ -6,6 +6,7 @@ import useMediaQuery from '@mui/material/useMediaQuery'
 import CheckIcon from '@mui/icons-material/Check'
 import SettingsRoundedIcon from '@mui/icons-material/Settings'
 import { ControlButton } from './PlayerChrome'
+import LowerDelay from './LowerDelay'
 import { LIVE_COLORS as C } from './liveUi'
 
 const rate = (bitrate) => `${Number((bitrate / 1e6).toFixed(1))} Mb/s`
@@ -64,11 +65,12 @@ function QualityList({ rows, limited, onPick, sheet }) {
 }
 
 /**
- * The player's settings button: the sizes the stream can be watched in. `quality` is
- * useLiveQuality's; `open` and `onOpen` are the player's, which keeps its controls up
+ * The player's settings button: the sizes the stream can be watched in, and how far behind
+ * live to stay. `quality` is useLiveQuality's; `lowerDelay` is {on, onChange}, or null where
+ * there is no choice; `open` and `onOpen` are the player's, which keeps its controls up
  * meanwhile. On a phone it comes from the bottom.
  */
-export default function QualityMenu({ quality, open, onOpen }) {
+export default function PlayerMenu({ quality, lowerDelay, open, onOpen }) {
   const phone = useMediaQuery((theme) => theme.breakpoints.down('sm'))
   const ref = React.useRef(null)
   const { pick, playing, source, sizes } = quality
@@ -91,7 +93,7 @@ export default function QualityMenu({ quality, open, onOpen }) {
     }
   }, [popped, onOpen])
 
-  if (!sizes.length) return null
+  if (!sizes.length && !lowerDelay) return null
   const none = sizes.every((s) => !s.available)
   // With no size to go to, Auto is the stream itself.
   const shown = pick === 'auto' && none && playing === null ? 'source' : pick
@@ -102,7 +104,7 @@ export default function QualityMenu({ quality, open, onOpen }) {
     { value: 'source', name: 'Source', hint: sourceName && `${sourceName}${source.fps > 30 ? source.fps : ''}` },
     ...sizes.map((s) => ({ value: s.height, name: `${s.height}p`, hint: rate(s.bitrate), off: !s.available })),
   ].map((row) => ({ ...row, picked: row.value === shown }))
-  const list = (
+  const list = sizes.length > 0 && (
     <QualityList
       rows={rows}
       limited={sizes.some((s) => !s.available)}
@@ -113,10 +115,18 @@ export default function QualityMenu({ quality, open, onOpen }) {
       }}
     />
   )
+  const delay = lowerDelay && (
+    <>
+      {list && <Box sx={{ height: '1px', m: '6px 4px', bgcolor: C.border }} />}
+      <LowerDelay on={lowerDelay.on} onChange={lowerDelay.onChange} sheet={phone} />
+    </>
+  )
+  // Named for what is in it.
+  const title = delay ? 'Settings' : 'Quality'
   return (
     <Box ref={ref} sx={{ position: 'relative' }}>
       <ControlButton
-        label="Quality"
+        label={title}
         onClick={() => onOpen(!open)}
         sx={open ? { bgcolor: 'rgba(255,255,255,0.10)' } : undefined}
       >
@@ -143,6 +153,8 @@ export default function QualityMenu({ quality, open, onOpen }) {
       )}
       {popped && (
         <Box
+          role="dialog"
+          aria-label={title}
           sx={{
             position: 'absolute',
             zIndex: 3,
@@ -157,20 +169,23 @@ export default function QualityMenu({ quality, open, onOpen }) {
             color: '#fff',
           }}
         >
-          <Box
-            sx={{
-              px: '10px',
-              pt: '5px',
-              pb: '5px',
-              fontSize: 11.5,
-              fontWeight: 700,
-              letterSpacing: '0.06em',
-              color: C.faint,
-            }}
-          >
-            QUALITY
-          </Box>
+          {list && (
+            <Box
+              sx={{
+                px: '10px',
+                pt: '5px',
+                pb: '5px',
+                fontSize: 11.5,
+                fontWeight: 700,
+                letterSpacing: '0.06em',
+                color: C.faint,
+              }}
+            >
+              QUALITY
+            </Box>
+          )}
           {list}
+          {delay}
         </Box>
       )}
       {phone && (
@@ -183,7 +198,7 @@ export default function QualityMenu({ quality, open, onOpen }) {
           container={() => document.fullscreenElement || document.body}
           PaperProps={{
             role: 'dialog',
-            'aria-label': 'Quality',
+            'aria-label': title,
             sx: {
               bgcolor: '#0A1929',
               backgroundImage: 'none',
@@ -197,8 +212,9 @@ export default function QualityMenu({ quality, open, onOpen }) {
           <Box
             sx={{ width: 36, height: 4, borderRadius: 2, bgcolor: 'rgba(255,255,255,0.22)', mx: 'auto', mb: '12px' }}
           />
-          <Box sx={{ fontSize: 16, fontWeight: 700, mb: '8px' }}>Quality</Box>
+          <Box sx={{ fontSize: 16, fontWeight: 700, mb: '8px' }}>{list ? 'Quality' : title}</Box>
           {list}
+          {delay}
         </Drawer>
       )}
     </Box>

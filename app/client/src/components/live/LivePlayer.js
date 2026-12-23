@@ -17,8 +17,8 @@ import {
 import ClipButton, { useClip } from './clips/ClipButton'
 import MarkButton, { useMark } from './MarkButton'
 import PlayerNote from '../player/PlayerNote'
-import QualityMenu from './QualityMenu'
-import openStream from './openStream'
+import PlayerMenu from './PlayerMenu'
+import openStream, { canLowerDelay, setLowerDelay } from './openStream'
 import useLiveQuality from './useLiveQuality'
 import { LIVE_COLORS as C } from './liveUi'
 
@@ -31,6 +31,7 @@ import { LIVE_COLORS as C } from './liveUi'
 const BEHIND_SECONDS = 4
 // How long another size may take to start playing before the player stays with this one.
 const CHANGE_MS = 15000
+const LOWER_DELAY_KEY = 'live_lower_delay'
 
 // `onHide` is given to the streamer watching their own room: a "Hide stream" button
 // shown with the controls. The room then takes this player away, so nothing is
@@ -78,6 +79,9 @@ export default function LivePlayer({
   const [waiting, setWaiting] = React.useState(true)
   const [behind, setBehind] = React.useState(false)
   const [needsTap, setNeedsTap] = React.useState(false)
+  const [lowerDelay, setLower] = React.useState(() => localStorage.getItem(LOWER_DELAY_KEY) === '1')
+  // For what opens a stream later on: a retry, or another size.
+  const lowerRef = React.useRef(lowerDelay)
   const { volume, muted, setVolume, toggleMute, setMuted } = useStoredVolume(videoRef)
   const controls = useIdleControls(playing)
 
@@ -109,6 +113,7 @@ export default function LivePlayer({
     query.current = query.current || latestQuery()
     streamRef.current = openStream(video, address(query.current), {
       lowLatency,
+      lowerDelay: lowerRef.current,
       onReady: () => {
         const level = streamRef.current?.hls?.levels?.[0]
         setSource({ height: level?.height || null, fps: Math.round(Number(level?.attrs?.['FRAME-RATE']) || 0) })
@@ -149,6 +154,8 @@ export default function LivePlayer({
         shownRef.current = slot
         videoRef.current = video
         streamRef.current = stream
+        // Changed while this one was getting going.
+        if (lowLatency && stream.hls) setLowerDelay(stream.hls, lowerRef.current)
         video.volume = heard.current.volume
         video.muted = heard.current.muted
         if (before.paused) video.pause()
@@ -166,6 +173,7 @@ export default function LivePlayer({
       video.addEventListener('playing', took)
       stream = openStream(video, `${getUrl()}${base}?${query.current}`, {
         lowLatency,
+        lowerDelay: lowerRef.current,
         onReady: () => video.play().catch(() => finish(false)),
         onLost: (retry) => {
           lost += 1
@@ -256,6 +264,19 @@ export default function LivePlayer({
     const edge = hls?.liveSyncPosition ?? (video.seekable.length ? video.seekable.end(0) - 1 : null)
     if (edge != null) video.currentTime = edge
     video.play().catch(() => {})
+  }
+
+  // Moves the picture to the new distance at once, either way: what lies there has been
+  // fetched already. A viewer who paused or fell behind stays where they are.
+  const changeLowerDelay = (on) => {
+    if (on) localStorage.setItem(LOWER_DELAY_KEY, '1')
+    else localStorage.removeItem(LOWER_DELAY_KEY)
+    lowerRef.current = on
+    setLower(on)
+    const hls = streamRef.current?.hls
+    if (!hls) return
+    setLowerDelay(hls, on)
+    if (!behind && !videoRef.current.paused) goLive()
   }
 
   React.useEffect(() => {
@@ -413,7 +434,12 @@ export default function LivePlayer({
         <Box sx={{ flex: 1 }} />
         <MarkButton mark={marking} />
         <ClipButton clip={clipping} tip="Clip the last 90 seconds (c)" />
-        <QualityMenu quality={quality} open={choosing} onOpen={setChoosing} />
+        <PlayerMenu
+          quality={quality}
+          lowerDelay={lowLatency && canLowerDelay() ? { on: lowerDelay, onChange: changeLowerDelay } : null}
+          open={choosing}
+          onOpen={setChoosing}
+        />
         {onTheater && <TheaterButton theater={theater} onToggle={onTheater} />}
         <FullscreenButton target={wrapRef} />
       </ControlBar>
