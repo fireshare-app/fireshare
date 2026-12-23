@@ -86,6 +86,24 @@ def complete_part_set(directory, check_sum, total_chunks):
     return paths if all(os.path.exists(p) for p in paths) else None
 
 
+def bytes_here(part):
+    """How much of the upload `part` (a part_path) belongs to is on disk in finished parts."""
+    directory, name = os.path.split(part)
+    prefix = f"{name.rsplit('.part', 1)[0]}.part"
+    total = 0
+    try:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                if entry.name.startswith(prefix) and not entry.name.endswith('.tmp'):
+                    try:
+                        total += entry.stat().st_size
+                    except OSError:
+                        pass  # joined or removed since the listing
+    except OSError:
+        return 0
+    return total
+
+
 def _claim_staging(path, now=None):
     """The staging file opened for writing if this request may join the parts, else None."""
     for _ in range(2):

@@ -13,14 +13,14 @@ from subprocess import Popen
 from flask import current_app, jsonify, request, Response
 from flask_login import login_required, current_user
 
-from .. import db, logger, storage_usage, user_storage, util, remote_storage
+from .. import db, logger, storage_usage, upload_limits, user_storage, util, remote_storage
 from ..constants import DEFAULT_CONFIG
 from ..jsonfile import write_json_atomic
 from ..models import Video, VideoInfo, VideoGameLink, GameMetadata, FolderRule, Image, ImageGameLink, ImageFolderRule, MediaFolder
 from .. import permissions as P
 from . import api
 from .helpers import get_steamgriddb_api_key, load_config
-from .decorators import require_perm
+from .decorators import admin_required, require_perm
 
 
 # The game scan runs in a thread of whichever gunicorn worker took the start
@@ -109,8 +109,38 @@ def folder_size():
         "limit_bytes": usage['limit_bytes'],
         "limit_pretty": usage['limit_pretty'],
         "used_percent": usage['used_percent'],
+        # How much of it is on local disk and in the S3 bucket (null without one).
+        **storage_usage.tiers(usage),
         # The signed-in account's own uploads, and its limit when it has one.
         "account": user_storage.summary(current_user),
+    })
+
+
+@api.route('/api/storage', methods=['GET'])
+@admin_required
+def storage():
+    """What Settings > Storage shows: what the library takes up and where it is kept, the
+    disks it is on, and the limits on it."""
+    usage = storage_usage.summary(refresh=request.args.get('refresh') == '1')
+    config = current_app.config
+    return jsonify({
+        "library": {
+            "used_bytes": usage['used_bytes'],
+            "limit_bytes": usage['limit_bytes'],
+            "used_percent": usage['used_percent'],
+            "videos_bytes": usage['videos_bytes'],
+            "derived_bytes": usage['derived_bytes'],
+            "images_bytes": usage['images_bytes'],
+            "vods_bytes": usage['vods_bytes'],
+        },
+        "disk": {"used_bytes": storage_usage.tiers(usage)['disk_bytes'], "disks": storage_usage.disks()},
+        # S3 has no way to ask how much room a bucket has left, so there is none here.
+        "cloud": {
+            "used_bytes": usage['remote_bytes'],
+            "bucket": config['S3_BUCKET'],
+            "offload_delay_minutes": config['S3_OFFLOAD_DELAY_MINUTES'],
+        } if config.get('S3_BUCKET') else None,
+        "max_upload_bytes": upload_limits.max_bytes(),
     })
 
 

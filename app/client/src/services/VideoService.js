@@ -49,6 +49,10 @@ const service = {
   getViews(id) {
     return Api().get(`/api/video/${id}/views`)
   },
+  // How much an upload may add to the server's disk now; see common/uploadLimits.js.
+  getUploadRoom() {
+    return Api().get('/api/upload-room')
+  },
   getUploadFolders() {
     return Api().get('/api/upload-folders')
   },
