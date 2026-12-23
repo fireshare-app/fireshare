@@ -16,6 +16,7 @@ import shutil
 
 from flask import Response, current_app
 
+from . import render_limits
 from .storage_usage import GIB, pretty_size
 
 # Kept free on the disk: room for the database, posters and whatever else is running.
@@ -43,6 +44,14 @@ def disk_space(path):
     except OSError:
         return None
     return (usage.total, usage.free) if usage.total > 0 else None
+
+
+def best_for_editing():
+    """The largest video that edits well on this server (render_limits.recommended), or
+    None when any does."""
+    disk = disk_space(current_app.config['PATHS']['processed']) if current_app.config.get('S3_BUCKET') else None
+    return render_limits.recommended(gpu=bool(current_app.config.get('TRANSCODE_GPU')),
+                                     disk_total=max(0, disk[0] - SPARE_BYTES) if disk else None)
 
 
 def check_size(size, name=None):

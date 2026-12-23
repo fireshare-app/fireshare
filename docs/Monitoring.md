@@ -101,6 +101,31 @@ library is on it and in the bucket, and what the storage limit leaves. S3 has no
 report how much room a bucket has left, so for cloud storage only `STORAGE_LIMIT_GB`
 gives an amount available.
 
+### Memory and the editor
+
+Cutting a video to one segment copies it, which any server can do. Every other edit
+(several segments, transitions, text, speed, shape, sound) encodes the video again, and
+that takes memory: about 0.5 GB for a 1080p video, 0.9 GB for 1440p and 2 GB for 4K, and
+more with many segments. HDR videos need about twice as much.
+
+- **A container with a memory limit** (`mem_limit` or `deploy.resources.limits.memory` in
+  Compose, `resources.limits.memory` in Kubernetes) is ended when it goes past it. The
+  editor uses fewer threads to stay under the limit, and refuses an edit that wouldn't fit,
+  saying so before it starts. Rendering and transcoding are also stopped if the container is
+  about to run out.
+- **Without a limit**, the editor goes by the machine's memory, and only warns.
+
+The upload dialog says which videos edit best on the server, from its memory, its CPUs and,
+with an [S3 bucket](./S3Storage.md), its disk. It says nothing where 4K does and there is no
+bucket.
+
+| Memory | CPUs | Best for editing |
+|---|---|---|
+| 1 GB | 1 | 1080p or smaller |
+| 2 GB | 1 | 1080p or smaller |
+| 4 GB | 2 | 1440p or smaller |
+| 8 GB | 4 | 4K or smaller |
+
 ### Per-account limits
 
 Each account can have its own limit on top of the library's, so one uploader can't
