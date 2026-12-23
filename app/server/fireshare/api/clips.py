@@ -53,7 +53,8 @@ def _chat_times(capture):
 
 def _capture_json(capture):
     return {'id': capture['id'], 'duration': capture['duration'], 'size': capture['size'],
-            'start': capture['start'], 'chat': _chat_times(capture), 'video_url': f"/api/live-stream/captures/{capture['id']}/video"}
+            'start': capture['start'], 'chat': _chat_times(capture), 'video_url': f"/api/live-stream/captures/{capture['id']}/video",
+            'strip': {'url': f"/api/live-stream/captures/{capture['id']}/strip", 'frames': live_clips.STRIP_FRAMES}}
 
 
 @api.route('/api/live-stream/captures', methods=['POST'])
@@ -89,6 +90,20 @@ def capture_video(capture_id):
         resp.headers['Content-Type'] = 'video/mp4'
         return resp
     resp = send_file(path, mimetype='video/mp4', conditional=True)
+    resp.headers['Cache-Control'] = 'private, no-store'
+    return resp
+
+
+@api.route('/api/live-stream/captures/<capture_id>/strip')
+@_requires_live
+@login_required
+def capture_strip(capture_id):
+    """Frames from across a capture, side by side in one JPEG, for the trim bar."""
+    capture = live_clips.find_capture(capture_id, current_user)
+    path = live_clips.strip_file(capture) if capture is not None else None
+    if path is None:
+        return Response(status=404)
+    resp = send_file(path, mimetype='image/jpeg')
     resp.headers['Cache-Control'] = 'private, no-store'
     return resp
 

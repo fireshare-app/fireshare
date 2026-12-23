@@ -13,17 +13,24 @@ import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline'
 import LockIcon from '@mui/icons-material/Lock'
 import PauseIcon from '@mui/icons-material/Pause'
 import PlayArrowIcon from '@mui/icons-material/PlayArrow'
+import ReplayIcon from '@mui/icons-material/Replay'
 import VolumeOffIcon from '@mui/icons-material/VolumeOff'
 import VolumeUpIcon from '@mui/icons-material/VolumeUp'
 import { LiveStreamService } from '../../../services'
-import { copyToClipboard, getPublicWatchUrl, getUrl, useMobileFullScreenDialog } from '../../../common/utils'
+import {
+  copyToClipboard,
+  getPublicWatchUrl,
+  getUrl,
+  getVideoUrl,
+  useMobileFullScreenDialog,
+} from '../../../common/utils'
 import { fmtBytes } from '../../editor/ui'
 import { ChipToggle, Field, SButton, Segmented, TextInput } from '../../settings/SettingsUI'
 import GamePicker from '../GamePicker'
 import { heatOf } from '../ChatHeat'
 import { ControlButton } from '../PlayerChrome'
 import { Avatar, LIVE_COLORS as C, clock, stamp } from '../liveUi'
-import TrimBar, { MAX_SECONDS, MIN_SECONDS, moved } from './TrimBar'
+import TrimBar, { MAX_SECONDS, MIN_SECONDS, cutAt, moved } from './TrimBar'
 
 // Making a clip. Over a live room it trims a capture, the last 90 seconds the server put
 // by as Clip was pressed; over a saved stream, the few minutes around the moment that was
@@ -31,6 +38,10 @@ import TrimBar, { MAX_SECONDS, MIN_SECONDS, moved } from './TrimBar'
 
 const CAPTURE_SECONDS = 90
 const FIRST_LENGTH = 30
+// How long a seek may take before a later one replaces it.
+const SEEK_PATIENCE_MS = 250
+// With less than this loaded past where it is playing, the preview gets the connection to itself.
+const AHEAD_SECONDS = 5
 
 const minutes = (seconds) => (seconds === MAX_SECONDS ? '3 min' : `${seconds} s`)
 
@@ -128,49 +139,131 @@ function TimeField({ label, value, onStep, disabled }) {
   )
 }
 
-/** The part of the video the clip will have, played over and over from its start. */
-const Preview = React.forwardRef(function Preview({ src, range, onTime, phone, capturing, failed }, ref) {
+/** Whether the video has what it needs to go on from where it is. On its last frame that is
+ * only the frame. */
+const canGoOn = (v) => v.readyState >= (v.currentTime >= v.duration - 0.25 ? 2 : 3)
+
+/** Whether the video has enough loaded past where it is, or all there is to load. */
+function comfortable(v) {
+  if (!canGoOn(v)) return false
+  const t = v.currentTime
+  for (let i = 0; i < v.buffered.length; i += 1) {
+    if (v.buffered.start(i) <= t + 0.1 && t <= v.buffered.end(i)) {
+      return v.buffered.end(i) >= Math.min(v.duration - 0.5, t + AHEAD_SECONDS)
+    }
+  }
+  return false
+}
+
+const cutSx = {
+  height: 28,
+  px: '9px',
+  borderRadius: '7px',
+  fontFamily: 'inherit',
+  fontSize: 12.5,
+  fontWeight: 700,
+  color: '#fff',
+  whiteSpace: 'nowrap',
+  bgcolor: 'rgba(255,255,255,0.14)',
+  '&:hover': { bgcolor: 'rgba(255,255,255,0.24)' },
+}
+
+/** The video being cut, playing from any moment on the strip (`limits`), not only what the
+ * clip will have (`range`). Started inside the range, it stops at the clip's end, to show
+ * how the clip ends. `onHungry` is told whether it is short of video to play. */
+const Preview = React.forwardRef(function Preview(
+  { src, range, limits, label, onTime, onHungry, onCut, phone, capturing, failed, disabled },
+  ref,
+) {
   const videoRef = React.useRef(null)
   const [playing, setPlaying] = React.useState(false)
+  const [waiting, setWaiting] = React.useState(true)
   const [muted, setMuted] = React.useState(false)
   const [time, setTime] = React.useState(range[0])
-  const [a, b] = range
-  const latest = React.useRef(range)
-  latest.current = range
+  const [a] = range
+  const latest = React.useRef({})
+  latest.current = { range, limits }
+  // Where to go once the seek under way is done, so that dragging shows the pictures on the
+  // way instead of starting over at each move. One still loading by then is given up on.
+  const wanted = React.useRef(null)
+  const patience = React.useRef(null)
+  React.useEffect(() => () => clearTimeout(patience.current), [])
+  const goTo = (t) => {
+    wanted.current = null
+    clearTimeout(patience.current)
+    patience.current = null
+    videoRef.current.currentTime = t
+  }
+  // Playing the clip, rather than what is around it.
+  const inClip = React.useRef(true)
   const show = (t) => {
     setTime(t)
     onTime(t)
   }
+  const seek = (t) => {
+    const v = videoRef.current
+    if (!v) return
+    const [start, end] = latest.current.range
+    inClip.current = t >= start - 0.05 && t < end - 0.05
+    if (v.readyState >= 1 && !v.seeking) goTo(t)
+    else {
+      wanted.current = t
+      patience.current ??= setTimeout(() => {
+        patience.current = null
+        if (wanted.current != null && videoRef.current?.readyState >= 1) goTo(wanted.current)
+      }, SEEK_PATIENCE_MS)
+    }
+    show(t)
+  }
+  const play = () => {
+    const v = videoRef.current
+    if (!v) return
+    const [start, end] = latest.current.range
+    const t = wanted.current ?? v.currentTime
+    // At the end of the clip, or of the strip, there is nothing more to play.
+    if (Math.abs(t - end) <= 0.1 || t >= latest.current.limits[1] - 0.1) seek(start)
+    else inClip.current = t >= start - 0.05 && t < end
+    v.play().catch(() => {})
+  }
   React.useImperativeHandle(ref, () => ({
     /** Show the frame at `t`, which stops it playing. */
     look(t) {
-      const v = videoRef.current
-      if (!v) return
-      v.pause()
-      v.currentTime = t
-      show(t)
+      videoRef.current?.pause()
+      seek(t)
     },
+    seek,
     stop: () => videoRef.current?.pause(),
     element: () => videoRef.current,
   }))
   const toggle = () => {
-    const v = videoRef.current
-    if (!v) return
-    if (!v.paused) {
-      v.pause()
-      return
-    }
-    if (v.currentTime < a || v.currentTime >= b - 0.05) v.currentTime = a
-    v.play().catch(() => {})
+    if (disabled) return
+    if (videoRef.current?.paused) play()
+    else videoRef.current?.pause()
+  }
+  const check = (e) => {
+    const v = e.currentTarget
+    setWaiting(!canGoOn(v))
+    onHungry(!comfortable(v))
   }
   const onTimeUpdate = (e) => {
     const v = e.currentTarget
-    const [start, end] = latest.current
-    if (!v.paused && v.currentTime >= end) {
+    onHungry(!comfortable(v))
+    if (wanted.current != null || v.seeking) return
+    const {
+      range: [start, end],
+      limits: [, last],
+    } = latest.current
+    if (!v.paused && inClip.current && v.currentTime >= end) {
       v.pause()
-      v.currentTime = start
-      show(start)
+      seek(start)
+    } else if (!v.paused && v.currentTime >= last) {
+      v.pause()
+      seek(last)
     } else show(v.currentTime)
+  }
+  const onSeeked = (e) => {
+    if (wanted.current != null) goTo(wanted.current)
+    check(e)
   }
   return (
     <Box
@@ -193,14 +286,37 @@ const Preview = React.forwardRef(function Preview({ src, range, onTime, phone, c
             preload="auto"
             muted={muted}
             onClick={toggle}
-            onLoadedMetadata={(e) => {
-              e.currentTarget.currentTime = latest.current[0]
-            }}
+            onLoadedMetadata={() => goTo(wanted.current ?? latest.current.range[0])}
             onPlay={() => setPlaying(true)}
             onPause={() => setPlaying(false)}
             onTimeUpdate={onTimeUpdate}
+            onSeeked={onSeeked}
+            // The file can end a frame before the clip's end.
+            onEnded={() => inClip.current && seek(latest.current.range[0])}
+            onSeeking={check}
+            onWaiting={check}
+            onPlaying={check}
+            onCanPlay={check}
+            onProgress={check}
             sx={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
           />
+          {waiting && (
+            <Box
+              role="status"
+              aria-label="Loading the video"
+              sx={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', pointerEvents: 'none' }}
+            >
+              {/* Not for the moment a seek takes when the video is there already. */}
+              <CircularProgress
+                size={34}
+                sx={{
+                  color: '#fff',
+                  '@keyframes clip-wait': { from: { opacity: 0 }, to: { opacity: 1 } },
+                  animation: 'clip-wait .2s .35s both',
+                }}
+              />
+            </Box>
+          )}
           <Box
             sx={{
               position: 'absolute',
@@ -211,10 +327,28 @@ const Preview = React.forwardRef(function Preview({ src, range, onTime, phone, c
             }}
           />
           <Box
-            sx={{ position: 'absolute', left: 8, right: 8, bottom: 6, display: 'flex', alignItems: 'center', gap: '4px' }}
+            sx={{
+              position: 'absolute',
+              left: 8,
+              right: 8,
+              bottom: 6,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px',
+            }}
           >
-            <ControlButton label={playing ? 'Pause' : 'Play the clip'} onClick={toggle}>
+            <ControlButton label={playing ? 'Pause' : 'Play'} onClick={toggle}>
               {playing ? <PauseIcon /> : <PlayArrowIcon />}
+            </ControlButton>
+            <ControlButton
+              label="Play the clip from its start"
+              onClick={() => {
+                if (disabled) return
+                seek(a)
+                play()
+              }}
+            >
+              <ReplayIcon />
             </ControlButton>
             <ControlButton label={muted ? 'Unmute' : 'Mute'} onClick={() => setMuted((m) => !m)}>
               {muted ? <VolumeOffIcon /> : <VolumeUpIcon />}
@@ -222,14 +356,21 @@ const Preview = React.forwardRef(function Preview({ src, range, onTime, phone, c
             <Box
               sx={{
                 ml: '6px',
+                flex: 1,
                 fontSize: 13,
                 fontWeight: 500,
                 fontVariantNumeric: 'tabular-nums',
                 textShadow: '0 1px 2px #000',
               }}
             >
-              {clock(Math.min(b, Math.max(a, time)) - a)} / {clock(b - a)}
+              {label(time)}
             </Box>
+            <ButtonBase type="button" disabled={disabled} onClick={() => onCut('in', time)} sx={cutSx}>
+              Start here
+            </ButtonBase>
+            <ButtonBase type="button" disabled={disabled} onClick={() => onCut('out', time)} sx={cutSx}>
+              End here
+            </ButtonBase>
           </Box>
         </>
       )}
@@ -258,15 +399,22 @@ const Preview = React.forwardRef(function Preview({ src, range, onTime, phone, c
 /** What the server said, when it is meant to be read, or a line of our own. */
 function reason(e, otherwise) {
   const { status, data } = e?.response || {}
-  return typeof data === 'string' && data && data.length < 300 && status !== 404 && status < 508 && !data.startsWith('<')
+  return typeof data === 'string' &&
+    data &&
+    data.length < 300 &&
+    status !== 404 &&
+    status < 508 &&
+    !data.startsWith('<')
     ? data
     : otherwise
 }
 
-function Saved({ clip, picture, phone, backLabel, onClose }) {
-  const navigate = useNavigate()
-  const [copied, setCopied] = React.useState(false)
+/** The new clip, to watch where it was made. `picture`, the frame that was on screen, is
+ * there until it loads. */
+function SavedVideo({ clip, picture }) {
   const canvasRef = React.useRef(null)
+  const [ready, setReady] = React.useState(false)
+  const [tries, setTries] = React.useState(0)
   React.useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas || !picture) return
@@ -274,17 +422,27 @@ function Saved({ clip, picture, phone, backLabel, onClose }) {
     canvas.height = picture.height
     canvas.getContext('2d').drawImage(picture, 0, 0)
   }, [picture])
-  const url = `${getPublicWatchUrl()}${clip.video_id}`
-  const tall = phone ? { height: 42 } : undefined
+  const timer = React.useRef(null)
+  React.useEffect(() => () => clearTimeout(timer.current), [])
+  const fill = { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', display: 'block' }
   return (
-    <>
-      <Box sx={{ position: 'relative', aspectRatio: '16 / 9', flexShrink: 0, bgcolor: '#000' }}>
-        <Box
-          component="canvas"
-          ref={canvasRef}
-          sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-        />
-        <Box sx={{ position: 'absolute', inset: 0, background: 'linear-gradient(transparent 45%, #041223)' }} />
+    <Box sx={{ position: 'relative', aspectRatio: '16 / 9', flexShrink: 0, bgcolor: '#000' }}>
+      <Box
+        component="video"
+        src={getVideoUrl(clip.video_id, 'original', '.mp4', tries || undefined)}
+        controls
+        playsInline
+        preload="auto"
+        aria-label={clip.title}
+        onLoadedData={() => setReady(true)}
+        // It is listed a moment before its file can be served.
+        onError={() => {
+          if (tries < 5) timer.current = setTimeout(() => setTries(tries + 1), 1000)
+        }}
+        sx={fill}
+      />
+      {!ready && picture && <Box component="canvas" ref={canvasRef} sx={{ ...fill, pointerEvents: 'none' }} />}
+      {!ready && (
         <Box
           sx={{
             position: 'absolute',
@@ -303,10 +461,22 @@ function Saved({ clip, picture, phone, backLabel, onClose }) {
         >
           {stamp(Math.round(clip.duration)).slice(3)}
         </Box>
-      </Box>
+      )}
+    </Box>
+  )
+}
+
+function Saved({ clip, picture, phone, backLabel, onClose }) {
+  const navigate = useNavigate()
+  const [copied, setCopied] = React.useState(false)
+  const url = `${getPublicWatchUrl()}${clip.video_id}`
+  const tall = phone ? { height: 42 } : undefined
+  return (
+    <>
+      <SavedVideo clip={clip} picture={picture} />
       <Box
         sx={{
-          p: phone ? '4px 16px 20px' : '4px 24px 22px',
+          p: phone ? '18px 16px 20px' : '18px 24px 22px',
           flex: phone ? 1 : 'none',
           display: 'flex',
           flexDirection: 'column',
@@ -425,6 +595,8 @@ function Clipper({ phone, capture, vod, at, token, stream, messages, onSaved, on
   const [lost, setLost] = React.useState(false)
   const [free, setFree] = React.useState(null)
   const [now, setNow] = React.useState(null)
+  // Nothing else is downloaded while the preview is short of video.
+  const [hungry, setHungry] = React.useState(true)
   const preview = React.useRef(null)
 
   React.useEffect(() => {
@@ -465,8 +637,9 @@ function Clipper({ phone, capture, vod, at, token, stream, messages, onSaved, on
     setRange(next)
     preview.current?.look(part === 'out' ? Math.max(next[0], next[1] - 0.05) : next[0])
   }
-  const step = (side) => (d) =>
-    change(moved(range, side, (side === 'in' ? a : b) + d, [live ? 0 : from, live ? total : from + span]), side)
+  const limits = live ? [0, total] : [from, from + span]
+  const step = (side) => (d) => change(moved(range, side, (side === 'in' ? a : b) + d, limits), side)
+  const cut = (side, t) => setRange(cutAt(range, side, t, limits))
   const preset = (seconds) => {
     let [start, room] = [from, span]
     if (!live && seconds > span) {
@@ -505,7 +678,9 @@ function Clipper({ phone, capture, vod, at, token, stream, messages, onSaved, on
       private: who === 'private',
     }
     try {
-      const r = live ? await LiveStreamService.clipCapture(held.id, body) : await LiveStreamService.clipVod(vod.id, body, token)
+      const r = live
+        ? await LiveStreamService.clipCapture(held.id, body)
+        : await LiveStreamService.clipVod(vod.id, body, token)
       onSaved(r.data, pictureOf(preview.current?.element()))
     } catch (err) {
       setError({
@@ -544,21 +719,29 @@ function Clipper({ phone, capture, vod, at, token, stream, messages, onSaved, on
       ref={preview}
       src={src}
       range={range}
+      limits={limits}
+      label={show}
       onTime={setNow}
+      onHungry={setHungry}
+      onCut={cut}
       phone={phone}
       capturing={capturing}
       failed={lost}
+      disabled={busy}
     />
   )
   const trim = (
     <Box sx={{ opacity: capturing || lost ? 0.35 : 1, pointerEvents: capturing || lost ? 'none' : 'auto' }}>
       <TrimBar
         src={src}
+        strip={live && held?.strip ? { ...held.strip, url: `${getUrl()}${held.strip.url}` } : null}
+        hold={hungry}
         from={from}
         span={span}
         range={range}
         onRange={change}
-        playhead={now == null || capturing ? null : Math.min(1, Math.max(0, (now - a) / length))}
+        playhead={capturing || lost ? null : (now ?? a)}
+        onSeek={(t) => preview.current?.seek(t)}
         heat={heat}
         phone={phone}
         disabled={busy || capturing || lost}
@@ -757,7 +940,7 @@ function Clipper({ phone, capture, vod, at, token, stream, messages, onSaved, on
 /** The frame on screen, kept for the saved dialog: the new video's own poster is still
  * being made. */
 function pictureOf(video) {
-  if (!video?.videoWidth) return null
+  if (!video?.videoWidth || video.readyState < 2) return null
   const canvas = document.createElement('canvas')
   canvas.width = Math.min(1280, video.videoWidth)
   canvas.height = Math.round((canvas.width * video.videoHeight) / video.videoWidth)
