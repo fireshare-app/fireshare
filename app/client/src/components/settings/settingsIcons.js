@@ -293,6 +293,13 @@ export const HistoryIcon = icon(
 )
 export const RefreshIcon = icon('RefreshIcon', <path d="M20 12a8 8 0 1 1-2.3-5.7L20 8.5M20 4v4.5h-4.5" />)
 export const SwapIcon = icon('SwapIcon', <path d="M4 8h12l-3-3M20 16H8l3 3" />)
+export const DiskIcon = icon(
+  'DiskIcon',
+  <>
+    <rect x="3.5" y="13" width="17" height="7" rx="2" />
+    <path d="M4 14l2.6-8.2A2 2 0 0 1 8.5 4.5h7a2 2 0 0 1 1.9 1.3L20 14M7.5 16.5h.01M11 16.5h.01" />
+  </>,
+)
 export const CloudUploadIcon = icon(
   'CloudUploadIcon',
   <>

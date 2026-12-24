@@ -111,5 +111,7 @@ docker exec -it fireshare fireshare offload
 ## Storage limit and usage
 
 `STORAGE_LIMIT_GB` counts files in the bucket and on local disk together, and
-`/api/usage` reports how much of the total is in the bucket as `remote_bytes`. See
-[Monitoring](./Monitoring.md).
+`/api/usage` reports how much of the total is in the bucket as `remote_bytes`.
+**Settings → Storage** shows both, and so does pointing at the storage figure in the
+sidebar. Uploads need room on the local disk first: see
+[Upload size and disk space](./Monitoring.md#upload-size-and-disk-space).

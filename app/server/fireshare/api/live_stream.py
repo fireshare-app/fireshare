@@ -243,7 +243,7 @@ def list_streams():
                 'streamer': live.streamer_json(host),
                 'title': b.title or '',
                 'game': live.game_json(b.game, b.game_meta),
-                'started_at': _iso(b.started_at),
+                'started_at': _iso(live.stream_started_at(b)),
                 'viewers': viewers,
                 'private': ch.access == 'private',
                 'poster_url': None,
@@ -337,7 +337,7 @@ def live_stream_status():
         out['can_mark'] = live_markers.may_mark(role, b)
         out['broadcast'] = {
             'id': b.id,
-            'started_at': _iso(b.started_at),
+            'started_at': _iso(live.stream_started_at(b)),
             'save': b.save,
             'emoji_only': b.emoji_only,
             'slow_mode': b.slow_mode,
@@ -346,6 +346,9 @@ def live_stream_status():
             'views': b.views,
             'tracks': mtx.get('tracks') or [],
         }
+        if manage and b.recording_stopped_at is not None:
+            # There is no storage left: how many seconds of the stream were kept.
+            out['broadcast']['recorded_seconds'] = live.stream_recorded_seconds(b)
         # The viewer limit counts everyone watching any room, this viewer included
         # once they are in. Their page sends back the ticket it plays with, so the
         # poll of someone already watching isn't refused the room they fill.

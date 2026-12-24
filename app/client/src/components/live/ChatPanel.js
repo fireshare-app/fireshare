@@ -179,7 +179,10 @@ function useChatSocket(room, token, guestName) {
             case 'room': {
               // A new broadcast starts a fresh chat, whether the room was live (a
               // stream right after another) or offline, showing the last one's.
-              const fresh = msg.room?.live && msg.room.broadcast_id && msg.room.broadcast_id !== s.room?.broadcast_id
+              // One after another of the same stream, saved in parts, carries on.
+              const next = s.room?.live && msg.room?.part > 1
+              const fresh =
+                msg.room?.live && msg.room.broadcast_id && msg.room.broadcast_id !== s.room?.broadcast_id && !next
               return { ...s, room: msg.room, messages: fresh ? [] : s.messages, poll: fresh ? null : s.poll }
             }
             case 'you':

@@ -15,6 +15,13 @@ const service = {
     if (tonemap !== undefined) body.tonemap = tonemap
     return Api().post(`/api/video/${videoId}/render`, body)
   },
+  // Whether the server has the memory for a render, before it's asked for one with the same
+  // options: {refused, message}, the message null when all is well.
+  checkRender(videoId, { edit, tonemap, encoder = 'auto', output = 'replace' }) {
+    const body = { edit, encoder, output }
+    if (tonemap !== undefined) body.tonemap = tonemap
+    return Api().post(`/api/video/${videoId}/render-check`, body)
+  },
   revert(videoId) {
     return Api().post(`/api/video/${videoId}/revert`)
   },

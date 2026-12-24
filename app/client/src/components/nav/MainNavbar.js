@@ -35,7 +35,7 @@ import Search from './Search'
 import LightTooltip from '../ui/LightTooltip'
 import SnackbarAlert from '../alert/SnackbarAlert'
 import { getSetting, setSetting, uploadsAllowed } from '../../common/utils'
-import { SIDEBAR_PAGES, resolveSidebarPages, sidebarPageAvailable } from '../../common/sidebarPages'
+import { SIDEBAR_PAGES, resolveSidebarPages } from '../../common/sidebarPages'
 import { useLiveStatus } from '../../common/liveStatus'
 import { loadUiConfig } from '../../common/uiConfig'
 import GameScanStatus from './GameScanStatus'
@@ -92,21 +92,22 @@ const allPages = [
   { title: 'Trash', icon: <DeleteOutlineIcon />, href: '/trash', private: true, trash: true },
 ]
 
+// How the sidebar opens and closes. The drawer, the top bar and the page beside them
+// all move with this, or they come apart on the way.
+const drawerTiming = (theme, open) => ({
+  easing: theme.transitions.easing.sharp,
+  duration: open ? theme.transitions.duration.enteringScreen : theme.transitions.duration.leavingScreen,
+})
+
 const openedMixin = (theme) => ({
   width: drawerWidth,
-  transition: theme.transitions.create('width', {
-    easing: theme.transitions.easing.sharp,
-    duration: theme.transitions.duration.enteringScreen,
-  }),
+  transition: theme.transitions.create('width', drawerTiming(theme, true)),
   overflowX: 'hidden',
   overflowY: 'hidden',
 })
 
 const closedMixin = (theme) => ({
-  transition: theme.transitions.create('width', {
-    easing: theme.transitions.easing.sharp,
-    duration: theme.transitions.duration.leavingScreen,
-  }),
+  transition: theme.transitions.create('width', drawerTiming(theme, false)),
   overflowX: 'hidden',
   overflowY: 'hidden',
   width: minimizedDrawerWidth,
@@ -137,10 +138,7 @@ const AppBar = styled(MuiAppBar, {
   [theme.breakpoints.up('sm')]: {
     zIndex: theme.zIndex.drawer + 1,
   },
-  transition: theme.transitions.create(['width', 'margin'], {
-    easing: theme.transitions.easing.sharp,
-    duration: theme.transitions.duration.leavingScreen,
-  }),
+  transition: theme.transitions.create(['width', 'margin'], drawerTiming(theme, open)),
   ...(open && {
     marginLeft: 0,
     width: '100%',
@@ -148,10 +146,6 @@ const AppBar = styled(MuiAppBar, {
       width: `calc(100% - ${drawerWidth}px)`,
       marginLeft: drawerWidth,
     },
-    transition: theme.transitions.create(['width', 'margin'], {
-      easing: theme.transitions.easing.sharp,
-      duration: theme.transitions.duration.enteringScreen,
-    }),
   }),
   ...(!open && {
     marginLeft: 0,
@@ -160,10 +154,6 @@ const AppBar = styled(MuiAppBar, {
       width: `calc(100% - ${minimizedDrawerWidth}px)`,
       marginLeft: minimizedDrawerWidth,
     },
-    transition: theme.transitions.create(['width', 'margin'], {
-      easing: theme.transitions.easing.sharp,
-      duration: theme.transitions.duration.enteringScreen,
-    }),
   }),
 }))
 
@@ -244,7 +234,39 @@ function MainNavbar({
   const location = useLocation()
   const theme = useTheme()
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'))
-  const effectiveOpen = isMobile ? true : open
+
+  // The sidebar's contents keep their open layout until it has finished closing, so the
+  // labels are covered as it narrows instead of the icons jumping to the middle first.
+  const [contentsOpen, setContentsOpen] = React.useState(open)
+  if (open && !contentsOpen) setContentsOpen(true)
+  React.useEffect(() => {
+    if (open) return undefined
+    const timer = setTimeout(() => setContentsOpen(false), drawerTiming(theme, false).duration)
+    return () => clearTimeout(timer)
+  }, [open, theme])
+  const effectiveOpen = isMobile ? true : contentsOpen
+
+  // The page takes its new width at once and slides into place beside the sidebar.
+  // Changing its width along the way would lay out every card again on each frame.
+  const drawerRef = React.useRef(null)
+  const mainRef = React.useRef(null)
+  const slidOpen = React.useRef(open)
+  React.useLayoutEffect(() => {
+    if (slidOpen.current === open) return undefined
+    slidOpen.current = open
+    const paper = drawerRef.current?.querySelector('.MuiDrawer-paper')
+    // No width: the phone layout, whose drawer lies over the page.
+    const from = paper?.getBoundingClientRect().width
+    if (!from || !mainRef.current?.animate) return undefined
+    const offset = from - (open ? drawerWidth : minimizedDrawerWidth)
+    // The drawer's own timing: one turned back halfway takes less time than usual.
+    const drawerSlide = paper.getAnimations().find((animation) => animation.transitionProperty === 'width')
+    const slide = mainRef.current.animate(
+      [{ transform: `translateX(${offset}px)` }, { transform: 'translateX(0)' }],
+      drawerSlide ? drawerSlide.effect.getTiming() : drawerTiming(theme, open),
+    )
+    return () => slide.cancel()
+  }, [open, theme])
 
   // --- Folder selection state (shared with Dashboard) ---
   const [folders, setFolders] = React.useState(['All Videos'])
@@ -326,18 +348,18 @@ function MainNavbar({
   // Settings → Sidebar, minus any dragged into its inactive zone. The account
   // group keeps its fixed place after them.
   const sidebarPages = React.useMemo(() => resolveSidebarPages(uiConfig), [uiConfig])
-  // Live is listed only on a server with live streaming, and not to a visitor a
-  // private room keeps out. With "only while someone is streaming" it comes and
+  // Live isn't listed to a visitor a private room keeps out. Without live streaming on
+  // the server it stays, and says so, until it is hidden under Settings → Sidebar. With "only while someone is streaming" it comes and
   // goes with the stream; while it's on, it carries a LIVE badge.
   const liveOffered = uiConfig.live_streaming_enabled === true
   const liveStatus = useLiveStatus(liveOffered)
   const liveShown =
-    liveOffered &&
+    (liveOffered || uiConfig.live_streaming_enabled === false) &&
     liveStatus?.access !== false &&
     (uiConfig.live_only_while_streaming !== true || liveStatus?.live === true || page === '/live')
   const orderedPages = React.useMemo(() => {
     const content = sidebarPages
-      .filter((entry) => entry.enabled && sidebarPageAvailable(entry.key, uiConfig))
+      .filter((entry) => entry.enabled)
       .filter((entry) => entry.key !== 'live' || liveShown)
       .map((entry) => withProfile.find((p) => p.key === entry.key))
       .filter(Boolean)
@@ -450,7 +472,16 @@ function MainNavbar({
   }
 
   const drawer = (
-    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+    <Box
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        height: '100%',
+        overflow: 'hidden',
+        // At full width while the sidebar opens and closes over it. Less its border.
+        width: !isMobile && effectiveOpen ? drawerWidth - 1 : '100%',
+      }}
+    >
       {/* ── Fixed header: logo ───────────────────────────────────────────────── */}
       <Box sx={{ flexShrink: 0 }}>
         <Toolbar
@@ -860,6 +891,7 @@ function MainNavbar({
             {drawer}
           </Drawer>
           <IconDrawer
+            ref={drawerRef}
             variant="permanent"
             sx={{ display: { xs: 'none', sm: 'block' } }}
             open={open}
@@ -870,6 +902,7 @@ function MainNavbar({
       )}
       <Box
         component="main"
+        ref={mainRef}
         sx={{
           flexGrow: 1,
           minHeight: 0,

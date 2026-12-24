@@ -135,7 +135,13 @@ def may_watch(video_id, token=None):
     that came some other way than in ?share=.
 
     An id no video has is let through, as nginx also asks this for images' files, which
-    share the derived folder; there is nothing to serve for one that is neither."""
+    share the derived folder; there is nothing to serve for one that is neither.
+
+    Ids are lower-case hex. One in any other case is refused: no video has it, but a
+    mount that ignores case (Docker Desktop's on macOS and Windows) would still open the
+    video's file by it, past its password (GHSA-5jx5-r2q5-fp3h)."""
+    if not video_id or video_id != video_id.lower():
+        return False
     info = VideoInfo.query.filter_by(video_id=video_id).first()
     if info is None:
         copy = _WEB_COPY_RE.match(video_id or '')

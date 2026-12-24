@@ -61,10 +61,10 @@ def _find(data, path, start=0, end=None):
 
 
 class Track:
-    __slots__ = ('timescale', 'video', 'duration', 'flags')
+    __slots__ = ('timescale', 'video', 'duration', 'size', 'flags')
 
     def __init__(self, timescale, video):
-        self.timescale, self.video, self.duration, self.flags = timescale, video, 0, 0
+        self.timescale, self.video, self.duration, self.size, self.flags = timescale, video, 0, 0, 0
 
 
 def _read_tracks(moov):
@@ -83,9 +83,9 @@ def _read_tracks(moov):
     mvex = _find(moov, [b'mvex'])
     for kind, a, b in _boxes(moov, *mvex) if mvex else ():
         if kind == b'trex' and b - a >= 24:
-            track_id, _, duration, _, flags = struct.unpack_from('>5I', moov, a + 4)
+            track_id, _, duration, size, flags = struct.unpack_from('>5I', moov, a + 4)
             if track_id in tracks:
-                tracks[track_id].duration, tracks[track_id].flags = duration, flags
+                tracks[track_id].duration, tracks[track_id].size, tracks[track_id].flags = duration, size, flags
     if not tracks:
         raise Mp4Error('It has no tracks.')
     return tracks

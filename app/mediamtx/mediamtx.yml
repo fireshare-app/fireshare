@@ -66,7 +66,9 @@ pathDefaults:
   recordPath: /processed/streams/rec/%path/%Y-%m-%d_%H-%M-%S-%f%z
   recordFormat: fmp4
   recordPartDuration: 1s
-  recordSegmentDuration: 1h
+  # Short enough that a VOD can be made on a nearly full disk, which takes room for one
+  # of these files (fmp4_join.py).
+  recordSegmentDuration: 10m
   # The live service deletes them, once made into a VOD.
   recordDeleteAfter: 0s
 

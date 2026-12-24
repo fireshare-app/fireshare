@@ -28,7 +28,7 @@ import os
 # hidden by before ui_config.sidebar_pages existed (client: common/sidebarPages.js).
 SIDEBAR_PAGES = (
     ('home', 'show_home'),
-    # Hidden while ENABLE_LIVE_STREAMING is false.
+    # While ENABLE_LIVE_STREAMING is false the page only says so.
     ('live', 'show_live'),
     ('videos', 'show_videos'),
     ('images', 'show_images'),

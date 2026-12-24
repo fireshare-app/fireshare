@@ -283,7 +283,7 @@ const Watch = ({ authenticated }) => {
         )}
         {!details?.info?.has_password && <meta property="og:video:width" content={details?.info?.width} />}
         {!details?.info?.has_password && <meta property="og:video:height" content={details?.info?.height} />}
-        <meta property="og:site_name" content="Fireshare" />
+        <meta property="og:site_name" content={uiConfig?.share_site_name || 'Fireshare'} />
       </Helmet>
       <Box ref={pageRef} sx={{ display: 'flex', height: { xs: 'auto', sm: '100vh' }, flexDirection: 'column' }}>
         {unlocked ? (

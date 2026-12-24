@@ -786,8 +786,16 @@ def _offload_vod(broadcast, delay, now):
         stat = path.stat()
     except FileNotFoundError:
         return None
+    from . import live_streaming, storage_usage
+    if live_streaming.was_split_off(broadcast):
+        # Its stream goes on being recorded, or did: the disk is needed for that now.
+        delay = 0
     if _too_new('vod', bid, stat.st_mtime, delay, now):
         return Later(stat.st_mtime)
+    limit = storage_usage.limit_bytes()
+    if broadcast.recording_stopped_at is not None and limit and storage_usage.library_usage()['used_bytes'] > limit:
+        logger.info(f"S3: live stream VOD {bid} stays local: the library is over its storage limit")
+        return Later()
     rows = rows_for('vod', bid)
     row = _store('vod', bid, 'video', key_for('vod', bid, 'video.mp4'), path, stat, rows)
     freed = _drop_local(path, row)
@@ -981,11 +989,11 @@ def _drop(entry):
         pass
 
 
-def queue(media_type, media_id, app=None):
+def queue(media_type, media_id, app=None, now=False):
     """Put a video or image on the list to move to the bucket, once its files have
     been left alone for S3_OFFLOAD_DELAY_MINUTES. Called by whatever leaves it
-    with large files on local disk; marking it again restarts the wait. Nothing
-    without S3_BUCKET."""
+    with large files on local disk; marking it again restarts the wait. `now` has it
+    moved without the wait. Nothing without S3_BUCKET."""
     try:
         app = app or current_app._get_current_object()
     except RuntimeError:
@@ -993,7 +1001,7 @@ def queue(media_type, media_id, app=None):
     if not enabled(app) or not media_id:
         return
     try:
-        _mark(app, f"{media_type}-{media_id}")
+        _mark(app, f"{media_type}-{media_id}", mtime=1 if now else None)
     except OSError as e:
         logger.warning(f"S3: could not list {media_type} {media_id} for the bucket: {e}")
 
