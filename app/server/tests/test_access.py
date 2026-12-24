@@ -86,6 +86,20 @@ class WatchAccessTest(AppTestCase):
         self.assert_closed(self.visitor, self.trashed_id)
         self.assert_closed(self.owner, self.trashed_id)
 
+    def test_an_id_in_another_case_is_refused(self):
+        # A mount that ignores case opens the video's file by it (GHSA-5jx5-r2q5-fp3h).
+        from fireshare import db
+        from fireshare.models import VideoInfo
+        links_only = self.add_video(b'links only', 'a/links.mp4')
+        with self.app.app_context():
+            VideoInfo.query.filter_by(video_id=links_only).update({'private': True, 'link_access': 'links'})
+            db.session.commit()
+        for video_id in (self.locked_id, links_only, self.trashed_id):
+            mixed = next(video_id.replace(c, c.upper(), 1) for c in video_id if c.isalpha())
+            for other in (video_id.upper(), mixed):
+                self.assertNotEqual(other, video_id)
+                self.assertEqual({k: v for k, v in self.answers(self.visitor, other).items() if v != 403}, {})
+
     def test_an_id_that_is_no_video_is_let_through_for_images(self):
         # nginx asks this for everything under derived/, and images keep files there.
         self.assertEqual(self.visitor.get('/api/video/nginx-auth', headers={
