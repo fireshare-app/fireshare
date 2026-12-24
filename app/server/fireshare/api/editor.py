@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 from flask import Response, current_app, jsonify, request, send_file
 from flask_login import current_user
 
-from .. import audio_tracks, db, edit_render, edit_text, features, library_video, logger, remote_storage, util, video_edit, worker_hold
+from .. import audio_tracks, db, edit_render, edit_text, features, library_video, logger, remote_storage, render_limits, util, video_edit, worker_hold
 from .. import permissions as P
 from ..models import EditRender, User, Video, VideoGameLink, VideoInfo
 from . import api
@@ -358,6 +358,53 @@ def _parse(info, body):
     return spec, tonemap, encoder, None
 
 
+def _memory_verdict(video, info, spec, tonemap, encoder, output):
+    """render_limits' verdict on what this would render, for the piece that needs the most
+    memory: one that doesn't fit, if any. None when there is nothing to encode."""
+    if spec is None:
+        return None
+    if output == 'replace' and not _plan(video, info, spec, tonemap)[0]:
+        return None  # it plays this edit already: only its tone map changes
+    pieces = [video_edit.only(spec, n) for n in range(len(spec['segments']))] if output == 'split' else [spec]
+    pieces = [piece for piece in pieces if not video_edit.is_crop(piece)]
+    others, hdr = {}, {bool(info.is_hdr)}
+    for source in video_edit.source_ids(spec):
+        _, other, editable, error = _clip_video(source)
+        if not error:
+            others[source] = other.original_size if editable else other.played_size
+            hdr.add(bool(other.is_hdr) and (editable or not other.has_sdr))
+    # HDR stays HDR only when every video is (_open_others); beside SDR it is tone mapped.
+    keeps_hdr, mixed = hdr == {True}, len(hdr) > 1
+    codec = video_edit.render_encoders(keeps_hdr, _use_gpu(encoder))[0]['video_codec']
+    verdicts = [render_limits.check(piece, info.original_size, others=others, codec=codec, ten_bit=keeps_hdr,
+                                    tonemapped=mixed) for piece in pieces]
+    return min(verdicts, key=lambda v: (v.fits, -(v.needed or 0)), default=None)
+
+
+def _refused(verdict):
+    """The error response for a render this server hasn't the memory for, else None."""
+    if verdict is None or not verdict.refused:
+        return None
+    return jsonify({'message': verdict.message, 'reason': 'memory'}), 422
+
+
+@api.route('/api/video/<video_id>/render-check', methods=['POST'])
+@require_perm(P.EDIT_OWN, P.EDIT_ANY)
+def check_render(video_id):
+    """Whether this server has the memory for a render, asked before it is started, with
+    the same body as one: {refused, message}, the message None when all is well. Not
+    refused but with a message is a warning (render_limits)."""
+    video, info, error = _editable_video(video_id)
+    if error:
+        return error
+    body = request.get_json(silent=True) or {}
+    spec, tonemap, encoder, error = _parse(info, body)
+    if error:
+        return error
+    verdict = _memory_verdict(video, info, spec, tonemap, encoder, body.get('output') or 'replace')
+    return jsonify({'refused': bool(verdict and verdict.refused), 'message': verdict.message if verdict else None})
+
+
 @api.route('/api/video/<video_id>/render', methods=['POST'])
 @require_perm(P.EDIT_OWN, P.EDIT_ANY)
 def start_render(video_id):
@@ -378,6 +425,9 @@ def start_render(video_id):
     output = body.get('output') or 'replace'
     if output not in ('replace', 'new', 'split'):
         return jsonify({'message': f'Unknown output: {output}'}), 400
+    refused = _refused(_memory_verdict(video, info, spec, tonemap, encoder, output))
+    if refused:
+        return refused
     if output != 'replace':
         return _start_new(video, info, spec, tonemap, encoder, output, body)
     if spec and video_edit.is_montage(spec):
@@ -476,6 +526,9 @@ def retry_render(job_id):
     except video_edit.EditError as ex:
         return jsonify({'message': str(ex)}), 400
     tonemap = job.tonemap if info.is_hdr else _UNSET
+    refused = _refused(_memory_verdict(video, info, spec, tonemap, encoder, job.output))
+    if refused:
+        return refused
     if job.output != 'replace':
         return _retry_new(job, video, info, spec, encoder)
     job.dismissed = True
@@ -895,11 +948,21 @@ def _encode_with(app, tracker, spec, source, out, use_gpu, rate, length, drawn, 
         out.unlink(missing_ok=True)
         if tracker.stopped():
             return None
+        verdict = render_limits.check(
+            spec, source['size'], others={k: v['size'] for k, v in (source.get('others') or {}).items()},
+            codec=candidate['video_codec'], ten_bit=source['hdr'],
+            tonemapped=bool(source['tonemap'] or any(v['tonemap'] for v in (source.get('others') or {}).values())))
+        if verdict.refused:
+            # The GPU's render fit and failed, and the CPU's doesn't.
+            logger.warning(f"Not rendering the edit of {source['video_id']} with {candidate['name']}: {verdict.message}")
+            tracker.keep_log(1, [verdict.message])
+            continue
         cmd = video_edit.render_command(
             source['path'], out, spec, video_index=source['video_index'], audio_tracks=len(source['track_names']),
             default_audio=source['default_audio'], encoder=candidate, framerate=rate, color=source['color'],
             track_names=source['track_names'], extra=extra, size=source['size'], others=source.get('others'),
-            tonemap=source['tonemap'], input_args=source.get('input_args', ()), text_images=drawn)
+            tonemap=source['tonemap'], input_args=source.get('input_args', ()), text_images=drawn,
+            threads=verdict.threads)
         logger.info(f"Rendering the edit of {source['video_id']} with {candidate['name']}")
         logger.debug(f"$ {' '.join(cmd)}")
 

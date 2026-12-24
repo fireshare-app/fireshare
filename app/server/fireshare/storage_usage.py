@@ -190,6 +190,14 @@ def _vod_bytes():
     return int(total or 0), int(remote or 0)
 
 
+def room_for_recordings():
+    """Whether everything being recorded now would fit in STORAGE_LIMIT_GB as VODs. Always,
+    without a limit."""
+    from . import live_streaming
+    limit = limit_bytes()
+    return not limit or library_usage()['used_bytes'] + sum(live_streaming.recorded_files().values()) <= limit
+
+
 @contextmanager
 def _shared_state():
     """The cached usage, {'usage', 'expires_at', 'added'}, read and written under
@@ -314,6 +322,42 @@ def summary(refresh=False):
     usage['limit_pretty'] = pretty_size(limit) if limit else None
     usage['used_percent'] = round(usage['used_bytes'] / limit * 100, 1) if limit else None
     return usage
+
+
+def tiers(usage):
+    """A summary() split into where it is kept: the library's bytes on local disk, and in
+    the S3 bucket (None without one). A file in both counts as on disk, as it does in the
+    total."""
+    cloud = usage['remote_bytes'] if current_app.config.get('S3_BUCKET') else None
+    disk = max(0, usage['used_bytes'] - (cloud or 0))
+    return {
+        'disk_bytes': disk,
+        'disk_pretty': pretty_size(disk),
+        'cloud_bytes': cloud,
+        'cloud_pretty': None if cloud is None else pretty_size(cloud),
+    }
+
+
+def disks():
+    """The disks Fireshare's folders are on, each once however many of the folders it
+    holds: [{'folders': ['videos', 'images'], 'total_bytes', 'free_bytes'}]. The sizes are
+    None for a disk that doesn't say (some network mounts)."""
+    from .upload_limits import disk_space
+    paths = current_app.config['PATHS']
+    found = {}
+    for name, path in (('videos', paths['video']), ('images', paths.get('images')),
+                       ('processed', paths['processed']), ('data', paths['data'])):
+        if not path:
+            continue
+        try:
+            device = os.stat(path).st_dev
+        except OSError:
+            continue
+        if device not in found:
+            total, free = disk_space(path) or (None, None)
+            found[device] = {'folders': [], 'total_bytes': total, 'free_bytes': free}
+        found[device]['folders'].append(name)
+    return list(found.values())
 
 
 def check_room(incoming_bytes):

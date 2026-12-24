@@ -11,7 +11,7 @@ from unittest import mock
 from apptest import AppTestCase
 
 MIGRATIONS = Path(__file__).resolve().parents[3] / 'migrations'
-BEFORE, AFTER = 'h9c0d1e2f3g4', 'i0d1e2f3g4h5'
+BEFORE, AFTER = 'h9c0d1e2f3g4', 'j1e2f3g4h5i6'
 
 
 class MigrationTest(AppTestCase):

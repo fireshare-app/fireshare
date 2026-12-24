@@ -597,7 +597,7 @@ def _place(graph, stream, label, size, shape, mode, focus, pixel):
 
 def render_command(source, out_path, edit, *, video_index, audio_tracks, default_audio, encoder,
                    framerate=None, color=None, track_names=None, extra=(), size=None, others=None,
-                   tonemap=None, input_args=(), text_images=()):
+                   tonemap=None, input_args=(), text_images=(), threads=None):
     """The ffmpeg command that renders the edit of source into out_path.
 
     video_index is the source's video stream (absolute index), audio_tracks how many
@@ -614,8 +614,15 @@ def render_command(source, out_path, edit, *, video_index, audio_tracks, default
     as its own argument, the source) into SDR, when the edit is SDR and it isn't, and
     input_args what those filters need set up. text_images are the edit's texts drawn by
     edit_text, as (path, x, y) in the same order.
+
+    threads is how many each decoder, the filters and a CPU encoder may use, for a server
+    short of memory (render_limits.check); None leaves it to ffmpeg.
     """
     cmd = ['ffmpeg', '-v', 'warning', '-nostats', '-y', *input_args]
+    held = ['-threads', str(threads)] if threads else []
+    if threads:
+        cmd += ['-filter_complex_threads', str(threads)]
+        encoder = _held_encoder(encoder, threads)
     own = {'path': source, 'video_index': video_index, 'audio_tracks': audio_tracks, 'default_audio': default_audio,
            'size': size, 'tonemap': tonemap}
     sources = [(others or {})[s['source']] if s.get('source') else own for s in edit['segments']]
@@ -637,24 +644,27 @@ def render_command(source, out_path, edit, *, video_index, audio_tracks, default
         margin = 2 / rate if rate else 0
         if src is not own or speed != 1:
             margin = max(margin, 0.1)  # two frames of a video at another rate
-        cmd += ['-ss', f"{segment['in']:.6f}", '-t', f'{length * speed + margin:.6f}', '-i', str(src['path'])]
+        cmd += [*held, '-ss', f"{segment['in']:.6f}", '-t', f'{length * speed + margin:.6f}', '-i', str(src['path'])]
     for text, (path, _, _) in zip(edit.get('texts', []), text_images):
         cmd += ['-loop', '1', '-framerate', framerate or '30/1', '-t', f"{text['end'] - text['start']:.6f}", '-i', str(path)]
 
     graph = []
     has_transition = any(t['type'] != 'cut' for t in edit['transitions'])
     pixel = encoder['pix_fmt']
+    # The rate is given again after setpts: ffmpeg 7.0 and 7.1 forget it there,
+    # and then xfade refuses the segment and concat's video is encoded at 25 fps.
+    hold = f'fps={framerate},setpts=PTS-STARTPTS,fps={framerate}'
     for index, length in enumerate(lengths):
         segment, src = edit['segments'][index], sources[index]
         speed = segment.get('speed', 1)
         if speed != 1 or montage:
             # Its last frame is held for the few the timing may leave it short.
-            chain = (f"settb=AVTB,setpts=(PTS-STARTPTS)/{speed:g},fps={framerate},setpts=PTS-STARTPTS,"
+            chain = (f"settb=AVTB,setpts=(PTS-STARTPTS)/{speed:g},{hold},"
                      f'tpad=stop_mode=clone:stop_duration=0.2,trim=end_frame={_frames(length, rate)}')
         elif rate:
             # Held to the source's rate (xfade needs both inputs at the same rate and time
             # base), then cut to the segment's frames.
-            chain = f'settb=AVTB,fps={framerate},setpts=PTS-STARTPTS,trim=end_frame={_frames(length, rate)}'
+            chain = f'settb=AVTB,{hold},trim=end_frame={_frames(length, rate)}'
         elif has_transition:
             chain = 'settb=AVTB,setpts=PTS-STARTPTS'
         else:
@@ -731,6 +741,19 @@ def render_command(source, out_path, edit, *, video_index, audio_tracks, default
             cmd += [f'-metadata:s:a:{number}', f'title={title}', f'-metadata:s:a:{number}', f'handler_name={title}']
     cmd += [*extra, '-max_muxing_queue_size', '4096', '-movflags', '+faststart', '-f', 'mp4', str(out_path)]
     return cmd
+
+
+def _held_encoder(encoder, threads):
+    """The encoder with its own threads held to this many. x265 takes no notice of -threads
+    for its pool, or for how many frames it works on at once."""
+    if encoder['kind'] != 'cpu':
+        return encoder
+    args = list(encoder['args'])
+    if '-x265-params' in args:
+        args[args.index('-x265-params') + 1] += f':pools={threads}:frame-threads=1'
+    else:
+        args += ['-threads', str(threads)]
+    return {**encoder, 'args': args}
 
 
 def render_encoders(hdr, use_gpu, color=None):

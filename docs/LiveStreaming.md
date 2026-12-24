@@ -25,7 +25,7 @@ services:
 
 Restart the container. **Live** is in the sidebar, and **Settings → Live streaming** shows your stream details.
 
-To turn live streaming off, set `ENABLE_LIVE_STREAMING=false` on the container. The RTMP server and the live service are then not started, and the Live page, its settings and every room are gone until it is on again.
+To turn live streaming off, set `ENABLE_LIVE_STREAMING=false` on the container. The RTMP server and the live service are then not started, and the live settings and every room are gone until it is on again. The Live page stays in the sidebar and tells administrators why there is nothing on it: hide it under **Settings → Sidebar**. `LIVE_STREAMING_OFF_MESSAGE` replaces that explanation with your own, for example `Live streaming isn't included in your plan.`
 
 Port `1935` only takes streams in, and only with a valid stream key: viewers never use it. They watch through the same address and port as the rest of Fireshare.
 
@@ -116,6 +116,47 @@ VODs are kept under the processed directory, in `/processed/streams`, apart from
 
 `ENABLE_LIVE_VODS=false` turns VODs off for the whole server: nothing is recorded.
 
+### When the disk is nearly full
+
+A stream is recorded to the processed directory's disk while it is live, at the bitrate it arrives in: about 2.7 GB an hour at 6 Mbps, and 4.5 GB at 10 Mbps. Streams that are live together share that disk, and so do streams with **Save stream** off, whose recording is deleted when they end.
+
+With [S3 storage](./S3Storage.md) set up, long streams are saved in parts, so they can go on for longer than the disk has room for:
+
+- When the recordings take 80% of the room there is for them, what is recorded so far is saved as a VOD, and recording goes on in a new part. Nothing is lost in between, and viewers notice nothing. On a small disk this happens a little earlier, while ten more minutes of every stream still fit.
+- The saved part moves to the bucket right away, without the offload delay. The next split waits until it has moved.
+- Each part is a VOD of its own, with the chat, moments and polls from its time. They are listed as "(part 1)", "(part 2)" and so on.
+- With `STORAGE_LIMIT_GB` set, this needs room in the library for everything recorded so far. If there isn't any, every recording stops, as below, and nothing new is recorded in those streams. Their VODs then stay on the disk until the library is back under its limit.
+
+Without S3 storage there is nowhere to move a part to, so recording goes on in one piece until the disk is nearly full.
+
+In both cases, before the disk is full, Fireshare stops recording and leaves the streams live. With S3 storage that only happens when the upload to the bucket is too slow, or fails:
+
+- It keeps 1 GiB free, plus the size of the largest recorded file, which is ten minutes of a stream (750 MB at 10 Mbps). That second part is the room it needs to turn the recordings into VODs, one after another.
+- Every stream being recorded stops being recorded at once. What was recorded until then becomes its VOD when the stream ends.
+- The streamer sees that saving stopped, and how much was kept, in their room and in its chat. Viewers notice nothing.
+- That stream isn't recorded again, even if space is freed. The next one is, if there is room by then. A stream that starts on a full disk isn't saved.
+- From then on, moments can't be marked in the stream and it can't be clipped live.
+
+With plenty of room, a VOD is made as a second copy of the recording, which is then deleted. With less, the recording is moved into the VOD ten minutes at a time, and each part is deleted once it is safely in the VOD and plays from there. A restart in the middle carries on where it stopped.
+
+A stream that came back with other video or audio settings after dropping out can only be made into a VOD with a full second copy. If there's no room for that, or something else filled the disk, no VOD is made: the recording is kept in `/processed/streams/vods/<id>/recording` for 7 days, and the server log says why.
+
+About how long you can stream before this happens, for all streams that are live together, with nothing else filling the disk:
+
+| Free disk space | One stream at 6 Mbps | One at 10 Mbps | Three at 10 Mbps |
+| --------------- | -------------------- | -------------- | ---------------- |
+| 10 GiB          | 3 h 20 min | 1 h 55 min | 35 min |
+| 20 GiB          | 7 h 20 min | 4 h 20 min | 1 h 25 min |
+
+With S3 storage, that is about when the first part is saved instead, or a little before:
+
+| Free disk space | One stream at 6 Mbps | One at 10 Mbps | Three at 10 Mbps |
+| --------------- | -------------------- | -------------- | ---------------- |
+| 10 GiB          | 3 h 10 min | 1 h 50 min | 30 min |
+| 20 GiB          | 6 h 20 min | 3 h 50 min | 1 h 15 min |
+
+From there the stream can go on for as long as each part reaches the bucket before the disk fills up. On a 10 GiB disk that takes an upload of about 100 Mbps. The last part, like any VOD, leaves the disk after the offload delay, and until then it takes the room of the next stream's recording.
+
 ### Moments
 
 While a stream is being saved, its streamer and moderators can mark a moment worth finding again: the flag in the player, or the `b` key. A moment can be given a name. They show on the saved stream's timeline and in a list beside it, along with the parts where the chat was busiest.
@@ -138,6 +179,15 @@ Fifteen seconds after someone goes live, if they're still live, Fireshare posts 
 - Each stream is announced once. A stream that drops and comes back within about 20 seconds is the same stream, and isn't announced again.
 - Private rooms are never announced, since the link would let anyone in the channel watch.
 - The picture is attached to the post, so it shows even when this server can't be reached from the internet.
+
+## Watching closer to live
+
+**Settings** (the gear) in the live player has a **Lower delay** switch, off by default. It keeps a viewer about a second behind the newest video instead of about two, by holding less of it in reserve. A shorter gap in their connection is then enough to stop the picture, so the player warns of that before turning it on.
+
+- It is each viewer's own choice, remembered in their browser, and changes nothing for anyone else.
+- A viewer whose picture stops drops a little further behind, which makes another stop less likely.
+- With lower qualities offered, **Auto** may step down to a smaller size sooner, since it goes by how often the picture stops.
+- It isn't there with Large audience delivery, or in browsers that play the stream with their own player.
 
 ## Delivery and how many can watch
 
@@ -197,6 +247,7 @@ To show **Live** in the sidebar only while someone is streaming, turn on **Setti
 
 - **OBS can't connect.** Check that port `1935` reaches the container (it's mapped in `ports`, and forwarded on your router if OBS is elsewhere), and that the Server and Stream key are pasted exactly. A regenerated key needs pasting again. With **Streams at once** set, a new stream is refused while that many rooms are live; a streamer reconnecting is not.
 - **The stream stops by itself.** The key was regenerated, or the account lost the Go live permission or was disabled.
+- **"We had to stop saving your stream because the server is out of storage space."** The disk is nearly full, or the library has reached `STORAGE_LIMIT_GB`; the server log says which. See [When the disk is nearly full](#when-the-disk-is-nearly-full). Free some space, stream at a lower bitrate, or keep VODs for fewer days.
 - **The stream is far behind.** Set OBS's Keyframe Interval to 1 s; it sets the delay more than anything else. Large audience delivery is always 8–12 seconds behind.
 - **Video stutters for everyone.** Your upload may not keep up with the bitrate times the number of viewers: lower the bitrate, set a viewer limit, or use Large audience.
 - **A lower quality "couldn't be started".** The server log says why, on a line starting `Live: ffmpeg for`. After three failures in a row it isn't tried again for a minute.

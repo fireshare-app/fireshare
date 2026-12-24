@@ -9,7 +9,7 @@ from flask import current_app, jsonify, request, Response, render_template, redi
 from flask_login import login_required, current_user
 from sqlalchemy import func, text
 
-from .. import access, db, logger, moderation, storage_usage
+from .. import access, db, logger, moderation, storage_usage, upload_limits
 from ..models import Image, ImageView, Video, VideoInfo, VideoView
 from ..cli import send_discord_webhook, send_generic_webhook, fill_webhook_placeholders, GENERIC_WEBHOOK_SAMPLE_VALUES
 from . import api
@@ -127,10 +127,11 @@ def config():
     # Whether a key is set (config.json or the env var), never the key itself:
     # the Games page uses it to tell an admin to add one when it has nothing to show.
     public_config["steamgriddb_configured"] = bool(get_steamgriddb_api_key())
-    # Whether the Live page exists (not with ENABLE_LIVE_STREAMING=false); the sidebar lists it
-    # only then. Whether someone is streaming comes from /api/live-stream/status.
+    # Whether the server streams live (not with ENABLE_LIVE_STREAMING=false). Without it the
+    # Live page only says so, with the operator's reason if they gave one. Whether someone is streaming comes from /api/live-stream/status.
     from .. import live_streaming
     public_config["live_streaming_enabled"] = live_streaming.enabled()
+    public_config["live_streaming_off_message"] = live_streaming.off_message()
     # Whether streams may be kept as VODs (ENABLE_LIVE_VODS): Settings hides the
     # VOD options when they may not.
     public_config["live_vods_allowed"] = live_streaming.vods_allowed()
@@ -142,6 +143,15 @@ def config():
     from .. import trash
     public_config["comments_enabled"] = moderation.settings(config)['comments']
     public_config["trash_days"] = trash.retention_days()
+    # The largest file an upload may be, for the upload dialogs to say so before sending
+    # one that would be refused. None is any size.
+    public_config["max_upload_bytes"] = upload_limits.max_bytes()
+    # The largest picture an uploaded video may have: {width, height, label}. None is any.
+    public_config["max_upload_resolution"] = upload_limits.resolution_limit()
+    # The largest video that edits well on this server, for the upload dialog to recommend.
+    # None when any does.
+    public_config["best_for_editing"] = upload_limits.best_for_editing()
+    public_config["share_site_name"] = current_app.config['SHARE_SITE_NAME']
     return public_config
 
 

@@ -1094,6 +1094,13 @@ class LiveBroadcast(db.Model):
     # How long the stream was gone and came back within the end grace, in all. The
     # VOD has no footage for those moments, so chat replay takes them off.
     gap_ms          = db.Column(db.Integer, nullable=False, default=0)
+    # When the live service stopped recording it because there was no storage left. The
+    # stream goes on, and its VOD ends here.
+    recording_stopped_at = db.Column(db.DateTime(), nullable=True)
+    # A long stream is saved as several VODs, each a row of its own (live_streaming.split):
+    # the id of its first, and which one this is, from 1. Null for a stream in one piece.
+    stream_id       = db.Column(db.String(32), nullable=True)
+    part            = db.Column(db.Integer, nullable=True)
     # Room state while live, which moderators change from the chat.
     emoji_only      = db.Column(db.Boolean, nullable=False, default=False)
     slow_mode       = db.Column(db.Integer, nullable=False, default=0)

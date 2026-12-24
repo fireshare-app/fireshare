@@ -35,7 +35,7 @@ from pathlib import Path
 from flask import current_app, g, jsonify, request, Response
 from flask_login import current_user
 
-from .. import chunked_upload, db, logger, remote_storage, storage_usage, trash, upload_claims, video_hashes
+from .. import chunked_upload, db, logger, remote_storage, storage_usage, trash, upload_claims, upload_limits, video_hashes
 from .. import permissions as P
 from ..constants import SUPPORTED_FILE_TYPES
 from ..ip_whitelist import get_client_ip
@@ -567,6 +567,11 @@ def token_upload(token_user):
     plan, error = _prepare_upload(file.filename, file_size, token_user)
     if error:
         return error
+    disk_err = upload_limits.check_disk(file_size, plan['upload_directory'])
+    if disk_err:
+        # Only a 4xx hands this back by itself (upload._release_unkept_storage).
+        storage_usage.release_reserved()
+        return disk_err
 
     save_path = _unique_save_path(plan['media_type'], plan['upload_directory'], plan['filename'])
     file.save(save_path)
@@ -709,6 +714,11 @@ def token_upload_check(token_user):
         'images_enabled': bool(current_app.config.get('IMAGE_DIRECTORY')),
         'supported_video_types': sorted(SUPPORTED_FILE_TYPES),
         'supported_image_types': sorted(SUPPORTED_IMAGE_TYPES),
+        # The largest file this server takes, in bytes. None is any size.
+        'max_upload_bytes': upload_limits.max_bytes(),
+        # The largest picture a video may have: {width, height, label}, compared by
+        # width x height. None is any.
+        'max_upload_resolution': upload_limits.resolution_limit(),
     })
 
 

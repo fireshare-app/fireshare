@@ -1,6 +1,6 @@
 import React from 'react'
 import Dialog from './Dialog'
-import { NotifyRow, Segmented, countWord, fmtBytes } from './ui'
+import { MemoryNote, NotifyRow, Segmented, countWord, fmtBytes } from './ui'
 import { fmtAbout, fmtShort, segmentLength, segmentName } from './editModel'
 import { getPosterUrl } from '../../common/utils'
 
@@ -35,13 +35,14 @@ const NoSpace = ({ many, size, room, children }) => (
 )
 
 /** "Save as a new video": its title and who sees it, and what it will take. */
-export const SaveNewDialog = ({ source, title, isPrivate, game, tags, folder, est, plain, length, sourceLength, room, videos, notify, busy, onCancel, onSave }) => {
+export const SaveNewDialog = ({ source, title, isPrivate, game, tags, folder, est, plain, length, sourceLength, room, memory, videos, notify, busy, onCancel, onSave }) => {
   const [name, setName] = React.useState(videos ? 'Untitled montage' : `${title} (edit)`)
   const [visibility, setVisibility] = React.useState(isPrivate ? 'private' : 'public')
   const full = room !== null && est.size > room
+  const refused = Boolean(memory?.refused)
   const submit = (e) => {
     e.preventDefault()
-    if (!full && !busy) onSave({ title: name.trim() || title, private: visibility === 'private' })
+    if (!full && !refused && !busy) onSave({ title: name.trim() || title, private: visibility === 'private' })
   }
   return (
     <Dialog
@@ -53,7 +54,7 @@ export const SaveNewDialog = ({ source, title, isPrivate, game, tags, folder, es
           <button className="obtn" type="button" onClick={onCancel}>
             Keep editing
           </button>
-          <button className="wbtn" type="submit" form="save-new" disabled={full || busy}>
+          <button className="wbtn" type="submit" form="save-new" disabled={full || refused || busy}>
             {busy ? 'Starting…' : plain ? 'Save' : 'Render'}
           </button>
         </>
@@ -105,12 +106,13 @@ export const SaveNewDialog = ({ source, title, isPrivate, game, tags, folder, es
             <div className="s">from {videos ? `${videos} videos` : fmtShort(sourceLength)}</div>
           </div>
         </div>
+        <MemoryNote {...memory} />
         {full ? (
           <NoSpace size={est.size} room={room}>
             {videos ? '' : ', or replace this video instead'}
           </NoSpace>
         ) : (
-          <NotifyRow {...notify} />
+          !refused && <NotifyRow {...notify} />
         )}
       </form>
     </Dialog>
@@ -118,14 +120,15 @@ export const SaveNewDialog = ({ source, title, isPrivate, game, tags, folder, es
 }
 
 /** "Save each segment as its own video": what each is called. */
-export const SaveSplitDialog = ({ videoId, source, title, segments, sizes, colors, frameOf, montage, game, tags, room, notify, busy, onCancel, onSave }) => {
+export const SaveSplitDialog = ({ videoId, source, title, segments, sizes, colors, frameOf, montage, game, tags, room, memory, notify, busy, onCancel, onSave }) => {
   const [names, setNames] = React.useState(() => segments.map((s, i) => (s.name.trim() ? segmentName(s, i + 1) : `${title} (${i + 1})`)))
   const total = sizes.reduce((sum, s) => sum + (s || 0), 0)
   const full = room !== null && total > room
+  const refused = Boolean(memory?.refused)
   const count = segments.length
   const submit = (e) => {
     e.preventDefault()
-    if (!full && !busy) onSave({ titles: names.map((n) => n.trim()) })
+    if (!full && !refused && !busy) onSave({ titles: names.map((n) => n.trim()) })
   }
   return (
     <Dialog
@@ -141,7 +144,7 @@ export const SaveSplitDialog = ({ videoId, source, title, segments, sizes, color
           <button className="obtn" type="button" onClick={onCancel}>
             Keep editing
           </button>
-          <button className="wbtn" type="submit" form="save-split" disabled={full || busy}>
+          <button className="wbtn" type="submit" form="save-split" disabled={full || refused || busy}>
             {busy ? 'Starting…' : `Save ${count} videos`}
           </button>
         </>
@@ -171,7 +174,8 @@ export const SaveSplitDialog = ({ videoId, source, title, segments, sizes, color
         <Carried game={game} tags={tags}>
           {game || tags.length ? 'and its visibility are' : 'Its visibility is'} carried over to {count === 2 ? 'both' : `all ${countWord(count)}`}
         </Carried>
-        {full ? <NoSpace many size={total} room={room} /> : <NotifyRow {...notify} />}
+        <MemoryNote {...memory} />
+        {full ? <NoSpace many size={total} room={room} /> : !refused && <NotifyRow {...notify} />}
       </form>
     </Dialog>
   )

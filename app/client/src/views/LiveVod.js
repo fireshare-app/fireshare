@@ -31,6 +31,7 @@ import {
   nameColors,
   clock,
   longDate,
+  vodTitle,
   vodUrl,
   useRoomToken,
   linkToken,
@@ -291,7 +292,7 @@ export default function LiveVod() {
 
   const info = (
     <StreamHeader
-      title={vod.title}
+      title={vodTitle(vod)}
       streamer={vod.streamer}
       badge={<OverlayPill sx={{ bgcolor: 'rgba(194, 224, 255, 0.12)', height: 22, fontSize: 11.5 }}>VOD</OverlayPill>}
       facts={[`${vod.views} view${vod.views === 1 ? '' : 's'}`, longDate(vod.started_at), clock(vod.duration)]}

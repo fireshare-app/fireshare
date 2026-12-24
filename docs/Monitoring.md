@@ -81,6 +81,65 @@ the sidebar's disk indicator shows, so `1024` reads as "1.0 TB".
   blocked, and neither are transcodes, so the library can still grow past the limit
   that way. The limit is meant for instances where uploading is the only way in.
 
+### Upload size and disk space
+
+An upload lands on the server's disk even when the library is
+[kept in an S3 bucket](./S3Storage.md), so a small disk can fill up while the storage
+limit still has room. Two checks come before any of a file is kept, on every upload
+route:
+
+- **`MAX_UPLOAD_SIZE_GB`** is the largest file an upload may be, in GiB. The upload
+  dialogs show it and turn away larger files before sending them, and the server
+  refuses them with `413 Payload Too Large`. `0`, the default, means any size.
+- **Free disk space.** An upload that would leave less than 256 MB free on the disk is
+  refused with `507 Insufficient Storage`. With an S3 bucket, the web uploader holds a
+  signed-in user's upload back as "Waiting for space" for up to 30 minutes while earlier
+  uploads move to the bucket, then sends it.
+
+A third check comes once a video has arrived, since only the file says what it holds:
+
+- **`MAX_UPLOAD_RESOLUTION`** is the largest picture an uploaded video may have: a name
+  (`480p`, `720p`, `1080p`, `1440p`, `2160p` or `4k`, each its 16:9 size) or
+  `WIDTHxHEIGHT`, such as `2560x1440`. A video is compared by width x height, so an
+  upright 1440x2560 video passes a `1440p` limit and an ultrawide 3440x1440 one does not.
+  The web uploader reads a video's size in the browser and turns a larger one away
+  before sending it; one the browser can't read is sent, and the server deletes and
+  refuses it with `413 Payload Too Large`. Unset, the default, means any. It applies to
+  uploads only, not to files a scan finds in the video folder.
+
+Playing and editing a video take memory and processor time in step with its picture, so
+a small server may want this where its uploads are open to others.
+
+**Settings → Storage** shows administrators how full the disk is, how much of the
+library is on it and in the bucket, and what the storage limit leaves. S3 has no way to
+report how much room a bucket has left, so for cloud storage only `STORAGE_LIMIT_GB`
+gives an amount available.
+
+### Memory and the editor
+
+Cutting a video to one segment copies it, which any server can do. Every other edit
+(several segments, transitions, text, speed, shape, sound) encodes the video again, and
+that takes memory: about 0.5 GB for a 1080p video, 0.9 GB for 1440p and 2 GB for 4K, and
+more with many segments. HDR videos need about twice as much.
+
+- **A container with a memory limit** (`mem_limit` or `deploy.resources.limits.memory` in
+  Compose, `resources.limits.memory` in Kubernetes) is ended when it goes past it. The
+  editor uses fewer threads to stay under the limit, and refuses an edit that wouldn't fit,
+  saying so before it starts. Rendering and transcoding are also stopped if the container is
+  about to run out.
+- **Without a limit**, the editor goes by the machine's memory, and only warns.
+
+The upload dialog says which videos edit best on the server, from its memory, its CPUs and,
+with an [S3 bucket](./S3Storage.md), its disk. It says nothing where 4K does and there is no
+bucket.
+
+| Memory | CPUs | Best for editing |
+|---|---|---|
+| 1 GB | 1 | 1080p or smaller |
+| 2 GB | 1 | 1080p or smaller |
+| 4 GB | 2 | 1440p or smaller |
+| 8 GB | 4 | 4K or smaller |
+
 ### Per-account limits
 
 Each account can have its own limit on top of the library's, so one uploader can't

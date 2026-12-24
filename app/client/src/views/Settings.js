@@ -22,6 +22,7 @@ import { SaveBar, SETTINGS_COLORS as C } from '../components/settings/SettingsUI
 import { SettingsNav, SettingsMenuList } from '../components/settings/SettingsNav'
 import {
   ChevronLeftIcon,
+  DiskIcon,
   FolderIcon,
   KeyIcon,
   LayersIcon,
@@ -43,6 +44,7 @@ import TranscodingPane from '../components/settings/panes/TranscodingPane'
 import FolderRulesPane from '../components/settings/panes/FolderRulesPane'
 import LibraryToolsPane from '../components/settings/panes/LibraryToolsPane'
 import SecurityPane from '../components/settings/panes/SecurityPane'
+import StoragePane from '../components/settings/panes/StoragePane'
 import CommentsPane from '../components/settings/panes/CommentsPane'
 import LiveStreamingPane from '../components/settings/panes/LiveStreamingPane'
 import UserManagement from '../components/settings/UserManagement'
@@ -61,6 +63,7 @@ const GROUPS = [
     items: [
       { key: 'general', label: 'General', icon: SlidersIcon, admin: true },
       { key: 'users', label: 'Users', icon: UsersIcon, admin: true },
+      { key: 'storage', label: 'Storage', icon: DiskIcon, admin: true },
       { key: 'sidebar', label: 'Sidebar', icon: PanelLeftIcon, admin: true },
       { key: 'integrations', label: 'Integrations', icon: PlugIcon, admin: true },
       // Not with ENABLE_LIVE_STREAMING=false.
@@ -540,6 +543,8 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
             onAlert={setAlert}
           />
         )
+      case 'storage':
+        return <StoragePane />
       case 'users':
         return <UserManagement />
       case 'live':

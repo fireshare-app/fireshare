@@ -37,7 +37,7 @@
     <meta property="og:video:secure_url" content="{{ domain }}{{ video_src }}{{ card_query }}" data-react-helmet="true">
     <meta property="og:video:type" content="{{ video_type }}" data-react-helmet="true">
     {% endif %}
-    <meta property="og:site_name" content="Fireshare" data-react-helmet="true">
+    <meta property="og:site_name" content="{{ config.SHARE_SITE_NAME }}" data-react-helmet="true">
     <meta property="og:title" content="{{ video.info.title }}" data-react-helmet="true">
     <meta property="og:description" content="{{ summary }}" data-react-helmet="true">
     {% if video.uploader %}
