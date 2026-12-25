@@ -650,7 +650,17 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
                 onRestartSetup={onRestartSetup}
               />
             </Box>
-            <Box sx={{ flex: '1 1 0', minWidth: 0, maxWidth: 760, display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <Box
+              sx={{
+                flex: '1 1 0',
+                minWidth: 0,
+                // Its tables need every bit there is.
+                maxWidth: activeTab === 'users' ? 'none' : 760,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 4,
+              }}
+            >
               {pane}
               {saveBar}
             </Box>

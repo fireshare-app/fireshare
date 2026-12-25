@@ -3,6 +3,7 @@ import {
   Alert,
   Box,
   Button,
+  ButtonBase,
   Checkbox,
   CircularProgress,
   Dialog,
@@ -72,7 +73,10 @@ import { PASSWORD_MIN_LENGTH } from '../../common/constants'
  */
 const absoluteUrl = (url) => (url && url.startsWith('/') ? `${window.location.origin}${url}` : url)
 
-const PAGE_DESCRIPTION = "Everyone who can sign in to this server, and what they're allowed to do."
+const PAGE_DESCRIPTION = "The people on this server, and what they're allowed to do."
+
+const PROFILES_DESCRIPTION =
+  'Another app made these for the people whose posts it saves here. Nobody can sign in to them, and they have no permissions. A setup link turns one into an account.'
 
 const visuallyHidden = {
   position: 'absolute',
@@ -83,8 +87,12 @@ const visuallyHidden = {
   whiteSpace: 'nowrap',
 }
 
+// Where there's no room for columns, each person is a card: the name and menu, and the
+// rest beneath, each with the heading of its column (data-label).
+const tableWrapSx = { containerType: 'inline-size' }
 const tableSx = {
   width: '100%',
+  tableLayout: 'fixed',
   borderCollapse: 'separate',
   borderSpacing: 0,
   overflow: 'clip',
@@ -93,9 +101,34 @@ const tableSx = {
   bgcolor: C.card,
   '& tbody tr:last-child > *': { borderBottom: 0 },
   '& tbody tr:hover > *': { bgcolor: 'rgba(194, 224, 255, 0.03)' },
+  '@container (max-width: 640px)': {
+    '&, & tbody': { display: 'block' },
+    '& thead': { display: 'none' },
+    '& tbody tr': {
+      display: 'grid',
+      gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+      gap: '16px',
+      position: 'relative',
+      p: '18px 16px',
+      borderBottom: `1px solid ${C.rowBorder}`,
+    },
+    '& tbody tr:last-child': { borderBottom: 0 },
+    '& tbody tr > *, & tbody tr:hover > *': { display: 'block', p: 0, border: 0, bgcolor: 'transparent' },
+    '& tbody tr > th, & tbody tr > [colspan]': { gridColumn: '1 / -1', pr: '44px' },
+    '& tbody tr > [colspan]': { pr: 0 },
+    '& tbody tr > [data-label]::before': {
+      content: 'attr(data-label)',
+      display: 'block',
+      mb: '6px',
+      fontSize: 12,
+      fontWeight: 600,
+      color: C.muted,
+    },
+    '& tbody tr > [data-menu]': { position: 'absolute', top: 18, right: 12 },
+  },
 }
 const thSx = {
-  p: '11px 16px',
+  p: '12px 20px',
   borderBottom: `1px solid ${C.rowBorder}`,
   bgcolor: 'rgba(194, 224, 255, 0.03)',
   textAlign: 'left',
@@ -104,7 +137,7 @@ const thSx = {
   color: C.muted,
 }
 const tdSx = {
-  p: '12px 16px',
+  p: '18px 20px',
   borderBottom: `1px solid ${C.rowBorder}`,
   verticalAlign: 'middle',
   textAlign: 'left',
@@ -266,6 +299,8 @@ function SignInCell({ user }) {
   )
 }
 
+const cutSx = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+
 function UserIdentity({ user }) {
   const invited = user.status === 'invited'
   const name = user.name || user.username
@@ -298,9 +333,9 @@ function UserIdentity({ user }) {
         />
       )}
       <Box sx={{ minWidth: 0 }}>
-        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', '& > :not(:first-of-type)': { flexShrink: 0 } }}>
           {invited ? (
-            <Box component="span" sx={{ fontSize: 14, fontWeight: 600 }}>
+            <Box component="span" title={name} sx={{ ...cutSx, fontSize: 14, fontWeight: 600 }}>
               {name}
             </Box>
           ) : (
@@ -311,7 +346,9 @@ function UserIdentity({ user }) {
               href={`/profile/${encodeURIComponent(user.username)}`}
               target="_blank"
               rel="noopener noreferrer"
+              title={name}
               sx={{
+                ...cutSx,
                 fontSize: 14,
                 fontWeight: 600,
                 color: user.disabled ? C.muted : '#fff',
@@ -334,17 +371,30 @@ function UserIdentity({ user }) {
           )}
           {user.disabled && (
             <Pill tone="red" sx={smallPillSx}>
-              Disabled
+              {user.profile_only ? 'Hidden' : 'Disabled'}
             </Pill>
           )}
         </Box>
-        <Box sx={{ ...monoSx, color: user.disabled ? C.faint : C.muted, mt: '2px' }}>@{user.username}</Box>
+        <Box sx={{ display: 'flex', gap: '7px', mt: '3px', fontSize: 12.5, color: user.disabled ? C.faint : C.muted }}>
+          <Box component="span" sx={{ ...monoSx, ...cutSx, color: 'inherit' }}>
+            @{user.username}
+          </Box>
+          {user.created_by && !user.profile_only && (
+            <Box
+              component="span"
+              title={`What they post on ${user.created_by} goes under this account`}
+              sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}
+            >
+              · Linked to {user.created_by}
+            </Box>
+          )}
+        </Box>
       </Box>
     </Box>
   )
 }
 
-function UserRow({ user, menuOpen, onMenu, onNewLink, onEnable }) {
+function UserRow({ user, menuOpen, onMenu }) {
   const rowBg = menuOpen ? { bgcolor: 'rgba(194, 224, 255, 0.04)' } : {}
   const name = user.name || user.username
   return (
@@ -352,39 +402,138 @@ function UserRow({ user, menuOpen, onMenu, onNewLink, onEnable }) {
       <Box component="th" scope="row" sx={{ ...tdSx, ...rowBg }}>
         <UserIdentity user={user} />
       </Box>
-      <Box component="td" sx={{ ...tdSx, ...rowBg }}>
+      <Box component="td" data-label="Access" sx={{ ...tdSx, ...rowBg }}>
         <AccessCell user={user} />
       </Box>
-      <Box component="td" sx={{ ...tdSx, ...rowBg }}>
+      <Box component="td" data-label="Storage" sx={{ ...tdSx, ...rowBg }}>
         <StorageCell user={user} />
       </Box>
-      <Box component="td" sx={{ ...tdSx, ...rowBg }}>
+      <Box component="td" data-label="Last signed in" sx={{ ...tdSx, ...rowBg }}>
         <SignInCell user={user} />
       </Box>
-      <Box component="td" sx={{ ...tdSx, ...rowBg, textAlign: 'right' }}>
-        <Box sx={{ display: 'inline-flex', gap: '4px', alignItems: 'center' }}>
-          {user.status === 'invited' && (
-            <SButton size="sm" onClick={onNewLink}>
-              New setup link
-            </SButton>
-          )}
-          {user.disabled && (
-            <SButton size="sm" startIcon={<CheckCircleIcon />} onClick={onEnable}>
-              Enable
-            </SButton>
-          )}
-          <IconBtn
-            aria-label={`More for ${name}`}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onClick={(e) => onMenu(e.currentTarget)}
-            sx={menuOpen ? { bgcolor: 'rgba(194, 224, 255, 0.1)', color: '#fff' } : undefined}
-          >
-            <MoreIcon />
-          </IconBtn>
-        </Box>
+      <Box component="td" data-menu sx={{ ...tdSx, ...rowBg, pl: 0, textAlign: 'right' }}>
+        <IconBtn
+          aria-label={`More for ${name}`}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          onClick={(e) => onMenu(e.currentTarget)}
+          sx={menuOpen ? { bgcolor: 'rgba(194, 224, 255, 0.1)', color: '#fff' } : undefined}
+        >
+          <MoreIcon />
+        </IconBtn>
       </Box>
     </tr>
+  )
+}
+
+/** Profiles nobody signs in to, made by a service that saves people's videos here. */
+/** Which of the page's two lists is shown: people who sign in, or profiles other apps made. */
+function ListTabs({ value, onChange, options }) {
+  return (
+    <Box
+      role="group"
+      aria-label="List"
+      sx={{ display: 'flex', gap: { xs: 2.5, sm: 3.5 }, borderBottom: `1px solid ${C.cardBorder}` }}
+    >
+      {options.map((opt) => {
+        const on = opt.value === value
+        return (
+          <ButtonBase
+            key={opt.value}
+            aria-pressed={on}
+            onClick={() => onChange(opt.value)}
+            sx={{
+              gap: '8px',
+              pb: '12px',
+              pt: '4px',
+              mb: '-1px',
+              borderBottom: `2px solid ${on ? '#2684FF' : 'transparent'}`,
+              fontFamily: 'inherit',
+              fontSize: 14.5,
+              fontWeight: 600,
+              whiteSpace: 'nowrap',
+              color: on ? '#fff' : C.muted,
+              '&:hover': { color: '#fff' },
+              '&.Mui-focusVisible': { outline: `2px solid ${C.link}`, outlineOffset: 2, borderRadius: '4px' },
+            }}
+          >
+            {opt.label}
+            <Box component="span" sx={{ fontWeight: 500, color: on ? '#99CCF3' : 'inherit' }}>
+              {opt.count}
+            </Box>
+          </ButtonBase>
+        )
+      })}
+    </Box>
+  )
+}
+
+function ProfileTable({ profiles, empty, openId, onMenu }) {
+  return (
+    <Box sx={tableWrapSx}>
+      <Box component="table" sx={tableSx}>
+        <thead>
+          <tr>
+            <Box component="th" scope="col" sx={{ ...thSx, width: '40%' }}>
+              Profile
+            </Box>
+            <Box component="th" scope="col" sx={{ ...thSx, width: '18%' }}>
+              Created by
+            </Box>
+            <Box component="th" scope="col" sx={{ ...thSx, width: '18%' }}>
+              Storage
+            </Box>
+            <Box component="th" scope="col" sx={{ ...thSx, width: '15%' }}>
+              Added
+            </Box>
+            <Box component="th" scope="col" sx={{ ...thSx, width: '9%', position: 'relative' }}>
+              <Box component="span" sx={visuallyHidden}>
+                Actions
+              </Box>
+            </Box>
+          </tr>
+        </thead>
+        <tbody>
+          {profiles.map((u) => (
+            <tr key={u.id}>
+              <Box component="th" scope="row" sx={tdSx}>
+                <UserIdentity user={u} />
+              </Box>
+              <Box component="td" data-label="Created by" sx={{ ...tdSx, fontSize: 13.5, color: C.soft }}>
+                {u.created_by || 'Another app'}
+              </Box>
+              <Box component="td" data-label="Storage" sx={tdSx}>
+                <StorageCell user={u} />
+              </Box>
+              <Box component="td" data-label="Added" sx={{ ...tdSx, fontSize: 13.5, color: C.soft }}>
+                {u.created_at ? shortDate(parseUtc(u.created_at)) : ''}
+              </Box>
+              <Box component="td" data-menu sx={{ ...tdSx, pl: 0, textAlign: 'right' }}>
+                <IconBtn
+                  aria-label={`More for ${u.name || u.username}`}
+                  aria-haspopup="menu"
+                  aria-expanded={openId === u.id}
+                  onClick={(e) => onMenu(e.currentTarget, u)}
+                >
+                  <MoreIcon />
+                </IconBtn>
+              </Box>
+            </tr>
+          ))}
+          {profiles.length === 0 && (
+            <tr>
+              <Box
+                component="td"
+                colSpan={5}
+                sx={{ ...tdSx, py: '28px', textAlign: 'center', color: C.muted, fontSize: 13.5 }}
+              >
+                {empty}
+              </Box>
+            </tr>
+          )}
+        </tbody>
+      </Box>
+    </Box>
   )
 }
 
@@ -574,6 +723,14 @@ const UserManagement = () => {
     setBusy(false)
   }
 
+  const disabledMessage = (user, disabled) => {
+    if (user.profile_only) return disabled ? `${user.name}'s profile is hidden.` : `${user.name}'s profile is shown again.`
+    const still = user.created_by ? ` What they post on ${user.created_by} still goes under this account.` : ''
+    return disabled
+      ? `${user.username} is disabled and has been signed out.${still}`
+      : `${user.username} can sign in again.`
+  }
+
   const setDisabled = async (user, disabled) => {
     try {
       await UserService.updateUser(user.id, { disabled })
@@ -581,9 +738,7 @@ const UserManagement = () => {
       setAlert({
         open: true,
         type: disabled ? 'warning' : 'success',
-        message: disabled
-          ? `${user.username} is disabled and has been signed out.`
-          : `${user.username} can sign in again.`,
+        message: disabledMessage(user, disabled),
       })
     } catch (err) {
       fail(err, 'Could not change that account.')
@@ -631,14 +786,15 @@ const UserManagement = () => {
     try {
       const { data } = await UserService.deleteUser(deleteUser.id)
       const n = data.unattributed_media || 0
+      const what = deleteUser.profile_only ? 'Profile' : 'Account'
       setDeleteUser(null)
       await load()
       setAlert({
         open: true,
         type: 'success',
         message: n
-          ? `Account deleted. ${n} item${n === 1 ? '' : 's'} kept in the library without an uploader.`
-          : 'Account deleted.',
+          ? `${what} deleted. ${n} item${n === 1 ? '' : 's'} kept in the library without an uploader.`
+          : `${what} deleted.`,
       })
     } catch (err) {
       fail(err, 'Could not delete that account.')
@@ -678,20 +834,26 @@ const UserManagement = () => {
 
   const [query, setQuery] = React.useState('')
   const [filter, setFilter] = React.useState('all')
+  const [list, setList] = React.useState('accounts')
 
+  // Profiles nobody signs in to have a list of their own.
+  const accounts = users.filter((u) => !u.profile_only)
+  const profiles = users.filter((u) => u.profile_only)
   const counts = {
-    all: users.length,
-    admins: users.filter((u) => u.admin).length,
-    invited: users.filter((u) => u.status === 'invited').length,
-    disabled: users.filter((u) => u.disabled).length,
+    all: accounts.length,
+    admins: accounts.filter((u) => u.admin).length,
+    invited: accounts.filter((u) => u.status === 'invited').length,
+    disabled: accounts.filter((u) => u.disabled).length,
   }
+  const onProfiles = list === 'profiles' && profiles.length > 0
   const needle = query.trim().toLowerCase()
-  const shown = users.filter((u) => {
+  const matches = (u) => [u.name, u.display_name, u.username].some((v) => v && v.toLowerCase().includes(needle))
+  const shownProfiles = profiles.filter(matches)
+  const shown = accounts.filter((u) => {
     if (filter === 'admins' && !u.admin) return false
     if (filter === 'invited' && u.status !== 'invited') return false
     if (filter === 'disabled' && !u.disabled) return false
-    if (!needle) return true
-    return [u.name, u.display_name, u.username].some((v) => v && v.toLowerCase().includes(needle))
+    return matches(u)
   })
 
   const addButton = (
@@ -716,127 +878,157 @@ const UserManagement = () => {
         {alert.message}
       </SnackbarAlert>
 
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+      {profiles.length > 0 && (
+        <ListTabs
+          value={onProfiles ? 'profiles' : 'accounts'}
+          onChange={setList}
+          options={[
+            { value: 'accounts', label: 'Accounts', count: accounts.length },
+            { value: 'profiles', label: 'Profiles from integrations', count: profiles.length },
+          ]}
+        />
+      )}
+
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
         <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
           <SearchInput
-            aria-label="Search users"
+            aria-label={onProfiles ? 'Search profiles' : 'Search users'}
             placeholder="Search by name or username"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             sx={{ flex: '1 1 220px' }}
           />
+          {!onProfiles && (
+            <Box
+              sx={{
+                maxWidth: '100%',
+                overflowX: 'auto',
+                scrollbarWidth: 'none',
+                '&::-webkit-scrollbar': { display: 'none' },
+              }}
+            >
+              <Segmented
+                label="Show"
+                value={filter}
+                onChange={setFilter}
+                options={[
+                  { value: 'all', label: 'All', count: counts.all },
+                  { value: 'admins', label: 'Admins', count: counts.admins },
+                  { value: 'invited', label: 'Invited', count: counts.invited },
+                  { value: 'disabled', label: 'Disabled', count: counts.disabled },
+                ]}
+              />
+            </Box>
+          )}
+        </Box>
+
+        {onProfiles ? (
+          <>
+            <Typography sx={{ maxWidth: 620, fontSize: 13.5, lineHeight: 1.55, color: C.muted }}>
+              {PROFILES_DESCRIPTION}
+            </Typography>
+            <ProfileTable
+              profiles={shownProfiles}
+              empty={`No profile matches “${query.trim()}”.`}
+              openId={menuAnchor ? menuUser?.id : null}
+              onMenu={(anchor, u) => {
+                setMenuAnchor(anchor)
+                setMenuUser(u)
+              }}
+            />
+          </>
+        ) : (
+            <Box sx={tableWrapSx}>
+              <Box component="table" sx={tableSx}>
+                <thead>
+                  <tr>
+                    <Box component="th" scope="col" sx={{ ...thSx, width: '37%' }}>
+                      User
+                    </Box>
+                    <Box component="th" scope="col" sx={{ ...thSx, width: '20%' }}>
+                      Access
+                    </Box>
+                    <Box component="th" scope="col" sx={{ ...thSx, width: '15%' }}>
+                      Storage
+                    </Box>
+                    <Box component="th" scope="col" sx={{ ...thSx, width: '19%' }}>
+                      Last signed in
+                    </Box>
+                    <Box
+                      component="th"
+                      scope="col"
+                      sx={{ ...thSx, width: '9%', textAlign: 'right', position: 'relative' }}
+                    >
+                      <Box component="span" sx={visuallyHidden}>
+                        Actions
+                      </Box>
+                    </Box>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.map((u) => (
+                    <UserRow
+                      key={u.id}
+                      user={u}
+                      menuOpen={menuUser?.id === u.id && Boolean(menuAnchor)}
+                      onMenu={(anchor) => {
+                        setMenuAnchor(anchor)
+                        setMenuUser(u)
+                      }}
+                    />
+                  ))}
+                  {shown.length === 0 && (
+                    <tr>
+                      <Box
+                        component="td"
+                        colSpan={5}
+                        sx={{ ...tdSx, py: '28px', textAlign: 'center', color: C.muted, fontSize: 13.5 }}
+                      >
+                        {needle ? `No one matches “${query.trim()}”.` : 'No one here.'}
+                      </Box>
+                    </tr>
+                  )}
+                </tbody>
+              </Box>
+            </Box>
+        )}
+      </Box>
+
+      {!onProfiles && (
+        <Box component="details" sx={{ border: `1px solid ${C.cardBorder}`, borderRadius: '12px', p: '12px 16px' }}>
+          <Box component="summary" sx={{ fontSize: 13.5, fontWeight: 600, color: '#CDD2D7', cursor: 'pointer' }}>
+            What can each access level do?
+          </Box>
           <Box
             sx={{
-              maxWidth: '100%',
-              overflowX: 'auto',
-              scrollbarWidth: 'none',
-              '&::-webkit-scrollbar': { display: 'none' },
+              display: 'grid',
+              gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' },
+              gap: '12px 24px',
+              mt: 1.5,
+              fontSize: 13,
+              lineHeight: 1.5,
+              color: C.muted,
+              '& strong': { color: '#fff', fontWeight: 600 },
             }}
           >
-            <Segmented
-              label="Show"
-              value={filter}
-              onChange={setFilter}
-              options={[
-                { value: 'all', label: 'All', count: counts.all },
-                { value: 'admins', label: 'Admins', count: counts.admins },
-                { value: 'invited', label: 'Invited', count: counts.invited },
-                { value: 'disabled', label: 'Disabled', count: counts.disabled },
-              ]}
-            />
+            <div>
+              <strong>Viewer</strong> · watches private media.
+            </div>
+            <div>
+              <strong>Contributor</strong> · also uploads, and edits their own.
+            </div>
+            <div>
+              <strong>Curator</strong> · also edits anyone's media and looks after games and the library.
+            </div>
+            <div>
+              <Box component="strong" sx={{ color: `${C.warn} !important` }}>
+                Administrator
+              </Box>{' '}
+              · can change anything, including these settings.
+            </div>
           </Box>
         </Box>
-
-        <Box sx={{ overflowX: 'auto' }}>
-          <Box component="table" sx={{ ...tableSx, minWidth: 680 }}>
-            <thead>
-              <tr>
-                <Box component="th" scope="col" sx={{ ...thSx, width: '28%' }}>
-                  User
-                </Box>
-                <Box component="th" scope="col" sx={{ ...thSx, width: '19%' }}>
-                  Access
-                </Box>
-                <Box component="th" scope="col" sx={{ ...thSx, width: '17%' }}>
-                  Storage
-                </Box>
-                <Box component="th" scope="col" sx={{ ...thSx, width: '18%' }}>
-                  Last signed in
-                </Box>
-                <Box
-                  component="th"
-                  scope="col"
-                  sx={{ ...thSx, width: '18%', textAlign: 'right', position: 'relative' }}
-                >
-                  <Box component="span" sx={visuallyHidden}>
-                    Actions
-                  </Box>
-                </Box>
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((u) => (
-                <UserRow
-                  key={u.id}
-                  user={u}
-                  menuOpen={menuUser?.id === u.id && Boolean(menuAnchor)}
-                  onMenu={(anchor) => {
-                    setMenuAnchor(anchor)
-                    setMenuUser(u)
-                  }}
-                  onNewLink={() => reissueInvite(u)}
-                  onEnable={() => setDisabled(u, false)}
-                />
-              ))}
-              {shown.length === 0 && (
-                <tr>
-                  <Box
-                    component="td"
-                    colSpan={5}
-                    sx={{ ...tdSx, py: '28px', textAlign: 'center', color: C.muted, fontSize: 13.5 }}
-                  >
-                    {needle ? `No one matches “${query.trim()}”.` : 'No one here.'}
-                  </Box>
-                </tr>
-              )}
-            </tbody>
-          </Box>
-        </Box>
-      </Box>
-
-      <Box component="details" sx={{ border: `1px solid ${C.cardBorder}`, borderRadius: '12px', p: '12px 16px' }}>
-        <Box component="summary" sx={{ fontSize: 13.5, fontWeight: 600, color: '#CDD2D7', cursor: 'pointer' }}>
-          What can each access level do?
-        </Box>
-        <Box
-          sx={{
-            display: 'grid',
-            gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' },
-            gap: '12px 24px',
-            mt: 1.5,
-            fontSize: 13,
-            lineHeight: 1.5,
-            color: C.muted,
-            '& strong': { color: '#fff', fontWeight: 600 },
-          }}
-        >
-          <div>
-            <strong>Viewer</strong> · watches private media.
-          </div>
-          <div>
-            <strong>Contributor</strong> · also uploads, and edits their own.
-          </div>
-          <div>
-            <strong>Curator</strong> · also edits anyone's media and looks after games and the library.
-          </div>
-          <div>
-            <Box component="strong" sx={{ color: `${C.warn} !important` }}>
-              Administrator
-            </Box>{' '}
-            · can change anything, including these settings.
-          </div>
-        </Box>
-      </Box>
+      )}
 
       <Menu
         anchorEl={menuAnchor}
@@ -846,29 +1038,34 @@ const UserManagement = () => {
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
         slotProps={{ paper: { sx: menuPaperSx } }}
       >
-        <MenuAction
-          action="edit"
-          icon={<SlidersIcon />}
-          label="Access and storage"
-          onClick={() =>
-            menuUser &&
-            setEditUser({
-              ...menuUser,
-              storageMode: menuUser.storage?.limit_source || 'default',
-              storageGb: menuUser.storage?.limit_gb ? String(menuUser.storage.limit_gb) : '',
-            })
-          }
-        />
-        <MenuAction
-          action="password"
-          icon={<KeyIcon />}
-          label="Set a password"
-          onClick={() => {
-            setPasswordUser(menuUser)
-            setNewPassword('')
-            setRequireChange(true)
-          }}
-        />
+        {/* A profile has no access to change until its person can sign in. */}
+        {!menuUser?.profile_only && [
+            <MenuAction
+              key="edit"
+              action="edit"
+              icon={<SlidersIcon />}
+              label="Access and storage"
+              onClick={() =>
+                menuUser &&
+                setEditUser({
+                  ...menuUser,
+                  storageMode: menuUser.storage?.limit_source || 'default',
+                  storageGb: menuUser.storage?.limit_gb ? String(menuUser.storage.limit_gb) : '',
+                })
+              }
+            />,
+            <MenuAction
+              key="password"
+              action="password"
+              icon={<KeyIcon />}
+              label="Set a password"
+              onClick={() => {
+                setPasswordUser(menuUser)
+                setNewPassword('')
+                setRequireChange(true)
+              }}
+            />,
+        ]}
         <MenuAction
           action="invite"
           icon={<LinkIcon />}
@@ -888,21 +1085,21 @@ const UserManagement = () => {
           <MenuAction
             action="enable"
             icon={<CheckCircleIcon />}
-            label="Enable account"
+            label={menuUser.profile_only ? 'Show profile' : 'Enable account'}
             onClick={() => setDisabled(menuUser, false)}
           />
         ) : (
           <MenuAction
             action="disable"
             icon={<BanIcon />}
-            label="Disable account"
+            label={menuUser?.profile_only ? 'Hide profile' : 'Disable account'}
             onClick={() => setDisabled(menuUser, true)}
           />
         )}
         <MenuAction
           action="delete"
           icon={<TrashIcon />}
-          label="Delete account…"
+          label={menuUser?.profile_only ? 'Delete profile…' : 'Delete account…'}
           danger
           onClick={() => setDeleteUser(menuUser)}
         />
@@ -1255,7 +1452,12 @@ const UserManagement = () => {
         <DialogTitle sx={dialogTitleSx}>Delete @{deleteUser?.username}?</DialogTitle>
         <DialogContent>
           <DialogContentText sx={{ fontSize: 13.5, color: '#B2BAC2' }}>
-            Their account is removed and any active session ends immediately.
+            {deleteUser?.profile_only
+              ? `If they post on ${deleteUser.created_by || 'the same service'} again, this profile is made again. To keep it out of sight, hide it instead.`
+              : 'Their account is removed and any active session ends immediately.'}
+            {deleteUser?.created_by &&
+              !deleteUser.profile_only &&
+              ` What they post on ${deleteUser.created_by} no longer goes under it.`}
           </DialogContentText>
           <Alert severity="info" sx={{ mt: 2, fontSize: 12.5 }}>
             Their uploads stay in the library. The videos and images they added simply stop showing an uploader.
@@ -1266,7 +1468,7 @@ const UserManagement = () => {
             Cancel
           </Button>
           <Button onClick={confirmDelete} color="error" variant="contained" disabled={busy}>
-            {busy ? 'Deleting…' : 'Delete account'}
+            {busy ? 'Deleting…' : deleteUser?.profile_only ? 'Delete profile' : 'Delete account'}
           </Button>
         </DialogActions>
       </Dialog>

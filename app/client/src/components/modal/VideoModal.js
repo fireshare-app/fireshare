@@ -426,7 +426,12 @@ const VideoModal = ({ open, onClose, videoId, authenticated, updateCallback, onN
                 <Box>
                   <MediaTitle>{title}</MediaTitle>
                   <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', mt: 0.5, gap: 2 }}>
-                    <MediaMetaRow viewCount={vid.view_count} date={vid.recorded_at} uploader={vid.uploader} />
+                    <MediaMetaRow
+                      viewCount={vid.view_count}
+                      date={vid.recorded_at}
+                      uploader={vid.uploader}
+                      creditedTo={vid.credited_to}
+                    />
                     <GamePill game={selectedGame} />
                     <Reactions data={comments} signedIn={authenticated} small />
                     {videoTags.length > 0 && (
