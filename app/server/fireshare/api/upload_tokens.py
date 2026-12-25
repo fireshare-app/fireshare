@@ -801,11 +801,12 @@ def token_upload_options(token_user):
     # mapping, and filing a clip in the folder its game already owns is how it
     # ends up tagged without the tool having to ask for a tag at all. Rules
     # without a game are left out: they describe nothing a caller can act on.
+    # So are subfolders': an upload's folder is a top-level one.
     def rules_json(rules):
         return [
             {'folder': r.folder_path, 'game_id': r.game_id, 'game': r.game.name}
             for r in rules
-            if r.game
+            if r.game and '/' not in r.folder_path
         ]
 
     return jsonify({

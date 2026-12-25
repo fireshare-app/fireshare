@@ -274,6 +274,9 @@ def create_app(init_schedule=False, cli=False):
     # A shared secret for /api/usage, so a monitoring job can read it without an
     # admin login. Unset means only a signed-in admin can.
     app.config['USAGE_API_TOKEN'] = os.getenv('USAGE_API_TOKEN') or None
+    # Lets another service, such as a chat bot, save videos to this library through
+    # /api/integration (api/integration.py). Unset turns those routes off.
+    app.config['INTEGRATION_API_TOKEN'] = (os.getenv('INTEGRATION_API_TOKEN') or '').strip() or None
     # Optional S3 tier for the large media files (see remote_storage.py). Off
     # unless S3_BUCKET is set. Credentials left unset fall back to boto3's own
     # chain (AWS_* variables, instance roles).
@@ -563,6 +566,15 @@ def create_app(init_schedule=False, cli=False):
                 edit_render.recover_interrupted(app, before_recovery)
         except Exception as e:
             logger.warning(f"Could not recover the editor's renders: {e}")
+
+    # Imports (media_import.py) run in the web workers' threads too, and end with them.
+    if init_schedule and app.config['INTEGRATION_API_TOKEN'] and claim_sentinel("fireshare_import_recovery.lock", on_error=True):
+        try:
+            from . import media_import
+            with app.app_context():
+                media_import.recover_interrupted(before_recovery)
+        except Exception as e:
+            logger.warning(f"Could not recover interrupted imports: {e}")
 
     # Earlier versions kept the editor's working files in derived/, which nginx serves
     # to anyone who may watch the video (editor_files). Delete what they left, once per

@@ -1,4 +1,3 @@
-import hmac
 import json
 import time
 from datetime import datetime
@@ -14,7 +13,7 @@ from ..models import Image, ImageView, Video, VideoInfo, VideoView
 from ..cli import send_discord_webhook, send_generic_webhook, fill_webhook_placeholders, GENERIC_WEBHOOK_SAMPLE_VALUES
 from . import api
 from .decorators import admin_required, browse_login_required
-from .helpers import get_steamgriddb_api_key, load_config, public_base_url, share_video_source
+from .helpers import bearer_token_is, get_steamgriddb_api_key, load_config, public_base_url, share_video_source
 
 
 # Cache for local app version and release list (persists until server restart)
@@ -345,13 +344,7 @@ def health():
 
 def _usage_token_ok():
     """True when the request carries the USAGE_API_TOKEN as a bearer token."""
-    expected = current_app.config.get('USAGE_API_TOKEN')
-    if not expected:
-        return False
-    header = request.headers.get('Authorization', '')
-    if not header.startswith('Bearer '):
-        return False
-    return hmac.compare_digest(header[len('Bearer '):].strip().encode(), expected.encode())
+    return bearer_token_is(current_app.config.get('USAGE_API_TOKEN'))
 
 
 @api.route('/api/usage')

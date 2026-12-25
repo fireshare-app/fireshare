@@ -236,6 +236,14 @@ const ViewImage = ({ authenticated }) => {
                       <UploaderMention uploader={details.uploader} size={20} />
                     </>
                   )}
+                  {details?.credited_to && (
+                    <>
+                      <Typography sx={{ fontSize: 14, color: '#FFFFFF55' }}>|</Typography>
+                      <Typography sx={{ fontSize: 14, color: '#FFFFFF55', minWidth: 0, overflowWrap: 'anywhere' }}>
+                        Posted by {details.credited_to}
+                      </Typography>
+                    </>
+                  )}
                 </Box>
               </Box>
 

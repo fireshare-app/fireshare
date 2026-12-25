@@ -330,8 +330,8 @@ export const MediaTitle = ({ children }) => (
   </Typography>
 )
 
-// "12 views | Nov 16, 2026 | @uploader"
-export const MediaMetaRow = ({ viewCount, date, uploader }) => {
+// "12 views | Nov 16, 2026 | @uploader | Posted by someone" (creditedTo: who posted what was imported)
+export const MediaMetaRow = ({ viewCount, date, uploader, creditedTo }) => {
   const separator = <Typography sx={{ fontSize: 14, color: '#FFFFFF55' }}>|</Typography>
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
@@ -350,6 +350,14 @@ export const MediaMetaRow = ({ viewCount, date, uploader }) => {
         <>
           {separator}
           <UploaderMention uploader={uploader} size={20} />
+        </>
+      )}
+      {creditedTo && (
+        <>
+          {separator}
+          <Typography sx={{ fontSize: 14, color: '#FFFFFF55', minWidth: 0, overflowWrap: 'anywhere' }}>
+            Posted by {creditedTo}
+          </Typography>
         </>
       )}
     </Box>
