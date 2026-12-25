@@ -21,7 +21,7 @@ from sqlalchemy import func
 from sqlalchemy.sql import text
 
 from .. import access, audio_tracks, db, logger, util, remote_storage, video_edit, editor_files, worker_hold
-from .. import env_settings, live_clips
+from .. import env_settings, folder_rules, live_clips
 from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, FolderRule, Collection, CollectionVideo, ShareLink
 from .. import permissions as P
 from ..transcode_qualities import allowed_heights, enabled_heights
@@ -1100,7 +1100,7 @@ def move_video(id):
 
         video.path = new_path
 
-        folder_rule = FolderRule.query.filter_by(folder_path=target_folder).first()
+        folder_rule = folder_rules.rule_for(FolderRule, new_path)
         if folder_rule:
             existing_link = VideoGameLink.query.filter_by(video_id=id).first()
             if existing_link:

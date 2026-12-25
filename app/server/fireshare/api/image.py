@@ -43,9 +43,10 @@ SUPPORTED_IMAGE_TYPES = {ext.lstrip('.') for ext in util.SUPPORTED_IMAGE_EXTENSI
 
 
 def _launch_scan_image(save_path, config, game_id=None, tag_ids=None, title=None, uploaded_by=None,
-                       client_mtime=None):
+                       client_mtime=None, source_kind=None, credited_to=None):
     """Launch scan-image in the background after an image upload. client_mtime is
-    the uploader's original modified time (see helpers.parse_client_mtime)."""
+    the uploader's original modified time (see helpers.parse_client_mtime). source_kind
+    and credited_to are for one that was imported (library_image.py)."""
     image_directory = current_app.config.get('IMAGE_DIRECTORY')
     if not image_directory:
         return None
@@ -61,6 +62,10 @@ def _launch_scan_image(save_path, config, game_id=None, tag_ids=None, title=None
         cmd.append(f"--uploaded-by={int(uploaded_by)}")
     if client_mtime is not None:
         cmd.append(f"--client-mtime={float(client_mtime)}")
+    if source_kind:
+        cmd.append(f"--source-kind={source_kind}")
+    if credited_to:
+        cmd.append(f"--credited-to={credited_to}")
     proc = Popen(cmd, shell=False, start_new_session=True)
     # Counted against the uploader's limit as a file from here, until its row is made.
     user_storage.settle(uploaded_by, 'image', save_path)

@@ -231,6 +231,7 @@ Most settings are managed from **Settings** in the app. Deployment-level options
 | [Users and permissions](./docs/Users.md)                  | Accounts, permission presets, profiles and media ownership    |
 | [Security](./docs/Security.md)                            | Two-factor authentication, IP whitelist and login cookies     |
 | [Upload tokens](./docs/UploadTokens.md)                   | Uploading from scripts and other tools                        |
+| [Integration](./docs/Integration.md)                      | Letting a chat bot save clips and images from Discord         |
 | [Notifications](./docs/Notifications.md)                  | Discord and webhook notifications for new videos              |
 | [S3 storage](./docs/S3Storage.md)                         | Keeping media in an S3-compatible bucket                      |
 | [Monitoring](./docs/Monitoring.md)                        | Health checks and storage limits                              |

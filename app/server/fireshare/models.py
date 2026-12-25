@@ -57,6 +57,14 @@ class User(UserMixin, db.Model):
     # game's art and then to a generated gradient.
     banner_version = db.Column(db.Integer, nullable=False, default=0, server_default='0')
 
+    # Set for someone whose posts another service saves here: its key for them
+    # (poster_profiles.py).
+    poster_key = db.Column(db.String(64), nullable=True, unique=True, index=True)
+    # What made the profile, as a name to show ("Discord"), and a hash of the address
+    # its picture came from.
+    poster_source = db.Column(db.String(32), nullable=True)
+    poster_avatar = db.Column(db.String(64), nullable=True)
+
     # Long-lived credentials for machine uploads. Deleted with the account: a
     # token outliving its owner would authenticate as a user that no longer exists.
     upload_tokens = db.relationship(
@@ -70,7 +78,7 @@ class User(UserMixin, db.Model):
 
     def can(self, permission):
         """Whether this user may perform the named capability."""
-        if self.disabled:
+        if self.disabled or self.profile_only:
             return False
         if self.admin:
             return True
@@ -95,6 +103,11 @@ class User(UserMixin, db.Model):
             and owner_id is not None
             and owner_id == self.id
         )
+
+    @property
+    def profile_only(self):
+        """Whether this is a poster's profile that nobody can sign in to."""
+        return bool(self.poster_key) and not (self.password or self.invite_token_hash or self.admin)
 
     @property
     def has_avatar(self):
@@ -167,6 +180,8 @@ class User(UserMixin, db.Model):
             "profile_public": bool(self.profile_public),
             "avatar_url": self.avatar_url(),
             "status": status,
+            "profile_only": self.profile_only,
+            "created_by": self.poster_source,
             "invite_expires_at": self.invite_expires_at.isoformat() if self.invite_expires_at else None,
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "last_login_at": self.last_login_at.isoformat() if self.last_login_at else None,
@@ -198,10 +213,14 @@ class Video(db.Model):
     uploaded_by = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True, index=True)
     # Where a video made in Fireshare came from: 'video' (saved from another video in
     # the editor), 'vod' or 'live' (a clip of a stream); the id of that video or
-    # broadcast; and where in it this one starts, in seconds. None for the rest.
+    # broadcast; and where in it this one starts, in seconds. 'import' is one another
+    # service saved here (media_import.py), with the import's id. None for the rest.
     source_kind  = db.Column(db.String(16), nullable=True)
     source_id    = db.Column(db.String(32), nullable=True, index=True)
     source_start = db.Column(db.Float, nullable=True)
+    # Who posted an imported video where it came from, as a name to show, when its
+    # uploader is the owner of the library. None when it is under a profile of theirs.
+    credited_to  = db.Column(db.String(80), nullable=True)
     # Whose stream it is a clip of. Kept here so they are still credited, and can still
     # delete it, once the stream itself is gone.
     source_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True, index=True)
@@ -226,6 +245,7 @@ class Video(db.Model):
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
             "info": self.info.json(),
             "uploader": self.uploader.mention_json() if self.uploader else None,
+            "credited_to": self.credited_to,
         }
         return j
 
@@ -654,6 +674,9 @@ class Image(db.Model):
     folder_id     = db.Column(db.Integer, db.ForeignKey("media_folder.id"), nullable=True)
     # See Video.uploaded_by.
     uploaded_by   = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True, index=True)
+    # As on Video. source_kind is only ever 'import'.
+    source_kind   = db.Column(db.String(16), nullable=True)
+    credited_to   = db.Column(db.String(80), nullable=True)
     # See Video.deleted_at.
     deleted_at    = db.Column(db.DateTime(), nullable=True, index=True)
     deleted_by    = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
@@ -672,6 +695,7 @@ class Image(db.Model):
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
             "info": self.info.json() if self.info else {},
             "uploader": self.uploader.mention_json() if self.uploader else None,
+            "credited_to": self.credited_to,
         }
 
     def __repr__(self):
@@ -1176,6 +1200,29 @@ class VideoHash(db.Model):
 
     def __repr__(self):
         return "<VideoHash {} -> {}>".format(self.hash, self.video_id)
+
+
+class MediaImport(db.Model):
+    """One video or image another service asked this library to fetch and keep (media_import.py),
+    and how that went. Kept for a day, for the service to ask about."""
+    __tablename__ = "media_import"
+
+    id         = db.Column(db.String(32), primary_key=True)
+    # A hash of the file's address without its signature, so asking twice makes one import.
+    source     = db.Column(db.String(64), nullable=False, index=True)
+    # downloading, saving, done or failed
+    status     = db.Column(db.String(16), nullable=False, default='downloading')
+    # 'video' or 'image', and the id of the one it became, or was already.
+    kind       = db.Column(db.String(8), nullable=False, default='video')
+    media_id   = db.Column(db.String(32), nullable=True)
+    already_there = db.Column(db.Boolean, nullable=False, default=False)
+    # Why it failed: a word for the service, and a sentence for whoever asked.
+    error      = db.Column(db.String(32), nullable=True)
+    message    = db.Column(db.String(512), nullable=True)
+    created_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+
+    def __repr__(self):
+        return "<MediaImport {} {}>".format(self.id, self.status)
 
 
 class EditRender(db.Model):

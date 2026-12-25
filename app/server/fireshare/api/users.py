@@ -281,7 +281,20 @@ def delete_user(user_id):
         return jsonify({'error': orphan}), 400
 
     username = user.username
+    cleared = delete_account(user)
+    reassigned = cleared['video.uploaded_by'] + cleared['image.uploaded_by']
 
+    logger.info(
+        f"Admin '{current_user.username}' deleted user '{username}'; "
+        f"{reassigned} media item(s) are now unattributed"
+    )
+    return jsonify({'deleted': True, 'unattributed_media': reassigned})
+
+
+def delete_account(user):
+    """Delete an account with everything that is its own, and commit. Returns how many
+    rows named it, by '<table>.<column>'."""
+    user_id = user.id
     had_room = live_streaming.channel_of(user.id) is not None
     # Nothing may keep naming this id: SQLite hands the id of the last account
     # deleted to the next one made, which would take over whatever still does.
@@ -290,7 +303,6 @@ def delete_user(user_id):
     # What was the account's own goes: access granted to it, its upload tokens, its
     # live room (account_rows has the list).
     cleared = account_rows.forget(user.id)
-    reassigned = cleared['video.uploaded_by'] + cleared['image.uploaded_by']
 
     for artefact in (_avatar_path(user.id), _banner_path(user.id)):
         if artefact.is_file():
@@ -308,12 +320,7 @@ def delete_user(user_id):
         path = live_streaming.path_for(user_id)
         live_streaming.kick_publisher(path)
         live_streaming.kick_hls_sessions(path)
-
-    logger.info(
-        f"Admin '{current_user.username}' deleted user '{username}'; "
-        f"{reassigned} media item(s) are now unattributed"
-    )
-    return jsonify({'deleted': True, 'unattributed_media': reassigned})
+    return cleared
 
 
 # ---------------------------------------------------------------------------

@@ -791,7 +791,8 @@ def create_collection():
 def collection_member_options():
     """The accounts a collection can be limited to."""
     users = User.query.filter(User.disabled.is_(False)).order_by(func.lower(User.username)).all()
-    return jsonify([_member_json(u) for u in users])
+    # Not the profiles nobody can sign in to: a collection can't be opened as one.
+    return jsonify([_member_json(u) for u in users if not u.profile_only])
 
 
 @api.route('/api/collections/<uuid>', methods=['GET'])
