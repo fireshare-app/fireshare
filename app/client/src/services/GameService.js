@@ -62,8 +62,10 @@ const service = {
   getGameImages(gameId) {
     return Api().get(`/api/games/${gameId}/images`)
   },
+  // The server downloads and converts the game's artwork before it answers, which can
+  // outlast the default timeout. nginx gives up after 60 seconds.
   createGame(gameData) {
-    return Api().post('/api/games', gameData)
+    return Api().post('/api/games', gameData, { timeout: 60000 })
   },
   // Adds a SteamGridDB game to the library, or returns it when it's already there.
   // The server downloads the artwork itself. releaseDate is a search result's, in

@@ -784,6 +784,8 @@ FASTSTART_FORMATS = {'.mp4': 'mp4', '.m4v': 'mp4', '.mov': 'mov'}
 FASTSTART_SPARE_BYTES = 256 * 1024 * 1024
 # A stream copy reads and writes the file twice; this is far longer than that takes.
 FASTSTART_TIMEOUT = 3600
+# A timecode track, which video editors add: one sample, the time the video starts at.
+TIMECODE_TAG = 'tmcd'
 
 
 def moov_before_mdat_at(read_at, size):
@@ -856,13 +858,21 @@ def _stream_signature(path):
     return streams, duration
 
 
+def _timecode_last(signature):
+    """A _stream_signature with its timecode tracks after the other streams, where
+    ffmpeg puts the one it writes."""
+    streams, duration = signature
+    return sorted(streams, key=lambda s: s[2] == TIMECODE_TAG), duration
+
+
 def faststart_in_place(path):
     """Move an MP4 or MOV file's index to the front, so a browser can start playing it
     and seek in it without first fetching the end of the file. Returns True when the
     file was rewritten.
 
     It's a remux (ffmpeg -c copy): every stream is kept as it is, nothing is decoded,
-    so it costs disk reads and writes, not CPU. The file is left alone when it's
+    so it costs disk reads and writes, not CPU. An MP4's timecode track is the one
+    exception: ffmpeg can't copy it, and writes it anew. The file is left alone when it's
     already faststart, isn't an MP4 or MOV, the disk hasn't room for a second copy,
     ffmpeg fails, or the new file's streams or length differ from the old one's. The
     new file keeps the old one's modified time.
@@ -889,10 +899,19 @@ def faststart_in_place(path):
     if before is None:
         logger.warning(f'Faststart skipped for {path}: ffprobe could not read it')
         return False
+    # ffmpeg refuses to copy a timecode track into an MP4 ("Could not find tag for codec
+    # none"). Left out, it writes one itself from the timecode it read with the video.
+    # The check below still wants it there afterwards.
+    left_out = []
+    if fmt == 'mp4':
+        for i, stream in enumerate(before[0]):
+            if stream[2] == TIMECODE_TAG:
+                left_out += ['-map', f'-0:{i}']
+        before = _timecode_last(before)
     # Not a video extension, so a library scan never picks up a half-written copy.
     tmp_path = path.with_name(f'{path.name}.faststart.tmp')
     cmd = ['ffmpeg', '-nostdin', '-v', 'error', '-y', '-i', str(path),
-           '-map', '0', '-c', 'copy', '-map_metadata', '0',
+           '-map', '0', *left_out, '-c', 'copy', '-map_metadata', '0',
            '-movflags', '+faststart', '-f', fmt, str(tmp_path)]
     logger.debug(f"$ {' '.join(cmd)}")
     try:
