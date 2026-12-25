@@ -1394,6 +1394,12 @@ def get_video_poster():
     return Response(status=404)
 
 
+# What ffmpeg may open a custom poster as: JPEG, PNG and WebP, still or animated. A playlist
+# (HLS, DASH, ffconcat) sent as an image is none of these, so it is refused instead of
+# followed to another video, whose frame would become the poster (as in GHSA-ccq4-hh84-9v79).
+_POSTER_FORMATS = 'image2,jpeg_pipe,png_pipe,apng,webp_pipe,webp_anim'
+
+
 @api.route('/api/video/<video_id>/poster/custom', methods=['POST'])
 @require_perm(P.EDIT_OWN, P.EDIT_ANY)
 def upload_custom_poster(video_id):
@@ -1431,7 +1437,7 @@ def upload_custom_poster(video_id):
         # One frame only. The content type is the client's word, and ffmpeg decodes
         # whatever it is given, so without a limit a video or an animated image
         # was converted in full, in this request, into an animated poster.
-        cmd = ['ffmpeg', '-y', '-i', tmp_path, '-frames:v', '1', out_path]
+        cmd = ['ffmpeg', '-y', '-format_whitelist', _POSTER_FORMATS, '-i', tmp_path, '-frames:v', '1', out_path]
         result = subprocess.run(cmd, capture_output=True, text=True)
         if result.returncode != 0:
             current_app.logger.error("ffmpeg failed for custom poster: %s", result.stderr)

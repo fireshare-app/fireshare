@@ -75,3 +75,57 @@ class UploadContentCheckTests(AppTestCase):
 
     def test_random_bytes_named_mp4_are_refused(self):
         self.assertEqual(self._upload(b'\x00\x01\x02not a video' * 8).status_code, 400)
+
+    def test_a_visitor_cannot_send_a_playlist_whole_or_in_parts(self):
+        playlist = b"ffconcat version 1.0\nfile 'aaaaaaaa.mp4'\nduration 5\n"
+        visitor = self.app.test_client()
+        whole = visitor.post('/api/upload/public', data={'file': (io.BytesIO(playlist), 'clip.mp4')},
+                             content_type='multipart/form-data')
+        parts = visitor.post('/api/uploadChunked/public', content_type='multipart/form-data', data={
+            'blob': (io.BytesIO(playlist), 'clip.mp4'), 'chunkPart': '1', 'totalChunks': '1',
+            'checkSum': 'abc123', 'fileSize': str(len(playlist))})
+        for response in (whole, parts):
+            self.assertEqual(response.status_code, 400)
+            self.assertIn('not an MP4', response.get_data(as_text=True))
+        self.assertEqual(list(self.videos.rglob('*.mp4')), [])
+        self.assertEqual(self.scanned, [])
+
+
+@unittest.skipUnless(HAVE_FFMPEG, 'needs ffmpeg')
+class CustomPosterContentCheckTests(AppTestCase):
+    """A custom poster goes straight to ffmpeg, so it must not be followed as a playlist."""
+
+    def setUp(self):
+        super().setUp()
+        from fireshare.api import video
+        self.login()
+        self.video_id = self.add_video(b'mine')
+        self.derived = Path(self.tmp, 'processed', 'derived', self.video_id)
+        self.derived.mkdir(parents=True)
+        run = subprocess.run
+
+        def run_as_png(cmd, **kwargs):
+            # Not every ffmpeg can write WebP; what it will read is what matters here.
+            return run([*cmd[:-1], '-c:v', 'png', '-f', 'image2pipe', cmd[-1]], **kwargs)
+        self._patch(mock.patch.object(video, 'subprocess', mock.Mock(run=run_as_png)))
+
+    def _send(self, content, content_type):
+        return self.client.post(f'/api/video/{self.video_id}/poster/custom',
+                                data={'file': (io.BytesIO(content), 'poster', content_type)},
+                                content_type='multipart/form-data')
+
+    def test_images_are_accepted(self):
+        from PIL import Image
+        for kind in ('jpeg', 'png', 'webp'):
+            image = io.BytesIO()
+            Image.new('RGB', (64, 64), 'red').save(image, kind)
+            self.assertEqual(self._send(image.getvalue(), f'image/{kind}').status_code, 200, kind)
+
+    def test_a_playlist_sent_as_an_image_is_refused(self):
+        # Beside the upload's temporary file, where a playlist may name it on any ffmpeg.
+        with tempfile.NamedTemporaryFile(prefix='secret', suffix='.mp4') as secret:
+            secret.write(_tiny_mp4())
+            secret.flush()
+            r = self._send(f"ffconcat version 1.0\nfile '{Path(secret.name).name}'\n".encode(), 'image/jpeg')
+        self.assertNotEqual(r.status_code, 200)
+        self.assertEqual(list(self.derived.iterdir()), [])
