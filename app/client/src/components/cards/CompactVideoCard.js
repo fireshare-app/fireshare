@@ -285,6 +285,11 @@ const CompactVideoCard = ({
     } catch (err) {
       console.error('Failed to accept game suggestion:', err)
       setSuggestionLoading(false)
+      alertHandler?.({
+        type: 'error',
+        message: uploadErrorReason(err) || `Couldn't add ${gameSuggestion.game_name}. Try again in a moment.`,
+        open: true,
+      })
     }
   }
 
