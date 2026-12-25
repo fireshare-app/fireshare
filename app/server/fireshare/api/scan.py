@@ -4,7 +4,6 @@ import os
 import tempfile
 import threading
 import time
-from collections import Counter
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -13,8 +12,7 @@ from subprocess import Popen
 from flask import current_app, jsonify, request, Response
 from flask_login import login_required, current_user
 
-from .. import db, logger, storage_usage, upload_limits, user_storage, util, remote_storage
-from ..constants import DEFAULT_CONFIG
+from .. import db, folder_rules, logger, storage_usage, upload_limits, user_storage, util, remote_storage
 from ..jsonfile import write_json_atomic
 from ..models import Video, VideoInfo, VideoGameLink, GameMetadata, FolderRule, Image, ImageGameLink, ImageFolderRule, MediaFolder
 from .. import permissions as P
@@ -405,56 +403,17 @@ def dismiss_folder_suggestion(folder_name):
     return jsonify({'dismissed': True})
 
 
+def _rule_folder(data):
+    """The folder a rule is asked for, from the library's root, or None."""
+    folder = data.get('folder_path') if isinstance(data, dict) else None
+    return folder.replace('\\', '/').strip('/') if isinstance(folder, str) else None
+
+
 @api.route('/api/folder-rules')
 @login_required
 def get_folder_rules():
     """Get all folders with their rules and suggested games based on linked videos"""
-
-    # Skip upload folders
-    upload_folders = {
-        DEFAULT_CONFIG['app_config']['admin_upload_folder_name'].lower(),
-        DEFAULT_CONFIG['app_config']['public_upload_folder_name'].lower(),
-    }
-
-    # Get existing rules keyed by folder
-    rules = {rule.folder_path: rule for rule in FolderRule.query.all()}
-
-    # Build folder -> video_ids and video -> game_id maps
-    folders = {}
-    video_to_game = {link.video_id: link.game_id for link in VideoGameLink.query.all()}
-    games = {g.id: g for g in GameMetadata.query.all()}
-
-    for video in Video.query.all():
-        parts = video.path.replace('\\', '/').split('/')
-        if len(parts) > 1:
-            folder = parts[0]
-            if folder.lower() in upload_folders:
-                continue
-            if folder not in folders:
-                folders[folder] = []
-            folders[folder].append(video.video_id)
-
-    result = []
-    for folder in sorted(folders.keys()):
-        video_ids = folders[folder]
-        rule = rules.get(folder)
-
-        # Find most common game among linked videos in this folder
-        game_counts = Counter(video_to_game[vid] for vid in video_ids if vid in video_to_game)
-        suggested_game = None
-        if game_counts:
-            top_game = games.get(game_counts.most_common(1)[0][0])
-            if top_game:
-                suggested_game = top_game.json()
-
-        result.append({
-            'folder_path': folder,
-            'rule': rule.json() if rule else None,
-            'suggested_game': suggested_game,
-            'video_count': len(video_ids)
-        })
-
-    return jsonify(result)
+    return jsonify(folder_rules.overview(FolderRule, 'video_count'))
 
 
 @api.route('/api/folder-rules', methods=['POST'])
@@ -464,10 +423,10 @@ def create_folder_rule():
     from ..cli import _load_suggestions, _save_suggestions
     data = request.get_json()
 
-    if not data or not data.get('folder_path') or not data.get('game_id'):
+    folder_path = _rule_folder(data)
+    if not folder_path or not data.get('game_id'):
         return jsonify({'error': 'folder_path and game_id are required'}), 400
 
-    folder_path = data['folder_path']
     game_id = data['game_id']
 
     # Check if rule already exists for this folder
@@ -488,8 +447,9 @@ def create_folder_rule():
         logger.info(f"Created folder rule: {folder_path} -> game {game_id}")
         is_new = True
 
-    # Tag ALL videos in this folder to the new game (update existing + create new)
-    videos_in_folder = Video.query.filter(Video.path.like(f"{folder_path}/%")).all()
+    # Tag ALL videos the rule covers to the new game (update existing + create new). A
+    # subfolder with a rule of its own keeps its game.
+    videos_in_folder = folder_rules.covered_by(FolderRule, folder_path)
     video_ids = [v.video_id for v in videos_in_folder]
     existing_links = {link.video_id: link for link in VideoGameLink.query.filter(VideoGameLink.video_id.in_(video_ids)).all()}
 
@@ -546,8 +506,7 @@ def delete_folder_rule(rule_id):
     unlinked_count = 0
 
     if unlink_videos:
-        # Batch query: get only video IDs in folder, then delete matching links in one query
-        video_ids = [v[0] for v in db.session.query(Video.video_id).filter(Video.path.like(f"{rule.folder_path}/%")).all()]
+        video_ids = [v.video_id for v in folder_rules.covered_by(FolderRule, rule.folder_path)]
         if video_ids:
             unlinked_count = VideoGameLink.query.filter(
                 VideoGameLink.video_id.in_(video_ids),
@@ -568,48 +527,7 @@ def delete_folder_rule(rule_id):
 @login_required
 def get_image_folder_rules():
     """Get all image folders with their rules and suggested games based on linked images"""
-
-    upload_folders = {
-        DEFAULT_CONFIG['app_config']['admin_upload_folder_name'].lower(),
-        DEFAULT_CONFIG['app_config']['public_upload_folder_name'].lower(),
-    }
-
-    rules = {rule.folder_path: rule for rule in ImageFolderRule.query.all()}
-
-    folders = {}
-    image_to_game = {link.image_id: link.game_id for link in ImageGameLink.query.all()}
-    games = {g.id: g for g in GameMetadata.query.all()}
-
-    for image in Image.query.all():
-        parts = image.path.replace('\\', '/').split('/')
-        if len(parts) > 1:
-            folder = parts[0]
-            if folder.lower() in upload_folders:
-                continue
-            if folder not in folders:
-                folders[folder] = []
-            folders[folder].append(image.image_id)
-
-    result = []
-    for folder in sorted(folders.keys()):
-        image_ids = folders[folder]
-        rule = rules.get(folder)
-
-        game_counts = Counter(image_to_game[iid] for iid in image_ids if iid in image_to_game)
-        suggested_game = None
-        if game_counts:
-            top_game = games.get(game_counts.most_common(1)[0][0])
-            if top_game:
-                suggested_game = top_game.json()
-
-        result.append({
-            'folder_path': folder,
-            'rule': rule.json() if rule else None,
-            'suggested_game': suggested_game,
-            'image_count': len(image_ids)
-        })
-
-    return jsonify(result)
+    return jsonify(folder_rules.overview(ImageFolderRule, 'image_count'))
 
 
 @api.route('/api/image-folder-rules', methods=['POST'])
@@ -618,10 +536,10 @@ def create_image_folder_rule():
     """Create an image folder rule and backfill existing untagged images"""
     data = request.get_json()
 
-    if not data or not data.get('folder_path') or not data.get('game_id'):
+    folder_path = _rule_folder(data)
+    if not folder_path or not data.get('game_id'):
         return jsonify({'error': 'folder_path and game_id are required'}), 400
 
-    folder_path = data['folder_path']
     game_id = data['game_id']
 
     existing = ImageFolderRule.query.filter_by(folder_path=folder_path).first()
@@ -638,7 +556,7 @@ def create_image_folder_rule():
         logger.info(f"Created image folder rule: {folder_path} -> game {game_id}")
         is_new = True
 
-    images_in_folder = Image.query.filter(Image.path.like(f"{folder_path}/%")).all()
+    images_in_folder = folder_rules.covered_by(ImageFolderRule, folder_path)
     image_ids = [img.image_id for img in images_in_folder]
     existing_links = {link.image_id: link for link in ImageGameLink.query.filter(ImageGameLink.image_id.in_(image_ids)).all()}
 
@@ -675,7 +593,7 @@ def delete_image_folder_rule(rule_id):
     unlinked_count = 0
 
     if unlink_images:
-        image_ids = [i[0] for i in db.session.query(Image.image_id).filter(Image.path.like(f"{rule.folder_path}/%")).all()]
+        image_ids = [i.image_id for i in folder_rules.covered_by(ImageFolderRule, rule.folder_path)]
         if image_ids:
             unlinked_count = ImageGameLink.query.filter(
                 ImageGameLink.image_id.in_(image_ids),
@@ -775,16 +693,9 @@ def manual_scan_games():
                 folder_suggestions = existing_suggestions.get('_folders', {})
                 processed_video_ids = set()
 
-                # Skip upload folders
-                upload_folders = {
-                    DEFAULT_CONFIG['app_config']['admin_upload_folder_name'].lower(),
-                    DEFAULT_CONFIG['app_config']['public_upload_folder_name'].lower(),
-                }
-
                 for folder, folder_vids in folder_videos.items():
-                    # Skip upload folders
-                    if folder.lower() in upload_folders:
-                        logger.info(f"Skipping upload folder '{folder}' for game detection")
+                    if not folder_rules.may_name_a_game(folder):
+                        logger.info(f"Skipping folder '{folder}' for game detection")
                         continue
                     logger.info(f"Processing folder '{folder}': {len(folder_vids)} videos, already in suggestions: {folder in folder_suggestions}")
                     if len(folder_vids) >= 2 and folder not in folder_suggestions:

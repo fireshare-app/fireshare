@@ -261,7 +261,10 @@ can't add uploads to collections".
 ### Folder rules
 
 `folder_rules` is the folder-to-game mapping Fireshare uses when scanning: media
-found in a listed folder is tagged with that folder's game.
+found in a listed folder, or in a folder inside it, is tagged with that folder's game.
+
+A subfolder can have a rule of its own, which then counts instead. Those aren't listed
+here, because an upload can only be sent to a top-level folder.
 
 ```json
 {

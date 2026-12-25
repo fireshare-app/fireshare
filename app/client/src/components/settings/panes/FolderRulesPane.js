@@ -102,134 +102,195 @@ const searchSx = {
   '& .MuiAutocomplete-popupIndicator': { display: 'none' },
 }
 
-function FolderRow({ item, kind, editing, onEdit, onCancel, onLink, onMenu, onAlert }) {
+/** One folder, and the subfolders listed with it (`children`) while they are shown. `nested` for one of those. */
+function FolderRow({
+  item,
+  kind,
+  editing,
+  onEdit,
+  onCancel,
+  onLink,
+  onMenu,
+  onAlert,
+  nested = false,
+  subfolders = 0,
+  open,
+  onToggle,
+  children,
+}) {
   const count = item[kind.countKey] || 0
   const game = item.rule?.game
   const suggestion = !item.rule && item.suggested_game
+  // On a phone, more than one button goes on a line of its own beneath the name.
+  const stacked = Boolean(item.rule || suggestion || editing)
 
   return (
-    <Box
-      sx={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: '14px',
-        flexWrap: 'wrap',
-        p: '14px 16px 14px 20px',
-        borderTop: `1px solid ${C.rowBorder}`,
-        '&:first-of-type': { borderTop: 0 },
-      }}
-    >
-      <Box sx={{ flex: '1 1 200px', minWidth: 0, display: 'flex', alignItems: 'center', gap: '12px' }}>
-        <FolderIcon size={20} sx={{ color: C.faint }} />
-        <Box sx={{ minWidth: 0 }}>
-          <Box sx={{ fontSize: 14, fontWeight: 600, overflowWrap: 'anywhere' }}>{item.folder_path}</Box>
-          <Box sx={{ fontSize: 12.5, color: C.muted }}>
-            {count} {kind.noun[count === 1 ? 0 : 1]}
-          </Box>
-        </Box>
-      </Box>
-
+    <Box sx={{ borderTop: nested ? 0 : `1px solid ${C.rowBorder}`, '&:first-of-type': { borderTop: 0 } }}>
       <Box
         sx={{
           display: 'flex',
           alignItems: 'center',
-          gap: { xs: 1, sm: '14px' },
+          gap: '12px 20px',
           flexWrap: 'wrap',
-          flex: editing ? '1 1 300px' : { xs: '1 1 100%', sm: '0 1 auto' },
-          pl: { xs: '32px', sm: 0 },
-          minWidth: 0,
+          p: nested ? '14px 20px 14px 18px' : '20px',
         }}
       >
-        {editing ? (
-          <Box sx={{ flex: 1, display: 'flex', gap: 1, alignItems: 'center' }}>
-            <Box sx={{ position: 'relative', flex: 1 }}>
-              <Box
-                component="svg"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-                sx={{
-                  position: 'absolute',
-                  left: 11,
-                  top: 11,
-                  zIndex: 1,
-                  width: 16,
-                  height: 16,
-                  color: C.faint,
-                  fill: 'none',
-                  stroke: 'currentColor',
-                  strokeWidth: 1.8,
-                  strokeLinecap: 'round',
-                  pointerEvents: 'none',
-                }}
-              >
-                <circle cx="11" cy="11" r="6.5" />
-                <path d="m20 20-4-4" />
+        <Box
+          sx={{
+            flex: { xs: stacked ? '1 1 100%' : '1 1 0', sm: '1 1 160px' },
+            minWidth: 0,
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: '14px',
+          }}
+        >
+          <FolderIcon size={nested ? 18 : 20} sx={{ color: C.faint, flexShrink: 0, mt: '1px' }} />
+          <Box sx={{ minWidth: 0 }}>
+            <Box sx={{ fontSize: 14, fontWeight: 600, lineHeight: 1.45, overflowWrap: 'anywhere' }}>
+              {nested ? item.folder_path.split('/').pop() : item.folder_path}
+            </Box>
+            <Box sx={{ mt: '3px', fontSize: 12.5, lineHeight: 1.5, color: C.muted }}>
+              {count} {kind.noun[count === 1 ? 0 : 1]}
+              {item.inherited_game && ` · ${item.inherited_game.name}, inherited`}
+              {subfolders > 0 && (
+                <>
+                  {' · '}
+                  <Box
+                    component="button"
+                    type="button"
+                    aria-expanded={open}
+                    aria-label={`${subfolders} ${subfolders === 1 ? 'subfolder' : 'subfolders'} of ${item.folder_path}`}
+                    onClick={onToggle}
+                    sx={{
+                      p: 0,
+                      border: 0,
+                      background: 'none',
+                      font: 'inherit',
+                      color: C.accent,
+                      cursor: 'pointer',
+                      '&:hover, &:focus-visible': { textDecoration: 'underline' },
+                    }}
+                  >
+                    {open ? 'Hide' : 'Show'} {subfolders} {subfolders === 1 ? 'subfolder' : 'subfolders'}
+                  </Box>
+                </>
+              )}
+            </Box>
+            {suggestion && !editing && (
+              <Box sx={{ mt: '10px' }}>
+                <Pill tone="warn">Suggested: {suggestion.name}</Pill>
               </Box>
-              <GameSearch
-                autoFocus
-                placeholder="Search for a game…"
-                onGameLinked={(picked) => onLink(item, picked)}
-                onError={() => onAlert({ open: true, type: 'error', message: 'Could not search for games.' })}
-                onWarning={(msg) => onAlert({ open: true, type: 'warning', message: msg })}
-                sx={{
-                  ...searchSx,
-                  '& .MuiOutlinedInput-root': { ...searchSx['& .MuiOutlinedInput-root'], pl: '34px !important' },
-                }}
-              />
-            </Box>
-            <IconBtn aria-label="Cancel" onClick={onCancel}>
-              <CloseIcon />
-            </IconBtn>
+            )}
           </Box>
-        ) : game ? (
-          <>
-            <Box
-              component="span"
-              sx={{ display: 'inline-flex', alignItems: 'center', gap: '10px', fontSize: 13.5, fontWeight: 600 }}
-            >
-              <GameArt game={game} />
-              {game.name}
+        </Box>
+
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: { xs: '10px', sm: '14px' },
+            flex: editing ? { xs: '1 1 100%', sm: '1 1 300px' } : '0 1 auto',
+            ml: { xs: stacked && !editing ? (nested ? '32px' : '34px') : 0, sm: 0 },
+            minWidth: 0,
+          }}
+        >
+          {editing ? (
+            <Box sx={{ flex: 1, display: 'flex', gap: 1, alignItems: 'center' }}>
+              <Box sx={{ position: 'relative', flex: 1 }}>
+                <Box
+                  component="svg"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                  sx={{
+                    position: 'absolute',
+                    left: 11,
+                    top: 11,
+                    zIndex: 1,
+                    width: 16,
+                    height: 16,
+                    color: C.faint,
+                    fill: 'none',
+                    stroke: 'currentColor',
+                    strokeWidth: 1.8,
+                    strokeLinecap: 'round',
+                    pointerEvents: 'none',
+                  }}
+                >
+                  <circle cx="11" cy="11" r="6.5" />
+                  <path d="m20 20-4-4" />
+                </Box>
+                <GameSearch
+                  autoFocus
+                  placeholder="Search for a game…"
+                  onGameLinked={(picked) => onLink(item, picked)}
+                  onError={() => onAlert({ open: true, type: 'error', message: 'Could not search for games.' })}
+                  onWarning={(msg) => onAlert({ open: true, type: 'warning', message: msg })}
+                  sx={{
+                    ...searchSx,
+                    '& .MuiOutlinedInput-root': { ...searchSx['& .MuiOutlinedInput-root'], pl: '34px !important' },
+                  }}
+                />
+              </Box>
+              <IconBtn aria-label="Cancel" onClick={onCancel}>
+                <CloseIcon />
+              </IconBtn>
             </Box>
+          ) : game ? (
+            <>
+              <Box
+                component="span"
+                sx={{ display: 'inline-flex', alignItems: 'center', gap: '10px', fontSize: 13.5, fontWeight: 600 }}
+              >
+                <GameArt game={game} />
+                {game.name}
+              </Box>
+              <SButton size="sm" variant="ghost" onClick={onEdit}>
+                Change
+              </SButton>
+              <IconBtn aria-label={`More for ${item.folder_path}`} onClick={(e) => onMenu(e.currentTarget, item)}>
+                <MoreIcon />
+              </IconBtn>
+            </>
+          ) : item.rule ? (
+            <>
+              <Box component="span" sx={{ fontSize: 13, color: C.faint }}>
+                Linked game was removed
+              </Box>
+              <SButton size="sm" variant="ghost" onClick={onEdit}>
+                Change
+              </SButton>
+              <IconBtn aria-label={`More for ${item.folder_path}`} onClick={(e) => onMenu(e.currentTarget, item)}>
+                <MoreIcon />
+              </IconBtn>
+            </>
+          ) : item.inherited_game ? (
             <SButton size="sm" variant="ghost" onClick={onEdit}>
               Change
             </SButton>
-            <IconBtn aria-label={`More for ${item.folder_path}`} onClick={(e) => onMenu(e.currentTarget, item)}>
-              <MoreIcon />
-            </IconBtn>
-          </>
-        ) : item.rule ? (
-          <>
-            <Box component="span" sx={{ fontSize: 13, color: C.faint }}>
-              Linked game was removed
-            </Box>
-            <SButton size="sm" variant="ghost" onClick={onEdit}>
-              Change
-            </SButton>
-            <IconBtn aria-label={`More for ${item.folder_path}`} onClick={(e) => onMenu(e.currentTarget, item)}>
-              <MoreIcon />
-            </IconBtn>
-          </>
-        ) : suggestion ? (
-          <>
-            <Pill tone="warn">Suggested: {suggestion.name}</Pill>
-            <SButton size="sm" variant="primary" onClick={() => onLink(item, suggestion)}>
-              Apply
-            </SButton>
-            <SButton size="sm" variant="ghost" onClick={onEdit}>
-              Choose another
-            </SButton>
-          </>
-        ) : (
-          <>
-            <Box component="span" sx={{ fontSize: 13, color: C.faint }}>
-              No game
-            </Box>
+          ) : suggestion ? (
+            <>
+              <SButton size="sm" variant="primary" onClick={() => onLink(item, suggestion)}>
+                Apply
+              </SButton>
+              <SButton size="sm" variant="ghost" onClick={onEdit}>
+                Other
+              </SButton>
+            </>
+          ) : (
             <SButton size="sm" startIcon={<PlusIcon />} onClick={onEdit}>
               Link a game
             </SButton>
-          </>
-        )}
+          )}
+        </Box>
       </Box>
+
+      {open && (
+        <Box
+          sx={{ ml: nested ? '26px' : '29px', mb: nested ? '6px' : '16px', borderLeft: `1px solid ${C.rowBorder}` }}
+        >
+          {children}
+        </Box>
+      )}
     </Box>
   )
 }
@@ -238,22 +299,31 @@ export default function FolderRulesPane({ videoRules, imageRules, reload, onAler
   const [media, setMedia] = React.useState('videos')
   const [editing, setEditing] = React.useState(null)
   const [menu, setMenu] = React.useState(null)
+  const [opened, setOpened] = React.useState({})
   const kind = KINDS[media]
   const items = media === 'videos' ? videoRules : imageRules
 
-  const needsGame = items.filter((i) => !i.rule)
+  // A folder with a rule is listed under "Linked", however deep it is. The rest are listed beneath
+  // the folder they are in, unless rules further down already cover all there is in them.
   const linked = items.filter((i) => i.rule)
-  const suggestions = needsGame.filter((i) => i.suggested_game).length
-  const unlinked = needsGame.length - suggestions
+  const needsGame = items.filter((i) => !i.rule && !i.parent && i.uncovered > 0)
+  const beneath = (folder) =>
+    items.filter((i) => i.parent === folder.folder_path && !i.rule && (i.inherited_game || i.uncovered > 0))
+  const suggestions = items.filter((i) => !i.rule && i.suggested_game).length
+  const unlinked = needsGame.filter((i) => !i.suggested_game).length
+  const hasSuggestion = (folder) => beneath(folder).some((i) => i.suggested_game || hasSuggestion(i))
 
   const switchMedia = (value) => {
     setMedia(value)
     setEditing(null)
+    setOpened({})
   }
 
   const link = async (item, game) => {
     try {
       await kind.create(item.folder_path, game.id)
+      // It may have been open only for the suggestion that is now taken.
+      if (item.parent) setOpened((now) => ({ ...now, [item.parent]: true }))
       await reload()
       setEditing(null)
       onAlert({ open: true, type: 'success', message: `${item.folder_path} is linked to ${game.name}.` })
@@ -290,10 +360,28 @@ export default function FolderRulesPane({ videoRules, imageRules, reload, onAler
     onAlert,
   })
 
+  // A folder's row, with its subfolders' in it while they are shown: from the start when one has a suggestion.
+  const row = (item, nested = false) => {
+    const inside = beneath(item)
+    const open = inside.length > 0 && (opened[item.folder_path] ?? hasSuggestion(item))
+    return (
+      <FolderRow
+        key={item.folder_path}
+        {...rowProps(item)}
+        nested={nested}
+        subfolders={inside.length}
+        open={open}
+        onToggle={() => setOpened((now) => ({ ...now, [item.folder_path]: !open }))}
+      >
+        {open && inside.map((i) => row(i, true))}
+      </FolderRow>
+    )
+  }
+
   return (
     <SettingsPage
       title="Folder rules"
-      description="Link each folder in your library to a game, so everything in it is tagged automatically. Fireshare suggests a game when it recognizes a folder's name."
+      description="Link a folder to a game, so everything in it is tagged automatically, subfolders included. A subfolder can have a game of its own, which then counts instead. Fireshare suggests a game when most of what's in a folder already has it."
     >
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }}>
         <Segmented
@@ -301,8 +389,8 @@ export default function FolderRulesPane({ videoRules, imageRules, reload, onAler
           value={media}
           onChange={switchMedia}
           options={[
-            { value: 'videos', label: 'Videos', icon: <VideoIcon />, count: videoRules.length },
-            { value: 'images', label: 'Images', icon: <ImageIcon />, count: imageRules.length },
+            { value: 'videos', label: 'Videos', icon: <VideoIcon />, count: videoRules.filter((i) => !i.parent).length },
+            { value: 'images', label: 'Images', icon: <ImageIcon />, count: imageRules.filter((i) => !i.parent).length },
           ]}
         />
         <Box sx={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
@@ -328,21 +416,13 @@ export default function FolderRulesPane({ videoRules, imageRules, reload, onAler
 
       {needsGame.length > 0 && (
         <SettingsSection title="Needs a game">
-          <SettingsCard>
-            {needsGame.map((item) => (
-              <FolderRow key={item.folder_path} {...rowProps(item)} />
-            ))}
-          </SettingsCard>
+          <SettingsCard>{needsGame.map((item) => row(item))}</SettingsCard>
         </SettingsSection>
       )}
 
       {linked.length > 0 && (
         <SettingsSection title="Linked">
-          <SettingsCard>
-            {linked.map((item) => (
-              <FolderRow key={item.folder_path} {...rowProps(item)} />
-            ))}
-          </SettingsCard>
+          <SettingsCard>{linked.map((item) => row(item))}</SettingsCard>
         </SettingsSection>
       )}
 

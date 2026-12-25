@@ -21,7 +21,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
-from flask import current_app, jsonify, request, Response, send_file, render_template, redirect, abort
+from flask import current_app, has_request_context, jsonify, request, Response, send_file, render_template, redirect, abort
 from flask_login import login_required, current_user
 from sqlalchemy import func
 from sqlalchemy.sql import text
@@ -438,8 +438,9 @@ def _store_profile_image(user, file_storage, kind):
 
     from PIL import Image as PILImage, ImageOps, UnidentifiedImageError
 
-    # Cheap rejection before reading the body at all.
-    if request.content_length and request.content_length > AVATAR_MAX_UPLOAD_BYTES:
+    # Cheap rejection before reading the body at all. A picture that didn't come with a
+    # request is a poster's (poster_profiles.py).
+    if has_request_context() and request.content_length and request.content_length > AVATAR_MAX_UPLOAD_BYTES:
         return f'Images must be smaller than {AVATAR_MAX_UPLOAD_BYTES // (1024 * 1024)}MB.'
 
     # Read one byte past the cap so a body with a missing or lying Content-Length

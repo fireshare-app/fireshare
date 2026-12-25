@@ -14,13 +14,13 @@
     {# See metadata.html: the unfurled share card is the only place a recipient
        sees who uploaded this, since the body redirects to /image/. The game
        prefix stays ahead of the byline so the card still leads with the subject. #}
-    {% set byline = ('Uploaded by ' ~ image.uploader.name) if image.uploader else '' %}
+    {% set byline = ('Posted by ' ~ image.credited_to) if image.credited_to else (('Uploaded by ' ~ image.uploader.name) if image.uploader else '') %}
     {% set body = image.info.description if image.info and image.info.description else '' %}
     {% set summary = (byline ~ ' — ' ~ body) if (byline and body) else (byline or body or 'Self-host your media and share with unique links.') %}
 
     <meta name="description" content="{{ summary }}">
-    {% if image.uploader %}
-    <meta name="author" content="{{ image.uploader.name }}">
+    {% if image.credited_to or image.uploader %}
+    <meta name="author" content="{{ image.credited_to or image.uploader.name }}">
     {% endif %}
     <link rel="apple-touch-icon" href="/logo192.png">
     <link rel="manifest" href="/manifest.json">

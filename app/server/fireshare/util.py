@@ -2651,20 +2651,21 @@ def detect_game_from_filename(filename: str, steamgriddb_api_key: str = None, pa
 
     # Step 0: Try folder name first (highest confidence source)
     # Skip folder-based detection for upload folders (they're not game names)
-    from fireshare.constants import DEFAULT_CONFIG
-    upload_folders = {
-        DEFAULT_CONFIG['app_config']['admin_upload_folder_name'].lower(),
-        DEFAULT_CONFIG['app_config']['public_upload_folder_name'].lower(),
-    }
+    from fireshare.folder_rules import DISCORD_FOLDER, may_name_a_game
 
     if path:
         normalized_path = path.replace('\\', '/')
         parts = [part for part in normalized_path.split('/') if part]
         if len(parts) > 1:  # Has at least one folder
             folder_name = parts[0]  # Top-level folder
+            # Beneath it is a folder for each channel. Some are named for a game, but most
+            # aren't, so those are only looked for among the library's own games.
+            is_channel = folder_name.lower() == DISCORD_FOLDER and len(parts) > 2
+            if is_channel:
+                folder_name = parts[1]
 
             # Skip folder-based detection for upload folders
-            if folder_name.lower() not in upload_folders:
+            if is_channel or may_name_a_game(folder_name):
                 # Try matching folder name against local game database
                 games = GameMetadata.query.all()
                 if games:
@@ -2684,7 +2685,7 @@ def detect_game_from_filename(filename: str, steamgriddb_api_key: str = None, pa
                         return best_match
 
                 # Try SteamGridDB with folder name
-                if steamgriddb_api_key:
+                if steamgriddb_api_key and not is_channel:
                     logger.debug(f"No local folder match, searching SteamGridDB for folder: '{folder_name}'")
                     from fireshare.steamgrid import SteamGridDBClient
                     client = SteamGridDBClient(steamgriddb_api_key)

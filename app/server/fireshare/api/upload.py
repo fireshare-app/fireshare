@@ -402,7 +402,8 @@ def _may_see_existing(video, user):
 
 
 def _launch_scan_video(save_path, config, tag_ids=None, game_id=None, title=None, uploaded_by=None,
-                       client_mtime=None, collection_id=None, source=None, copy_from=None, private=None, tonemap=None):
+                       client_mtime=None, collection_id=None, source=None, copy_from=None, private=None, tonemap=None,
+                       credited_to=None):
     """
     Launch scan-video and publish an initial transcoding-running status when
     auto-transcode is enabled so SSE subscribers can reflect upload-triggered work.
@@ -413,8 +414,9 @@ def _launch_scan_video(save_path, config, tag_ids=None, game_id=None, title=None
 
     For a video made here rather than uploaded (library_video): source is what it was
     made from, (kind, id, start in seconds), copy_from the video it starts out like,
-    private whether it starts private (None: as copy_from is, or the default), and
-    tonemap the operator its SDR version is made with.
+    private whether it starts private (None: as copy_from is, or the default),
+    tonemap the operator its SDR version is made with, and credited_to who posted it
+    where it was imported from.
     """
     paths = current_app.config['PATHS']
     data_path = paths['data']
@@ -446,6 +448,8 @@ def _launch_scan_video(save_path, config, tag_ids=None, game_id=None, title=None
         cmd.append("--private" if private else "--public")
     if tonemap:
         cmd.append(f"--tonemap={tonemap}")
+    if credited_to:
+        cmd.append(f"--credited-to={credited_to}")
     scan_proc = Popen(cmd, shell=False, start_new_session=True)
     # Counted against the uploader's limit as a file from here, until its row is made.
     user_storage.settle(uploaded_by, 'video', save_path)

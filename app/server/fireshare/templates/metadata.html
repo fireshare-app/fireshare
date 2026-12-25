@@ -18,14 +18,14 @@
        the clip. Falls back to the description alone when the video has no
        uploader, which is the case for anonymous uploads and anything indexed
        off disk before ownership existed. #}
-    {% set byline = ('Uploaded by ' ~ video.uploader.name) if video.uploader else '' %}
+    {% set byline = ('Posted by ' ~ video.credited_to) if video.credited_to else (('Uploaded by ' ~ video.uploader.name) if video.uploader else '') %}
     {% set body = video.info.description if video.info.description else '' %}
     {% set summary = (byline ~ ' — ' ~ body) if (byline and body) else (byline or body or 'Self-host your media and share with unique links.') %}
 
     {% set card_query = ('?share=' ~ share) if share else '' %}
     <meta name="description" content="{{ summary }}">
-    {% if video.uploader %}
-    <meta name="author" content="{{ video.uploader.name }}">
+    {% if video.credited_to or video.uploader %}
+    <meta name="author" content="{{ video.credited_to or video.uploader.name }}">
     {% endif %}
     <link rel="apple-touch-icon" href="/logo192.png">
     <link rel="manifest" href="/manifest.json">

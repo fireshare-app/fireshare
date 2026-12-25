@@ -14,7 +14,7 @@ from werkzeug.security import generate_password_hash
 from sqlalchemy import func
 
 from .. import access, db, logger, remote_storage, trash, util
-from .. import env_settings
+from .. import env_settings, folder_rules
 from ..models import Video, VideoInfo, VideoView, GameMetadata, CustomTag, VideoGameLink, Image, ImageInfo, ImageGameLink, TranscodeJob, MediaFolder, RemoteObject, CollectionVideo, VideoWatch
 from .. import permissions as perms
 from ..default_credentials import DEFAULT_CREDENTIALS_WARNING, default_credentials_in_use
@@ -616,7 +616,7 @@ def bulk_move_files():
             )
 
             from ..models import FolderRule
-            folder_rule = FolderRule.query.filter_by(folder_path=target_folder).first()
+            folder_rule = folder_rules.rule_for(FolderRule, new_path)
             if folder_rule:
                 existing_link = VideoGameLink.query.filter_by(video_id=vid_id).first()
                 if existing_link:
