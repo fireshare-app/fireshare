@@ -4,6 +4,7 @@ Handles game search and asset retrieval from SteamGridDB API
 """
 import requests
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from typing import Optional, List, Dict
 from pathlib import Path
 from urllib.parse import quote
@@ -185,34 +186,33 @@ class SteamGridDBClient:
         Returns:
             Dictionary with hero_url, logo_url, icon_url
         """
-        assets = {
-            "hero_url": None,
-            "logo_url": None,
-            "icon_url": None
+        heroes, logos, icons = self._find_assets(game_id)
+
+        return {
+            "hero_url": heroes[0].get("url") if heroes else None,
+            "logo_url": logos[0].get("url") if logos else None,
+            "icon_url": icons[0].get("url") if icons else None,
         }
 
-        # Get hero
-        heroes = self.get_heroes(game_id, limit=1)
-        if heroes:
-            assets["hero_url"] = heroes[0].get("url")
-
-        # Get logo
-        logos = self.get_logos(game_id, limit=1)
-        if logos:
-            assets["logo_url"] = logos[0].get("url")
-
-        # Get icon
-        icons = self.get_icons(game_id, limit=1)
-        if icons:
-            assets["icon_url"] = icons[0].get("url")
-
-        return assets
+    def _find_assets(self, game_id: int, heroes: int = 1):
+        """The game's heroes (up to that many), logo and icon, as three lists.
+        Looked up at the same time: someone is waiting on the request that asks."""
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            lookups = (
+                pool.submit(self.get_heroes, game_id, limit=heroes),
+                pool.submit(self.get_logos, game_id, limit=1),
+                pool.submit(self.get_icons, game_id, limit=1),
+            )
+            return tuple(lookup.result() for lookup in lookups)
 
     def _convert_to_webp(self, src: Path, dest: Path) -> bool:
-        """Convert an image file to webp at 100% quality, removing the source file."""
+        """Convert an image file to webp at 100% quality, removing the source file.
+
+        Method 4, not 6: about half the time on a large hero, for a file a few percent
+        bigger."""
         try:
             with PILImage.open(src) as img:
-                img.save(dest, 'WEBP', quality=100, method=6)
+                img.save(dest, 'WEBP', quality=100, method=4)
             src.unlink()
             return True
         except Exception as e:
@@ -293,45 +293,25 @@ class SteamGridDBClient:
 
         try:
             # Fetch assets from API
-            heroes = self.get_heroes(game_id, limit=2)
-            logos = self.get_logos(game_id, limit=1)
-            icons = self.get_icons(game_id, limit=1)
+            heroes, logos, icons = self._find_assets(game_id, heroes=2)
 
-            # Download heroes (optional)
-            hero_count = 0
-            for i, hero in enumerate(heroes[:2], 1):
-                url = hero.get("url")
-                if url:
-                    ext = self._get_extension_from_url(url)
-                    temp_path = temp_dir / f"hero_{i}{ext}"
-                    if self._download_asset(url, temp_path):
-                        webp_path = temp_dir / f"hero_{i}.webp"
-                        if ext == '.webp' or self._convert_to_webp(temp_path, webp_path):
-                            hero_count += 1
+            # Each is optional: a game may have none of a kind, or one may not download.
+            wanted = [("heroes", f"hero_{i}", hero) for i, hero in enumerate(heroes, 1)]
+            wanted += [("logos", "logo_1", logo) for logo in logos]
+            wanted += [("icons", "icon_1", icon) for icon in icons]
+            wanted = [(kind, name, item["url"], self._get_extension_from_url(item["url"]))
+                      for kind, name, item in wanted if item.get("url")]
 
-            # Download logo (optional)
-            logo_count = 0
-            if logos:
-                url = logos[0].get("url")
-                if url:
-                    ext = self._get_extension_from_url(url)
-                    temp_path = temp_dir / f"logo_1{ext}"
-                    if self._download_asset(url, temp_path):
-                        webp_path = temp_dir / f"logo_1.webp"
-                        if ext == '.webp' or self._convert_to_webp(temp_path, webp_path):
-                            logo_count += 1
+            # Downloaded at the same time, then converted one by one: decoding several
+            # large heroes at once would take a lot of memory.
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                downloaded = list(pool.map(
+                    lambda asset: self._download_asset(asset[2], temp_dir / f"{asset[1]}{asset[3]}"), wanted))
 
-            # Download icon (optional)
-            icon_count = 0
-            if icons:
-                url = icons[0].get("url")
-                if url:
-                    ext = self._get_extension_from_url(url)
-                    temp_path = temp_dir / f"icon_1{ext}"
-                    if self._download_asset(url, temp_path):
-                        webp_path = temp_dir / f"icon_1.webp"
-                        if ext == '.webp' or self._convert_to_webp(temp_path, webp_path):
-                            icon_count += 1
+            counts = {"heroes": 0, "logos": 0, "icons": 0}
+            for (kind, name, _, ext), ok in zip(wanted, downloaded):
+                if ok and (ext == '.webp' or self._convert_to_webp(temp_dir / f"{name}{ext}", temp_dir / f"{name}.webp")):
+                    counts[kind] += 1
 
             # All downloads successful, move to final location
             final_dir = base_path / str(game_id)
@@ -343,16 +323,12 @@ class SteamGridDBClient:
                 shutil.move(str(temp_file), str(final_path))
                 logger.info(f"Moved {temp_file.name} to {final_path}")
 
-            logger.info(f"Successfully downloaded assets for game {game_id}: {hero_count} heroes, {logo_count} logos, {icon_count} icons")
+            logger.info(f"Successfully downloaded assets for game {game_id}: {counts['heroes']} heroes, {counts['logos']} logos, {counts['icons']} icons")
 
             return {
                 "success": True,
                 "error": None,
-                "assets": {
-                    "heroes": hero_count,
-                    "logos": logo_count,
-                    "icons": icon_count
-                },
+                "assets": counts,
             }
 
         except Exception as e:
