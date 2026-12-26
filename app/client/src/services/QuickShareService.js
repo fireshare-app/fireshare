@@ -1,7 +1,7 @@
 import Api from './Api'
 
 // Quick Share: uploads without an account (/q/<code>), and the administrators' list of them.
-// `key` is what the browser that uploaded one was given: with it, it can finish or delete it.
+// `key` is what the browser that uploaded one was given: with it, it can finish, rename or delete it.
 const withKey = (key) => (key ? { headers: { 'X-Quick-Share-Key': key } } : {})
 
 const service = {
@@ -53,6 +53,9 @@ const service = {
   },
   report(code, reason) {
     return Api().post(`/api/quick/${code}/report`, { reason })
+  },
+  rename(code, key, name) {
+    return Api().patch(`/api/quick/${code}`, { name }, withKey(key))
   },
   remove(code, key) {
     return Api().delete(`/api/quick/${code}`, withKey(key))

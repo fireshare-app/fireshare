@@ -66,6 +66,8 @@ export const remembered = () => {
     return []
   }
 }
+/** What this browser was given to change or delete one it uploaded, if it did. */
+export const keyOf = (code) => remembered().find((s) => s.code === code)?.key
 const save = (list) => {
   try {
     localStorage.setItem(STORE, JSON.stringify(list.slice(0, 100)))

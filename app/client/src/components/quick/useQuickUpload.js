@@ -108,7 +108,8 @@ async function start(file, info) {
     }
     patch(run, { phase: 'processing', sent: file.size })
     const { data } = await finish(share, run)
-    patch(run, { phase: 'ready', share: { ...share, ...data } })
+    // The title may have been changed since the server answered.
+    patch(run, { phase: 'ready', share: { ...share, ...data, name: state.upload.share.name } })
     if (running === run) running = null
   } catch (err) {
     if (share) {
@@ -126,6 +127,8 @@ async function start(file, info) {
   }
 }
 
+const renamed = (name) => state.upload?.share && set({ upload: { ...state.upload, share: { ...state.upload.share, name } } })
+
 /** Ready for the next one. */
 const reset = () => {
   if (state.upload?.preview) URL.revokeObjectURL(state.upload.preview)
@@ -134,7 +137,7 @@ const reset = () => {
 
 /**
  * `upload` follows a file through its phases (starting, uploading, processing, ready). Its
- * link is there from the start. A lost connection is picked up where it stopped. `closed`
+ * link is only given out when it is ready. A lost connection is picked up where it stopped. `closed`
  * is why the server takes no uploads now, when it said so.
  */
 export default function useQuickUpload() {
@@ -145,6 +148,7 @@ export default function useQuickUpload() {
     start,
     cancel: () => running?.abort.abort(),
     reset,
+    renamed,
     dismiss: () => set({ problem: null }),
   }
 }
