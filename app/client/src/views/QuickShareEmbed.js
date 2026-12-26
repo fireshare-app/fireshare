@@ -1,0 +1,77 @@
+import React from 'react'
+import { Box, GlobalStyles } from '@mui/material'
+import BoltIcon from '@mui/icons-material/Bolt'
+import { SETTINGS_COLORS as C } from '../components/settings/SettingsUI'
+import EmptyState from '../components/ui/EmptyState'
+import DropCard, { embeddedPanelSx } from '../components/quick/DropCard'
+import UploadProgress from '../components/quick/UploadProgress'
+import closedReasons from '../components/quick/closedReasons'
+import useDropAnywhere from '../components/quick/useDropAnywhere'
+import useQuickUpload from '../components/quick/useQuickUpload'
+import { QuickShareService } from '../services'
+import { Problem } from './QuickShare'
+
+/** The upload box other sites put in their pages (Settings → Quick Share → On your own sites).
+ * It fills its frame, and shows only itself: the page behind it is the other site's. */
+export default function QuickShareEmbed() {
+  const [info, setInfo] = React.useState(null)
+  const [failed, setFailed] = React.useState(false)
+  const load = React.useCallback(async () => {
+    try {
+      setInfo((await QuickShareService.info()).data)
+      setFailed(false)
+    } catch {
+      setFailed(true)
+    }
+  }, [])
+  const { upload, problem, closed: refused, start: send, cancel, dismiss } = useQuickUpload()
+  React.useEffect(() => {
+    load()
+  }, [load, refused])
+  // When the wait is over the box opens again by itself.
+  const minutes = info?.closed?.minutes
+  React.useEffect(() => {
+    if (!minutes) return undefined
+    const timer = setTimeout(load, Math.min(minutes, 60) * 60 * 1000)
+    return () => clearTimeout(timer)
+  }, [minutes, load])
+  const start = React.useCallback((file) => send(file, info), [send, info])
+  const open = Boolean(info?.enabled) && !info.closed && !upload
+  const over = useDropAnywhere(open, start)
+
+  let body = null
+  if (upload) body = <UploadProgress embedded upload={upload} onCancel={cancel} />
+  else if (failed || (info && !open)) {
+    let why = { icon: BoltIcon, title: 'Uploads are off', description: 'This server isn’t taking uploads right now.' }
+    if (failed)
+      why = {
+        icon: BoltIcon,
+        title: 'Couldn’t load the upload box',
+        description: 'The server didn’t answer. Check your connection.',
+        primaryAction: { label: 'Try again', onClick: load },
+      }
+    else if (info.enabled) why = closedReasons(info)
+    body = (
+      <Box sx={{ ...embeddedPanelSx, border: `1px solid ${C.cardBorder}` }}>
+        <EmptyState {...why} framed={false} sx={{ py: 4 }} />
+      </Box>
+    )
+  } else if (info) body = <DropCard embedded info={info} over={over} onFile={start} />
+  return (
+    <>
+      <GlobalStyles
+        styles={{
+          'html, body': { background: 'transparent !important', colorScheme: 'normal' },
+        }}
+      />
+      <Box component="main" sx={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', gap: '10px', color: '#fff' }}>
+        {problem && (
+          <Box sx={{ borderRadius: '12px', bgcolor: C.card }}>
+            <Problem problem={problem} onClose={dismiss} />
+          </Box>
+        )}
+        {body}
+      </Box>
+    </>
+  )
+}

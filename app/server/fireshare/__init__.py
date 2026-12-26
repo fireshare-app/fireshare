@@ -276,6 +276,8 @@ def create_app(init_schedule=False, cli=False):
     app.config['USAGE_API_TOKEN'] = os.getenv('USAGE_API_TOKEN') or None
     # Lets another service, such as a chat bot, save videos to this library through
     # /api/integration (api/integration.py). Unset turns those routes off.
+    # Where nginx logs what each quick share sends (prod.conf).
+    app.config['QUICK_SHARE_TRAFFIC_LOG'] = '/var/log/nginx/quick-share.log' if app.config['ENVIRONMENT'] == 'production' else None
     app.config['INTEGRATION_API_TOKEN'] = (os.getenv('INTEGRATION_API_TOKEN') or '').strip() or None
     # Optional S3 tier for the large media files (see remote_storage.py). Off
     # unless S3_BUCKET is set. Credentials left unset fall back to boto3's own
@@ -625,7 +627,7 @@ def create_app(init_schedule=False, cli=False):
         _init_schedule(app.config['SCHEDULED_JOBS_DATABASE_URI'],
             app.config['MINUTES_BETWEEN_VIDEO_SCANS'],
             offload=bool(app.config.get('S3_BUCKET')),
-            upload_roots=_upload_roots(paths))
+            upload_roots=_upload_roots(paths), quick_shares=True)
     if not cli:
         # The NVENC check takes a moment; start it before the first page asks.
         live_transcode.probe_gpu_in_background(app)
@@ -823,6 +825,17 @@ def create_app(init_schedule=False, cli=False):
                 except Exception as e:
                     db.session.rollback()
                     logger.warning(f"Could not clear the rows deleted accounts left: {e}")
+            # Quick shares that expired while the server was stopped, and their folder if
+            # it was deleted meanwhile.
+            if init_schedule and claim_sentinel("fireshare_quick_shares.lock"):
+                try:
+                    from . import quick_share
+                    if quick_share.settings()['enabled']:
+                        quick_share.ensure_root()
+                    quick_share.sweep()
+                except Exception as e:
+                    db.session.rollback()
+                    logger.warning(f"Could not tidy up the quick shares: {e}")
         except OperationalError:
             pass  # tables don't exist yet (e.g. during flask db upgrade), skip init
 

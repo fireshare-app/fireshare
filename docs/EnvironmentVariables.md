@@ -114,7 +114,19 @@ Every setting on the Settings pages (the ones Fireshare keeps in `data/config.js
 | `ALLOW_PUBLIC_FOLDER_SELECTION` | `app_config.allow_public_folder_selection` | General → Let visitors choose a folder | true / false | `true` | locks |
 | `ALLOW_PUBLIC_GAME_TAG` | `app_config.allow_public_game_tag` | General → Let visitors tag a game | true / false | `true` | locks |
 | `HOME_OWN_UPLOADS_ONLY` | `ui_config.home_own_uploads_only` | General → Show only your own uploads on Home | true / false | `false` | locks |
-| `SIDEBAR_PAGES` | `ui_config.sidebar_pages` (and the old `show_home`, `show_videos`, `show_images`, `show_games`, `show_tags`, `show_folders`, `show_collections`) | Sidebar → Pages | the pages to show, in order, comma-separated, from `home`, `live`, `videos`, `images`, `games`, `tags`, `folders`, `collections`; the rest are hidden. `none` hides them all | all, in that order | locks |
+| `SIDEBAR_PAGES` | `ui_config.sidebar_pages` (and the old `show_home`, `show_videos`, `show_images`, `show_games`, `show_tags`, `show_folders`, `show_collections`, `show_quick`) | Sidebar → Pages | the pages to show, in order, comma-separated, from `home`, `live`, `videos`, `images`, `games`, `tags`, `folders`, `collections`, `quick`; the rest are hidden. `none` hides them all. `quick` shows only while Quick Share is on | all, in that order | locks |
+| `ENABLE_QUICK_SHARE` | `quick_share.enabled` | Quick Share → Quick Share | true / false | `false` | locks |
+| `QUICK_SHARE_ONLY` | `quick_share.only` | Quick Share → Visitors only see Quick Share | true / false | `false` | locks |
+| `QUICK_SHARE_SHOW_LOGIN` | `quick_share.show_login` | Quick Share → Show the login button | true / false. The button on the upload page when visitors only see Quick Share; `/login` works either way | `true` | locks |
+| `QUICK_SHARE_ACCEPT` | `quick_share.accept` | Quick Share → Accept | `both`, `videos` or `images` | `both` | locks |
+| `QUICK_SHARE_MAX_SIZE_MB` | `quick_share.max_size_mb` | Quick Share → Largest file | a number of MB, `1` or more | `250` | locks |
+| `QUICK_SHARE_MAX_MINUTES` | `quick_share.max_minutes` | Quick Share → Longest video | a number of minutes, `0` for no limit | `10` | locks |
+| `QUICK_SHARE_EXPIRE_DAYS` | `quick_share.expire_days` | Quick Share → Delete after | a number of days, `0` to keep uploads | `14` | locks |
+| `QUICK_SHARE_UPLOADS_PER_HOUR` | `quick_share.uploads_per_hour` | Quick Share → Uploads per person | a number, `0` for no limit | `10` | locks |
+| `QUICK_SHARE_STORAGE_GB` | `quick_share.storage_gb` | Quick Share → Storage for quick shares | a number of GB, `0` for no limit | `20` | locks |
+| `QUICK_SHARE_DAILY_GB` | `quick_share.daily_gb` | Quick Share → Bandwidth for one upload | a number of GB a day, `0` for no limit | `20` | locks |
+| `QUICK_SHARE_MONTHLY_GB` | `quick_share.monthly_gb` | Quick Share → Bandwidth in total | a number of GB a month, `0` for no limit | `500` | locks |
+| `QUICK_SHARE_EMBED_SITES` | `quick_share.embed_sites` | Quick Share → Approved sites | the sites that may show the upload box, separated by commas: `https://blog.example.com, https://*.example.org` | none | locks |
 | `SHOW_FOLDER_DROPDOWN` | `ui_config.show_folder_dropdown` | Sidebar → Folder filter on Videos and Images | true / false | `true` | locks |
 | `DISCORD_WEBHOOK_URL` | `integrations.discord_webhook_url` | Integrations → Discord | a Discord webhook URL | *(empty)* | locks |
 | `GENERIC_WEBHOOK_URL` | `integrations.generic_webhook_url` | Integrations → Custom webhook | an `http(s)://` URL; needs `GENERIC_WEBHOOK_PAYLOAD` | *(empty)* | locks |

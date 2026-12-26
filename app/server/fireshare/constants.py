@@ -124,6 +124,30 @@ DEFAULT_CONFIG = {
     # How viewers get the video: "direct" (low-latency HLS from this server) or
     # "bucket" (segments played from the S3 bucket; needs S3_BUCKET).
     "delivery": "direct",
+  },
+  # Uploads from people without an account, each with a short link (quick_share.py). They
+  # are not library videos and never appear in Videos, search or folders.
+  "quick_share": {
+    "enabled": False,
+    # Signed-out visitors get only the upload page and a login button. Browsing the
+    # library then needs an account, whatever require_login_to_browse says.
+    "only": False,
+    # The login button on that page. /login itself always works.
+    "show_login": True,
+    "accept": "both",
+    "max_size_mb": 250,
+    # 0 turns any of these off.
+    "max_minutes": 10,
+    "expire_days": 14,
+    # By IP address.
+    "uploads_per_hour": 10,
+    "storage_gb": 20,
+    # What one upload may send in a day, and all of them together in a month.
+    "daily_gb": 20,
+    "monthly_gb": 500,
+    # The sites that may show the upload box in their pages: "https://blog.example.com",
+    # or "https://*.example.com" for every subdomain.
+    "embed_sites": [],
   }
 }
 
