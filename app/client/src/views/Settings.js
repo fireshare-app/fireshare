@@ -21,6 +21,7 @@ import { SettingLocksContext } from '../common/settingLocks'
 import { SaveBar, SETTINGS_COLORS as C } from '../components/settings/SettingsUI'
 import { SettingsNav, SettingsMenuList } from '../components/settings/SettingsNav'
 import {
+  BoltIcon,
   ChevronLeftIcon,
   DiskIcon,
   FolderIcon,
@@ -37,6 +38,7 @@ import {
   WrenchIcon,
 } from '../components/settings/settingsIcons'
 import GeneralPane from '../components/settings/panes/GeneralPane'
+import QuickSharePane from '../components/settings/panes/QuickSharePane'
 import SidebarPane from '../components/settings/panes/SidebarPane'
 import IntegrationsPane, { isValidDiscordWebhook } from '../components/settings/panes/IntegrationsPane'
 import PlaybackPane from '../components/settings/panes/PlaybackPane'
@@ -65,6 +67,7 @@ const GROUPS = [
       { key: 'users', label: 'Users', icon: UsersIcon, admin: true },
       { key: 'storage', label: 'Storage', icon: DiskIcon, admin: true },
       { key: 'sidebar', label: 'Sidebar', icon: PanelLeftIcon, admin: true },
+      { key: 'quick', label: 'Quick Share', icon: BoltIcon, admin: true },
       { key: 'integrations', label: 'Integrations', icon: PlugIcon, admin: true },
       // Not with ENABLE_LIVE_STREAMING=false.
       { key: 'live', label: 'Live streaming', icon: BroadcastIcon, admin: true, live: true },
@@ -108,6 +111,7 @@ const SECTION_TAB = {
   transcoding: 'transcoding',
   live_streaming: 'live',
   community: 'comments',
+  quick_share: 'quick',
 }
 const APP_TAB = { game_suggestions: 'integrations', ignored_suggestion_games: 'integrations' }
 const LEGACY_SIDEBAR_FLAGS = new Set(SIDEBAR_PAGES.map((p) => p.legacyFlag))
@@ -475,6 +479,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
     const missing = missingMedia ? (missingMedia.videos || 0) + (missingMedia.images || 0) : 0
     const values = {
       users: menuCounts.users !== undefined ? { value: String(menuCounts.users) } : null,
+      quick: config ? { value: config.quick_share?.enabled ? 'On' : 'Off' } : null,
       integrations: config && connected ? { value: `${connected} on` } : null,
       transcoding: config ? { value: transcodingStatus.enabled ? 'On' : 'Off' } : null,
       folders: toReview ? { value: `${toReview} to review`, valueTone: 'warn' } : null,
@@ -494,6 +499,8 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
         return configLoaded && <GeneralPane {...paneProps} saved={config} />
       case 'sidebar':
         return configLoaded && <SidebarPane {...paneProps} />
+      case 'quick':
+        return configLoaded && <QuickSharePane {...paneProps} />
       case 'integrations':
         return (
           configLoaded && (

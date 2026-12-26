@@ -11,7 +11,7 @@ from unittest import mock
 from apptest import AppTestCase
 
 MIGRATIONS = Path(__file__).resolve().parents[3] / 'migrations'
-BEFORE, AFTER = 'h9c0d1e2f3g4', 'k2f3g4h5i6j7'
+BEFORE, AFTER = 'h9c0d1e2f3g4', 'l3g4h5i6j7k8'
 
 
 class MigrationTest(AppTestCase):
@@ -59,7 +59,7 @@ class MigrationTest(AppTestCase):
         # What it touched is as the models say, column by column.
         columns, indexes = self.schema()
         changed = [t for t in columns if columns[t] != before[0].get(t)]
-        self.assertEqual(len(changed), 14)
+        self.assertEqual(len(changed), 19)
         for name in changed:
             table = self.db.metadata.tables[name]
             self.assertEqual(set(columns[name]), {c.name for c in table.columns}, name)

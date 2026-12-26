@@ -9,7 +9,7 @@ from flask import Blueprint, redirect, request, Response, jsonify, current_app, 
 from flask_login import login_user, logout_user, current_user, login_required
 from werkzeug.security import generate_password_hash, check_password_hash
 from .models import User
-from . import db, claim_sentinel
+from . import db, claim_sentinel, quick_share
 from . import permissions as fs_permissions
 from .api.misc import _get_local_version, _fetch_release_notes
 from .api.decorators import browse_requires_login
@@ -210,7 +210,9 @@ def loggedin():
     login_allowed = is_ip_permitted(get_client_ip())
     if not current_user.is_authenticated:
         return jsonify({'authenticated': False, 'login_allowed': login_allowed,
-                        'browse_requires_login': browse_requires_login()})
+                        'browse_requires_login': browse_requires_login(),
+                        'quick_share_only': quick_share.only(None),
+                        'quick_share_login': quick_share.settings()['show_login']})
 
     release_data = _fetch_release_notes()
     local_version = _get_local_version()

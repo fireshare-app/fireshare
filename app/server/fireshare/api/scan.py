@@ -130,6 +130,7 @@ def storage():
             "derived_bytes": usage['derived_bytes'],
             "images_bytes": usage['images_bytes'],
             "vods_bytes": usage['vods_bytes'],
+            "quick_bytes": usage['quick_bytes'],
         },
         "disk": {"used_bytes": storage_usage.tiers(usage)['disk_bytes'], "disks": storage_usage.disks()},
         # S3 has no way to ask how much room a bucket has left, so there is none here.

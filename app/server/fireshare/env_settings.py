@@ -36,6 +36,8 @@ SIDEBAR_PAGES = (
     ('tags', 'show_tags'),
     ('folders', 'show_folders'),
     ('collections', 'show_collections'),
+    # Only there while Quick Share is on.
+    ('quick', 'show_quick'),
 )
 
 _TRUE = ('true', '1', 'yes', 'on')
@@ -89,6 +91,17 @@ def _parse_name_list(raw):
     return [name.strip() for name in raw.split(',') if name.strip()]
 
 
+def _parse_sites(raw):
+    """A comma-separated list of sites: "https://blog.example.com, *.example.org"."""
+    from .quick_share import site
+    sites = []
+    for name in _parse_name_list(raw):
+        if not site(name):
+            raise ValueError(f"'{name}' is not a site, such as https://blog.example.com")
+        sites.append(site(name))
+    return sites
+
+
 def _parse_json_object(raw):
     try:
         value = json.loads(raw)
@@ -128,6 +141,25 @@ def _parse_gigabytes(raw):
         raise ValueError(f"'{raw.strip()}' is not a number of GB")
     if size < 0 or size != size or size == float('inf'):
         raise ValueError(f"'{raw.strip()}' is not 0 or more")
+    return size
+
+
+def _parse_whole(raw):
+    """A whole number, 0 (no limit) or more."""
+    try:
+        count = int(raw.strip())
+    except ValueError:
+        raise ValueError(f"'{raw.strip()}' is not a whole number")
+    if count < 0:
+        raise ValueError(f"'{raw.strip()}' is less than 0")
+    return count
+
+
+def _parse_megabytes(raw):
+    """A whole number of MB, 1 or more."""
+    size = _parse_whole(raw)
+    if size < 1:
+        raise ValueError(f"'{raw.strip()}' is less than 1")
     return size
 
 
@@ -274,6 +306,19 @@ SETTINGS = (
     Setting(('live_streaming', 'qualities'), 'LIVE_QUALITIES', parse_bool),
     Setting(('live_streaming', 'quality_sizes'), 'LIVE_QUALITY_SIZES', _parse_live_sizes),
     Setting(('live_streaming', 'quality_max'), 'LIVE_QUALITY_MAX', _parse_live_quality_max),
+    # Quick Share
+    Setting(('quick_share', 'enabled'), 'ENABLE_QUICK_SHARE', parse_bool),
+    Setting(('quick_share', 'only'), 'QUICK_SHARE_ONLY', parse_bool),
+    Setting(('quick_share', 'show_login'), 'QUICK_SHARE_SHOW_LOGIN', parse_bool),
+    Setting(('quick_share', 'accept'), 'QUICK_SHARE_ACCEPT', _choice('both', 'videos', 'images')),
+    Setting(('quick_share', 'max_size_mb'), 'QUICK_SHARE_MAX_SIZE_MB', _parse_megabytes),
+    Setting(('quick_share', 'max_minutes'), 'QUICK_SHARE_MAX_MINUTES', _parse_whole),
+    Setting(('quick_share', 'expire_days'), 'QUICK_SHARE_EXPIRE_DAYS', _parse_days),
+    Setting(('quick_share', 'uploads_per_hour'), 'QUICK_SHARE_UPLOADS_PER_HOUR', _parse_whole),
+    Setting(('quick_share', 'storage_gb'), 'QUICK_SHARE_STORAGE_GB', _parse_gigabytes),
+    Setting(('quick_share', 'daily_gb'), 'QUICK_SHARE_DAILY_GB', _parse_gigabytes),
+    Setting(('quick_share', 'monthly_gb'), 'QUICK_SHARE_MONTHLY_GB', _parse_gigabytes),
+    Setting(('quick_share', 'embed_sites'), 'QUICK_SHARE_EMBED_SITES', _parse_sites),
 )
 
 BY_VAR = {s.var: s for s in SETTINGS}

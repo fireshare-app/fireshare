@@ -37,6 +37,7 @@ import SnackbarAlert from '../alert/SnackbarAlert'
 import { getSetting, setSetting, uploadsAllowed } from '../../common/utils'
 import { SIDEBAR_PAGES, resolveSidebarPages } from '../../common/sidebarPages'
 import { useLiveStatus } from '../../common/liveStatus'
+import { quickShareOn, quickShareOnly } from '../../common/quickShare'
 import { loadUiConfig } from '../../common/uiConfig'
 import GameScanStatus from './GameScanStatus'
 import TranscodingStatus from './TranscodingStatus'
@@ -361,10 +362,13 @@ function MainNavbar({
     const content = sidebarPages
       .filter((entry) => entry.enabled)
       .filter((entry) => entry.key !== 'live' || liveShown)
+      .filter((entry) => entry.key !== 'quick' || quickShareOn(uiConfig))
+      // A signed-out visitor who followed a link here can't open the others.
+      .filter((entry) => entry.key === 'quick' || authenticated || !quickShareOnly(uiConfig))
       .map((entry) => withProfile.find((p) => p.key === entry.key))
       .filter(Boolean)
     return [...content, ...withProfile.filter((p) => !p.key)]
-  }, [withProfile, sidebarPages, uiConfig, liveShown])
+  }, [withProfile, sidebarPages, uiConfig, liveShown, authenticated])
   const liveNow = liveStatus?.live === true
 
   const allowedPages = orderedPages.filter((p) => {
