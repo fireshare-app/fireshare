@@ -2,14 +2,15 @@ from functools import wraps
 from flask import current_app, Response, jsonify, request
 from flask_login import current_user, login_required
 
-from .. import env_settings
+from .. import env_settings, quick_share
 
 
 _browse_setting_cache = {'mtime': None, 'value': None}
 
 
 def browse_requires_login():
-    """True when the admin has turned on "Require login to browse".
+    """True when the admin has turned on "Require login to browse", or shows visitors
+    nothing but Quick Share.
 
     Read from config.json, re-parsed only when the file changes, because the
     listing routes that ask run on almost every page load.
@@ -25,8 +26,9 @@ def browse_requires_login():
     try:
         mtime = path.stat().st_mtime
         if _browse_setting_cache['mtime'] != mtime:
-            app_config = env_settings.read_config(path).get('app_config', {})
-            value = bool(app_config.get('require_login_to_browse', default))
+            config = env_settings.read_config(path)
+            app_config = config.get('app_config', {})
+            value = bool(app_config.get('require_login_to_browse', default)) or quick_share.only(config)
             _browse_setting_cache.update(mtime=mtime, value=value)
     except (OSError, ValueError, AttributeError):
         last = _browse_setting_cache['value']

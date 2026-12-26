@@ -2366,5 +2366,13 @@ def purge_trash():
         click.echo(f"Deleted {gone} item(s) from the trash")
 
 
+@cli.command()
+def sweep_quick_shares():
+    """Delete the quick shares that have expired, and those whose files are gone."""
+    from . import quick_share
+    with _app_context():
+        click.echo(f"Deleted {quick_share.sweep()} quick share(s)")
+
+
 if __name__=="__main__":
     cli()

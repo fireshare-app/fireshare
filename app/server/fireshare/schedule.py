@@ -54,6 +54,13 @@ def fireshare_sweep_uploads(roots):
 def fireshare_purge_trash():
     Popen(["fireshare", "purge-trash"], shell=False)
 
+def fireshare_sweep_quick_shares():
+    Popen(["fireshare", "sweep-quick-shares"], shell=False)
+
+# How often quick shares past their time are deleted (quick_share.sweep). Their links stop
+# on the minute whatever this is, so it only decides when the space comes back.
+SWEEP_QUICK_SHARES_INTERVAL_MINUTES = 60
+
 # How often the trash is checked for what has been there longer than it is kept
 # (trash.purge_due). Kept in days, so a few hours late makes no difference.
 PURGE_TRASH_INTERVAL_HOURS = 6
@@ -63,7 +70,7 @@ PURGE_TRASH_INTERVAL_HOURS = 6
 # up to the whole size of its file on disk until it is swept.
 SWEEP_INTERVAL_MINUTES = 60
 
-def init_schedule(dburl, mins_between_scan=5, offload=False, upload_roots=()):
+def init_schedule(dburl, mins_between_scan=5, offload=False, upload_roots=(), quick_shares=False):
     """Start the scheduler with the jobs this configuration needs; return it, or
     None when it needs none."""
     # Nothing moves files to the S3 bucket on a clock: each video or image goes on
@@ -78,7 +85,7 @@ def init_schedule(dburl, mins_between_scan=5, offload=False, upload_roots=()):
         # there is no scheduler to start at all.
         logger.info('Automatic video scan is disabled (MINUTES_BETWEEN_VIDEO_SCANS=0). '
                     'Use the manual scan in the admin panel to pick up new files.')
-        if not upload_roots:
+        if not upload_roots and not quick_shares:
             return None
     else:
         logger.info(f'Initializing scheduled video scan. minutes={mins_between_scan}')
@@ -104,6 +111,9 @@ def init_schedule(dburl, mins_between_scan=5, offload=False, upload_roots=()):
     # Whenever there is a scheduler, whatever the setting: it can change while running.
     scheduler.add_job(fireshare_purge_trash, 'interval', hours=PURGE_TRASH_INTERVAL_HOURS,
                       id='fireshare_purge_trash', replace_existing=True)
+    if quick_shares:
+        scheduler.add_job(fireshare_sweep_quick_shares, 'interval', minutes=SWEEP_QUICK_SHARES_INTERVAL_MINUTES,
+                          id='fireshare_sweep_quick_shares', replace_existing=True)
     # Started paused so a job a previous run left in the jobstore, which this run has
     # turned off, is removed before it can fire.
     scheduler.start(paused=True)

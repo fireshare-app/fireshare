@@ -1,0 +1,79 @@
+# Quick Share
+
+Quick Share lets people upload a video or image without an account and get a short link to share, like `https://your.domain/q/hT4mKz`. Uploads delete themselves after 14 days.
+
+They are kept apart from your library: they never show up in it, in search, on a profile or in a feed. Anyone with a link can open that one upload, and only administrators can see the list of them.
+
+It is off until you turn it on under **Settings → Quick Share**, or with `ENABLE_QUICK_SHARE=true` on the container.
+
+## What visitors see
+
+**Quick Share** gets a page in the sidebar, at `/quick`. Move or hide it under **Settings → Sidebar**; put it at the top and it is the page your address opens on.
+
+With **Visitors only see Quick Share** on, someone who isn't signed in gets just the upload page, with a login button. **Show the login button** (`QUICK_SHARE_SHOW_LOGIN=false`) hides that button; you then sign in by opening `/login` yourself. Browsing your library then needs an account, and public uploads to the library are off. Links you have shared to a video, an image, a folder or a live room still open. Use this for a server that is only for quick sharing. It lasts only while Quick Share is on: turn Quick Share off and visitors can browse your library again, unless **Require sign-in to browse** is on.
+
+To upload, drop a file anywhere on the page, paste one, or choose one. The link is there straight away and opens once the upload finishes. The browser that made an upload lists it under **Your uploads**, where it can be deleted. Another browser, or the same one with its data cleared, can't.
+
+## What can be uploaded
+
+MP4, MOV and WebM videos, and JPEG, PNG, WebP, GIF and AVIF images.
+
+The file people open is exactly the one that was uploaded. Nothing is transcoded, tone mapped or changed; Fireshare only makes a preview picture beside it. So a video plays only where the viewer's browser can play its format. H.264 plays everywhere; HEVC, which iPhones and some capture tools record, doesn't play in every browser. A photo or video also keeps the location and camera details saved in it, and anyone who downloads it can read them.
+
+## Limits
+
+| Setting | Default | What happens at the limit |
+| --- | --- | --- |
+| Largest file | 250 MB | The file is refused |
+| Longest video | 10 minutes | The file is refused |
+| Delete after | 14 days | The upload is deleted. Changing this affects new uploads only |
+| Uploads per person | 10 an hour | They are told when they can upload again. Administrators aren't limited |
+| Storage for quick shares | 20 GB | New uploads stop until older ones are deleted |
+| Bandwidth for one upload | 20 GB a day | That upload pauses until the next day |
+| Bandwidth in total | 500 GB a month | Every quick share pauses until the next month |
+
+`0` turns a limit off, so `0` minutes takes videos of any length. The largest file is the exception: it always has a limit. `MAX_UPLOAD_SIZE_GB` still applies when it is smaller. Days and months are in UTC.
+
+Bandwidth is counted as each transfer ends, so a limit can be passed by whatever is being watched at that moment. If a CDN in front of Fireshare keeps copies, what it sends itself isn't counted.
+
+People are counted by IP address (an IPv6 address by its /64 network). Behind a reverse proxy, make sure Fireshare sees the visitor's address rather than the proxy's, or everyone shares one limit: **Settings → Quick Share** shows the address it sees for you. See [How the client IP is determined](./Security.md#how-the-client-ip-is-determined).
+
+## On your own site
+
+The upload box can go in a page of your blog or website, so people upload without leaving it.
+
+1. Under **Settings → Quick Share → On your own sites**, add the site's address, like `https://blog.example.com`, and save. `https://*.example.com` covers every subdomain, but not `example.com` itself.
+2. Copy the **embed code** and paste it into the page's HTML.
+
+```html
+<iframe src="https://your.domain/quick/embed" title="Upload a video or image" width="100%" height="420"
+  style="border:0;max-width:640px" allow="clipboard-write"></iframe>
+```
+
+The box is just the drop zone, and then the link to copy. Browsers show the box only on the sites you added. Uploads made there follow the same limits and appear in **All uploads** like any other. They are not tied to that site: your readers get a link, and it is up to them to send it to you.
+
+- If your site uses HTTPS, Fireshare has to as well, or browsers block the box.
+- If a reverse proxy in front of Fireshare adds `X-Frame-Options` or its own `frame-ancestors` rule, leave it off for `/quick/embed`. The proxy also has to pass on Fireshare's `Content-Security-Policy` header, which is what names the approved sites.
+- Approving a site controls where the box is shown. It isn't a login: anyone who can open your server can still upload at `/quick`.
+
+## Managing uploads
+
+Administrators get **All uploads** on the Quick Share page: every upload with its views, size, the bandwidth it used and the address it came from. Delete one or many, read what visitors reported, and block an address from uploading again, with or without deleting what it uploaded.
+
+Turning Quick Share off stops new uploads. Links that are already out keep working until they are deleted; to end them now, delete them under **Settings → Quick Share → Manage uploads**.
+
+## Where the files are
+
+In `quick_share` inside your `/processed` folder, always on this server, also when [S3 storage](./S3Storage.md) is on. Fireshare manages that folder and makes it again if it is deleted. An upload whose file is gone is removed from the list within the hour; if the whole folder went missing, after a day, in case a drive was only disconnected for a while.
+
+## Setting it from the container
+
+Each setting has an [environment variable](./EnvironmentVariables.md#settings-set-by-the-environment) that holds it fixed. For a server that is only for quick sharing:
+
+```yaml
+environment:
+  - ENABLE_QUICK_SHARE=true
+  - QUICK_SHARE_ONLY=true
+```
+
+`ENABLE_QUICK_SHARE=false` keeps it off, and administrators can't turn it on. If you set `SIDEBAR_PAGES`, add `quick` to it to show the page in the sidebar.

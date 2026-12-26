@@ -1390,6 +1390,83 @@ class LivePollVote(db.Model):
 
 
 # ---------------------------------------------------------------------------
+# Quick Share
+# ---------------------------------------------------------------------------
+
+class QuickShare(db.Model):
+    """A video or image someone uploaded through Quick Share (quick_share.py). Apart from
+    the library: its file is in the quick share folder, and it has no Video or Image row."""
+    __tablename__ = "quick_share"
+
+    id          = db.Column(db.Integer, primary_key=True)
+    # In its link, /q/<code>. Letters of either case, so never the name of a file: some
+    # disks take two that differ only in case for the same one.
+    code        = db.Column(db.String(12), nullable=False, unique=True, index=True)
+    # The folder its files are in. Lower case only.
+    folder      = db.Column(db.String(32), nullable=False, unique=True, index=True)
+    # SHA-256 of the key the uploader's browser keeps, with which it can delete this.
+    key_hash    = db.Column(db.String(64), nullable=False)
+    kind        = db.Column(db.String(8), nullable=False)     # video or image
+    status      = db.Column(db.String(12), nullable=False)    # uploading, processing or ready
+    name        = db.Column(db.String(160), nullable=False)
+    extension   = db.Column(db.String(8), nullable=False)
+    # What it takes up. While it uploads, what it said it would.
+    size        = db.Column(db.BigInteger, nullable=False, default=0)
+    width       = db.Column(db.Integer, nullable=True)
+    height      = db.Column(db.Integer, nullable=True)
+    duration    = db.Column(db.Float, nullable=True)
+    ip          = db.Column(db.String(64), nullable=True, index=True)
+    created_at  = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+    # When a part of it last arrived.
+    active_at   = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+    # Null keeps it until someone deletes it.
+    expires_at  = db.Column(db.DateTime(), nullable=True, index=True)
+    views       = db.Column(db.Integer, nullable=False, default=0)
+    # What it has sent: ever, and on sent_day (UTC, YYYY-MM-DD).
+    sent_total  = db.Column(db.BigInteger, nullable=False, default=0)
+    sent_today  = db.Column(db.BigInteger, nullable=False, default=0)
+    sent_day    = db.Column(db.String(10), nullable=True)
+
+
+class QuickShareReport(db.Model):
+    """Someone reporting a quick share, once for each address."""
+    __tablename__ = "quick_share_report"
+    __table_args__ = (db.UniqueConstraint('share_id', 'ip', name='uq_quick_share_report'),)
+
+    id         = db.Column(db.Integer, primary_key=True)
+    share_id   = db.Column(db.Integer, db.ForeignKey('quick_share.id', ondelete='CASCADE'), nullable=False, index=True)
+    ip         = db.Column(db.String(64), nullable=False)
+    reason     = db.Column(db.String(300), nullable=True)
+    created_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+
+
+class QuickShareUpload(db.Model):
+    """One upload started, for the hourly limit. Kept apart from the upload itself, so
+    deleting that doesn't give the turn back. Cleared after a day."""
+    __tablename__ = "quick_share_upload"
+
+    id         = db.Column(db.Integer, primary_key=True)
+    ip         = db.Column(db.String(64), nullable=False, index=True)
+    created_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow, index=True)
+
+
+class QuickShareBlock(db.Model):
+    """An address that may not upload to Quick Share."""
+    __tablename__ = "quick_share_block"
+
+    ip         = db.Column(db.String(64), primary_key=True)
+    created_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+
+
+class QuickShareTraffic(db.Model):
+    """What all quick shares together sent in a month (UTC, YYYY-MM)."""
+    __tablename__ = "quick_share_traffic"
+
+    month = db.Column(db.String(7), primary_key=True)
+    sent  = db.Column(db.BigInteger, nullable=False, default=0)
+
+
+# ---------------------------------------------------------------------------
 # The trash
 # ---------------------------------------------------------------------------
 

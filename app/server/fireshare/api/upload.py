@@ -7,7 +7,7 @@ from subprocess import Popen
 from flask import current_app, jsonify, request, Response
 from flask_login import login_required, current_user
 
-from .. import (chunked_upload, db, logger, remote_storage, storage_usage, trash, upload_claims, upload_limits,
+from .. import (chunked_upload, db, logger, quick_share, remote_storage, storage_usage, trash, upload_claims, upload_limits,
                 user_storage, util)
 from ..constants import SUPPORTED_FILE_TYPES, auto_transcode_default
 from ..models import Collection, Video
@@ -600,7 +600,8 @@ def _public_upload_setup():
         return None, None, Response(status=400)
 
     app_config = config['app_config']
-    if not app_config['allow_public_upload']:
+    # Not beside "Visitors only see Quick Share", whose limits it would get around.
+    if not app_config['allow_public_upload'] or quick_share.only(config):
         logger.warning("A public upload attempt was made but public uploading is disabled")
         return None, None, Response(status=401)
 
@@ -679,7 +680,7 @@ def get_public_upload_folders():
     except Exception:
         return jsonify({'folders': [], 'default_folder': None})
 
-    if not config.get('app_config', {}).get('allow_public_folder_selection', False):
+    if not config.get('app_config', {}).get('allow_public_folder_selection', False) or quick_share.only(config):
         return Response(status=403)
 
     default_folder = config['app_config'].get('public_upload_folder_name')
