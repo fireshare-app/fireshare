@@ -12,13 +12,17 @@ It is off until you turn it on under **Settings → Quick Share**, or with `ENAB
 
 With **Visitors only see Quick Share** on, someone who isn't signed in gets just the upload page, with a login button. **Show the login button** (`QUICK_SHARE_SHOW_LOGIN=false`) hides that button; you then sign in by opening `/login` yourself. Browsing your library then needs an account, and public uploads to the library are off. Links you have shared to a video, an image, a folder or a live room still open. Use this for a server that is only for quick sharing. It lasts only while Quick Share is on: turn Quick Share off and visitors can browse your library again, unless **Require sign-in to browse** is on.
 
-To upload, drop a file anywhere on the page, paste one, or choose one. The link is there straight away and opens once the upload finishes. The browser that made an upload lists it under **Your uploads**, where it can be deleted. Another browser, or the same one with its data cleared, can't.
+To upload, drop a file anywhere on the page, paste one, or choose one. The link appears once the upload is done. The browser that made an upload lists it under **Your uploads**, where it can be deleted. Another browser, or the same one with its data cleared, can't.
+
+An upload is titled after its file. The browser that made it can change the title while it uploads or any time after, there or on the upload's own page.
+
+Pasted into Discord, Slack or another app, a link shows its title, preview picture, length and how long it is available. A video can play right there, where the app allows it. Apps keep the card they made first, so one pasted before the title was changed can go on showing the old one for a while.
 
 ## What can be uploaded
 
 MP4, MOV and WebM videos, and JPEG, PNG, WebP, GIF and AVIF images.
 
-The file people open is exactly the one that was uploaded. Nothing is transcoded, tone mapped or changed; Fireshare only makes a preview picture beside it. So a video plays only where the viewer's browser can play its format. H.264 plays everywhere; HEVC, which iPhones and some capture tools record, doesn't play in every browser. A photo or video also keeps the location and camera details saved in it, and anyone who downloads it can read them.
+Nothing is transcoded, compressed or tone mapped, so people see an upload in its original quality. The only processing is done once, after the upload: Fireshare makes a preview picture, and in an MP4 or MOV that needs it, moves the file's index to the front so it starts playing without being downloaded first. That doesn't touch the picture or sound. `FASTSTART_UPLOADS=false` turns it off, for uploads to your library too, and files are then served exactly as they were sent. So a video plays only where the viewer's browser can play its format. H.264 plays everywhere; HEVC, which iPhones and some capture tools record, doesn't play in every browser. A photo or video also keeps the location and camera details saved in it, and anyone who downloads it can read them.
 
 ## Limits
 

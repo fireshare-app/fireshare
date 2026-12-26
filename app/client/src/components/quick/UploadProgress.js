@@ -2,12 +2,14 @@ import React from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import { Box } from '@mui/material'
 import AddIcon from '@mui/icons-material/Add'
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined'
 import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import { SButton, SETTINGS_COLORS as C } from '../settings/SettingsUI'
 import { clock, quickShareUrl, withoutScheme } from '../../common/quickShare'
 import { plural, sizeLabel } from '../../common/trash'
 import { embeddedPanelSx } from './DropCard'
 import { CopyButton, Thumb } from './quickUi'
+import TitleInput from './TitleInput'
 
 const timeLeft = ({ startedAt, sent, file }) => {
   const seconds = (Date.now() - startedAt) / 1000
@@ -17,18 +19,46 @@ const timeLeft = ({ startedAt, sent, file }) => {
   return `about ${plural(Math.ceil(left / 60), 'minute')} left`
 }
 
+const headingSx = { m: 0, fontSize: { xs: 16, sm: 18 }, fontWeight: 600, lineHeight: 1.4, overflowWrap: 'anywhere' }
+
+/** The title, where the heading would be: it reads as one until it is pointed at or clicked. */
+function HeadingInput(props) {
+  return (
+    // Moved left by its own padding, so the words line up with the line below.
+    <Box sx={{ position: 'relative', ml: '-9px', '&:focus-within svg': { display: 'none' } }}>
+      <TitleInput
+        placeholder="Title"
+        onFocus={(e) => e.target.select()}
+        sx={{
+          display: 'block',
+          height: 36,
+          pl: '8px',
+          pr: '32px',
+          fontSize: headingSx.fontSize,
+          fontWeight: 600,
+          textOverflow: 'ellipsis',
+          '&:not(:focus):not(:hover)': { borderColor: 'transparent', bgcolor: 'transparent' },
+        }}
+        {...props}
+      />
+      <EditOutlinedIcon aria-hidden sx={{ position: 'absolute', right: 9, top: 10, fontSize: 16, color: C.muted, pointerEvents: 'none' }} />
+    </Box>
+  )
+}
+
 /** The upload's card: how far it is, its link, and what to do when it is done. `embedded`, in
  * another site's page, it is only the link. */
-export default function UploadProgress({ embedded, upload, onCancel, onAnother, onDelete }) {
+export default function UploadProgress({ embedded, upload, onCancel, onAnother, onDelete, onRenamed }) {
   const { phase, file, share, sent, preview, kind } = upload
   const ready = phase === 'ready'
-  const url = share && quickShareUrl(share.code)
+  const url = ready && quickShareUrl(share.code)
   const percent = Math.round((sent / file.size) * 100)
+  const about = [share?.duration && clock(share.duration), sizeLabel(share?.size)]
   const status = {
     starting: 'Starting…',
-    uploading: [`${sizeLabel(sent)} of ${sizeLabel(file.size)}`, timeLeft(upload)].filter(Boolean).join(' · '),
-    processing: 'Almost done. Getting it ready to open…',
-    ready: [file.name, share?.duration && clock(share.duration), sizeLabel(share?.size)].filter(Boolean).join(' · '),
+    uploading: [`${embedded ? '' : 'Uploading '}${sizeLabel(sent)} of ${sizeLabel(file.size)}`, timeLeft(upload)].filter(Boolean).join(' · '),
+    processing: `${embedded ? 'Almost done' : 'Processing'}. ${kind === 'video' ? 'Making it quick to play…' : 'Getting it ready to open…'}`,
+    ready: [embedded ? file.name : 'Your link is ready', ...about].filter(Boolean).join(' · '),
   }[phase]
   const date = share?.expires_at && new Date(share.expires_at).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })
   return (
@@ -36,12 +66,22 @@ export default function UploadProgress({ embedded, upload, onCancel, onAnother, 
       <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
         <Thumb src={preview} kind={kind} video={kind === 'video'} sx={{ width: 112, borderRadius: '8px' }} />
         <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Box component="h2" aria-live="polite" sx={{ m: 0, fontSize: { xs: 16, sm: 18 }, fontWeight: 600, lineHeight: 1.4, overflowWrap: 'anywhere' }}>
-            {ready ? 'Your link is ready' : `Uploading ${file.name}`}
+          {embedded ? (
+            <Box component="h2" aria-live="polite" sx={headingSx}>
+              {ready ? 'Your link is ready' : `${phase === 'processing' ? 'Processing' : 'Uploading'} ${file.name}`}
+            </Box>
+          ) : share ? (
+            <HeadingInput share={share} autoFocus={!ready} onSaved={onRenamed} />
+          ) : (
+            <Box component="h2" sx={{ ...headingSx, height: 36, lineHeight: '36px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {file.name.replace(/\.[^.]*$/, '')}
+            </Box>
+          )}
+          <Box aria-live={ready ? 'polite' : undefined} sx={{ mt: embedded ? '4px' : '2px', fontSize: 13, lineHeight: 1.5, color: C.muted, overflowWrap: 'anywhere' }}>
+            {status}
           </Box>
-          <Box sx={{ mt: '4px', fontSize: 13, lineHeight: 1.5, color: C.muted, overflowWrap: 'anywhere' }}>{status}</Box>
         </Box>
-        {(phase === 'starting' || phase === 'uploading') && (
+        {onCancel && (phase === 'starting' || phase === 'uploading') && (
           <SButton variant="ghost" onClick={onCancel} sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>
             Cancel
           </SButton>
@@ -54,12 +94,25 @@ export default function UploadProgress({ embedded, upload, onCancel, onAnother, 
           aria-valuenow={percent}
           aria-valuemin={0}
           aria-valuemax={100}
-          sx={{ mt: '18px', height: 6, borderRadius: 3, bgcolor: 'rgba(194,224,255,0.12)', overflow: 'hidden' }}
+          sx={{
+            ...(phase === 'processing' && {
+              '@keyframes working': { '50%': { opacity: 0.45 } },
+              '@media (prefers-reduced-motion: no-preference)': { animation: 'working 1.6s ease-in-out infinite' },
+            }),
+            mt: '18px',
+            height: 6,
+            borderRadius: 3,
+            bgcolor: 'rgba(194,224,255,0.12)',
+            overflow: 'hidden',
+          }}
         >
           <Box sx={{ width: `${percent}%`, height: '100%', bgcolor: C.accent, transition: 'width .3s' }} />
         </Box>
       )}
-      {url && (
+      {!ready && (
+        <Box sx={{ mt: '12px', fontSize: 13, lineHeight: 1.5, color: C.muted }}>Keep this tab open. You get the link when it’s done.</Box>
+      )}
+      {ready && (
         <>
           <Box sx={{ mt: '20px', display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: '10px' }}>
             <Box
@@ -87,9 +140,7 @@ export default function UploadProgress({ embedded, upload, onCancel, onAnother, 
             <CopyButton url={url} variant="primary" sx={{ height: 44, minWidth: 124 }} />
           </Box>
           <Box sx={{ mt: '12px', fontSize: 13, lineHeight: 1.5, color: C.muted }}>
-            {ready
-              ? ['Anyone with the link can open it.', date ? `It’s deleted on ${date}.` : !embedded && 'It stays until you delete it.'].filter(Boolean).join(' ')
-              : 'You can share the link already. It opens as soon as the upload finishes, so keep this tab open.'}
+            {['Anyone with the link can open it.', date ? `It’s deleted on ${date}.` : !embedded && 'It stays until you delete it.'].filter(Boolean).join(' ')}
           </Box>
         </>
       )}
@@ -107,7 +158,7 @@ export default function UploadProgress({ embedded, upload, onCancel, onAnother, 
           </SButton>
         </Box>
       )}
-      {!ready && phase !== 'processing' && (
+      {onCancel && !ready && phase !== 'processing' && (
         <SButton onClick={onCancel} sx={{ display: { xs: 'flex', sm: 'none' }, mt: '16px', width: '100%', height: 44 }}>
           Cancel
         </SButton>

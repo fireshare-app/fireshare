@@ -204,7 +204,39 @@ class VideoTest(QuickShareCase):
                         '-f', 'lavfi', '-i', f'sine=duration={seconds}', '-pix_fmt', 'yuv420p', *extra, str(out)], check=True)
         return out.read_bytes()
 
+    def test_only_its_index_moves(self):
+        from fireshare import util
+        packets = lambda path: subprocess.run(['ffmpeg', '-v', 'error', '-i', str(path), '-map', '0', '-c', 'copy', '-f', 'streamhash', '-'],
+                                              check=True, capture_output=True).stdout
+        for name in ('v.mp4', 'v.mov'):
+            content = self.video(2, name)
+            self.assertIs(util.moov_before_mdat(Path(self.tmp, name)), False)
+            share = self.shared(content, name)
+            kept = self.root / self.row(share['code']).folder / f'media{Path(name).suffix}'
+            self.assertIs(util.moov_before_mdat(kept), True)
+            self.assertEqual(packets(kept), packets(Path(self.tmp, name)))
+            self.assertEqual(sorted(p.name for p in kept.parent.iterdir()), [kept.name, 'poster.jpg'])
+
+    def test_a_faststart_that_fails_keeps_the_upload(self):
+        from fireshare import util
+        content, ran = self.video(), subprocess.run
+        def run(cmd, *args, **kw):
+            return subprocess.CompletedProcess(cmd, 1, b'', b'no') if '+faststart' in cmd else ran(cmd, *args, **kw)
+        with mock.patch.object(util.sp, 'run', run):
+            self.assertEqual(self.visitor.get(self.shared(content, 'v.mp4')['media']).data, content)
+
+    def test_a_playlist_is_not_opened_for_it(self):
+        from fireshare import util
+        secret, named = Path(self.tmp, 'secret.mp4'), Path(self.tmp, 'list.mp4')
+        secret.write_bytes(self.video(1))
+        body = f'ffconcat version 1.0\nfile {secret}\n'.encode()
+        named.write_bytes(body)
+        with mock.patch.object(util, 'moov_before_mdat', return_value=False):
+            self.assertFalse(util.faststart_in_place(named, formats='mov'))
+        self.assertEqual(named.read_bytes(), body)
+
     def test_a_video_is_served_as_it_came(self):
+        self._patch(mock.patch.dict(self.app.config, {'FASTSTART_UPLOADS': False}))
         content = self.video(2, 'v.mov', '-metadata', 'comment=Kept', '-c:a', 'pcm_s16le')
         share = self.shared(content, 'Ace.mov')
         self.assertEqual((share['kind'], share['width'], share['height']), ('video', 160, 90))
@@ -243,6 +275,67 @@ class VideoTest(QuickShareCase):
             named.write_bytes(body.encode())
             self.assertIsNone(util.get_video_duration(named, formats='mov'))
             self.assertFalse(util.create_poster(named, Path(self.tmp, 'poster.jpg'), formats='mov'))
+
+
+class TitleTest(QuickShareCase):
+    def rename(self, share, name, key=None):
+        return self.visitor.patch(f"/api/quick/{share['code']}", json={'name': name}, headers={'X-Quick-Share-Key': key or share['key']})
+
+    def test_while_it_uploads_and_after(self):
+        content = png()
+        share = self.begin(size=len(content)).get_json()
+        headers = {'X-Quick-Share-Key': share['key']}
+        self.assertEqual(self.rename(share, '  First\r\n try ').get_json()['name'], 'First try')
+        self.visitor.put(f"/api/quick/{share['code']}/data?offset=0", data=content, headers=headers)
+        done = self.visitor.post(f"/api/quick/{share['code']}/finish", headers=headers).get_json()
+        self.assertEqual((done['name'], done['status']), ('First try', 'ready'))
+        self.assertEqual(self.rename(share, 'x' * 400).get_json()['name'], 'x' * 150)
+        self.assertEqual(self.rename(share, 'Ace').status_code, 200)
+        self.assertIn('Ace.png', self.visitor.get(done['media'] + '?download').headers['Content-Disposition'])
+
+    def test_only_by_who_uploaded_it_and_never_empty(self):
+        share = self.begin().get_json()
+        for sent in (self.rename(share, 'Mine', key='wrong'), self.visitor.patch(f"/api/quick/{share['code']}", json={'name': 'Mine'})):
+            self.assertEqual(sent.status_code, 404)
+        for name in ('', ' \n ', None):
+            self.assertEqual(self.rename(share, name).status_code, 400)
+        self.assertEqual(self.row(share['code']).name, 'clip')
+
+
+class CardTest(QuickShareCase):
+    def test_from_the_first_moment(self):
+        share = self.begin('My <b>"clip".mp4').get_json()
+        sent = self.visitor.get(f"/q/{share['code']}")
+        page = sent.get_data(as_text=True)
+        self.assertEqual(sent.status_code, 200)
+        self.assertIn('<meta property="og:title" content="My &lt;b&gt;&#34;clip&#34;">', page)
+        self.assertIn('still being uploaded', page)
+        for tag in ('og:image', 'og:video', '<b>'):
+            self.assertNotIn(tag, page)
+
+    def test_a_finished_one(self):
+        share = self.shared()
+        self.row(share['code'], expires_at=datetime(2099, 1, 9))
+        page = self.visitor.get(f"/q/{share['code']}").get_data(as_text=True)
+        self.assertIn('<meta property="og:description" content="Image · Available until January 9, 2099">', page)
+        self.assertIn(f"/q/{share['code']}/poster.webp", page)
+        self.assertIn('summary_large_image', page)
+        self.row(share['code'], kind='video', duration=3725.2)
+        self.assertIn('Video · 1:02:05 · ', self.visitor.get(f"/q/{share['code']}").get_data(as_text=True))
+
+    def test_the_address_in_the_browser_has_it_too(self):
+        from fireshare.api import quick_share as api
+        built = Path(self.tmp, 'index.html')
+        built.write_text('<head><meta name="description" content="Self host" /><title>Fireshare</title></head><div id="root">')
+        share = self.shared()
+        with mock.patch.dict(self.app.config, {'ENVIRONMENT': 'production'}), mock.patch.object(api, 'APP_PAGE', built):
+            sent = self.visitor.get(f"/quick/{share['code']}")
+        page = sent.get_data(as_text=True)
+        self.assertEqual(sent.headers['Content-Security-Policy'], "frame-ancestors 'self'")
+        self.assertNotIn('X-Accel-Redirect', sent.headers)
+        self.assertEqual((page.count('<title>'), page.count('name="description"')), (1, 1))
+        self.assertIn('og:title', page)
+        self.assertIn('<div id="root">', page)
 
 
 class LinkTest(QuickShareCase):

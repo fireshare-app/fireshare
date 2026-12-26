@@ -259,6 +259,40 @@ def check_open(ip, chosen, unlimited=False):
         raise Refused('full', 'Quick Share is out of space. Try again later.', 507)
 
 
+def clean_name(text):
+    """A title as it may be kept, or '' when nothing is left of it."""
+    return re.sub(r'[\x00-\x1f\x7f]', '', str(text or '')).strip()[:150].strip()
+
+
+def rename(share, text):
+    from .models import QuickShare
+    name = clean_name(text)
+    if not name:
+        raise Refused('name', 'Give it a title.')
+    # Only the title, whatever else is being written to its row while it uploads.
+    QuickShare.query.filter_by(id=share.id).update({'name': name})
+    db.session.commit()
+    return share
+
+
+def summary(share):
+    """The line under its title on a card in another app."""
+    if share.status != 'ready':
+        doing = 'processed' if share.status == 'processing' else 'uploaded'
+        return f'This {share.kind} is still being {doing}. It opens here when it’s ready.'
+    stopped = paused(share)
+    if stopped:
+        return f'This {share.kind} has reached its limit for now. It’s back {"tomorrow" if stopped == "day" else "next month"}.'
+    about = [share.kind.capitalize()]
+    if share.duration:
+        minutes, seconds = divmod(round(share.duration), 60)
+        hours, minutes = divmod(minutes, 60)
+        about.append(f'{hours}:{minutes:02}:{seconds:02}' if hours else f'{minutes}:{seconds:02}')
+    if share.expires_at:
+        about.append(f'Available until {share.expires_at:%B} {share.expires_at.day}, {share.expires_at.year}')
+    return ' · '.join(about)
+
+
 def begin(filename, size, ip, unlimited=False):
     """Take a new upload: (its row, the key that can delete it). Raises Refused."""
     from . import storage_usage, upload_limits
@@ -282,7 +316,7 @@ def begin(filename, size, ip, unlimited=False):
         if upload_limits.check_disk(size * 2, root()) or storage_usage.check_room(size):
             raise Refused('full', 'This server is out of space. Try again later.', 507)
         key = secrets.token_urlsafe(24)
-        name = re.sub(r'[\x00-\x1f\x7f]', '', stem).strip()[:150] or 'Untitled'
+        name = clean_name(stem) or 'Untitled'
         now = datetime.utcnow()
         share = QuickShare(code=_new_code(), folder=secrets.token_hex(16), key_hash=hash_key(key), kind=kind,
                            status='uploading', name=name, extension=extension.lower(), size=size, ip=ip,
@@ -388,8 +422,8 @@ def util_size(folder):
 
 
 def _finish_video(share, staging, chosen):
-    """The upload is served as it came. It is only read here: to see that it is a video,
-    how long it is, and for its poster."""
+    """Check that it is a video and how long it is, and take its poster. All that is done to
+    the file is moving its index to the front, so it plays before it is fully downloaded."""
     from . import upload_limits
     # What it may be opened as. A playlist named .mp4 would lead to other files on this server.
     formats = 'matroska' if share.extension == 'webm' else 'mov'
@@ -405,6 +439,8 @@ def _finish_video(share, staging, chosen):
         raise Refused('resolution', 'This video’s picture is larger than this server takes.', 413)
     if chosen['max_minutes'] and duration > chosen['max_minutes'] * 60 + 1:
         raise Refused('length', f'This video is too long. The longest this server takes is {chosen["max_minutes"]} minutes.', 413)
+    if current_app.config.get('FASTSTART_UPLOADS'):
+        util.faststart_in_place(out, formats=formats)
     util.create_poster(out, poster_path(share), min(1, duration / 2), formats=formats)
     size = util.get_media_info(poster_path(share)) if poster_path(share).is_file() else None
     if size:
@@ -414,7 +450,7 @@ def _finish_video(share, staging, chosen):
 
 
 def _finish_image(share, staging, chosen):
-    """Served as it came, like a video. Only its name follows what it really is."""
+    """Served as it came. Only its name follows what it really is."""
     from PIL import Image, ImageOps
     try:
         with Image.open(staging, formats=list(IMAGE_FORMATS)) as img:
