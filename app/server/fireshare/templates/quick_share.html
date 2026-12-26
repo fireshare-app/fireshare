@@ -8,30 +8,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#000000">
-    <meta name="robots" content="noindex, nofollow">
-    {% set page = domain ~ '/q/' ~ share.code %}
-    {% set media = page ~ '/media.' ~ share.extension %}
-    <title>{{ share.name }}</title>
-    <meta property="og:url" content="{{ page }}">
-    <meta property="og:site_name" content="{{ config.SHARE_SITE_NAME }}">
-    <meta property="og:title" content="{{ share.name }}">
-    {% if share.kind == 'video' %}
-    <meta property="og:type" content="video.other">
-    {% if poster %}
-    <meta property="og:image" content="{{ page }}/{{ poster }}">
-    {% endif %}
-    <meta property="og:video" content="{{ media }}">
-    <meta property="og:video:secure_url" content="{{ media }}">
-    <meta property="og:video:type" content="{{ mime }}">
-    {% if share.width and share.height %}
-    <meta property="og:video:width" content="{{ share.width }}">
-    <meta property="og:video:height" content="{{ share.height }}">
-    {% endif %}
-    {% else %}
-    <meta property="og:type" content="article">
-    <meta property="og:image" content="{{ page }}/{{ poster or 'media.' ~ share.extension }}">
-    <meta name="twitter:card" content="summary_large_image">
-    {% endif %}
+    {% include 'quick_share_tags.html' %}
 </head>
 
 <body>

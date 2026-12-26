@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom'
 import { Helmet } from 'react-helmet'
 import { Box, Dialog } from '@mui/material'
 import DownloadIcon from '@mui/icons-material/Download'
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined'
 import FlagOutlinedIcon from '@mui/icons-material/FlagOutlined'
 import HourglassEmptyIcon from '@mui/icons-material/HourglassEmpty'
 import LinkOffIcon from '@mui/icons-material/LinkOff'
@@ -12,10 +13,11 @@ import EmptyState from '../components/ui/EmptyState'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
 import VideoJSPlayer from '../components/player/VideoJSPlayer'
 import { DisableDragDrop } from '../components/utils/GlobalDragDropOverlay'
-import { SButton, Segmented, SETTINGS_COLORS as C } from '../components/settings/SettingsUI'
+import { IconBtn, SButton, Segmented, SETTINGS_COLORS as C } from '../components/settings/SettingsUI'
 import { CopyButton, StandalonePage } from '../components/quick/quickUi'
+import TitleInput from '../components/quick/TitleInput'
 import { dialogPaperSx } from '../common/modalStyles'
-import { deletedIn, quickShareOn, quickShareUrl, views } from '../common/quickShare'
+import { deletedIn, keyOf, quickShareOn, quickShareUrl, views } from '../common/quickShare'
 import { showToast } from '../common/trash'
 import { QuickShareService } from '../services'
 
@@ -102,7 +104,6 @@ function Media({ share }) {
         maxHeight: { xs: '75vh', sm: 'none' },
         aspectRatio: String(ratio),
         mx: 'auto',
-        borderRadius: { xs: 0, sm: '14px' },
         overflow: 'hidden',
         bgcolor: '#000',
       }}
@@ -125,6 +126,7 @@ export default function QuickShareView() {
   const [share, setShare] = React.useState(null)
   const [failure, setFailure] = React.useState(null)
   const [reporting, setReporting] = React.useState(false)
+  const [editing, setEditing] = React.useState(false)
 
   const load = React.useCallback(async () => {
     try {
@@ -185,7 +187,7 @@ export default function QuickShareView() {
     )
   else if (!share) body = <LoadingSpinner />
   else if (waiting)
-    body = <Message icon={HourglassEmptyIcon} title="Almost ready" description={`This ${share.kind} is still being uploaded. It opens here by itself.`} />
+    body = <Message icon={HourglassEmptyIcon} title="Almost ready" description={`This ${share.kind} is still being ${share.status === 'processing' ? 'processed' : 'uploaded'}. It opens here by itself.`} />
   else if (share.paused)
     body = (
       <Message
@@ -204,9 +206,27 @@ export default function QuickShareView() {
         <Media share={share} />
         <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, alignItems: { xs: 'stretch', sm: 'center' }, gap: 2, mt: '18px', px: { xs: 2, sm: 0 } }}>
           <Box sx={{ flex: 1, minWidth: 0 }}>
-            <Box component="h1" sx={{ m: 0, fontSize: 20, fontWeight: 700, lineHeight: 1.35, overflowWrap: 'anywhere' }}>
-              {share.name}
-            </Box>
+            {editing ? (
+              <TitleInput
+                autoFocus
+                share={share}
+                onFocus={(e) => e.target.select()}
+                onSaved={(name) => setShare((s) => s && { ...s, name })}
+                onDone={() => setEditing(false)}
+                sx={{ height: 40, fontSize: 16, maxWidth: 560 }}
+              />
+            ) : (
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <Box component="h1" sx={{ m: 0, minWidth: 0, fontSize: 20, fontWeight: 700, lineHeight: 1.35, overflowWrap: 'anywhere' }}>
+                  {share.name}
+                </Box>
+                {keyOf(code) && (
+                  <IconBtn onClick={() => setEditing(true)} aria-label="Change the title" title="Change title">
+                    <EditOutlinedIcon />
+                  </IconBtn>
+                )}
+              </Box>
+            )}
             <Box sx={{ mt: '4px', fontSize: 13.5, color: C.muted }}>{[views(share.views), deletedIn(share.expires_at)].filter(Boolean).join(' · ')}</Box>
           </Box>
           <Box sx={{ display: 'flex', gap: '8px', '& > *': { height: { xs: 44, sm: 36 } } }}>
