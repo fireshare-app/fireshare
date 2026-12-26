@@ -5,6 +5,7 @@ import { Box, ButtonBase, useMediaQuery, useTheme } from '@mui/material'
 import BoltIcon from '@mui/icons-material/Bolt'
 import CloseIcon from '@mui/icons-material/Close'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined'
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline'
 import EmptyState from '../components/ui/EmptyState'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
@@ -13,6 +14,7 @@ import { IconBtn, SButton, Segmented, SETTINGS_COLORS as C } from '../components
 import DropCard from '../components/quick/DropCard'
 import closedReasons from '../components/quick/closedReasons'
 import { CopyButton, Thumb } from '../components/quick/quickUi'
+import TitleInput from '../components/quick/TitleInput'
 import UploadProgress from '../components/quick/UploadProgress'
 import useDropAnywhere from '../components/quick/useDropAnywhere'
 import useQuickUpload from '../components/quick/useQuickUpload'
@@ -22,6 +24,7 @@ import {
   deletedIn,
   forget,
   keepOnly,
+  keyOf,
   quickShareUrl,
   remembered,
   takes,
@@ -49,7 +52,15 @@ export function Problem({ problem, onClose }) {
   return (
     <Box
       role="alert"
-      sx={{ display: 'flex', gap: '12px', alignItems: 'flex-start', p: '14px 10px 14px 16px', borderRadius: '12px', border: '1px solid rgba(255,122,134,0.45)', bgcolor: 'rgba(255,122,134,0.08)' }}
+      sx={{
+        display: 'flex',
+        gap: '12px',
+        alignItems: 'flex-start',
+        p: '14px 10px 14px 16px',
+        borderRadius: '12px',
+        border: '1px solid rgba(255,122,134,0.45)',
+        bgcolor: 'rgba(255,122,134,0.08)',
+      }}
     >
       <ErrorOutlineIcon sx={{ fontSize: 20, color: C.danger, mt: '1px' }} />
       <Box sx={{ flex: 1, minWidth: 0, fontSize: 14, lineHeight: 1.5 }}>
@@ -63,7 +74,8 @@ export function Problem({ problem, onClose }) {
   )
 }
 
-function YourUploads({ shares, onDelete }) {
+function YourUploads({ shares, onDelete, onRenamed }) {
+  const [editing, setEditing] = React.useState(null)
   const phone = useMediaQuery(useTheme().breakpoints.down('sm'))
   return (
     <Box component="section">
@@ -75,40 +87,85 @@ function YourUploads({ shares, onDelete }) {
         {shares.map((s) => (
           <Box
             key={s.code}
-            sx={{ display: 'flex', alignItems: 'center', gap: '12px', p: '10px 10px 10px 12px', borderTop: `1px solid ${C.rowBorder}`, '&:first-of-type': { borderTop: 0 } }}
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '12px',
+              p: '10px 10px 10px 12px',
+              borderTop: `1px solid ${C.rowBorder}`,
+              '&:first-of-type': { borderTop: 0 },
+            }}
           >
-            <ButtonBase
-              component={RouterLink}
-              to={`/quick/${s.code}`}
-              sx={{
-                flex: 1,
-                minWidth: 0,
-                gap: '12px',
-                justifyContent: 'flex-start',
-                borderRadius: '8px',
-                textAlign: 'left',
-                fontFamily: 'inherit',
-                '&:hover b': { textDecoration: 'underline' },
-                '&.Mui-focusVisible': { outline: `2px solid ${C.link}`, outlineOffset: 2 },
-              }}
-            >
-              <Thumb src={s.poster} kind={s.kind} sx={{ width: 72, borderRadius: '6px' }} />
-              <Box sx={{ minWidth: 0 }}>
-                <Box component="b" sx={{ display: 'block', fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {s.name}
-                </Box>
-                <Box sx={{ mt: '2px', fontSize: 12.5, lineHeight: 1.4, color: C.muted }}>
-                  {s.status === 'ready' ? [views(s.views), deletedIn(s.expires_at)].filter(Boolean).join(' · ') : 'Not finished'}
-                </Box>
+            {editing === s.code ? (
+              <Box sx={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <Thumb src={s.poster} kind={s.kind} sx={{ width: 72, borderRadius: '6px' }} />
+                <TitleInput
+                  autoFocus
+                  share={s}
+                  onFocus={(e) => e.target.select()}
+                  onSaved={(name) => onRenamed(s.code, name)}
+                  onDone={() => setEditing((now) => (now === s.code ? null : now))}
+                  sx={{ flex: 1, minWidth: 0 }}
+                />
               </Box>
-            </ButtonBase>
-            <CopyButton
-              url={quickShareUrl(s.code)}
-              label={phone ? 'Copy' : 'Copy link'}
-              aria-label={`Copy the link to ${s.name}`}
-              size="sm"
-              sx={{ minWidth: { xs: 86, sm: 98 }, height: { xs: 40, sm: 32 }, flexShrink: 0 }}
-            />
+            ) : (
+              <ButtonBase
+                component={RouterLink}
+                to={`/quick/${s.code}`}
+                sx={{
+                  flex: 1,
+                  minWidth: 0,
+                  gap: '12px',
+                  justifyContent: 'flex-start',
+                  borderRadius: '8px',
+                  textAlign: 'left',
+                  fontFamily: 'inherit',
+                  '&:hover b': { textDecoration: 'underline' },
+                  '&.Mui-focusVisible': { outline: `2px solid ${C.link}`, outlineOffset: 2 },
+                }}
+              >
+                <Thumb src={s.poster} kind={s.kind} sx={{ width: 72, borderRadius: '6px' }} />
+                <Box sx={{ minWidth: 0 }}>
+                  <Box
+                    component="b"
+                    sx={{
+                      display: 'block',
+                      fontSize: 14,
+                      fontWeight: 600,
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    {s.name}
+                  </Box>
+                  <Box sx={{ mt: '2px', fontSize: 12.5, lineHeight: 1.4, color: C.muted }}>
+                    {s.status === 'ready'
+                      ? [views(s.views), deletedIn(s.expires_at)].filter(Boolean).join(' · ')
+                      : 'Not finished'}
+                  </Box>
+                </Box>
+              </ButtonBase>
+            )}
+            {s.status === 'ready' && (
+              <CopyButton
+                url={quickShareUrl(s.code)}
+                label={phone ? 'Copy' : 'Copy link'}
+                aria-label={`Copy the link to ${s.name}`}
+                size="sm"
+                sx={{ minWidth: { xs: 86, sm: 98 }, height: { xs: 40, sm: 32 }, flexShrink: 0 }}
+              />
+            )}
+            {/* On a phone there is no room: it is on the upload's own page. */}
+            {!phone && (
+              <IconBtn
+                onClick={() => setEditing(s.code)}
+                aria-label={`Change the title of ${s.name}`}
+                title="Change title"
+              >
+                <EditOutlinedIcon />
+              </IconBtn>
+            )}
             <IconBtn onClick={() => onDelete(s)} aria-label={`Delete ${s.name}`} title="Delete">
               <DeleteOutlineIcon />
             </IconBtn>
@@ -149,7 +206,7 @@ export default function QuickShare({ isAdmin }) {
     loadMine()
   }, [load, loadMine])
 
-  const { upload, problem, closed: refused, busy, start: send, cancel, reset, dismiss } = useQuickUpload()
+  const { upload, problem, closed: refused, busy, start: send, reset, renamed, dismiss } = useQuickUpload()
   const start = React.useCallback((file) => send(file, info), [send, info])
   // Turned away as it began: ask again what is open.
   React.useEffect(() => {
@@ -180,7 +237,7 @@ export default function QuickShare({ isAdmin }) {
     })
     if (!sure) return
     try {
-      await QuickShareService.remove(share.code, remembered().find((s) => s.code === share.code)?.key)
+      await QuickShareService.remove(share.code, keyOf(share.code))
     } catch (err) {
       if (err.response?.status !== 404) {
         showToast({ severity: 'error', message: 'It couldn’t be deleted. Try again.' })
@@ -210,8 +267,14 @@ export default function QuickShare({ isAdmin }) {
         framed={false}
         icon={BoltIcon}
         title="Quick Share is off"
-        description={isAdmin ? 'Turn it on to let people upload a video or image without an account.' : 'This server isn’t taking uploads without an account.'}
-        primaryAction={isAdmin ? { label: 'Open settings', to: '/settings?tab=quick' } : { label: 'Back to home', to: '/' }}
+        description={
+          isAdmin
+            ? 'Turn it on to let people upload a video or image without an account.'
+            : 'This server isn’t taking uploads without an account.'
+        }
+        primaryAction={
+          isAdmin ? { label: 'Open settings', to: '/settings?tab=quick' } : { label: 'Back to home', to: '/' }
+        }
         sx={{ py: { xs: 10, sm: 16 } }}
       />
     )
@@ -228,24 +291,50 @@ export default function QuickShare({ isAdmin }) {
           <AdminTabs value="upload" />
         </Box>
       )}
-      <Box sx={{ maxWidth: 680, mx: 'auto', px: { xs: 2, sm: 0 }, pb: 4, display: 'flex', flexDirection: 'column', gap: 3, color: '#fff' }}>
+      <Box
+        sx={{
+          maxWidth: 680,
+          mx: 'auto',
+          px: { xs: 2, sm: 0 },
+          pb: 4,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 3,
+          color: '#fff',
+        }}
+      >
         <Box sx={{ textAlign: 'center' }}>
-          <Box component="h1" sx={{ m: 0, fontSize: { xs: 24, sm: 28 }, fontWeight: 700, letterSpacing: '-0.015em', lineHeight: 1.35 }}>
+          <Box
+            component="h1"
+            sx={{ m: 0, fontSize: { xs: 24, sm: 28 }, fontWeight: 700, letterSpacing: '-0.015em', lineHeight: 1.35 }}
+          >
             Quick Share
           </Box>
           <Box sx={{ mt: '6px', fontSize: 14, lineHeight: 1.55, color: C.muted }}>
-            Upload {info.accept === 'images' ? 'an' : 'a'} {takes(info.accept)} and get a link to share. No account needed.
+            Upload {info.accept === 'images' ? 'an' : 'a'} {takes(info.accept)} and get a link to share. No account
+            needed.
           </Box>
         </Box>
         {problem && <Problem problem={problem} onClose={dismiss} />}
         {upload ? (
-          <UploadProgress upload={upload} onCancel={cancel} onAnother={another} onDelete={() => remove(upload.share)} />
+          <UploadProgress
+            upload={upload}
+            onAnother={another}
+            onDelete={() => remove(upload.share)}
+            onRenamed={renamed}
+          />
         ) : closed ? (
           <EmptyState {...closed} />
         ) : (
           <DropCard info={info} over={over} onFile={start} />
         )}
-        {others.length > 0 && <YourUploads shares={busy ? others.filter((s) => s.status === 'ready') : others} onDelete={remove} />}
+        {others.length > 0 && (
+          <YourUploads
+            shares={busy ? others.filter((s) => s.status === 'ready') : others}
+            onDelete={remove}
+            onRenamed={(code, name) => setMine((list) => list.map((s) => (s.code === code ? { ...s, name } : s)))}
+          />
+        )}
       </Box>
     </DisableDragDrop>
   )

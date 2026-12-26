@@ -1,7 +1,9 @@
 """Quick Share: uploading without an account, the /q/ links, and the administrators' list
 (../quick_share.py)."""
+import re
 from datetime import datetime
 from functools import wraps
+from pathlib import Path
 
 from flask import Response, current_app, jsonify, redirect, render_template, request, send_file
 from flask_login import current_user
@@ -14,6 +16,8 @@ from .helpers import public_base_url
 
 KEY_HEADER = 'X-Quick-Share-Key'
 PART_BYTES = 32 * 1024 * 1024
+# The app's page, as nginx has it (prod.conf, /_internal/quick-page).
+APP_PAGE = Path('/app/build/index.html')
 
 
 def _is_admin():
@@ -113,6 +117,15 @@ def quick_share_finish(code):
     return jsonify(_public(share, quick.settings()))
 
 
+@api.route('/api/quick/<code>', methods=['PATCH'])
+@json_body
+@_refusable
+def quick_share_rename(code):
+    """Change its title, while it uploads or any time after."""
+    share = quick.rename(_uploaders(code), request.json_body.get('name'))
+    return jsonify(_public(share, quick.settings()))
+
+
 # ---------------------------------------------------------------------------
 # Opening
 # ---------------------------------------------------------------------------
@@ -186,22 +199,47 @@ def quick_share_page(path=''):
     The development server has no nginx, and serves its pages itself."""
     if current_app.config.get('ENVIRONMENT') != 'production':
         return Response(status=404)
-    resp = Response(status=200, mimetype='text/html')
-    resp.headers['X-Accel-Redirect'] = '/_internal/quick-page'
+    share = quick.find(path) if quick.CODE_RE.match(path) else None
+    page = _page_about(share) if share else None
+    if page:
+        resp = Response(page, mimetype='text/html')
+        resp.headers['Cache-Control'] = 'no-cache'
+    else:
+        resp = Response(status=200, mimetype='text/html')
+        resp.headers['X-Accel-Redirect'] = '/_internal/quick-page'
     resp.headers['Content-Security-Policy'] = quick.frame_policy(path.strip('/'), quick.settings())
     return resp
+
+
+def _about(share):
+    """What quick_share_tags.html needs."""
+    return {'share': share, 'domain': public_base_url(), 'mime': quick.MIME[share.extension],
+            'summary': quick.summary(share), 'playable': share.status == 'ready' and not quick.paused(share),
+            'poster': quick.poster_name(share) if share.status == 'ready' and quick.poster_path(share).is_file() else None}
+
+
+def _page_about(share):
+    """The app's page with this quick share's card in it, for an address copied from the
+    browser. None when the page isn't where it is expected."""
+    try:
+        page = APP_PAGE.read_text(encoding='utf-8')
+    except OSError:
+        return None
+    tags = render_template('quick_share_tags.html', **_about(share))
+    page = re.sub(r'\s*<meta name="description"[^>]*>', '', page, count=1)
+    return re.sub(r'<title>.*?</title>', lambda _: tags, page, count=1, flags=re.S)
 
 
 @api.route('/q/<code>')
 def quick_share_card(code):
     """The page a link opens: what other apps make its card from, and the way on."""
     share = quick.find(code)
-    if share is None or share.status != 'ready' or quick.paused(share):
+    if share is None:
         # The page says why.
         return redirect(f'/quick/{code}' if quick.CODE_RE.match(code) else '/quick', code=302)
-    resp = Response(render_template('quick_share.html', share=share, domain=public_base_url(),
-                                    mime=quick.MIME[share.extension], poster=quick.poster_name(share)
-                                    if quick.poster_path(share).is_file() else None))
+    resp = Response(render_template('quick_share.html', **_about(share)))
+    # Its title can change, and it may not be there yet.
+    resp.headers['Cache-Control'] = 'no-cache'
     resp.headers['X-Robots-Tag'] = 'noindex, nofollow'
     return resp
 

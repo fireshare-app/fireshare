@@ -841,11 +841,13 @@ def moov_before_mdat(path):
         return None
 
 
-def _stream_signature(path):
+def _stream_signature(path, formats=None):
     """The streams of a file (type, codec and codec tag of each, in order) and its
-    duration in seconds, from ffprobe; None when ffprobe can't read it."""
+    duration in seconds, from ffprobe; None when ffprobe can't read it. `formats` limits what
+    it may be opened as (see get_media_info)."""
     cmd = ['ffprobe', '-v', 'error', '-show_entries',
-           'stream=codec_type,codec_name,codec_tag_string:format=duration', '-of', 'json', str(path)]
+           'stream=codec_type,codec_name,codec_tag_string:format=duration', '-of', 'json',
+           *(['-format_whitelist', formats] if formats else []), str(path)]
     try:
         out = sp.run(cmd, stdout=sp.PIPE, stderr=sp.DEVNULL, timeout=60, check=True).stdout
         info = json.loads(out)
@@ -867,7 +869,7 @@ def _timecode_last(signature):
     return sorted(streams, key=lambda s: s[2] == TIMECODE_TAG), duration
 
 
-def faststart_in_place(path):
+def faststart_in_place(path, formats=None):
     """Move an MP4 or MOV file's index to the front, so a browser can start playing it
     and seek in it without first fetching the end of the file. Returns True when the
     file was rewritten.
@@ -883,6 +885,8 @@ def faststart_in_place(path):
     before the file is first hashed (api/upload.py), so the id is the new file's. For
     a video already in the library, faststart_library keeps the id it has and records
     the new file's size and time, so scans don't hash it again.
+
+    `formats` limits what the file may be opened as (see get_media_info).
     """
     path = Path(path)
     fmt = FASTSTART_FORMATS.get(path.suffix.lower())
@@ -897,7 +901,7 @@ def faststart_in_place(path):
     if free < st.st_size + FASTSTART_SPARE_BYTES:
         logger.warning(f'Faststart skipped for {path}: not enough free disk for a second copy')
         return False
-    before = _stream_signature(path)
+    before = _stream_signature(path, formats)
     if before is None:
         logger.warning(f'Faststart skipped for {path}: ffprobe could not read it')
         return False
@@ -912,7 +916,8 @@ def faststart_in_place(path):
         before = _timecode_last(before)
     # Not a video extension, so a library scan never picks up a half-written copy.
     tmp_path = path.with_name(f'{path.name}.faststart.tmp')
-    cmd = ['ffmpeg', '-nostdin', '-v', 'error', '-y', '-i', str(path),
+    cmd = ['ffmpeg', '-nostdin', '-v', 'error', '-y',
+           *(['-format_whitelist', formats] if formats else []), '-i', str(path),
            '-map', '0', *left_out, '-c', 'copy', '-map_metadata', '0',
            '-movflags', '+faststart', '-f', fmt, str(tmp_path)]
     logger.debug(f"$ {' '.join(cmd)}")
@@ -923,7 +928,7 @@ def faststart_in_place(path):
             err = result.stderr.decode('utf-8', 'replace').strip()[-500:]
             logger.warning(f'Faststart failed for {path} (exit code {result.returncode}): {err}')
             return False
-        after = _stream_signature(tmp_path)
+        after = _stream_signature(tmp_path, formats)
         if (after is None or after[0] != before[0] or moov_before_mdat(tmp_path) is not True
                 or (before[1] is not None and (after[1] is None or abs(after[1] - before[1]) > 1))):
             logger.warning(f'Faststart discarded for {path}: the remuxed copy does not match it '
