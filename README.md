@@ -66,6 +66,7 @@ Cloud exists to fund the project: subscriptions pay for Fireshare's continued de
 - A unique link for every video and image, with Open Graph previews for Discord, Slack and other apps
 - Public, private (link-only) and password-protected media
 - [Links that expire, videos only your own links open, and a player to embed](./docs/Sharing.md) on another site
+- [Quick Share](./docs/QuickShare.md): anyone drops in a video or image, without an account, and gets a short link that deletes itself after 14 days
 - [Comments and reactions](./docs/Comments.md), with moderation
 - Collections: ordered playlists with cover art, per-collection access and watch progress
 - Shareable user profiles and an RSS feed of new public videos
@@ -228,6 +229,7 @@ Most settings are managed from **Settings** in the app. Deployment-level options
 | [Transcoding](./docs/Transcoding.md)                      | CPU and GPU transcoding, qualities, encoders and HDR videos   |
 | [Live transcoding](./docs/LiveTranscoding.md)             | Streaming lower qualities on demand instead of storing them   |
 | [Live streaming](./docs/LiveStreaming.md)                 | Streaming from OBS, rooms, chat moderation and saved streams  |
+| [Quick Share](./docs/QuickShare.md)                       | Uploads without an account, with short links that expire      |
 | [Users and permissions](./docs/Users.md)                  | Accounts, permission presets, profiles and media ownership    |
 | [Security](./docs/Security.md)                            | Two-factor authentication, IP whitelist and login cookies     |
 | [Upload tokens](./docs/UploadTokens.md)                   | Uploading from scripts and other tools                        |

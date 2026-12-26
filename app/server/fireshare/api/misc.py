@@ -8,7 +8,7 @@ from flask import current_app, jsonify, request, Response, render_template, redi
 from flask_login import login_required, current_user
 from sqlalchemy import func, text
 
-from .. import access, db, logger, moderation, storage_usage, upload_limits
+from .. import access, db, logger, moderation, quick_share, storage_usage, upload_limits
 from ..models import Image, ImageView, Video, VideoInfo, VideoView
 from ..cli import send_discord_webhook, send_generic_webhook, fill_webhook_placeholders, GENERIC_WEBHOOK_SAMPLE_VALUES
 from . import api
@@ -115,7 +115,10 @@ def config():
     # Return ui_config plus specific app_config settings that are needed publicly
     public_config = config["ui_config"].copy()
     public_config["allow_public_game_tag"] = config.get("app_config", {}).get("allow_public_game_tag", False)
-    public_config["allow_public_upload"] = config.get("app_config", {}).get("allow_public_upload", False)
+    public_config["allow_public_upload"] = (config.get("app_config", {}).get("allow_public_upload", False)
+                                            and not quick_share.only(config))
+    # Whether people without an account can upload here, and whether that is all they see.
+    public_config["quick_share"] = {k: quick_share.settings(config)[k] for k in ("enabled", "only")}
     public_config["allow_public_folder_selection"] = config.get("app_config", {}).get("allow_public_folder_selection", False)
     public_config["transcoding_enabled"] = current_app.config.get('ENABLE_TRANSCODING', False)
     # The heights live transcoding offers, for the player to list the ones a video
@@ -364,7 +367,7 @@ def usage():
     out = {
         'storage': {k: storage[k] for k in (
             'used_bytes', 'limit_bytes', 'videos_bytes', 'derived_bytes', 'images_bytes',
-            'vods_bytes', 'remote_bytes', 'used_percent')},
+            'vods_bytes', 'quick_bytes', 'remote_bytes', 'used_percent')},
         'library': {
             'videos': Video.query.filter_by(available=True).count(),
             'images': Image.query.filter_by(available=True).count(),

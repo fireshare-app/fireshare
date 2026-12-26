@@ -14,6 +14,8 @@ const AuthWrapper = ({ children, redirect, browse = false }) => {
   const [latestRelease, setLatestRelease] = React.useState(null)
   const [loginAllowed, setLoginAllowed] = React.useState(true)
   const [browseRequiresLogin, setBrowseRequiresLogin] = React.useState(false)
+  const [quickShareOnly, setQuickShareOnly] = React.useState(false)
+  const [quickShareLogin, setQuickShareLogin] = React.useState(true)
   const [currentUser, setCurrentUser] = React.useState(null)
   const [permissions, setPermissions] = React.useState([])
 
@@ -26,6 +28,8 @@ const AuthWrapper = ({ children, redirect, browse = false }) => {
         setLatestRelease(response.latest_release || null)
         setLoginAllowed(response.login_allowed !== false)
         setBrowseRequiresLogin(Boolean(response.browse_requires_login))
+        setQuickShareOnly(Boolean(response.quick_share_only))
+        setQuickShareLogin(response.quick_share_login !== false)
         setPermissions(response.permissions || [])
         setCurrentUser(
           response.authenticated
@@ -91,6 +95,8 @@ const AuthWrapper = ({ children, redirect, browse = false }) => {
     loginAllowed,
     currentUser,
     permissions,
+    quickShareOnly,
+    quickShareLogin,
     // Admins bypass every server-side check, so `can` mirrors that rather than
     // relying on the permission list being populated for them.
     can: (permission) => isAdmin || permissions.includes(permission),
@@ -102,6 +108,15 @@ const AuthWrapper = ({ children, redirect, browse = false }) => {
   // this visitor's IP may not log in at all, the login page would only bounce them
   // back here, so they get a plain "this Fireshare is private" page instead.
   if (browse && !authed && browseRequiresLogin) {
+    // "Visitors only see Quick Share": that page is their way in, with a login button on it.
+    if (quickShareOnly) {
+      // Inside another site's page the server has to be asked for it: it says which sites may.
+      if (window.top !== window.self) {
+        window.location.replace('/quick')
+        return null
+      }
+      return <Navigate to="/quick" replace />
+    }
     if (!loginAllowed) return <PrivateInstance />
     const next = `${window.location.pathname}${window.location.search}`
     return <Navigate to={`/login?next=${encodeURIComponent(next)}`} replace />

@@ -384,18 +384,20 @@ def get_media_info(path, formats=None):
         logger.warning('Could not extract video info')
         return None
 
-def get_video_duration(path):
+def get_video_duration(path, formats=None):
     """
     Get the duration of a video file in seconds.
     
     Args:
         path: Path to the video file
+        formats: What it may be opened as (see get_media_info)
     
     Returns:
         float: Duration in seconds, or None if unable to determine
     """
     try:
-        cmd = ['ffprobe', '-v', 'quiet', '-print_format', 'json', '-show_entries', 'format=duration', str(path)]
+        cmd = ['ffprobe', '-v', 'quiet', '-print_format', 'json', '-show_entries', 'format=duration',
+               *(['-format_whitelist', formats] if formats else []), str(path)]
         logger.debug(f"$ {' '.join(cmd)}")
         data = json.loads(sp.check_output(cmd).decode('utf-8'))
         if 'format' in data and 'duration' in data['format']:
@@ -1053,7 +1055,9 @@ def playback_source(video_info, processed_root):
     return path, duration
 
 
-def create_poster(video_path, out_path, second=0):
+def create_poster(video_path, out_path, second=0, formats=None):
+    """A frame of the video as a JPEG. `formats` limits what the file may be opened as, for
+    one that is as it was uploaded (see get_media_info)."""
     s = time.time()
     out_path = Path(out_path)
     # Rendered beside the final path and renamed in, so a request for the poster never
@@ -1063,7 +1067,8 @@ def create_poster(video_path, out_path, second=0):
     # -threads 1 for the same reason as render_tonemap_preview: FFmpeg 6.1.0 can abort
     # when a one-frame limit stops a threaded decode of a stream-copied file.
     def poster_command(at):
-        return ['ffmpeg', '-v', 'quiet', '-y', '-threads', '1', '-ss', str(at), '-i', str(video_path), '-vframes', '1',
+        return ['ffmpeg', '-v', 'quiet', '-y', '-threads', '1',
+                *(['-format_whitelist', formats] if formats else []), '-ss', str(at), '-i', str(video_path), '-vframes', '1',
                 '-vf', 'scale=iw:ih:force_original_aspect_ratio=decrease', str(tmp_path)]
     cmd = poster_command(second)
     logger.debug(f"$ {' '.join(cmd)}")

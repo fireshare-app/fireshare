@@ -140,6 +140,8 @@ sed -e "s/__FIRESHARE_PORT__/${FIRESHARE_PORT}/" \
     -e "s/__NGINX_WORKER_PROCESSES__/${NGINX_WORKER_PROCESSES}/" \
     -e "s|__S3_CA_BUNDLE__|${S3_CA_BUNDLE}|" \
     /etc/nginx/nginx.conf.template > /etc/nginx/nginx.conf
+# nginx logs what each quick share sends here, and the app reads and empties it.
+touch /var/log/nginx/quick-share.log && chown appuser:appuser /var/log/nginx/quick-share.log
 log "Starting nginx"
 nginx -g 'daemon on;'
 log "Nginx ready"
