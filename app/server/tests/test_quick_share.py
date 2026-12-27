@@ -132,6 +132,39 @@ class UploadTest(QuickShareCase):
         self.assertEqual(self.begin().status_code, 403)
         self.assertEqual(self.visitor.get('/api/quick').get_json(), {'enabled': False})
 
+    def test_an_image_too_large_to_open_is_refused(self):
+        from PIL import Image
+        # Few bytes, many pixels: refused before the picture is decoded, also past the size
+        # where Pillow itself objects.
+        for size in ((40, 30), (4000, 1)):
+            with mock.patch.object(quick_share, 'MAX_IMAGE_PIXELS', 1199), \
+                    mock.patch.object(Image, 'MAX_IMAGE_PIXELS', 1500), \
+                    mock.patch.object(Image.Image, 'transpose', side_effect=AssertionError), \
+                    mock.patch('PIL.ImageFile.ImageFile.load', side_effect=AssertionError):
+                done, _ = self.upload(png(size))
+            self.assertEqual((done.status_code, done.get_json()['code']), (413, 'resolution'), size)
+        self.assertEqual([p for p in self.root.iterdir() if p.is_dir()], [])
+
+    def test_a_photo_on_its_side_is_measured_and_previewed_upright(self):
+        from PIL import Image
+        exif = Image.Exif()
+        exif[0x0112] = 6
+        share = self.shared(png((40, 30), 'JPEG', exif=exif), 'photo.jpg')
+        self.assertEqual((share['width'], share['height']), (30, 40))
+        with Image.open(io.BytesIO(self.visitor.get(share['poster']).data)) as poster:
+            self.assertEqual(poster.size, (30, 40))
+
+    def test_looking_uploads_up_takes_their_keys(self):
+        mine, other = self.shared(), self.shared()
+        def look_up(**body):
+            return [s['code'] for s in self.visitor.post('/api/quick/lookup', json=body).get_json()]
+        def named(share, key):
+            return {'code': share['code'], 'key': key}
+        self.assertEqual(look_up(shares=[named(mine, mine['key']), named(other, 'wrong'), named(other, None),
+                                         named(other, 5), {'code': other['code']}, 'x', {'code': ['x']}]), [mine['code']])
+        self.assertEqual(look_up(codes=[mine['code']]), [])
+        self.assertEqual(look_up(shares='x'), [])
+
     def test_not_an_image_leaves_nothing(self):
         done, share = self.upload(b'<script>alert(1)</script>', 'fake.png')
         self.assertEqual((done.status_code, done.get_json()['code']), (422, 'unreadable'))
@@ -561,7 +594,7 @@ class EmbedTest(QuickShareCase):
         self.assertEqual(begin(embedded=True).status_code, 201)
         # What was uploaded is still its uploader's to see, rename and delete.
         url, headers = f"/api/quick/{mine['code']}", {'X-Quick-Share-Key': mine['key']}
-        self.assertEqual(len(self.visitor.post('/api/quick/lookup', json={'codes': [mine['code']]}).get_json()), 1)
+        self.assertEqual(len(self.visitor.post('/api/quick/lookup', json={'shares': [{'code': mine['code'], 'key': mine['key']}]}).get_json()), 1)
         self.assertEqual(self.visitor.patch(url, json={'name': 'New'}, headers=headers).status_code, 200)
         self.assertEqual(self.visitor.delete(url, headers=headers).status_code, 204)
         # Off is off, wherever it comes from.
@@ -762,6 +795,36 @@ class BucketTest(QuickShareCase):
             self.assertEqual(self.row(share['code']).sent_total - before, counted, asked)
         self.set(daily_gb=1 / GB)
         self.assertEqual(self.visitor.get(share['media']).status_code, 429)
+
+    def test_bandwidth_counts_what_skips_the_start(self):
+        size = len(png())
+        for asked in ('bytes=1-', 'bytes=-5', 'bytes=0-4,5-', 'bytes=7-9'):
+            share, row = self.moved()
+            def sent(asked, ip='198.51.100.1'):
+                before = self.row(share['code']).sent_total
+                self.visitor.get(share['media'], headers={'Range': asked}, environ_base={'REMOTE_ADDR': ip})
+                return self.row(share['code']).sent_total - before
+            # The first time as the whole file, and then as jumps in it.
+            self.assertEqual([sent(asked), sent(asked)], [size, 0], asked)
+            self.assertEqual(sent(asked, '198.51.100.2'), size, asked)
+            with mock.patch.object(quick_share, 'OPENED_SECONDS', -1):
+                self.assertEqual(sent(asked), size, asked)
+        # A little from the start is no opening.
+        share, row = self.moved()
+        self.assertEqual([sent('bytes=0-9'), sent('bytes=10-')], [10, size])
+
+    def test_the_sweep_keeps_one_that_moves_while_it_looks(self):
+        share = self.shared()
+        os.utime(self.root / '.fireshare-quick-share', (1, 1))
+        listed = self.rs.remote_names_by_id
+        def then_it_moves(media_type):
+            before = listed(media_type)
+            self.rs.offload_due()
+            return before
+        with mock.patch.object(self.rs, 'remote_names_by_id', then_it_moves):
+            self.assertEqual(self.sweep(), 0)
+        self.assertEqual(self.local(self.row(share['code'])), ['poster.webp'])
+        self.assertEqual(self.visitor.get(share['media']).status_code, 302)
 
     def test_storage_used_counts_each_file_once(self):
         from fireshare import db, storage_usage

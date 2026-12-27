@@ -22,6 +22,8 @@ Pasted into Discord, Slack or another app, a link shows its title, preview pictu
 
 MP4, MOV and WebM videos, and JPEG, PNG, WebP, GIF and AVIF images.
 
+An image can be up to 50 megapixels.
+
 Nothing is transcoded, compressed or tone mapped, so people see an upload in its original quality. The only processing is done once, after the upload: Fireshare makes a preview picture, and in an MP4 or MOV that needs it, moves the file's index to the front so it starts playing without being downloaded first. That doesn't touch the picture or sound. `FASTSTART_UPLOADS=false` turns it off, for uploads to your library too, and files are then served exactly as they were sent. So a video plays only where the viewer's browser can play its format. H.264 plays everywhere; HEVC, which iPhones and some capture tools record, doesn't play in every browser. A photo or video also keeps the location and camera details saved in it, and anyone who downloads it can read them.
 
 ## Limits
@@ -125,7 +127,7 @@ With [S3 storage](./S3Storage.md) set up, **Settings → Quick Share → Keep fi
 
 - An upload still arrives and is checked on this server, so it needs the disk space for a moment. It moves to the bucket about a minute after it is ready, without waiting for `S3_OFFLOAD_DELAY_MINUTES`. Its preview picture stays here.
 - Viewers are redirected to the bucket and download the file from there, not through your server. The address they are sent to lasts up to an hour, or twice the video's length plus 15 minutes if that is longer (15 minutes for an image), and never past the upload's own end. It goes on working for that long after an upload is deleted, unless the file is already gone from the bucket, which takes about a minute.
-- The bucket doesn't tell Fireshare what it sent, so the bandwidth limits work with an estimate: each time a file is opened from its start counts as all of it.
+- The bucket doesn't tell Fireshare what it sent, so the bandwidth limits work with an estimate: each time a file is opened from its start counts as all of it. Jumping around in it doesn't count again, for an hour after the same address opened it.
 - If the bucket can't be reached, uploads stay on this server and work from there. They are tried again within the hour.
 - Changing the setting to the bucket also moves the uploads you already have, within the hour. Changing it back applies to new uploads; the others stay in the bucket until they are deleted.
 

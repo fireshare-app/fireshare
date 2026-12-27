@@ -29,6 +29,7 @@ import os
 import re
 import secrets
 import shutil
+import tempfile
 import threading
 import time
 from collections import defaultdict
@@ -54,6 +55,13 @@ FOLDER_RE = re.compile(r'^[0-9a-f]{32}$')
 # An upload nothing has arrived for in this long was given up on.
 ABANDONED = timedelta(minutes=30)
 GRACE = timedelta(hours=24)
+# The largest image it opens, in pixels. A few hundred KB can hold a picture that takes
+# gigabytes of memory to open.
+MAX_IMAGE_PIXELS = 50_000_000
+# How long after an address opened a bucket's file its jumps in it are part of that opening.
+OPENED_SECONDS = 60 * 60
+_OPENED_DIR = Path(tempfile.gettempdir()) / 'fireshare-quick-opened'
+
 # How often the log is read, at most, by any one worker.
 COLLECT_SECONDS = 10
 
@@ -494,16 +502,29 @@ def _finish_video(share, staging, chosen):
 def _finish_image(share, staging, chosen):
     """Served as it came. Only its name follows what it really is."""
     from PIL import Image, ImageOps
+    too_large = Refused('resolution', 'This image’s picture is larger than this server takes. '
+                                      f'The largest is {MAX_IMAGE_PIXELS // 1_000_000} megapixels.', 413)
     try:
-        with Image.open(staging, formats=list(IMAGE_FORMATS)) as img:
+        # One at a time, in every worker: each can take a few hundred MB while it is open.
+        with util.data_file_lock('quick-share-image'), Image.open(staging, formats=list(IMAGE_FORMATS)) as img:
             extension = IMAGE_FORMATS[img.format]
+            # Known before any of the picture is decoded.
+            width, height = img.size
+            if width * height > MAX_IMAGE_PIXELS:
+                raise too_large
             img.load()
             # A phone's upright photo is stored on its side: measured and previewed as shown.
-            preview = ImageOps.exif_transpose(img)
-            width, height = preview.size
-            preview = preview.convert('RGBA' if preview.mode in ('RGBA', 'LA', 'P') else 'RGB')
+            # Changed in place where it can be, as every copy is as big as the picture.
+            ImageOps.exif_transpose(img, in_place=True)
+            width, height = img.size
+            mode = 'RGBA' if img.mode in ('RGBA', 'LA', 'P') else 'RGB'
+            preview = img if img.mode == mode else img.convert(mode)
             preview.thumbnail((1280, 4096))
             preview.save(poster_path(share), 'WEBP', quality=80)
+    except Refused:
+        raise
+    except Image.DecompressionBombError:
+        raise too_large
     except Exception as e:
         logger.warning(f'Quick Share could not read the image {share.code}: {e}')
         raise Refused('unreadable', 'This image couldn’t be read. It may be damaged, or not an image.', 422)
@@ -580,15 +601,44 @@ def bucket_redirect(share, copy, download_name=None):
 
 
 def count_opened(share, size, asked):
-    """Count a file the bucket sends. `asked` is the request's Range header. A player asks
-    again for each jump in a video, so only the start counts, and as the whole file."""
+    """Count a file the bucket sends. `asked` is the request's Range header. Opened from its
+    start, it counts as the whole file. A player asks again for each jump in a video: that is
+    part of the same opening, unless this address hasn't opened it lately."""
+    opened = _OPENED_DIR / hashlib.sha256(f'{share.folder}|{address()}'.encode()).hexdigest()
     match = re.match(r'^bytes=(\d+)-(\d*)$', (asked or 'bytes=0-').strip())
-    if not match or int(match.group(1)):
+    if match and not int(match.group(1)):
+        end = min(int(match.group(2)) + 1, size) if match.group(2) else size
+        # Safari asks for the first two bytes before it asks for the file.
+        if end <= 2 < size:
+            return
+    elif _is_recent(opened):
         return
-    end = int(match.group(2)) + 1 if match.group(2) else size
-    # Safari asks for the first two bytes before it asks for the file.
-    if end > 2:
-        count_sent({share.folder: min(end, size)})
+    else:
+        end = size
+    count_sent({share.folder: end})
+    if end == size:
+        try:
+            _OPENED_DIR.mkdir(exist_ok=True)
+            opened.touch()
+        except OSError as e:
+            logger.warning(f'Could not note that a quick share was opened: {e}')
+
+
+def _is_recent(opened):
+    try:
+        return time.time() - opened.stat().st_mtime < OPENED_SECONDS
+    except OSError:
+        return False
+
+
+def _forget_opened():
+    """Drop the notes count_opened no longer needs."""
+    for note in _OPENED_DIR.glob('*'):
+        if not _is_recent(note):
+            try:
+                note.unlink(missing_ok=True)
+            except OSError as e:
+                logger.warning(f'Could not delete a note that a quick share was opened: {e}')
 
 
 _collected = {'at': 0.0}
@@ -669,6 +719,7 @@ def sweep():
         return 0
     folder = ensure_root()
     collect_traffic(force=True)
+    _forget_opened()
     gone = remove(Q.query.filter(Q.expires_at <= now).all()) + remove_abandoned()
     U.query.filter(U.created_at < now - timedelta(days=1)).delete(synchronize_session=False)
     db.session.commit()
@@ -676,7 +727,10 @@ def sweep():
     made = datetime.utcfromtimestamp((folder / MARKER).stat().st_mtime)
     moved = remote_storage.remote_names_by_id('quick')
     missing = [s for s in Q.query.filter_by(status='ready').all() if not media_path(s).is_file()
-               and s.folder not in moved and (s.created_at > made or now - made > GRACE)]
+               and s.folder not in moved and (s.created_at > made or now - made > GRACE)
+               # Asked again now that its file is known to be gone from here: it may have been
+               # moved to the bucket since `moved` was read.
+               and bucket_copy(s) is None]
     if missing:
         logger.info(f'Removing {len(missing)} quick share(s) whose files are gone')
         gone += remove(missing)
