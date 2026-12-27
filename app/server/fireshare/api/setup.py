@@ -1,4 +1,4 @@
-"""The first-time setup wizard's progress, and the facts its first step depends on.
+"""The first-time setup wizard's progress, and the facts that decide which steps it shows.
 
 The wizard is a front door to settings that already exist: every step saves through
 the same endpoints the Settings page uses. All this module keeps is how far the
@@ -12,12 +12,14 @@ from flask_login import current_user
 
 from . import api
 from .decorators import json_body, admin_required
+from .. import env_settings
 from ..default_credentials import uses_default_password
 from ..jsonfile import write_json_atomic
 
 # The wizard's steps, in order. The account step is left out by the client when the
-# signed-in administrator has nothing left to do there.
-STEPS = ('account', 'sharing', 'artwork', 'discord', 'clips')
+# signed-in administrator has nothing left to do there, and the proxies step when
+# TRUSTED_PROXIES holds that setting.
+STEPS = ('account', 'sharing', 'proxies', 'artwork', 'discord', 'clips')
 # Where the wizard reopens: before the first step, at a step, or on the summary.
 POSITIONS = ('welcome',) + STEPS + ('finish',)
 # pending: opens by itself the next time an administrator loads a page.
@@ -56,14 +58,16 @@ def normalize_setup_state(raw):
     }
 
 
-def _with_account_facts(state):
+def _with_facts(state):
     # Only worked out while the wizard can still be shown.
     if state['status'] in ('pending', 'in_progress'):
         state['default_password'] = uses_default_password(current_user)
         state['mfa_enabled'] = bool(current_user.mfa_enabled)
+        state['proxies_locked'] = 'app_config.trusted_proxies' in env_settings.locks()
     else:
         state['default_password'] = None
         state['mfa_enabled'] = None
+        state['proxies_locked'] = None
     return state
 
 
@@ -71,7 +75,7 @@ def _with_account_facts(state):
 @admin_required
 def get_setup_state():
     state = normalize_setup_state(_read_config().get('setup_wizard'))
-    return jsonify(_with_account_facts(state))
+    return jsonify(_with_facts(state))
 
 
 @api.route('/api/admin/setup', methods=['PUT'])
@@ -94,4 +98,4 @@ def update_setup_state():
     state = normalize_setup_state({**current, **submitted})
     config['setup_wizard'] = state
     _write_config(config)
-    return jsonify(_with_account_facts(dict(state)))
+    return jsonify(_with_facts(dict(state)))
