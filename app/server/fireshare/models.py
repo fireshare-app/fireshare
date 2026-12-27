@@ -835,6 +835,13 @@ class MediaFolder(db.Model):
             "available": self.available,
         }
 
+    def on_disk(self):
+        """Whether the folder's directory is in the library, with or without files in it."""
+        import os
+        from flask import current_app
+        root = current_app.config['PATHS'].get('images' if self.media_type == 'image' else 'video')
+        return bool(root) and os.path.isdir(os.path.join(root, self.path))
+
     @staticmethod
     def cleanup_if_orphaned(folder_id, model):
         """Delete a MediaFolder if it has no remaining members of the given model (Video or Image)."""

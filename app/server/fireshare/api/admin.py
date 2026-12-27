@@ -658,6 +658,10 @@ def _create_media_folder(media_type, root):
     try:
         new_folder_path.mkdir()
         logger.info(f"Created {label}: {new_folder_path}")
+        # Listed on the Folders page from now on, rather than from its first file.
+        folder = _get_or_create_media_folder(folder_name, media_type)
+        folder.available = True
+        db.session.commit()
         return Response(status=201)
     except Exception as e:
         logger.error(f"Error creating {label} {folder_name}: {e}")

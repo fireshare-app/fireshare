@@ -103,6 +103,38 @@ class _FolderRoutesTest(AppTestCase):
         self.assertEqual(response.status_code, 201, response.get_data(as_text=True))
         self.assertTrue((self.root / 'clips').is_dir())
 
+    def folder_names(self, client=None):
+        return [f['name'] for f in (client or self.client).get('/api/folders').get_json()]
+
+    def test_a_new_folder_is_listed_to_admins_before_it_holds_anything(self):
+        self.create('clips')
+        self.assertEqual(self.folder_names(), ['clips'])
+        self.assertEqual(self.folder_names(self.app.test_client()), [])
+        self.add_user('member')
+        member = self.app.test_client()
+        response = member.post('/api/login', json={'username': 'member', 'password': 'secret'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.folder_names(member), [])
+
+    def test_a_new_folder_outlasts_a_scan_until_its_directory_goes(self):
+        from fireshare.cli import _reconcile_media_folders
+        from fireshare import db
+        from fireshare.models import Image, Video
+        model = Video if self.media_type == 'video' else Image
+
+        def reconcile():
+            with self.app.app_context():
+                _reconcile_media_folders(self.media_type, model, {})
+                db.session.commit()
+
+        self.create('clips')
+        reconcile()
+        self.assertEqual(self.client.get('/api/manual/scan-folders').status_code, 200)
+        self.assertEqual(self.folder_names(), ['clips'])
+        (self.root / 'clips').rmdir()
+        reconcile()
+        self.assertEqual(self.folder_names(), [])
+
     def test_a_name_is_required(self):
         self.assertEqual(self.create('   ').status_code, 400)
 

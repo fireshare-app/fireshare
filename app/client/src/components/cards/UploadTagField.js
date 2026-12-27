@@ -13,7 +13,7 @@ const splitTagInput = (raw) =>
     .filter(Boolean)
 
 // tags, then each comma-separated name in typed that isn't among them yet.
-const withTyped = (tags, typed, allTags) => {
+export const withTyped = (tags, typed, allTags) => {
   const merged = [...tags]
   splitTagInput(typed).forEach((name) => {
     if (!merged.some((t) => tagKey(t.name) === tagKey(name))) merged.push(tagNamed(name, allTags))

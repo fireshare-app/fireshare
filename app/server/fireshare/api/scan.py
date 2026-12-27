@@ -344,6 +344,9 @@ def manual_scan_folders():
         removed = 0
         for folder in MediaFolder.query.all():
             model = Video if folder.media_type == "video" else Image
+            # One made empty, waiting for its first file, stays while its directory does.
+            if folder.available and folder.on_disk():
+                continue
             if model.query.filter_by(folder_id=folder.id).count() == 0:
                 MediaFolder.query.filter_by(id=folder.id).delete()
                 removed += 1
