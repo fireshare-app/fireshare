@@ -363,6 +363,7 @@ const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
         alertHandler={handleAlert}
         authenticated={authenticated}
         onRemoveFromView={removeVideo}
+        onUpdate={handleVideoUpdate}
       />
     ) : (
       <MasonryImageCard

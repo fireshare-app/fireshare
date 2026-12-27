@@ -93,6 +93,8 @@ const MediaGrid = ({
     setEditImage(Boolean(options?.edit))
   }, [])
 
+  const updateVideo = (update) => setVideos((prev) => prev.map((v) => applyVideoModalUpdate(v, update)))
+
   const closeImage = (update) => {
     if (update && image) {
       setImages((prev) => prev.map((i) => (i.image_id === image.image_id ? applyImageUpdate(i, update) : i)))
@@ -108,7 +110,7 @@ const MediaGrid = ({
         videoId={videoId}
         feedView={false}
         authenticated={authenticated}
-        updateCallback={(update) => setVideos((prev) => prev.map((v) => applyVideoModalUpdate(v, update)))}
+        updateCallback={updateVideo}
         onSuggestionSelect={setVideoId}
         onNext={() => stepVideo(1)}
         onPrev={() => stepVideo(-1)}
@@ -147,6 +149,7 @@ const MediaGrid = ({
                 selected={selection?.videoIds.has(item.video_id)}
                 onSelect={selection?.toggleVideo}
                 onRemoveFromView={(id) => setVideos((prev) => prev.filter((v) => v.video_id !== id))}
+                onUpdate={updateVideo}
                 removeOnMove={removeOnMove}
                 showTypeIndicator
               />
