@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.sql import text
 
 from .. import db, logger, quick_share, remote_storage, storage_usage, trash, upload_claims, upload_limits, user_storage, util
+from ..ip_whitelist import get_viewer_ip
 from ..models import Image, ImageInfo, ImageView, ImageGameLink, ImageTagLink, GameMetadata, MediaFolder
 from .. import permissions as P
 from . import api
@@ -546,8 +547,7 @@ def add_image_view():
     img = Image.query.filter_by(image_id=image_id).first()
     if not img:
         return Response(status=404)
-    ip = request.headers.get('X-Forwarded-For', request.remote_addr)
-    ImageView.add_view(image_id, ip)
+    ImageView.add_view(image_id, get_viewer_ip())
     return Response(status=200)
 
 

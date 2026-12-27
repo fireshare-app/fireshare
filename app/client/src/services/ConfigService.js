@@ -7,6 +7,9 @@ const service = {
   getAdminConfig() {
     return Api().get('/api/admin/config')
   },
+  getClientAddress() {
+    return Api().get('/api/admin/client-address')
+  },
   updateConfig(config) {
     return Api().put('/api/admin/config', {
       config,

@@ -34,6 +34,9 @@ DEFAULT_CONFIG = {
     # restored. 0: there is no trash, and deleting is for good.
     "trash_retention_days": 30,
     "audio_track_cache_gb": 10,
+    # How many proxies in front of the app to trust for a visitor's address, counting the
+    # bundled nginx (ip_whitelist.py). None: just that one, or none outside the container.
+    "trusted_proxies": None,
     # Suggest a game for videos with none, from the folder or file name. Off: scans
     # make no suggestions and the ones already made aren't shown.
     "game_suggestions": True,

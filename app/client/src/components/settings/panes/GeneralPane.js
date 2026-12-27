@@ -14,7 +14,7 @@ import {
   SETTINGS_COLORS as C,
 } from '../SettingsUI'
 import { plural, sizeLabel } from '../../../common/trash'
-import { TrashService } from '../../../services'
+import { ConfigService, TrashService } from '../../../services'
 import { GlobeIcon, LockIcon } from '../settingsIcons'
 
 const fieldWidth = { xs: '100%', sm: 240 }
@@ -118,6 +118,69 @@ function TrashSection({ value, onChange, savedValue }) {
         <Note tone="warn">
           {plural(due, 'item')} {due === 1 ? 'has' : 'have'} been in the trash for more than {plural(days, 'day')}.{' '}
           {due === 1 ? 'It’s' : 'They’re'} deleted at the next cleanup, within 6 hours.
+        </Note>
+      )}
+    </SettingsSection>
+  )
+}
+
+// How many proxies to look past for a visitor's address, with the address that gives this
+// browser, as the number is typed.
+function ProxiesSection({ value, onChange }) {
+  const [seen, setSeen] = React.useState(null)
+  React.useEffect(() => {
+    ConfigService.getClientAddress()
+      .then((res) => setSeen(res.data))
+      .catch(() => {})
+  }, [])
+  const count = value ?? seen?.trusted_proxies
+  const [text, setText] = React.useState('')
+  // Changed from outside the field: a discard, or a reload.
+  React.useEffect(() => {
+    if (count !== undefined) setText((current) => (current !== '' && Number(current) === count ? current : String(count)))
+  }, [count])
+  if (!seen) return null
+  const most = seen.addresses.length - 1
+
+  return (
+    <SettingsSection
+      title="Visitor addresses"
+      description="Quick Share, comments, live chat, view counts and sign-in tell visitors apart by IP address."
+    >
+      <SettingsCard>
+        <SettingRow
+          title="Proxies in front of Fireshare"
+          description={
+            <>
+              Fireshare sees your address as <strong>{seen.addresses[Math.min(count, most)]}</strong>. If that’s your
+              proxy or server, raise this by one. The built-in proxy counts as 1, so with one of your own it’s 2.
+            </>
+          }
+          htmlFor="trusted-proxies"
+          setting="app_config.trusted_proxies"
+          stack
+        >
+          <TextInput
+            id="trusted-proxies"
+            type="number"
+            min={0}
+            step={1}
+            inputMode="numeric"
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value)
+              const number = Number(e.target.value)
+              if (e.target.value !== '' && Number.isInteger(number) && number >= 0) onChange(number)
+            }}
+            onBlur={() => setText(String(count))}
+            sx={{ width: 84 }}
+          />
+        </SettingRow>
+      </SettingsCard>
+      {count > most && (
+        <Note tone="warn">
+          Only {most} {most === 1 ? 'proxy' : 'proxies'} passed an address on. Use {most}, or check that yours sends
+          X-Forwarded-For. With a number that’s too high, visitors can fake their address.
         </Note>
       )}
     </SettingsSection>
@@ -288,6 +351,8 @@ export default function GeneralPane({ draft, saved, patch, setDraft }) {
         savedValue={saved?.app_config?.trash_retention_days}
         onChange={setApp('trash_retention_days')}
       />
+
+      <ProxiesSection value={app.trusted_proxies} onChange={setApp('trusted_proxies')} />
 
       <SettingsSection title="Home page">
         <SettingsCard>

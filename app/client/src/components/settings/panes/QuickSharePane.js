@@ -281,7 +281,7 @@ export default function QuickSharePane({ draft, patch }) {
               <LimitRow
                 {...limit('uploads_per_hour')}
                 title="Uploads per person"
-                description={`Counted by IP address.${summary?.address ? ` This server sees yours as ${summary.address}.` : ''}`}
+                description={`Counted by IP address.${summary?.address ? ` This server sees yours as ${summary.address}. If that’s wrong, set the proxies under General.` : ''}`}
                 unit="an hour"
               />
               <LimitRow {...limit('storage_gb')} title="Storage for quick shares" description="New uploads stop when it’s full." unit="GB" whole={false} />
