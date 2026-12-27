@@ -55,7 +55,7 @@ function LimitRow({ name, title, description, unit, min = 0, whole = true, value
 }
 
 // The sites that may show the upload box, and what to paste into them.
-function EmbedSection({ sites, onChange, css, onCss }) {
+function EmbedSection({ sites, onChange, only, onOnly, css, onCss }) {
   const [text, setText] = React.useState('')
   const [error, setError] = React.useState(null)
   const locked = Boolean(useSettingLock('quick_share.embed_sites'))
@@ -134,6 +134,20 @@ function EmbedSection({ sites, onChange, css, onCss }) {
               <CopyButton url={embedCode()} label="Copy code" what="code" />
             </Box>
           </SettingRow>
+        )}
+        {(sites.length > 0 || only) && (
+          <SwitchRow
+            id="quick-share-embed-only"
+            setting="quick_share.embed_only"
+            title="Only upload from these sites"
+            description={
+              sites.length > 0
+                ? 'The Quick Share page here then takes no uploads. It lists the ones a visitor made.'
+                : 'Nobody can upload until you add a site.'
+            }
+            checked={only}
+            onChange={onOnly}
+          />
         )}
         {(sites.length > 0 || css) && (
           <SettingRow
@@ -290,7 +304,14 @@ export default function QuickSharePane({ draft, patch }) {
         </>
       )}
       {quick.enabled && (
-        <EmbedSection sites={quick.embed_sites} onChange={set('embed_sites')} css={quick.embed_css} onCss={set('embed_css')} />
+        <EmbedSection
+          sites={quick.embed_sites}
+          onChange={set('embed_sites')}
+          only={quick.embed_only}
+          onOnly={set('embed_only')}
+          css={quick.embed_css}
+          onCss={set('embed_css')}
+        />
       )}
       {(quick.enabled || summary?.count > 0) && (
         <SettingsSection title="Uploads">

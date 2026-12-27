@@ -58,7 +58,7 @@ The box is just the drop zone, and then the link to copy, with a button to uploa
 
 - If your site uses HTTPS, Fireshare has to as well, or browsers block the box.
 - If a reverse proxy in front of Fireshare adds `X-Frame-Options` or its own `frame-ancestors` rule, leave it off for `/quick/embed`. The proxy also has to pass on Fireshare's `Content-Security-Policy` header, which is what names the approved sites.
-- Approving a site controls where the box is shown. It isn't a login: anyone who can open your server can still upload at `/quick`.
+- Approving a site controls where the box is shown. It isn't a login: anyone who can open your server can still upload at `/quick`, unless you turn on **Only upload from these sites**.
 
 When someone picks a file over the size limit, the box says so, and also tells your page with a [message](https://developer.mozilla.org/en-US/docs/Web/API/Window/postMessage), in case you want to show something of your own. `size` and `max` are in bytes. The file's name isn't included.
 
@@ -68,6 +68,18 @@ window.addEventListener('message', (e) => {
   // { type: 'fireshare:quick-share', event: 'refused', reason: 'size', size: 641728512, max: 367001600 }
 })
 ```
+
+### Only upload from your site
+
+**Settings → Quick Share → On your own sites → Only upload from these sites** (`QUICK_SHARE_EMBED_ONLY=true`) takes uploading off this server's own pages, so people do it on your site. It applies to everyone, administrators too.
+
+- `/quick` lists what the visitor uploaded from that browser, where they can copy a link, change a title or delete an upload.
+- **Upload your own** on a shared link, and the button on `/quick`, go to the first approved site. An address with a `*` can't be linked to, so without another one there is no button.
+- Opening `/quick/embed` by its own address goes to `/quick`.
+
+Browsers keep what a box remembers apart for each site it is shown on. So `/quick` can only list uploads made on your site when both share a domain, like `example.com` and `share.example.com`. Otherwise the list stays empty there. The links work either way.
+
+This decides where people upload. It doesn't stop someone from sending files with a program of their own, and the limits above still apply to them.
 
 ### Make it match your site
 

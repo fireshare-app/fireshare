@@ -119,6 +119,7 @@ def clean(raw):
     out['enabled'] = out['enabled'] is True
     out['only'] = out['only'] is True
     out['show_login'] = out['show_login'] is not False
+    out['embed_only'] = out['embed_only'] is True
     if out['accept'] not in ('both', 'videos', 'images'):
         out['accept'] = defaults['accept']
     if out['storage'] not in ('local', 's3'):
@@ -149,6 +150,14 @@ def only(config):
     """Whether signed-out visitors get nothing but Quick Share, by this config."""
     chosen = settings(config)
     return chosen['enabled'] and chosen['only']
+
+
+def elsewhere(chosen):
+    """For the pages, when only the box on approved sites takes uploads: that it does, and
+    the site to send people to. The first one named in full, or None."""
+    if not chosen['embed_only']:
+        return {}
+    return {'embed_only': True, 'upload_site': next((s for s in chosen['embed_sites'] if '*' not in s), None)}
 
 
 def max_bytes(chosen):
@@ -318,11 +327,15 @@ def summary(share):
     return ' · '.join(about)
 
 
-def begin(filename, size, ip, unlimited=False):
-    """Take a new upload: (its row, the key that can delete it). Raises Refused."""
+def begin(filename, size, ip, unlimited=False, embedded=False):
+    """Take a new upload: (its row, the key that can delete it). Raises Refused. `embedded` is
+    whether it comes from the box on another site, by the page's own word: embed_only decides
+    where people upload, and isn't a lock."""
     from . import storage_usage, upload_limits
     from .models import QuickShare, QuickShareUpload
     chosen = settings()
+    if chosen['enabled'] and chosen['embed_only'] and not embedded:
+        raise Refused('elsewhere', 'Uploads are made on another site.', 403)
     filename = str(filename or '').replace('\\', '/').rsplit('/', 1)[-1]
     stem, _, extension = filename.rpartition('.')
     if isinstance(size, bool) or not isinstance(size, int) or size <= 0:

@@ -9,8 +9,9 @@ const service = {
   info() {
     return Api().get('/api/quick')
   },
-  begin(name, size) {
-    return Api().post('/api/quick', { name, size })
+  /** `embedded`: from the upload box on another site. */
+  begin(name, size, embedded) {
+    return Api().post('/api/quick', { name, size, embedded })
   },
   /** One part of the file. Resolves with how much the server has. */
   part(code, key, offset, blob, { signal, onProgress } = {}) {
