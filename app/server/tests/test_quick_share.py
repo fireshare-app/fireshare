@@ -517,6 +517,35 @@ class PartInFlightTest(QuickShareCase):
         self.assertEqual(self.visitor.put(data, data=content, headers=headers).status_code, 409)
 
 
+class TermsTest(QuickShareCase):
+    def links(self):
+        info = self.visitor.get('/api/quick').get_json()
+        return info.get('terms_url'), info.get('privacy_url')
+
+    def test_only_the_ones_that_are_set(self):
+        self.assertEqual(self.links(), (None, None))
+        self.set(terms_url=' example.com/terms ')
+        self.assertEqual(self.links(), ('https://example.com/terms', None))
+        self.set(privacy_url='http://a.test:8080/p?x=1#top')
+        self.assertEqual(self.links(), ('https://example.com/terms', 'http://a.test:8080/p?x=1#top'))
+
+    def test_what_counts_as_a_page(self):
+        for text in ('javascript:alert(1)', 'javascript://a.com/%0aalert(1)', 'data:text/html,x', '/terms', '', 'https://',
+                     'https://a.com/"onclick=', 'https://u@a.com', 'https://a.com/a b', 'a.com/' + 'x' * 500):
+            self.assertIsNone(quick_share.page_url(text), text)
+        for bad in (None, 5, ['a.com'], {}):
+            self.assertEqual(quick_share.clean({'terms_url': bad})['terms_url'], '', bad)
+        self.assertEqual(quick_share.page_url('Example.com/Terms?next=https://b.com'), 'https://Example.com/Terms?next=https://b.com')
+
+    def test_the_variables(self):
+        from fireshare.env_settings import BY_VAR
+        with mock.patch.dict(os.environ, {'QUICK_SHARE_TERMS_URL': 'example.com/t', 'QUICK_SHARE_PRIVACY_URL': 'https://example.com/p'}):
+            self.assertEqual(self.links(), ('https://example.com/t', 'https://example.com/p'))
+        self.assertEqual(BY_VAR['QUICK_SHARE_TERMS_URL'].parse(' '), '')
+        with self.assertRaises(ValueError):
+            BY_VAR['QUICK_SHARE_TERMS_URL'].parse('javascript:alert(1)')
+
+
 class EmbedTest(QuickShareCase):
     def policy(self, path='/quick/embed'):
         with mock.patch.dict(self.app.config, {'ENVIRONMENT': 'production'}):

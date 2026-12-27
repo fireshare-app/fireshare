@@ -78,6 +78,7 @@ def quick_share_info():
         'enabled': True, 'accept': chosen['accept'], 'max_bytes': int(quick.max_bytes(chosen)),
         'max_minutes': chosen['max_minutes'], 'expire_days': chosen['expire_days'],
         'uploads_per_hour': chosen['uploads_per_hour'], 'closed': closed, **style,
+        **{k: chosen[k] for k in ('terms_url', 'privacy_url') if chosen[k]},
     })
 
 

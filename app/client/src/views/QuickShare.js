@@ -12,6 +12,7 @@ import LoadingSpinner from '../components/ui/LoadingSpinner'
 import { DisableDragDrop } from '../components/utils/GlobalDragDropOverlay'
 import { IconBtn, SButton, Segmented, SETTINGS_COLORS as C } from '../components/settings/SettingsUI'
 import DropCard from '../components/quick/DropCard'
+import TermsLine from '../components/quick/TermsLine'
 import closedReasons from '../components/quick/closedReasons'
 import { CopyButton, Thumb } from '../components/quick/quickUi'
 import TitleInput from '../components/quick/TitleInput'
@@ -326,7 +327,10 @@ export default function QuickShare({ isAdmin }) {
         ) : closed ? (
           <EmptyState {...closed} />
         ) : (
-          <DropCard info={info} over={over} onFile={start} />
+          <>
+            <DropCard info={info} over={over} onFile={start} />
+            <TermsLine info={info} sx={{ mt: '-10px' }} />
+          </>
         )}
         {others.length > 0 && (
           <YourUploads

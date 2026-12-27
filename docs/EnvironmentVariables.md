@@ -119,6 +119,8 @@ Every setting on the Settings pages (the ones Fireshare keeps in `data/config.js
 | `ENABLE_QUICK_SHARE` | `quick_share.enabled` | Quick Share → Quick Share | true / false | `false` | locks |
 | `QUICK_SHARE_ONLY` | `quick_share.only` | Quick Share → Visitors only see Quick Share | true / false | `false` | locks |
 | `QUICK_SHARE_SHOW_LOGIN` | `quick_share.show_login` | Quick Share → Show the login button | true / false. The button on the upload page when visitors only see Quick Share; `/login` works either way | `true` | locks |
+| `QUICK_SHARE_TERMS_URL` | `quick_share.terms_url` | Quick Share → Terms | the address of your terms, linked by the upload box | *(empty)* | locks |
+| `QUICK_SHARE_PRIVACY_URL` | `quick_share.privacy_url` | Quick Share → Privacy Policy | the address of your privacy policy, linked by the upload box | *(empty)* | locks |
 | `QUICK_SHARE_ACCEPT` | `quick_share.accept` | Quick Share → Accept | `both`, `videos` or `images` | `both` | locks |
 | `QUICK_SHARE_MAX_SIZE_MB` | `quick_share.max_size_mb` | Quick Share → Largest file | a number of MB, `1` or more | `250` | locks |
 | `QUICK_SHARE_MAX_MINUTES` | `quick_share.max_minutes` | Quick Share → Longest video | a number of minutes, `0` for no limit | `10` | locks |

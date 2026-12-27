@@ -4,6 +4,7 @@ import BoltIcon from '@mui/icons-material/Bolt'
 import { SETTINGS_COLORS as C } from '../components/settings/SettingsUI'
 import EmptyState from '../components/ui/EmptyState'
 import DropCard, { embeddedPanelSx } from '../components/quick/DropCard'
+import TermsLine from '../components/quick/TermsLine'
 import UploadProgress from '../components/quick/UploadProgress'
 import closedReasons from '../components/quick/closedReasons'
 import useDropAnywhere from '../components/quick/useDropAnywhere'
@@ -67,7 +68,14 @@ export default function QuickShareEmbed() {
         <EmptyState {...why} framed={false} names="qs" sx={{ py: 4 }} />
       </Box>
     )
-  } else if (info) body = <DropCard embedded info={info} over={over} onFile={start} />
+  } else if (info)
+    body = (
+      <>
+        <DropCard embedded info={info} over={over} onFile={start} />
+        {/* On the other site's own background: a grey that reads on light and dark. */}
+        <TermsLine info={info} sx={{ color: '#737c8b' }} />
+      </>
+    )
   return (
     <>
       <GlobalStyles

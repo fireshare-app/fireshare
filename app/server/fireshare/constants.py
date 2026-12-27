@@ -137,6 +137,9 @@ DEFAULT_CONFIG = {
     "only": False,
     # The login button on that page. /login itself always works.
     "show_login": True,
+    # Pages people agree to by uploading, linked by the upload box. Empty: not mentioned.
+    "terms_url": "",
+    "privacy_url": "",
     "accept": "both",
     "max_size_mb": 250,
     # 0 turns any of these off.

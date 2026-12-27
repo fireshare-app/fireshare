@@ -16,6 +16,8 @@ To upload, drop a file anywhere on the page, paste one, or choose one. The link 
 
 An upload is titled after its file. The browser that made it can change the title while it uploads or any time after, there or on the upload's own page.
 
+If you have terms or a privacy policy, add their addresses under **Settings → Quick Share → Terms** (`QUICK_SHARE_TERMS_URL`, `QUICK_SHARE_PRIVACY_URL`). The upload box then says "By uploading you agree to the Terms and Privacy Policy", with links to them. It says so on your own sites too.
+
 Pasted into Discord, Slack or another app, a link shows its title, preview picture, length and how long it is available. A video can play right there, where the app allows it. Apps keep the card they made first, so one pasted before the title was changed can go on showing the old one for a while.
 
 ## What can be uploaded
@@ -91,6 +93,7 @@ These class names stay the same between versions. The others in the page don't.
 | `.qs-drop::after` | The dashed line |
 | `.qs-body`, `.qs-icon`, `.qs-text`, `.qs-title`, `.qs-description`, `.qs-actions`, `.qs-button` | The parts of `.qs-drop` and `.qs-closed` |
 | `.qs-limits` | The line with the size, length and days |
+| `.qs-terms` | The line about your terms, under the box. Hide it only where your page says the same |
 | `.qs-head`, `.qs-thumb`, `.qs-text`, `.qs-title`, `.qs-status`, `.qs-hint` | The parts of `.qs-upload` |
 | `.qs-progress`, `.qs-bar` | The progress bar, and the filled part of it |
 | `.qs-cancel` | Two buttons, one for narrow frames. Only one shows, so leave their `display` alone |

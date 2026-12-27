@@ -102,6 +102,16 @@ def _parse_sites(raw):
     return sites
 
 
+def _parse_page_url(raw):
+    from .quick_share import page_url
+    if not raw.strip():
+        return ''
+    url = page_url(raw)
+    if not url:
+        raise ValueError(f"'{raw.strip()}' is not a web page's address, such as https://example.com/terms")
+    return url
+
+
 def _parse_embed_css(raw):
     from .quick_share import EMBED_CSS_MAX
     css = raw.strip()
@@ -319,6 +329,8 @@ SETTINGS = (
     Setting(('quick_share', 'enabled'), 'ENABLE_QUICK_SHARE', parse_bool),
     Setting(('quick_share', 'only'), 'QUICK_SHARE_ONLY', parse_bool),
     Setting(('quick_share', 'show_login'), 'QUICK_SHARE_SHOW_LOGIN', parse_bool),
+    Setting(('quick_share', 'terms_url'), 'QUICK_SHARE_TERMS_URL', _parse_page_url),
+    Setting(('quick_share', 'privacy_url'), 'QUICK_SHARE_PRIVACY_URL', _parse_page_url),
     Setting(('quick_share', 'accept'), 'QUICK_SHARE_ACCEPT', _choice('both', 'videos', 'images')),
     Setting(('quick_share', 'max_size_mb'), 'QUICK_SHARE_MAX_SIZE_MB', _parse_megabytes),
     Setting(('quick_share', 'max_minutes'), 'QUICK_SHARE_MAX_MINUTES', _parse_whole),

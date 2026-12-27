@@ -17,7 +17,7 @@ import {
 import { CopyButton } from '../../quick/quickUi'
 import { QUICK_SHARE_ADMIN_PATH, embedCode } from '../../../common/quickShare'
 import { useSettingLock } from '../../../common/settingLocks'
-import { clean, EMBED_CSS_MAX, siteOf } from '../../../common/quickShareSettings'
+import { clean, EMBED_CSS_MAX, pageUrlOf, siteOf } from '../../../common/quickShareSettings'
 import { plural, sizeLabel } from '../../../common/trash'
 import { QuickShareService } from '../../../services'
 
@@ -49,6 +49,43 @@ function LimitRow({ name, title, description, unit, min = 0, whole = true, value
         <Box component="span" sx={{ width: { xs: 72, sm: 82 }, fontSize: 13, color: C.muted }}>
           {unit}
         </Box>
+      </Box>
+    </SettingRow>
+  )
+}
+
+// A page to link by the upload box. What isn't an address isn't saved.
+function PageRow({ name, title, placeholder, value, onChange }) {
+  const id = `quick-share-${name}`
+  const [text, setText] = React.useState(value)
+  // Undo changes it from outside.
+  React.useEffect(() => setText((typed) => ((pageUrlOf(typed) || '') === value ? typed : value)), [value])
+  const wrong = Boolean(text.trim()) && !pageUrlOf(text)
+  return (
+    <SettingRow title={title} setting={`quick_share.${name}`} htmlFor={id} stack>
+      <Box sx={{ width: { xs: '100%', sm: 340 } }}>
+        <TextInput
+          id={id}
+          type="url"
+          value={text}
+          error={wrong}
+          aria-describedby={wrong ? `${id}-error` : undefined}
+          placeholder={placeholder}
+          autoCapitalize="none"
+          spellCheck={false}
+          onChange={(e) => {
+            setText(e.target.value)
+            const url = pageUrlOf(e.target.value)
+            if (url || !e.target.value.trim()) onChange(url || '')
+          }}
+          onBlur={() => !wrong && setText(pageUrlOf(text) || '')}
+          sx={{ width: '100%', boxSizing: 'border-box' }}
+        />
+        {wrong && (
+          <Box id={`${id}-error`} role="alert" sx={{ mt: 1, fontSize: 12.5, color: C.danger }}>
+            Enter a page’s full address, such as {placeholder}.
+          </Box>
+        )}
       </Box>
     </SettingRow>
   )
@@ -257,6 +294,12 @@ export default function QuickSharePane({ draft, patch }) {
                   />
                 </SettingRow>
               )}
+            </SettingsCard>
+          </SettingsSection>
+          <SettingsSection title="Terms" description="With either of these, the upload box says that uploading means agreeing to it.">
+            <SettingsCard>
+              <PageRow name="terms_url" title="Terms" placeholder="https://example.com/terms" value={quick.terms_url} onChange={set('terms_url')} />
+              <PageRow name="privacy_url" title="Privacy Policy" placeholder="https://example.com/privacy" value={quick.privacy_url} onChange={set('privacy_url')} />
             </SettingsCard>
           </SettingsSection>
           <SettingsSection

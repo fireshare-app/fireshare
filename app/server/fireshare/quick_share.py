@@ -104,6 +104,17 @@ def site(text):
     return match.group(0) if match else None
 
 
+PAGE_RE = re.compile(r'^https?://[a-z0-9-]+(\.[a-z0-9-]+)*(:[0-9]{1,5})?([/?#][^\s<>"]*)?$', re.IGNORECASE)
+
+
+def page_url(text):
+    """A web page's address, with https:// when it has no scheme. None for anything else."""
+    text = str(text).strip()
+    if '://' not in text.split('?')[0]:
+        text = f'https://{text}'
+    return text if len(text) <= 500 and PAGE_RE.match(text) else None
+
+
 def frame_policy(path, chosen):
     """Which sites may show a Quick Share page inside theirs. Only the upload box is for
     others, and only the approved ones."""
@@ -119,6 +130,8 @@ def clean(raw):
     out['enabled'] = out['enabled'] is True
     out['only'] = out['only'] is True
     out['show_login'] = out['show_login'] is not False
+    for key in ('terms_url', 'privacy_url'):
+        out[key] = (page_url(out[key]) if isinstance(out[key], str) else None) or ''
     if out['accept'] not in ('both', 'videos', 'images'):
         out['accept'] = defaults['accept']
     if out['storage'] not in ('local', 's3'):
