@@ -22,6 +22,7 @@ from sqlalchemy.sql import text
 
 from .. import access, audio_tracks, db, logger, util, remote_storage, video_edit, editor_files, worker_hold
 from .. import env_settings, folder_rules, live_clips
+from ..ip_whitelist import get_viewer_ip
 from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, FolderRule, Collection, CollectionVideo, ShareLink
 from .. import permissions as P
 from ..transcode_qualities import allowed_heights, enabled_heights
@@ -1473,15 +1474,11 @@ def delete_custom_poster(video_id):
 @api.route('/api/video/view', methods=['POST'])
 def add_video_view():
     video_id = request.json['video_id']
-    if request.headers.getlist("X-Forwarded-For"):
-        ip_address = request.headers.getlist("X-Forwarded-For")[0].split(",")[0]
-    else:
-        ip_address = request.remote_addr
     # A page left open can still report a view of a video deleted since.
     video = Video.query.filter_by(video_id=video_id).first()
     if video is None or (video.info and not access.may_open(video.info)):
         return Response(status=404)
-    VideoView.add_view(video_id, ip_address)
+    VideoView.add_view(video_id, get_viewer_ip())
     share = access.live_share(request.json.get('share'), video_id)
     if share is not None:
         ShareLink.query.filter_by(id=share.id).update(

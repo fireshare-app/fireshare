@@ -40,7 +40,7 @@ Nothing is transcoded, compressed or tone mapped, so people see an upload in its
 
 Bandwidth is counted as each transfer ends, so a limit can be passed by whatever is being watched at that moment. If a CDN in front of Fireshare keeps copies, what it sends itself isn't counted.
 
-People are counted by IP address (an IPv6 address by its /64 network). Behind a reverse proxy, make sure Fireshare sees the visitor's address rather than the proxy's, or everyone shares one limit: **Settings → Quick Share** shows the address it sees for you. See [How the client IP is determined](./Security.md#how-the-client-ip-is-determined).
+People are counted by IP address (an IPv6 address by its /64 network). Behind a reverse proxy, make sure Fireshare sees the visitor's address rather than the proxy's, or everyone shares one limit: **Settings → General → Visitor addresses** shows the address it sees for you, and sets how many proxies are in front. See [How the client IP is determined](./Security.md#how-the-client-ip-is-determined).
 
 ## On your own site
 
