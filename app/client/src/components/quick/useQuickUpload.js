@@ -60,8 +60,9 @@ async function finish(share, run) {
   }
 }
 
-/** Sends a file, if it fits this server's limits (`info`). One at a time. */
-async function start(file, info) {
+/** Sends a file, if it fits this server's limits (`info`). One at a time. `embedded` is whether
+ * it comes from the box on another site. */
+async function start(file, info, embedded = false) {
   if (running || !file) return
   const refused =
     typeProblem(file, info) ||
@@ -78,7 +79,7 @@ async function start(file, info) {
   set({ upload: { phase: 'starting', file, kind: kindOf(file.name), preview, sent: 0, share: null } })
   let share
   try {
-    share = (await QuickShareService.begin(file.name, file.size)).data
+    share = (await QuickShareService.begin(file.name, file.size, embedded)).data
     run.share = share
     if (run.abort.signal.aborted) throw new Error('cancelled')
     remember(share)
@@ -123,7 +124,7 @@ async function start(file, info) {
     set({ upload: null })
     if (run.abort.signal.aborted) return
     const code = err.response?.data?.code
-    if (['limit', 'full', 'blocked', 'off'].includes(code)) set({ closed: err.response.data })
+    if (['limit', 'full', 'blocked', 'off', 'elsewhere'].includes(code)) set({ closed: err.response.data })
     else set({ problem: problemOf(err, file, info) })
   }
 }

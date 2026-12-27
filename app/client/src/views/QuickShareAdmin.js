@@ -15,7 +15,7 @@ import { IconBtn, SButton, Segmented, SETTINGS_COLORS as C, menuItemSx, menuPape
 import { Thumb } from '../components/quick/quickUi'
 import { AdminTabs } from './QuickShare'
 import { dialogPaperSx } from '../common/modalStyles'
-import { clock, deletedIn, quickShareUrl, views } from '../common/quickShare'
+import { clock, deletedIn, quickShareEmbedOnly, quickShareUrl, views } from '../common/quickShare'
 import { confirmForGood, plural, showToast, sizeLabel } from '../common/trash'
 import { copyLink } from '../common/utils'
 import { QuickShareService } from '../services'
@@ -363,7 +363,13 @@ export default function QuickShareAdmin({ searchText }) {
                   ? 'When someone uploads a video or image, it shows up here until it’s deleted.'
                   : 'Quick Share is off, and none of its uploads are left.'
               }
-              primaryAction={data.enabled ? { label: 'Copy the upload page’s link', onClick: () => copyLink(quickShareUrl(), showToastFrom) } : { label: 'Open settings', to: '/settings?tab=quick' }}
+              primaryAction={
+                !data.enabled
+                  ? { label: 'Open settings', to: '/settings?tab=quick' }
+                  : quickShareEmbedOnly()
+                    ? undefined
+                    : { label: 'Copy the upload page’s link', onClick: () => copyLink(quickShareUrl(), showToastFrom) }
+              }
               secondaryAction={data.enabled ? { label: 'Quick Share settings', to: '/settings?tab=quick' } : undefined}
             />
           </Box>
