@@ -41,6 +41,7 @@ import NotFound from './NotFound'
 import { useUploadPicker } from '../components/ui/LibraryEmptyState'
 import ImageModal from '../components/modal/ImageModal'
 import UserAvatar, { gradientFor } from '../components/user/UserAvatar'
+import { BIO_MAX, DISPLAY_NAME_MAX } from '../common/constants'
 import { dialogTitleSx, inputSx, helperTextSx } from '../common/modalStyles'
 import { applyImageUpdate, uploadsAllowed, useMobileFullScreenDialog } from '../common/utils'
 import { useRestoredTick } from '../common/trash'
@@ -67,9 +68,6 @@ const relativeTime = (iso) => {
 
 const BANNER_W = 1920
 const BANNER_H = 620
-
-const BIO_MAX = 280
-const DISPLAY_NAME_MAX = 64
 
 const StatBlock = ({ value, label, tone }) => (
   <Box>

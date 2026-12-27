@@ -23,6 +23,7 @@ import FileManager from './views/FileManager'
 import Trash from './views/Trash'
 import Profile from './views/Profile'
 import SetupPassword from './views/SetupPassword'
+import RequestAccount from './views/RequestAccount'
 import Editor from './views/Editor'
 import darkTheme from './common/darkTheme'
 import { getSetting } from './common/utils'
@@ -409,6 +410,16 @@ export default function App() {
                 <AuthWrapper redirect={'/login'}>
                   <Editor />
                 </AuthWrapper>
+              }
+            />
+            <Route
+              path="/request-account"
+              element={
+                <MainNavbar page="/request-account" mainPadding={0} toolbar={false}>
+                  <AuthWrapper>
+                    <RequestAccount />
+                  </AuthWrapper>
+                </MainNavbar>
               }
             />
             <Route

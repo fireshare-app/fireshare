@@ -164,6 +164,7 @@ function MainNavbar({
   currentUser,
   permissions = [],
   can = () => false,
+  accountRequestsWaiting = 0,
   latestRelease,
   loginAllowed,
   page,
@@ -614,6 +615,25 @@ function MainNavbar({
                     sx={{ minWidth: effectiveOpen ? 34 : 0, position: 'relative', '& svg': { fontSize: 21 } }}
                   >
                     {p.icon}
+                    {p.href === '/settings' && accountRequestsWaiting > 0 && (
+                      <Box
+                        component="span"
+                        role="img"
+                        aria-label="Someone is asking for an account"
+                        title="Someone is asking for an account"
+                        sx={{
+                          position: 'absolute',
+                          top: -3,
+                          // On the icon's corner; the icon's column is wider while the sidebar is open.
+                          ...(effectiveOpen ? { left: 16 } : { right: -5 }),
+                          width: 8,
+                          height: 8,
+                          borderRadius: '50%',
+                          bgcolor: '#FFB020',
+                          boxShadow: '0 0 0 2px #0A1929',
+                        }}
+                      />
+                    )}
                     {p.key === 'live' && liveNow && !effectiveOpen && (
                       <Box
                         component="span"
@@ -787,7 +807,7 @@ function MainNavbar({
   )
   return (
     <Box sx={{ display: 'flex', height: '100%', overflow: 'hidden' }}>
-      {page !== '/login' && page !== '/watch' && showTopBar && (
+      {page !== '/login' && page !== '/request-account' && page !== '/watch' && showTopBar && (
         <AppBar
           position="fixed"
           open={open}
@@ -872,7 +892,7 @@ function MainNavbar({
           </Toolbar>
         </AppBar>
       )}
-      {page !== '/login' && (
+      {page !== '/login' && page !== '/request-account' && (
         <Box
           component="nav"
           sx={{ width: { sm: open ? drawerWidth : minimizedDrawerWidth }, flexShrink: { sm: 0 } }}

@@ -170,6 +170,14 @@ export default function GeneralPane({ draft, saved, patch, setDraft }) {
             checked={Boolean(app.require_login_to_browse)}
             onChange={setApp('require_login_to_browse')}
           />
+          <SwitchRow
+            id="allow-account-requests"
+            setting="app_config.allow_account_requests"
+            title="Let people request an account"
+            description="The login page offers a form to ask for an account. Nobody can sign in with it until an administrator approves them under Users."
+            checked={Boolean(app.allow_account_requests)}
+            onChange={setApp('allow_account_requests')}
+          />
           <SettingRow
             title="Share link domain"
             description="Links you copy use this address instead of the one you're browsing from."

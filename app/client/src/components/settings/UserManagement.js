@@ -28,6 +28,7 @@ import { CopyToClipboard } from 'react-copy-to-clipboard'
 
 import { UserService } from '../../services'
 import SnackbarAlert from '../alert/SnackbarAlert'
+import AccountRequests from './AccountRequests'
 import UserAvatar from '../user/UserAvatar'
 import { dialogPaperSx, dialogTitleSx, inputSx, helperTextSx, switchLabelSx } from '../../common/modalStyles'
 import { useMobileFullScreenDialog } from '../../common/utils'
@@ -570,7 +571,8 @@ const InviteLinkBlock = ({ url, onCopied }) => (
   </Box>
 )
 
-const UserManagement = () => {
+/** onRequestsLoaded: told how many people are waiting for an account. */
+const UserManagement = ({ onRequestsLoaded }) => {
   const mobileFullScreen = useMobileFullScreenDialog()
 
   const [loading, setLoading] = React.useState(true)
@@ -604,9 +606,14 @@ const UserManagement = () => {
   const [newPassword, setNewPassword] = React.useState('')
   const [requireChange, setRequireChange] = React.useState(true)
 
+  const [accountRequests, setAccountRequests] = React.useState([])
+
   const load = React.useCallback(async () => {
     setLoading(true)
     try {
+      const requests = (await UserService.listAccountRequests()).data.requests || []
+      setAccountRequests(requests)
+      onRequestsLoaded?.(requests.length)
       const { data } = await UserService.listUsers()
       setUsers(data.users || [])
       setPermissionList(data.permissions || [])
@@ -616,7 +623,7 @@ const UserManagement = () => {
       setAlert({ open: true, type: 'error', message: 'Could not load the user list.' })
     }
     setLoading(false)
-  }, [])
+  }, [onRequestsLoaded])
 
   React.useEffect(() => {
     load()
@@ -877,6 +884,20 @@ const UserManagement = () => {
       <SnackbarAlert severity={alert.type} open={alert.open} setOpen={(open) => setAlert({ ...alert, open })}>
         {alert.message}
       </SnackbarAlert>
+
+      <AccountRequests
+        requests={accountRequests}
+        presets={presets}
+        permissionList={permissionList}
+        onAnswered={(message) => {
+          setAlert({ open: true, type: 'success', message })
+          load()
+        }}
+        onError={(err, fallback) => {
+          fail(err, fallback)
+          load()
+        }}
+      />
 
       {profiles.length > 0 && (
         <ListTabs

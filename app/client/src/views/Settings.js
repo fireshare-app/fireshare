@@ -180,6 +180,8 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
   const [imageFolderRules, setImageFolderRules] = React.useState([])
   const [missingMedia, setMissingMedia] = React.useState(null)
   const [menuCounts, setMenuCounts] = React.useState({})
+  // People waiting for an administrator to approve their account.
+  const [requestsWaiting, setRequestsWaiting] = React.useState(0)
 
   const shellRef = React.useRef(null)
   const shellWidth = useWidth(shellRef)
@@ -394,6 +396,13 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
       .catch(() => setTonemapCaps({ operators: [], auto_default: null }))
   }, [transcodingStatus.enabled])
 
+  React.useEffect(() => {
+    if (!canSeeConfig) return
+    UserService.listAccountRequests()
+      .then(({ data }) => setRequestsWaiting((data.requests || []).length))
+      .catch(() => {})
+  }, [canSeeConfig])
+
   // The phone menu shows how many users and tokens there are; fetch the counts
   // only when that menu is on screen.
   React.useEffect(() => {
@@ -478,7 +487,11 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
     const toReview = [...folderRules, ...imageFolderRules].filter((r) => !r.rule && r.suggested_game).length
     const missing = missingMedia ? (missingMedia.videos || 0) + (missingMedia.images || 0) : 0
     const values = {
-      users: menuCounts.users !== undefined ? { value: String(menuCounts.users) } : null,
+      users: requestsWaiting
+        ? { value: `${requestsWaiting} waiting`, valueTone: 'warn' }
+        : menuCounts.users !== undefined
+          ? { value: String(menuCounts.users) }
+          : null,
       quick: config ? { value: config.quick_share?.enabled ? 'On' : 'Off' } : null,
       integrations: config && connected ? { value: `${connected} on` } : null,
       transcoding: config ? { value: transcodingStatus.enabled ? 'On' : 'Off' } : null,
@@ -487,7 +500,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
       tokens: menuCounts.tokens !== undefined ? { value: String(menuCounts.tokens) } : null,
     }
     return groups.map((g) => ({ ...g, items: g.items.map((i) => ({ ...i, ...values[i.key] })) }))
-  }, [groups, config, folderRules, imageFolderRules, missingMedia, menuCounts, transcodingStatus.enabled])
+  }, [groups, config, folderRules, imageFolderRules, missingMedia, menuCounts, requestsWaiting, transcodingStatus.enabled])
 
   // ---- The page ----
 
@@ -553,7 +566,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
       case 'storage':
         return <StoragePane />
       case 'users':
-        return <UserManagement />
+        return <UserManagement onRequestsLoaded={setRequestsWaiting} />
       case 'live':
         return (
           configLoaded && (
@@ -653,6 +666,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
                 groups={groups}
                 active={activeTab}
                 dirtyKeys={dirtyTabs}
+                waiting={{ users: requestsWaiting }}
                 onSelect={(key) => goTo(key)}
                 onRestartSetup={onRestartSetup}
               />

@@ -45,7 +45,8 @@ const groupLabelSx = {
   lineHeight: 1.4,
 }
 
-export function SettingsNav({ groups, active, dirtyKeys, onSelect, onRestartSetup }) {
+/** waiting: how many things on a page wait for an answer, by the page's key. */
+export function SettingsNav({ groups, active, dirtyKeys, waiting = {}, onSelect, onRestartSetup }) {
   return (
     <Box component="nav" aria-label="Settings" sx={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
       <Box sx={{ px: '12px', fontSize: 20, fontWeight: 700, letterSpacing: '-0.01em', lineHeight: 1.4 }}>Settings</Box>
@@ -93,6 +94,26 @@ export function SettingsNav({ groups, active, dirtyKeys, onSelect, onRestartSetu
               >
                 <Icon size={18} />
                 {item.label}
+                {waiting[item.key] > 0 && (
+                  <Box
+                    component="span"
+                    aria-label={`${waiting[item.key]} waiting`}
+                    sx={{
+                      ml: 'auto',
+                      minWidth: 20,
+                      px: '6px',
+                      borderRadius: '10px',
+                      bgcolor: C.warn,
+                      color: '#0A1929',
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                      lineHeight: '20px',
+                      textAlign: 'center',
+                    }}
+                  >
+                    {waiting[item.key]}
+                  </Box>
+                )}
                 {dirty && (
                   <Box
                     component="span"
