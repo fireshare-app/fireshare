@@ -78,6 +78,7 @@ def quick_share_info():
         'enabled': True, 'accept': chosen['accept'], 'max_bytes': int(quick.max_bytes(chosen)),
         'max_minutes': chosen['max_minutes'], 'expire_days': chosen['expire_days'],
         'uploads_per_hour': chosen['uploads_per_hour'], 'closed': closed, **style,
+        **quick.elsewhere(chosen),
     })
 
 
@@ -86,7 +87,8 @@ def quick_share_info():
 @_refusable
 def quick_share_begin():
     body = request.json_body
-    share, key = quick.begin(body.get('name'), body.get('size'), quick.address(), unlimited=_is_admin())
+    share, key = quick.begin(body.get('name'), body.get('size'), quick.address(), unlimited=_is_admin(),
+                             embedded=body.get('embedded') is True)
     storage_usage.invalidate()
     return jsonify({**_public(share, quick.settings()), 'key': key, 'part_bytes': PART_BYTES}), 201
 

@@ -544,6 +544,42 @@ class EmbedTest(QuickShareCase):
         with mock.patch.dict(os.environ, {'QUICK_SHARE_EMBED_SITES': 'blog.example.com, https://*.example.org'}):
             self.assertEqual(self.policy(), "frame-ancestors 'self' https://blog.example.com https://*.example.org")
 
+    def test_only_the_box_takes_uploads(self):
+        def begin(**body):
+            return self.visitor.post('/api/quick', json={'name': 'clip.png', 'size': 100, **body})
+        self.assertNotIn('embed_only', self.visitor.get('/api/quick').get_json())
+        mine = self.shared()
+        self.set(embed_only=True, embed_sites=['https://*.example.com', 'https://blog.example.com', 'https://b.example.org'])
+        told = {'embed_only': True, 'upload_site': 'https://blog.example.com'}
+        info = self.visitor.get('/api/quick').get_json()
+        self.assertEqual({k: info[k] for k in told}, told)
+        self.assertEqual(self.visitor.get('/api/config').get_json()['quick_share'], {'enabled': True, 'only': False, **told})
+        for body in ({}, {'embedded': False}, {'embedded': 'yes'}):
+            refused = begin(**body)
+            self.assertEqual((refused.status_code, refused.get_json()['code']), (403, 'elsewhere'), body)
+        self.assertEqual(self.begin(client=self.admin).status_code, 403)
+        self.assertEqual(begin(embedded=True).status_code, 201)
+        # What was uploaded is still its uploader's to see, rename and delete.
+        url, headers = f"/api/quick/{mine['code']}", {'X-Quick-Share-Key': mine['key']}
+        self.assertEqual(len(self.visitor.post('/api/quick/lookup', json={'codes': [mine['code']]}).get_json()), 1)
+        self.assertEqual(self.visitor.patch(url, json={'name': 'New'}, headers=headers).status_code, 200)
+        self.assertEqual(self.visitor.delete(url, headers=headers).status_code, 204)
+        # Off is off, wherever it comes from.
+        self.set(enabled=False)
+        self.assertEqual(begin().get_json()['code'], 'off')
+        self.assertEqual(begin(embedded=True).get_json()['code'], 'off')
+
+    def test_no_site_to_name(self):
+        self.set(embed_only=True, embed_sites=['https://*.example.com'])
+        self.assertIsNone(self.visitor.get('/api/quick').get_json()['upload_site'])
+        self.assertIs(quick_share.clean({'embed_only': 'yes'})['embed_only'], False)
+
+    def test_the_embed_only_variable(self):
+        with mock.patch.dict(os.environ, {'QUICK_SHARE_EMBED_ONLY': 'true'}):
+            self.set(embed_only=False)
+            self.assertIs(self.visitor.get('/api/quick').get_json()['embed_only'], True)
+            self.assertIn('quick_share.embed_only', self.admin.get('/api/admin/config').get_json()['locked'])
+
     def css(self):
         return self.visitor.get('/api/quick').get_json().get('embed_css')
 

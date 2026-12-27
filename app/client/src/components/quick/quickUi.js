@@ -35,7 +35,7 @@ export function StandalonePage({ action, home = '/', children }) {
           Fireshare
         </Box>
         {action && (
-          <SButton component={RouterLink} to={action.to} sx={{ height: { xs: 44, sm: 36 } }}>
+          <SButton {...(action.href ? { component: 'a', href: action.href } : { component: RouterLink, to: action.to })} sx={{ height: { xs: 44, sm: 36 } }}>
             {action.label}
           </SButton>
         )}

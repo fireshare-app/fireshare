@@ -25,10 +25,12 @@ import {
   forget,
   keepOnly,
   keyOf,
+  quickShareEmbedOnly,
   quickShareUrl,
   remembered,
   takes,
   views,
+  withoutScheme,
 } from '../common/quickShare'
 import { confirmForGood, showToast } from '../common/trash'
 
@@ -41,7 +43,7 @@ export function AdminTabs({ value, count }) {
       value={value}
       onChange={(tab) => navigate(tab === 'all' ? QUICK_SHARE_ADMIN_PATH : '/quick')}
       options={[
-        { value: 'upload', label: 'Upload' },
+        { value: 'upload', label: quickShareEmbedOnly() ? 'Your uploads' : 'Upload' },
         { value: 'all', label: 'All uploads', count },
       ]}
     />
@@ -176,11 +178,36 @@ function YourUploads({ shares, onDelete, onRenamed }) {
   )
 }
 
-/** The upload page: in the sidebar's frame, or on its own when it is all visitors see. */
+// What is said in place of the list, where uploads are made on another site.
+function NoUploads({ listed, site, onRetry }) {
+  if (listed === null) return <LoadingSpinner />
+  if (!listed)
+    return (
+      <EmptyState
+        icon={BoltIcon}
+        title="Couldn’t load your uploads"
+        description="The server didn’t answer. Check your connection."
+        primaryAction={{ label: 'Try again', onClick: onRetry }}
+      />
+    )
+  return (
+    <EmptyState
+      icon={BoltIcon}
+      title="No uploads yet"
+      description="Videos and images you upload from this browser are listed here until they’re deleted."
+      primaryAction={site ? { label: `Upload at ${withoutScheme(site)}`, href: site } : undefined}
+    />
+  )
+}
+
+/** The upload page: in the sidebar's frame, or on its own when it is all visitors see. Where only
+ * the box on other sites takes uploads (embed_only), just the list of the visitor's own. */
 export default function QuickShare({ isAdmin }) {
   const [info, setInfo] = React.useState(null)
   const [failed, setFailed] = React.useState(false)
   const [mine, setMine] = React.useState([])
+  // Whether `mine` is known: null while it loads, false when it couldn't.
+  const [listed, setListed] = React.useState(null)
 
   const load = React.useCallback(async () => {
     try {
@@ -192,13 +219,13 @@ export default function QuickShare({ isAdmin }) {
   }, [])
   const loadMine = React.useCallback(async () => {
     const codes = remembered().map((s) => s.code)
-    if (!codes.length) return setMine([])
     try {
-      const { data } = await QuickShareService.lookup(codes)
-      keepOnly(data.map((s) => s.code))
-      return setMine(data)
+      const data = codes.length ? (await QuickShareService.lookup(codes)).data : []
+      if (codes.length) keepOnly(data.map((s) => s.code))
+      setMine(data)
+      setListed(true)
     } catch {
-      return undefined
+      setListed((known) => known || false)
     }
   }, [])
   React.useEffect(() => {
@@ -212,7 +239,9 @@ export default function QuickShare({ isAdmin }) {
   React.useEffect(() => {
     if (refused) load()
   }, [refused, load])
-  const open = Boolean(info?.enabled) && !info.closed && !upload
+  // Uploads are made on another site: this page only lists them.
+  const listOnly = Boolean(info?.embed_only)
+  const open = Boolean(info?.enabled) && !listOnly && !info.closed && !upload
 
   // When the wait is over the page opens again by itself.
   const minutes = info?.closed?.minutes
@@ -279,7 +308,7 @@ export default function QuickShare({ isAdmin }) {
       />
     )
 
-  const closed = info.closed && !upload && closedReasons(info)
+  const closed = !listOnly && info.closed && !upload && closedReasons(info)
   const others = mine.filter((s) => s.code !== upload?.share?.code)
   return (
     <DisableDragDrop>
@@ -311,9 +340,15 @@ export default function QuickShare({ isAdmin }) {
             Quick Share
           </Box>
           <Box sx={{ mt: '6px', fontSize: 14, lineHeight: 1.55, color: C.muted }}>
-            Upload {info.accept === 'images' ? 'an' : 'a'} {takes(info.accept)} and get a link to share. No account
-            needed.
+            {listOnly
+              ? 'What you uploaded from this browser.'
+              : `Upload ${info.accept === 'images' ? 'an' : 'a'} ${takes(info.accept)} and get a link to share. No account needed.`}
           </Box>
+          {listOnly && others.length > 0 && info.upload_site && (
+            <SButton component="a" href={info.upload_site} variant="primary" sx={{ mt: 2 }}>
+              Upload at {withoutScheme(info.upload_site)}
+            </SButton>
+          )}
         </Box>
         {problem && <Problem problem={problem} onClose={dismiss} />}
         {upload ? (
@@ -323,6 +358,8 @@ export default function QuickShare({ isAdmin }) {
             onDelete={() => remove(upload.share)}
             onRenamed={renamed}
           />
+        ) : listOnly ? (
+          others.length === 0 && <NoUploads listed={listed} site={info.upload_site} onRetry={loadMine} />
         ) : closed ? (
           <EmptyState {...closed} />
         ) : (

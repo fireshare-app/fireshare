@@ -12,6 +12,18 @@ export const quickShareOn = (uiConfig = getSetting('ui_config')) => uiConfig?.qu
 /** Whether signed-out visitors get nothing but Quick Share. */
 export const quickShareOnly = (uiConfig = getSetting('ui_config')) => quickShareOn(uiConfig) && uiConfig.quick_share.only === true
 
+/** Whether only the upload box on other sites takes uploads, and /quick just lists the visitor's own. */
+export const quickShareEmbedOnly = (uiConfig = getSetting('ui_config')) => quickShareOn(uiConfig) && uiConfig.quick_share.embed_only === true
+
+/** The way to upload, as a button's label and where it goes: this server's page, or the site with
+ * the upload box. Null when there is none to name. */
+export const uploadAction = (label, uiConfig = getSetting('ui_config')) => {
+  if (!quickShareOn(uiConfig)) return null
+  if (!quickShareEmbedOnly(uiConfig)) return { label, to: QUICK_SHARE_PATH }
+  const site = uiConfig.quick_share.upload_site
+  return site ? { label, href: site } : null
+}
+
 /** The address to give people: on the server's share link domain, when it has one. That may be
  * typed without https://. */
 export const quickShareUrl = (code) => {

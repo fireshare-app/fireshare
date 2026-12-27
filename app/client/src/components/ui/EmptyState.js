@@ -47,8 +47,8 @@ const secondarySx = {
 
 function Action({ action, primary, className }) {
   if (!action) return null
-  const { label, icon: Icon, onClick, to, disabled } = action
-  const linkProps = to ? { component: RouterLink, to } : {}
+  const { label, icon: Icon, onClick, to, href, disabled } = action
+  const linkProps = to ? { component: RouterLink, to } : href ? { href } : {}
   return (
     <Button
       className={className}
