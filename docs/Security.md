@@ -29,13 +29,13 @@ visitors — the whitelist gates authentication only.
 | Variable                               | Description                                                                                   | Default     |
 | -------------------------------------- | --------------------------------------------------------------------------------------------- | ----------- |
 | `LOGIN_IP_WHITELIST`                 | Comma-separated IPs and/or CIDR ranges, IPv4 and IPv6. Unset or empty disables the whitelist. | *(unset)* |
-| `LOGIN_IP_WHITELIST_TRUSTED_PROXIES` | Trusted reverse-proxy hops in front of the app. See [below](#how-the-client-ip-is-determined).  | `1`       |
+| `TRUSTED_PROXIES` | Trusted reverse-proxy hops in front of the app. See [below](#how-the-client-ip-is-determined).  | `1`       |
 
 ```yaml
 # docker-compose.yml
 environment:
   - LOGIN_IP_WHITELIST=203.0.113.5,10.0.0.0/8,2001:db8::/32
-  - LOGIN_IP_WHITELIST_TRUSTED_PROXIES=1
+  - TRUSTED_PROXIES=1
 ```
 
 Bare IPs and CIDR ranges mix freely. On startup, an active whitelist logs:
@@ -59,6 +59,12 @@ whitelist can't be bypassed by spoofing the header.
 | Clients reach the Fireshare container directly                        | `1` |
 | Clients → your reverse proxy (Traefik, NPM, Caddy, ...) → Fireshare | `2` |
 | Clients → Cloudflare → your reverse proxy → Fireshare              | `3` |
+
+Set it under **Settings → General → Visitor addresses**, which shows the address Fireshare sees for you as
+you change it, or with `TRUSTED_PROXIES`, which locks that setting. (`LOGIN_IP_WHITELIST_TRUSTED_PROXIES`,
+its old name, still works.) Everything that goes by a visitor's address uses it: the login whitelist, Quick
+Share limits, comments, live chat and view counts. With a login whitelist on, Settings refuses a number that
+would shut you out.
 
 Each chained proxy adds one:
 
