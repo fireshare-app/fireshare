@@ -54,7 +54,7 @@ from .helpers import (
     with_default_folder,
 )
 from .image import SUPPORTED_IMAGE_TYPES, _launch_scan_image, reject_trashed_image
-from .upload import (_check_chunk_room, _check_upload_size, _launch_scan_video, _reject_unreadable, _parse_chunk_numbers,
+from .upload import (_check_chunk_room, _check_upload_size, _discard_upload, _launch_scan_video, _reject_unreadable, _parse_chunk_numbers,
                      _faststart_upload, _parse_upload_metadata, _positive_int, _reject_duplicate)
 
 # Identifies a Fireshare upload token on sight, the way `ghp_` does for GitHub.
@@ -503,6 +503,10 @@ def _prepare_upload(raw_filename, file_size, token_user, check_quota=True):
 def _finish_upload(plan, save_path, token_user):
     """Hand a fully written upload to the background scan and answer the caller."""
     if plan['media_type'] == 'image':
+        too_large = upload_limits.check_image(save_path, plan['filename'])
+        if too_large:
+            _discard_upload(save_path)
+            return too_large
         in_trash = reject_trashed_image(save_path, token_user)
         if in_trash:
             return in_trash
@@ -719,6 +723,8 @@ def token_upload_check(token_user):
         # The largest picture a video may have: {width, height, label}, compared by
         # width x height. None is any.
         'max_upload_resolution': upload_limits.resolution_limit(),
+        # The largest image, in pixels (width x height). None is any.
+        'max_image_pixels': upload_limits.max_image_pixels(),
     })
 
 

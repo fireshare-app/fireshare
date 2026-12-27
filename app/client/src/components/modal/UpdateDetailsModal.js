@@ -334,7 +334,10 @@ const UpdateDetailsModal = ({
   const [description, setDescription] = React.useState(currentDescription)
   const [selectedDate, setSelectedDate] = React.useState(null)
   const [selectedTime, setSelectedTime] = React.useState('')
-  const [linkedGame, setLinkedGame] = React.useState(currentGame || null)
+  // The game picked here, or undefined until one is picked or taken off. Until then it is the
+  // video's own, which can arrive after the dialog opened.
+  const [pickedGame, setPickedGame] = React.useState(undefined)
+  const linkedGame = pickedGame === undefined ? currentGame || null : pickedGame
   const [loading, setLoading] = React.useState(false)
   const [localTags, setLocalTags] = React.useState([])
   const [allTags, setAllTags] = React.useState([])
@@ -351,7 +354,7 @@ const UpdateDetailsModal = ({
     if (!open) return
     setTitle(currentTitle)
     setDescription(currentDescription)
-    setLinkedGame(currentGame || null)
+    setPickedGame(undefined)
     setHasPassword(currentHasPassword || false)
     setUploader(currentUploader?.username ?? null)
     setTagInput('')
@@ -499,8 +502,8 @@ const UpdateDetailsModal = ({
           <LabeledField label="Linked Game">
             <LinkedGameField
               game={linkedGame}
-              onLink={setLinkedGame}
-              onUnlink={() => setLinkedGame(null)}
+              onLink={setPickedGame}
+              onUnlink={() => setPickedGame(null)}
               alertHandler={alertHandler}
             />
           </LabeledField>

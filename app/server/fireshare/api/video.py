@@ -21,7 +21,7 @@ from sqlalchemy import func
 from sqlalchemy.sql import text
 
 from .. import access, audio_tracks, db, logger, util, remote_storage, video_edit, editor_files, worker_hold
-from .. import env_settings, folder_rules, live_clips
+from .. import env_settings, folder_rules, live_clips, upload_limits
 from ..ip_whitelist import get_viewer_ip
 from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, FolderRule, Collection, CollectionVideo, ShareLink
 from .. import permissions as P
@@ -1435,6 +1435,10 @@ def upload_custom_poster(video_id):
     os.close(out_fd)
     try:
         file.save(tmp_path)
+        # ffmpeg opens the whole picture too.
+        if upload_limits.check_image(tmp_path):
+            limit = upload_limits.image_limit_label()
+            return jsonify({'message': 'That image is too large.' + (f' The largest is {limit}.' if limit else '')}), 413
         # One frame only. The content type is the client's word, and ffmpeg decodes
         # whatever it is given, so without a limit a video or an animated image
         # was converted in full, in this request, into an animated poster.

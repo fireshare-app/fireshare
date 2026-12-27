@@ -87,6 +87,8 @@ async function start(file, info, embedded = false) {
     let offset = 0
     let failures = 0
     while (offset < file.size) {
+      // Cancelled between two parts, or while waiting to try one again.
+      if (run.abort.signal.aborted) throw new Error('cancelled')
       const from = offset
       try {
         const { data } = await QuickShareService.part(share.code, share.key, from, file.slice(from, from + share.part_bytes), {
@@ -108,6 +110,7 @@ async function start(file, info, embedded = false) {
         await wait(1000 * 2 ** (failures - 1))
       }
     }
+    if (run.abort.signal.aborted) throw new Error('cancelled')
     patch(run, { phase: 'processing', sent: file.size })
     const { data } = await finish(share, run)
     // The title may have been changed since the server answered.

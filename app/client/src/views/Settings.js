@@ -442,10 +442,18 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
     setWebhookJson(payloadText(config))
   }
 
+  // The save under way, and the config it set out from with its changes in it.
+  const savingRef = React.useRef(null)
+  const sentRef = React.useRef(null)
+  const save = (paths) => {
+    savingRef.current = sendChanges(paths)
+    return savingRef.current
+  }
   // Saves the changes at `paths`, laid over what the server holds now: another tab, or
   // another page, may have saved something since this one loaded.
-  const save = async (paths) => {
+  const sendChanges = async (paths) => {
     const sent = withPaths(config, updatedConfig, paths)
+    sentRef.current = sent
     setSaving(true)
     try {
       const latest = (await ConfigService.getAdminConfig()).data
@@ -503,7 +511,13 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
 
   // Leaving Settings saves what was still waiting; closing the tab can't, so it asks.
   const leaving = React.useRef(null)
-  leaving.current = !saving && pending.ready.length > 0 && saveFailed !== updatedConfig ? saveRef.current : null
+  leaving.current = () => {
+    if (saving) {
+      // What was changed since that save began goes after it.
+      const { ready: late } = sortChanges(sentRef.current, updatedConfig)
+      if (late.length > 0) savingRef.current.then(() => save(late))
+    } else if (pending.ready.length > 0 && saveFailed !== updatedConfig) save(pending.ready)
+  }
   React.useEffect(() => () => leaving.current?.(), [])
   const unsaved = changes.length > 0
   React.useEffect(() => {

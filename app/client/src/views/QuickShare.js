@@ -23,7 +23,7 @@ import {
   QUICK_SHARE_ADMIN_PATH,
   deletedIn,
   forget,
-  keepOnly,
+  forgetAll,
   keyOf,
   quickShareEmbedOnly,
   quickShareUrl,
@@ -218,10 +218,12 @@ export default function QuickShare({ isAdmin }) {
     }
   }, [])
   const loadMine = React.useCallback(async () => {
-    const codes = remembered().map((s) => s.code)
+    const asked = remembered()
     try {
-      const data = codes.length ? (await QuickShareService.lookup(codes)).data : []
-      if (codes.length) keepOnly(data.map((s) => s.code))
+      const data = asked.length ? (await QuickShareService.lookup(asked)).data : []
+      // Only those asked about: an upload may have started since.
+      const gone = asked.filter((s) => !data.some((d) => d.code === s.code))
+      if (gone.length) forgetAll(gone.map((s) => s.code))
       setMine(data)
       setListed(true)
     } catch {
@@ -265,8 +267,14 @@ export default function QuickShare({ isAdmin }) {
       action: 'Delete',
     })
     if (!sure) return
+    const key = keyOf(share.code)
+    // Without it the server answers as if the upload were gone, which it isn't.
+    if (!key && !isAdmin) {
+      showToast({ severity: 'error', message: 'This browser no longer has what it needs to delete it.' })
+      return
+    }
     try {
-      await QuickShareService.remove(share.code, keyOf(share.code))
+      await QuickShareService.remove(share.code, key)
     } catch (err) {
       if (err.response?.status !== 404) {
         showToast({ severity: 'error', message: 'It couldn’t be deleted. Try again.' })

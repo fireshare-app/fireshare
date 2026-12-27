@@ -46,8 +46,9 @@ const service = {
   get(code) {
     return Api().get(`/api/quick/${code}`)
   },
-  lookup(codes) {
-    return Api().post('/api/quick/lookup', { codes })
+  /** `shares`: [{ code, key }]. */
+  lookup(shares) {
+    return Api().post('/api/quick/lookup', { shares })
   },
   addView(code) {
     return Api().post(`/api/quick/${code}/view`)

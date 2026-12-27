@@ -267,6 +267,13 @@ export default function StoragePane() {
                   {storage.max_upload_resolution?.label || 'Any resolution'}
                 </Box>
               </SettingRow>
+              <SettingRow title="Largest image" description="The largest image this server opens, counted as width x height.">
+                <Box sx={{ fontSize: 14, color: C.soft, flexShrink: 0 }}>
+                  {storage.max_image_pixels
+                    ? `${Number((storage.max_image_pixels / 1e6).toFixed(2))} megapixels`
+                    : 'Any resolution'}
+                </Box>
+              </SettingRow>
             </SettingsCard>
           </SettingsSection>
         </>
