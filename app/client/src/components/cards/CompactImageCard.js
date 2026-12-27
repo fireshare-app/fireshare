@@ -5,6 +5,7 @@ import VisibilityIcon from '@mui/icons-material/Visibility'
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
 import PhotoIcon from '@mui/icons-material/Photo'
+import MediaTypeBadge from './MediaTypeBadge'
 import { getImageThumbnailUrl } from '../../common/utils'
 import UploaderMention from '../user/UploaderMention'
 import CardMenu from './CardMenu'
@@ -186,26 +187,7 @@ const CompactImageCard = ({
             </Box>
           </Box>
 
-          {/* Media type indicator — centered, fades out on hover */}
-          {showTypeIndicator && (
-            <Box
-              sx={{
-                position: 'absolute',
-                inset: 0,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                pointerEvents: 'none',
-                zIndex: 2,
-                opacity: thumbnailHover ? 0 : 1,
-                transition: 'opacity 2s ease-in-out',
-              }}
-            >
-              <PhotoIcon
-                sx={{ fontSize: 40, color: 'rgba(255,255,255,0.75)', filter: 'drop-shadow(0 2px 6px rgba(0,0,0,0.9))' }}
-              />
-            </Box>
-          )}
+          {showTypeIndicator && <MediaTypeBadge Icon={PhotoIcon} label="Photo" hidden={thumbnailHover} />}
 
           {/* Copy link button — top right, shows on hover */}
           <Box

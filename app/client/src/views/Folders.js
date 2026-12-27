@@ -1,22 +1,25 @@
 import React from 'react'
 import ReactDOM from 'react-dom'
 import { motion } from 'framer-motion'
-import { Box, Typography, IconButton, useTheme, useMediaQuery } from '@mui/material'
+import { Box, Button, Typography, IconButton, useTheme, useMediaQuery } from '@mui/material'
 import { CopyToClipboard } from 'react-copy-to-clipboard'
 import VideocamIcon from '@mui/icons-material/Videocam'
 import ImageIcon from '@mui/icons-material/Image'
 import FolderIcon from '@mui/icons-material/Folder'
 import FolderCopyIcon from '@mui/icons-material/FolderCopy'
+import CreateNewFolderIcon from '@mui/icons-material/CreateNewFolder'
 import LinkIcon from '@mui/icons-material/Link'
 import LockIcon from '@mui/icons-material/Lock'
 import LockOpenIcon from '@mui/icons-material/LockOpen'
 import { useNavigate } from 'react-router-dom'
 import Select from 'react-select'
+import sortOptionLabel from '../components/ui/SortLabel'
 import { FolderService } from '../services'
 import { getPosterUrl, getImageThumbnailUrl } from '../common/utils'
 import { sortSelectTheme as selectSortTheme } from '../common/reactSelectThemes'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
 import EmptyState, { NoResults } from '../components/ui/EmptyState'
+import { CreateFolderDialog } from '../components/admin/FileManagerDialogs'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
 import { SORT_SELECT_WIDTH } from '../common/constants'
 
@@ -172,7 +175,7 @@ const ThumbCollage = ({ folder }) => {
   )
 }
 
-const Folders = ({ authenticated, searchText }) => {
+const Folders = ({ authenticated, isAdmin, searchText }) => {
   const [folders, setFolders] = React.useState([])
   const [loading, setLoading] = React.useState(true)
   const [search, setSearch] = React.useState('')
@@ -181,20 +184,51 @@ const Folders = ({ authenticated, searchText }) => {
   const [alert, setAlert] = React.useState({ open: false, type: 'info', message: '' })
   const navigate = useNavigate()
   const theme = useTheme()
-  // eslint-disable-next-line no-unused-vars
   const isMdDown = useMediaQuery(theme.breakpoints.down('md'))
 
+  // null while closed, else what the new folder holds: 'videos' or 'images'.
+  const [newFolderRoot, setNewFolderRoot] = React.useState(null)
+  const [newFolderName, setNewFolderName] = React.useState('')
+  const [creating, setCreating] = React.useState(false)
+
+  const loadFolders = React.useCallback(
+    () =>
+      FolderService.getFolders()
+        .then((res) => setFolders(res.data || []))
+        .catch((err) => console.error('Error fetching folders:', err))
+        .finally(() => setLoading(false)),
+    [],
+  )
+
   React.useEffect(() => {
-    FolderService.getFolders()
-      .then((res) => {
-        setFolders(res.data || [])
-        setLoading(false)
+    loadFolders()
+  }, [loadFolders])
+
+  const openNewFolder = () => {
+    setNewFolderName('')
+    setNewFolderRoot('videos')
+  }
+
+  const handleCreateFolder = async () => {
+    const name = newFolderName.trim()
+    if (!name || creating) return
+    setCreating(true)
+    try {
+      await FolderService.createFolder(name, newFolderRoot === 'images' ? 'image' : 'video')
+      setNewFolderRoot(null)
+      setAlert({ type: 'success', message: `Folder "${name}" created`, open: true })
+      await loadFolders()
+    } catch (err) {
+      const reason = err.response?.data
+      setAlert({
+        type: 'error',
+        message: typeof reason === 'string' && reason ? reason : 'Could not create the folder',
+        open: true,
       })
-      .catch((err) => {
-        console.error('Error fetching folders:', err)
-        setLoading(false)
-      })
-  }, [])
+    } finally {
+      setCreating(false)
+    }
+  }
 
   React.useEffect(() => {
     setToolbarTarget(document.getElementById('navbar-toolbar-extra'))
@@ -246,10 +280,22 @@ const Folders = ({ authenticated, searchText }) => {
       {toolbarTarget &&
         ReactDOM.createPortal(
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'nowrap', minWidth: 0 }}>
+            {isAdmin && (
+              <Button
+                variant="contained"
+                startIcon={<CreateNewFolderIcon />}
+                onClick={openNewFolder}
+                aria-label="New folder"
+                sx={{ height: 38, flexShrink: 0, whiteSpace: 'nowrap', px: { xs: 1.5, sm: 2 } }}
+              >
+                {isMdDown ? 'New' : 'New folder'}
+              </Button>
+            )}
             <Box sx={{ minWidth: SORT_SELECT_WIDTH, flexShrink: 0 }}>
               <Select
                 value={sortOrder}
                 options={FOLDER_SORT_OPTIONS}
+                formatOptionLabel={sortOptionLabel}
                 onChange={setSortOrder}
                 styles={selectSortTheme}
                 menuPortalTarget={document.body}
@@ -272,6 +318,7 @@ const Folders = ({ authenticated, searchText }) => {
                 ? 'Folders inside the library’s videos and images directories show up here after a library scan.'
                 : 'Folders show up here once they’re shared.'
             }
+            primaryAction={isAdmin && { label: 'New folder', icon: CreateNewFolderIcon, onClick: openNewFolder }}
           />
         ) : (
           <NoResults query={effectiveSearch} />
@@ -407,6 +454,17 @@ const Folders = ({ authenticated, searchText }) => {
           ))}
         </Box>
       )}
+
+      <CreateFolderDialog
+        open={newFolderRoot !== null}
+        onClose={() => setNewFolderRoot(null)}
+        busy={creating}
+        root={newFolderRoot || 'videos'}
+        onRootChange={setNewFolderRoot}
+        name={newFolderName}
+        onNameChange={setNewFolderName}
+        onConfirm={handleCreateFolder}
+      />
 
       <SnackbarAlert severity={alert.type} open={alert.open} setOpen={(open) => setAlert((a) => ({ ...a, open }))}>
         {alert.message}

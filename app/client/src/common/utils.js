@@ -167,6 +167,9 @@ export const downloadName = (title, extension) => {
   return safe ? `${safe}${extension || ''}` : ''
 }
 
+// "Download (.mov)": a download keeps the format it was uploaded in, so say which.
+export const downloadLabel = (extension) => (extension ? `Download (${extension.toLowerCase()})` : 'Download')
+
 // What a card or modal calls a piece of media with no title: its file name.
 export const mediaTitle = (media) =>
   media?.info?.title ||
@@ -176,6 +179,29 @@ export const mediaTitle = (media) =>
         .pop()
         .replace(/\.[^/.]+$/, '')
     : 'Untitled')
+
+// Merges what the video details modal reports on close into a video.
+export const applyVideoUpdate = (video, update) => ({
+  ...video,
+  recorded_at: update.recorded_at,
+  uploader: update.uploader,
+  game: update.game,
+  tags: update.tags,
+  info: {
+    ...video.info,
+    title: update.title,
+    description: update.description,
+    has_password: update.has_password,
+  },
+})
+
+// Merges what the video modal reports while open into a video from a list: { details }
+// from Edit details, and anything else as fields of the video's info ({ private }).
+export const applyVideoModalUpdate = (video, { id, details, ...info }) => {
+  if (video.video_id !== id) return video
+  const updated = details ? applyVideoUpdate(video, details) : video
+  return { ...updated, info: { ...updated.info, ...info } }
+}
 
 // Merges what the image modal reports on close into an image from a list.
 export const applyImageUpdate = (image, update) => {

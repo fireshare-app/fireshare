@@ -1,7 +1,7 @@
 import React from 'react'
 import { motion } from 'framer-motion'
 import { Box } from '@mui/material'
-import { applyImageUpdate } from '../../common/utils'
+import { applyImageUpdate, applyVideoModalUpdate } from '../../common/utils'
 import ImageModal from '../modal/ImageModal'
 import VideoModal from '../modal/VideoModal'
 import CompactImageCard from './CompactImageCard'
@@ -108,9 +108,7 @@ const MediaGrid = ({
         videoId={videoId}
         feedView={false}
         authenticated={authenticated}
-        updateCallback={({ id, ...rest }) =>
-          setVideos((prev) => prev.map((v) => (v.video_id === id ? { ...v, info: { ...v.info, ...rest } } : v)))
-        }
+        updateCallback={(update) => setVideos((prev) => prev.map((v) => applyVideoModalUpdate(v, update)))}
         onSuggestionSelect={setVideoId}
         onNext={() => stepVideo(1)}
         onPrev={() => stepVideo(-1)}

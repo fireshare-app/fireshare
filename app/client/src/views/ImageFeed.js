@@ -9,6 +9,7 @@ import {
 } from '@mui/material'
 import CasinoIcon from '@mui/icons-material/Casino'
 import Select from 'react-select'
+import sortOptionLabel from '../components/ui/SortLabel'
 import ImageCards from '../components/cards/ImageCards'
 import ImageModal from '../components/modal/ImageModal'
 import { useRestoredTick } from '../common/trash'
@@ -332,6 +333,7 @@ const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFold
                       <Select
                         value={sortOrder}
                         options={SORT_OPTIONS}
+                        formatOptionLabel={sortOptionLabel}
                         onChange={handleSortChange}
                         styles={selectFolderTheme}
                         menuPortalTarget={document.body}

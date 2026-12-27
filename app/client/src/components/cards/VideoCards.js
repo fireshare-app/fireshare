@@ -1,6 +1,7 @@
 import React, { useCallback } from 'react'
 import { motion } from 'framer-motion'
 import { Box, Grid } from '@mui/material'
+import { applyVideoModalUpdate } from '../../common/utils'
 import SnackbarAlert from '../alert/SnackbarAlert'
 import VideoModal from '../modal/VideoModal'
 import LibraryEmptyState from '../ui/LibraryEmptyState'
@@ -54,8 +55,7 @@ const VideoCards = ({
   }, [])
 
   const handleUpdate = (update) => {
-    const { id, ...rest } = update
-    setVideos((vs) => vs.map((v) => (v.video_id === id ? { ...v, info: { ...v.info, ...rest } } : v)))
+    setVideos((vs) => vs.map((v) => applyVideoModalUpdate(v, update)))
   }
 
   const handleDelete = (id) => {

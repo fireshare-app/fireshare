@@ -2,11 +2,12 @@ import React from 'react'
 import ReactDOM from 'react-dom'
 import { Box, ToggleButton, ToggleButtonGroup, Typography, useMediaQuery, useTheme } from '@mui/material'
 import Select from 'react-select'
+import sortOptionLabel from '../components/ui/SortLabel'
 import CompactVideoCard from '../components/cards/CompactVideoCard'
 import MasonryImageCard from '../components/cards/MasonryImageCard'
 import VideoModal from '../components/modal/VideoModal'
 import ImageModal from '../components/modal/ImageModal'
-import { applyImageUpdate } from '../common/utils'
+import { applyImageUpdate, applyVideoModalUpdate } from '../common/utils'
 import { useRestoredTick } from '../common/trash'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
 import LibraryEmptyState from '../components/ui/LibraryEmptyState'
@@ -324,8 +325,7 @@ const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
   const removeImage = React.useCallback((id) => setImages((prev) => prev.filter((i) => i.image_id !== id)), [])
 
   const handleVideoUpdate = (update) => {
-    const { id, ...rest } = update
-    setVideos((prev) => prev.map((v) => (v.video_id === id ? { ...v, info: { ...v.info, ...rest } } : v)))
+    setVideos((prev) => prev.map((v) => applyVideoModalUpdate(v, update)))
   }
 
   const stepVideo = (direction) => {
@@ -443,6 +443,7 @@ const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
                   <Select
                     value={sortOrder}
                     options={SORT_OPTIONS}
+                    formatOptionLabel={sortOptionLabel}
                     onChange={setSortOrder}
                     styles={folderSelectTheme}
                     menuPortalTarget={document.body}
