@@ -103,6 +103,7 @@ Every setting on the Settings pages (the ones Fireshare keeps in `data/config.js
 | `VIDEO_DEFAULTS_PRIVATE` | `app_config.video_defaults.private` | General → Default visibility for new media | true / false | `true` | *default* |
 | `IMAGE_DEFAULTS_PRIVATE` | `app_config.image_defaults.private` | General → Default visibility for new media | true / false | `true` | *default* |
 | `REQUIRE_LOGIN_TO_BROWSE` | `app_config.require_login_to_browse` | General → Require sign-in to browse | true / false | `false` | locks |
+| `ALLOW_ACCOUNT_REQUESTS` | `app_config.allow_account_requests` | General → Let people request an account | true / false. [See Docs](./Security.md#account-requests) | `false` | locks |
 | `SHAREABLE_LINK_DOMAIN` | `ui_config.shareable_link_domain` | General → Share link domain | an address, e.g. `clips.example.com` | *(empty)* | locks |
 | `SHOW_ADMIN_UPLOAD` | `ui_config.show_admin_upload` | General → Show the upload card | true / false | `true` | locks |
 | `ADMIN_UPLOAD_FOLDER_NAME` | `app_config.admin_upload_folder_name` | General → Upload folder | a folder name (no `/`) | `uploads` | locks |

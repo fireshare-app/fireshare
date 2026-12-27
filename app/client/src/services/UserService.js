@@ -77,7 +77,27 @@ class UserService {
     return Api().post('/api/account/setup-password', { token, password })
   }
 
+  // --- Asking for an account (unauthenticated) ---
+  requestAccount({ file, ...details }) {
+    const data = new FormData()
+    Object.entries(details).forEach(([key, value]) => data.append(key, value))
+    if (file) data.append('file', file)
+    return Api().post('/api/account/request', data, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 60000,
+    })
+  }
+
   // --- Admin ---
+  listAccountRequests() {
+    return Api().get('/api/admin/account-requests')
+  }
+  approveAccountRequest(id, permissions) {
+    return Api().post(`/api/admin/account-requests/${id}/approve`, { permissions })
+  }
+  denyAccountRequest(id) {
+    return Api().delete(`/api/admin/account-requests/${id}`)
+  }
   listUsers() {
     return Api().get('/api/admin/users')
   }

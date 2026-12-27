@@ -246,6 +246,7 @@ SETTINGS = (
     Setting(('app_config', 'video_defaults', 'private'), 'VIDEO_DEFAULTS_PRIVATE', parse_bool, default_only=True),
     Setting(('app_config', 'image_defaults', 'private'), 'IMAGE_DEFAULTS_PRIVATE', parse_bool, default_only=True),
     Setting(('app_config', 'require_login_to_browse'), 'REQUIRE_LOGIN_TO_BROWSE', parse_bool),
+    Setting(('app_config', 'allow_account_requests'), 'ALLOW_ACCOUNT_REQUESTS', parse_bool),
     Setting(('ui_config', 'shareable_link_domain'), 'SHAREABLE_LINK_DOMAIN', _parse_text),
     Setting(('ui_config', 'show_admin_upload'), 'SHOW_ADMIN_UPLOAD', parse_bool),
     Setting(('app_config', 'admin_upload_folder_name'), 'ADMIN_UPLOAD_FOLDER_NAME', _parse_folder_name),
