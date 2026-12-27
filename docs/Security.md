@@ -60,7 +60,7 @@ whitelist can't be bypassed by spoofing the header.
 | Clients → your reverse proxy (Traefik, NPM, Caddy, ...) → Fireshare | `2` |
 | Clients → Cloudflare → your reverse proxy → Fireshare              | `3` |
 
-Set it under **Settings → General → Visitor addresses**, which shows the address Fireshare sees for you as
+Set it in the setup wizard or under **Settings → General → Visitor addresses**, which shows the address Fireshare sees for you as
 you change it, or with `TRUSTED_PROXIES`, which locks that setting. (`LOGIN_IP_WHITELIST_TRUSTED_PROXIES`,
 its old name, still works.) Everything that goes by a visitor's address uses it: the login whitelist, Quick
 Share limits, comments, live chat and view counts. With a login whitelist on, Settings refuses a number that

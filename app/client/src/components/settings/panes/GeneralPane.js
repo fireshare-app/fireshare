@@ -14,6 +14,7 @@ import {
   SETTINGS_COLORS as C,
 } from '../SettingsUI'
 import { plural, sizeLabel } from '../../../common/trash'
+import { addressBehind, tooManyProxies } from '../../../common/visitorAddress'
 import { ConfigService, TrashService } from '../../../services'
 import { GlobeIcon, LockIcon } from '../settingsIcons'
 
@@ -140,7 +141,7 @@ function ProxiesSection({ value, onChange }) {
     if (count !== undefined) setText((current) => (current !== '' && Number(current) === count ? current : String(count)))
   }, [count])
   if (!seen) return null
-  const most = seen.addresses.length - 1
+  const tooMany = tooManyProxies(seen, count)
 
   return (
     <SettingsSection
@@ -152,7 +153,7 @@ function ProxiesSection({ value, onChange }) {
           title="Proxies in front of Fireshare"
           description={
             <>
-              Fireshare sees your address as <strong>{seen.addresses[Math.min(count, most)]}</strong>. If that’s your
+              Fireshare sees your address as <strong>{addressBehind(seen, count)}</strong>. If that’s your
               proxy or server, raise this by one. The built-in proxy counts as 1, so with one of your own it’s 2.
             </>
           }
@@ -177,12 +178,7 @@ function ProxiesSection({ value, onChange }) {
           />
         </SettingRow>
       </SettingsCard>
-      {count > most && (
-        <Note tone="warn">
-          Only {most} {most === 1 ? 'proxy' : 'proxies'} passed an address on. Use {most}, or check that yours sends
-          X-Forwarded-For. With a number that’s too high, visitors can fake their address.
-        </Note>
-      )}
+      {tooMany && <Note tone="warn">{tooMany}</Note>}
     </SettingsSection>
   )
 }

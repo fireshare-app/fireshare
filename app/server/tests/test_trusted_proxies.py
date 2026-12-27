@@ -61,6 +61,14 @@ class SettingTest(Base):
         self.assertEqual(self.client_ip(), '203.0.113.5')
 
 
+class WizardTest(Base):
+    def test_the_step_can_be_saved_and_is_offered(self):
+        state = self.client.put('/api/admin/setup', json={
+            'status': 'in_progress', 'step': 'proxies', 'done': ['proxies']}).get_json()
+        self.assertEqual((state['step'], state['done']), ('proxies', ['proxies']))
+        self.assertIs(state['proxies_locked'], False)
+
+
 class ViewerTest(Base):
     env = {'ENVIRONMENT': 'production'}
 
@@ -85,6 +93,10 @@ class LockedTest(Base):
         self.assertIsNone(json.loads((self.data / 'config.json').read_text())['app_config']['trusted_proxies'])
         locked = self.client.get('/api/admin/config').get_json()['locked']
         self.assertEqual(locked['app_config.trusted_proxies']['variable'], self.variable)
+
+    def test_the_wizard_is_told(self):
+        state = self.client.put('/api/admin/setup', json={'status': 'in_progress'}).get_json()
+        self.assertIs(state['proxies_locked'], True)
 
 
 class OldNameTest(LockedTest):
