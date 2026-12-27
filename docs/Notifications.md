@@ -49,6 +49,8 @@ For any notification service that supports HTTP POST requests with a JSON payloa
 1. The **POST URL** for your service's webhook endpoint
 2. A **JSON payload** formatted for your specific service
 
+The URL can be a service on your local network, but not on the machine Fireshare itself runs on (`localhost` or `127.0.0.1`): Fireshare refuses to send there. This applies to the Discord webhook too.
+
 Enter valid JSON into the "Generic Webhook JSON Payload" field on the Integrations page. Consult your service's webhook documentation to find the correct payload format.
 
 **Example payload:**
