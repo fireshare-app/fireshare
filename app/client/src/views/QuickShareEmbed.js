@@ -24,10 +24,16 @@ export default function QuickShareEmbed() {
       setFailed(true)
     }
   }, [])
-  const { upload, problem, closed: refused, start: send, cancel, dismiss } = useQuickUpload()
+  const { upload, problem, closed: refused, start: send, cancel, reset, dismiss } = useQuickUpload()
   React.useEffect(() => {
     load()
   }, [load, refused])
+  // The page around the box can't see what is chosen in it. Told that a file is too large, it can
+  // offer something else. Any address will do: browsers show the box only on the approved sites.
+  React.useEffect(() => {
+    if (problem?.tooLarge && window.parent !== window)
+      window.parent.postMessage({ type: 'fireshare:quick-share', event: 'refused', reason: 'size', ...problem.tooLarge }, '*')
+  }, [problem])
   // When the wait is over the box opens again by itself.
   const minutes = info?.closed?.minutes
   React.useEffect(() => {
@@ -36,11 +42,16 @@ export default function QuickShareEmbed() {
     return () => clearTimeout(timer)
   }, [minutes, load])
   const start = React.useCallback((file) => send(file, info), [send, info])
+  const another = () => {
+    reset()
+    // The last one may have been the most this visitor can upload for now.
+    load()
+  }
   const open = Boolean(info?.enabled) && !info.closed && !upload
   const over = useDropAnywhere(open, start)
 
   let body = null
-  if (upload) body = <UploadProgress embedded upload={upload} onCancel={cancel} />
+  if (upload) body = <UploadProgress embedded upload={upload} onCancel={cancel} onAnother={another} />
   else if (failed || (info && !open)) {
     let why = { icon: BoltIcon, title: 'Uploads are off', description: 'This server isn’t taking uploads right now.' }
     if (failed)
@@ -52,8 +63,8 @@ export default function QuickShareEmbed() {
       }
     else if (info.enabled) why = closedReasons(info)
     body = (
-      <Box sx={{ ...embeddedPanelSx, border: `1px solid ${C.cardBorder}` }}>
-        <EmptyState {...why} framed={false} sx={{ py: 4 }} />
+      <Box className="qs-panel qs-closed" sx={{ ...embeddedPanelSx, border: `1px solid ${C.cardBorder}` }}>
+        <EmptyState {...why} framed={false} names="qs" sx={{ py: 4 }} />
       </Box>
     )
   } else if (info) body = <DropCard embedded info={info} over={over} onFile={start} />
@@ -64,9 +75,11 @@ export default function QuickShareEmbed() {
           'html, body': { background: 'transparent !important', colorScheme: 'normal' },
         }}
       />
-      <Box component="main" sx={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', gap: '10px', color: '#fff' }}>
+      {/* The administrator's own. After every other style, so the same specificity is enough. */}
+      {info?.embed_css && <style>{info.embed_css}</style>}
+      <Box component="main" className="qs" sx={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', gap: '10px', color: '#fff' }}>
         {problem && (
-          <Box sx={{ borderRadius: '12px', bgcolor: C.card }}>
+          <Box className="qs-problem" sx={{ borderRadius: '12px', bgcolor: C.card }}>
             <Problem problem={problem} onClose={dismiss} />
           </Box>
         )}

@@ -28,13 +28,15 @@ const limitsText = (info) =>
     .join(' · ')
 
 /** Where a file is dropped or chosen. `embedded`, in another site's page, it fills its frame,
- * on the upload page's own colour. */
+ * on the upload page's own colour. The class names are for the CSS those sites may give it
+ * (docs/QuickShare.md): keep them. */
 export default function DropCard({ embedded, info, over, onFile }) {
   const input = React.useRef(null)
   const phone = useMediaQuery(useTheme().breakpoints.down('sm'))
   const what = takes(info.accept)
   return (
     <Box
+      className={`qs-panel qs-drop${over ? ' qs-over' : ''}`}
       sx={{
         // The fence. In another site's page it is drawn inside the panel: on the panel's edge
         // it is lost against whatever colour that page is.
@@ -53,13 +55,14 @@ export default function DropCard({ embedded, info, over, onFile }) {
     >
       <EmptyState
         framed={false}
+        names="qs"
         icon={CloudUploadOutlinedIcon}
         title={over ? 'Drop it to upload' : phone ? `Pick a ${what}` : `Drop a ${what} here`}
         description={phone ? 'It uploads as soon as you choose it.' : 'Or paste one. It starts uploading straight away.'}
         primaryAction={{ label: 'Choose a file', onClick: () => input.current?.click() }}
         sx={embedded ? { py: 0, pt: 4, pb: 2.5 } : { pb: { xs: 3, sm: 4 } }}
       />
-      <Box sx={{ px: 3, pb: embedded ? 2 : { xs: 4, sm: 5 }, textAlign: 'center', fontSize: 13, lineHeight: 1.5, color: C.faint }}>
+      <Box className="qs-limits" sx={{ px: 3, pb: embedded ? 2 : { xs: 4, sm: 5 }, textAlign: 'center', fontSize: 13, lineHeight: 1.5, color: C.faint }}>
         {limitsText(info)}
       </Box>
       <input

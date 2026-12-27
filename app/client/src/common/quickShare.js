@@ -12,14 +12,17 @@ export const quickShareOn = (uiConfig = getSetting('ui_config')) => uiConfig?.qu
 /** Whether signed-out visitors get nothing but Quick Share. */
 export const quickShareOnly = (uiConfig = getSetting('ui_config')) => quickShareOn(uiConfig) && uiConfig.quick_share.only === true
 
-/** The address to give people: on the server's share link domain, when it has one. */
+/** The address to give people: on the server's share link domain, when it has one. That may be
+ * typed without https://. */
 export const quickShareUrl = (code) => {
-  const domain = (getSetting('ui_config')?.shareable_link_domain || window.location.origin).replace(/\/+$/, '')
+  const chosen = getSetting('ui_config')?.shareable_link_domain?.trim()
+  const domain = (chosen ? (/^https?:\/\//i.test(chosen) ? chosen : `https://${chosen}`) : window.location.origin).replace(/\/+$/, '')
   return code ? `${domain}/q/${code}` : `${domain}${QUICK_SHARE_PATH}`
 }
-/** What to paste into another site's page. The box fills whatever height it is given. */
+/** What to paste into another site's page. The box fills whatever height it is given. From this
+ * server itself: a share link domain may only forward the links. */
 export const embedCode = () =>
-  `<iframe src="${quickShareUrl()}/embed" title="Upload a video or image" width="100%" height="420" style="border:0;max-width:640px" allow="clipboard-write"></iframe>`
+  `<iframe src="${window.location.origin}${QUICK_SHARE_PATH}/embed" title="Upload a video or image" width="100%" height="420" style="border:0;max-width:640px" allow="clipboard-write"></iframe>`
 export const withoutScheme = (url) => url.replace(/^https?:\/\//, '')
 
 /** 'video', 'image' or null, by the file's name. */
