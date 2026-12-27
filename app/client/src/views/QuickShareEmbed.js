@@ -28,6 +28,12 @@ export default function QuickShareEmbed() {
   React.useEffect(() => {
     load()
   }, [load, refused])
+  // The page around the box can't see what is chosen in it. Told that a file is too large, it can
+  // offer something else. Any address will do: browsers show the box only on the approved sites.
+  React.useEffect(() => {
+    if (problem?.tooLarge && window.parent !== window)
+      window.parent.postMessage({ type: 'fireshare:quick-share', event: 'refused', reason: 'size', ...problem.tooLarge }, '*')
+  }, [problem])
   // When the wait is over the box opens again by itself.
   const minutes = info?.closed?.minutes
   React.useEffect(() => {

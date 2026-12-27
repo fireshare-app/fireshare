@@ -68,6 +68,7 @@ async function start(file, info) {
     (file.size > info.max_bytes && {
       title: `${file.name} is too large`,
       text: `It’s ${sizeLabel(file.size)}, and this server takes files up to ${sizeLabel(info.max_bytes)}.`,
+      tooLarge: { size: file.size, max: info.max_bytes },
     })
   set({ problem: refused || null })
   if (refused) return
