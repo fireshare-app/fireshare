@@ -13,6 +13,7 @@ import {
   applyImageUpdate,
   copyLink,
   downloadFile,
+  downloadLabel,
   downloadName,
   getImageApiUrl,
   getImageUrl,
@@ -386,7 +387,7 @@ const ImageModal = ({ open, onClose, image, alertHandler, authenticated, onNext,
           <LinkIcon sx={{ fontSize: 20 }} />
         </IconButton>
       </Tooltip>
-      <Tooltip title="Download">
+      <Tooltip title={downloadLabel(shown.extension)}>
         <IconButton
           size="small"
           aria-label="Download"

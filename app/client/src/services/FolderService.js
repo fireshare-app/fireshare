@@ -4,6 +4,9 @@ const service = {
   getFolders() {
     return Api().get('/api/folders')
   },
+  createFolder(name, mediaType = 'video') {
+    return Api().post(mediaType === 'image' ? '/api/admin/image-folders/create' : '/api/admin/folders/create', { name })
+  },
   getFolder(uuid) {
     return Api().get(`/api/folders/${uuid}`)
   },

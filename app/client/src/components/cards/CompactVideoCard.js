@@ -9,6 +9,10 @@ import VisibilityIcon from '@mui/icons-material/Visibility'
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
 import EditIcon from '@mui/icons-material/Edit'
+import ContentCutIcon from '@mui/icons-material/ContentCut'
+import VideocamIcon from '@mui/icons-material/Videocam'
+import MediaTypeBadge from './MediaTypeBadge'
+import UpdateDetailsModal from '../modal/UpdateDetailsModal'
 import SlowMotionVideoIcon from '@mui/icons-material/SlowMotionVideo'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import FolderIcon from '@mui/icons-material/Folder'
@@ -17,6 +21,8 @@ import DownloadIcon from '@mui/icons-material/Download'
 import {
   copyLink,
   downloadFile,
+  downloadLabel,
+  applyVideoUpdate,
   downloadName,
   getPublicWatchUrl,
   toHHMMSS,
@@ -74,6 +80,9 @@ const CompactVideoCard = ({
   const [menuAnchorEl, setMenuAnchorEl] = React.useState(null)
   const navigate = useNavigate()
   const [moveModalOpen, setMoveModalOpen] = React.useState(false)
+  const [detailsOpen, setDetailsOpen] = React.useState(false)
+  // The URL of a game icon that didn't load: not every game has one.
+  const [failedIcon, setFailedIcon] = React.useState(null)
   const menuOpen = Boolean(menuAnchorEl)
   const [gameSuggestion, setGameSuggestion] = React.useState(null)
   const [showSuggestion, setShowSuggestion] = React.useState(true)
@@ -410,6 +419,17 @@ const CompactVideoCard = ({
     }
   }
 
+  // What Edit details changed, or null when it was cancelled.
+  const handleDetailsClosed = (update) => {
+    setDetailsOpen(false)
+    if (!update) return
+    setTitle(update.title)
+    setDescription(update.description)
+    setGame(update.game)
+    setLocalTags(update.tags)
+    setIntVideo((v) => applyVideoUpdate(v, update))
+  }
+
   const handleTitleSave = async () => {
     setEditingTitle(false)
     const trimmed = titleDraft.trim() || filenameFallback
@@ -435,6 +455,20 @@ const CompactVideoCard = ({
           openVideoHandler(video.video_id)
         }}
       />
+      {detailsOpen && (
+        <UpdateDetailsModal
+          open
+          close={handleDetailsClosed}
+          videoId={video.video_id}
+          currentTitle={title}
+          currentDescription={description}
+          currentRecordedAt={intVideo.recorded_at}
+          currentGame={game}
+          currentHasPassword={intVideo.info?.has_password}
+          currentUploader={intVideo.uploader}
+          alertHandler={alertHandler}
+        />
+      )}
       <MoveMediaModal
         open={moveModalOpen}
         mediaType="video"
@@ -628,30 +662,7 @@ const CompactVideoCard = ({
               </Box>
             </Box>
 
-            {/* Media type indicator — centered, fades out on hover */}
-            {showTypeIndicator && (
-              <Box
-                sx={{
-                  position: 'absolute',
-                  inset: 0,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  pointerEvents: 'none',
-                  zIndex: 2,
-                  opacity: thumbnailHover ? 0 : 1,
-                  transition: 'opacity 2s ease-in-out',
-                }}
-              >
-                <SlowMotionVideoIcon
-                  sx={{
-                    fontSize: 40,
-                    color: 'rgba(255,255,255,0.75)',
-                    filter: 'drop-shadow(0 2px 6px rgba(0,0,0,0.9))',
-                  }}
-                />
-              </Box>
-            )}
+            {showTypeIndicator && <MediaTypeBadge Icon={VideocamIcon} label="Video" hidden={thumbnailHover} />}
 
             {/* Copy link button - shows on hover */}
             <Box
@@ -843,8 +854,8 @@ const CompactVideoCard = ({
             gap: 1.5,
           }}
         >
-          {/* Game icon — space reserved whenever a game is linked so the layout doesn't shift when the image loads */}
-          {game && (
+          {/* Game icon — space reserved while it loads so the layout doesn't shift, and given back when the game has none */}
+          {game && game.icon_url !== failedIcon && (
             <Box
               component={game.icon_url ? 'a' : 'div'}
               href={game.icon_url ? `${APP_ORIGIN}/games/${game.steamgriddb_id}` : undefined}
@@ -858,9 +869,7 @@ const CompactVideoCard = ({
                   onLoad={(e) => {
                     e.currentTarget.style.opacity = 1
                   }}
-                  onError={(e) => {
-                    e.currentTarget.style.display = 'none'
-                  }}
+                  onError={() => setFailedIcon(game.icon_url)}
                   style={{
                     width: 40,
                     height: 40,
@@ -1037,7 +1046,13 @@ const CompactVideoCard = ({
           onClose={() => setMenuAnchorEl(null)}
           authenticated={authenticated}
           items={[
-            { label: 'Edit', Icon: EditIcon, requiresAuth: true, onClick: () => navigate(`/edit/${video.video_id}`) },
+            { label: 'Edit details', Icon: EditIcon, requiresAuth: true, onClick: () => setDetailsOpen(true) },
+            {
+              label: 'Edit video',
+              Icon: ContentCutIcon,
+              requiresAuth: true,
+              onClick: () => navigate(`/edit/${video.video_id}`),
+            },
             {
               label: 'Transcode',
               Icon: SlowMotionVideoIcon,
@@ -1054,7 +1069,7 @@ const CompactVideoCard = ({
               onClick: handlePrivacyChange,
             },
             {
-              label: 'Download',
+              label: downloadLabel(video.extension),
               Icon: DownloadIcon,
               // A password-protected video downloads only once it is unlocked.
               hidden: isLocked,

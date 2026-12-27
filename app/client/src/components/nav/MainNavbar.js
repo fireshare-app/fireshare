@@ -350,12 +350,14 @@ function MainNavbar({
   // group keeps its fixed place after them.
   const sidebarPages = React.useMemo(() => resolveSidebarPages(uiConfig), [uiConfig])
   // Live isn't listed to a visitor a private room keeps out. Without live streaming on
-  // the server it stays, and says so, until it is hidden under Settings → Sidebar. With "only while someone is streaming" it comes and
-  // goes with the stream; while it's on, it carries a LIVE badge.
+  // the server it stays for signed-in accounts, and says so, until it is hidden under
+  // Settings → Sidebar; a signed-out visitor has no use for it, so it isn't listed to
+  // them. With "only while someone is streaming" it comes and goes with the stream;
+  // while it's on, it carries a LIVE badge.
   const liveOffered = uiConfig.live_streaming_enabled === true
   const liveStatus = useLiveStatus(liveOffered)
   const liveShown =
-    (liveOffered || uiConfig.live_streaming_enabled === false) &&
+    (liveOffered || (uiConfig.live_streaming_enabled === false && authenticated)) &&
     liveStatus?.access !== false &&
     (uiConfig.live_only_while_streaming !== true || liveStatus?.live === true || page === '/live')
   const orderedPages = React.useMemo(() => {

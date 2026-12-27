@@ -13,6 +13,7 @@ import { NoResults } from '../components/ui/EmptyState'
 import { VideoService } from '../services'
 import { useRestoredTick } from '../common/trash'
 import Select from 'react-select'
+import sortOptionLabel from '../components/ui/SortLabel'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
 
 import { folderSelectTheme as selectFolderTheme } from '../common/reactSelectThemes'
@@ -268,6 +269,7 @@ const Dashboard = ({
                     <Select
                       value={dateSortOrder}
                       options={SORT_OPTIONS}
+                      formatOptionLabel={sortOptionLabel}
                       onChange={setDateSortOrder}
                       styles={selectFolderTheme}
                       menuPortalTarget={document.body}
