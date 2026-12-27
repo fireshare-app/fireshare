@@ -103,7 +103,8 @@ def _remote_sizes():
     from .models import RemoteObject, Video, Image
     from . import db, trash
     rows = db.session.query(RemoteObject.media_type, RemoteObject.media_id,
-                            RemoteObject.name, RemoteObject.size).all()
+                            RemoteObject.name, RemoteObject.size) \
+        .filter(RemoteObject.media_type.in_(('video', 'image'))).all()
     if not rows:
         return 0, 0, 0
     paths = current_app.config['PATHS']
@@ -156,9 +157,10 @@ def _measure():
         r_videos, r_derived, r_images = _remote_sizes()
         videos, derived, images = videos + r_videos, derived + r_derived, images + r_images
         remote = r_videos + r_derived + r_images
-    quick = folder_size(paths['processed'] / 'quick_share')
+    remote_quick = _remote_quick_bytes()
+    quick = folder_size(paths['processed'] / 'quick_share') + remote_quick
     vods, remote_vods = _vod_bytes()
-    remote += remote_vods
+    remote += remote_vods + remote_quick
     return {
         'videos_bytes': videos,
         'derived_bytes': derived,
@@ -171,6 +173,19 @@ def _measure():
         'remote_bytes': remote,
         'used_bytes': videos + derived + images + vods + quick,
     }
+
+
+def _remote_quick_bytes():
+    """What quick shares (quick_share.py) take up in the bucket, without those whose file
+    is still on local disk too, which the walk has counted."""
+    from . import db
+    from .models import QuickShare, RemoteObject
+    if not current_app.config.get('S3_BUCKET'):
+        return 0
+    root = current_app.config['PATHS']['processed'] / 'quick_share'
+    rows = db.session.query(QuickShare.folder, QuickShare.extension, RemoteObject.size) \
+        .join(RemoteObject, RemoteObject.media_id == QuickShare.folder).filter(RemoteObject.media_type == 'quick')
+    return sum(size or 0 for folder, extension, size in rows if not (root / folder / f'media.{extension}').is_file())
 
 
 def _vod_bytes():

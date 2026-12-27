@@ -68,7 +68,17 @@ Turning Quick Share off stops new uploads. Links that are already out keep worki
 
 ## Where the files are
 
-In `quick_share` inside your `/processed` folder, always on this server, also when [S3 storage](./S3Storage.md) is on. Fireshare manages that folder and makes it again if it is deleted. An upload whose file is gone is removed from the list within the hour; if the whole folder went missing, after a day, in case a drive was only disconnected for a while.
+In `quick_share` inside your `/processed` folder. Fireshare manages that folder and makes it again if it is deleted. An upload whose file is gone is removed from the list within the hour; if the whole folder went missing, after a day, in case a drive was only disconnected for a while.
+
+### In your S3 bucket
+
+With [S3 storage](./S3Storage.md) set up, **Settings → Quick Share → Keep files in** (`QUICK_SHARE_STORAGE=s3`) keeps them in the bucket instead. It is **This server** until you change it, whatever your library does.
+
+- An upload still arrives and is checked on this server, so it needs the disk space for a moment. It moves to the bucket about a minute after it is ready, without waiting for `S3_OFFLOAD_DELAY_MINUTES`. Its preview picture stays here.
+- Viewers are redirected to the bucket and download the file from there, not through your server. The address they are sent to lasts up to an hour, or twice the video's length plus 15 minutes if that is longer (15 minutes for an image), and never past the upload's own end. It goes on working for that long after an upload is deleted, unless the file is already gone from the bucket, which takes about a minute.
+- The bucket doesn't tell Fireshare what it sent, so the bandwidth limits work with an estimate: each time a file is opened from its start counts as all of it.
+- If the bucket can't be reached, uploads stay on this server and work from there. They are tried again within the hour.
+- Changing the setting to the bucket also moves the uploads you already have, within the hour. Changing it back applies to new uploads; the others stay in the bucket until they are deleted.
 
 ## Setting it from the container
 

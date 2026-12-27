@@ -8,6 +8,7 @@ const DEFAULTS = {
   max_minutes: 10,
   expire_days: 14,
   uploads_per_hour: 10,
+  storage: 'local',
   storage_gb: 20,
   daily_gb: 20,
   monthly_gb: 500,
