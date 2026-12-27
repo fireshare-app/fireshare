@@ -26,7 +26,7 @@ from flask_login import login_required, current_user
 from sqlalchemy import func
 from sqlalchemy.sql import text
 
-from .. import access, db, logger
+from .. import access, db, logger, upload_limits
 from .. import permissions as perms
 from ..models import (User, Video, VideoInfo, VideoView, VideoTagLink, VideoGameLink,
                       Image, ImageInfo, ImageView, ImageTagLink, ImageGameLink,
@@ -457,7 +457,7 @@ def encode_profile_image(file_storage, kind):
             width, height = probe.size
             if width <= 0 or height <= 0:
                 return None, 'That image could not be read.'
-            if width * height > AVATAR_MAX_DECODED_PIXELS:
+            if width * height > upload_limits.max_image_pixels(AVATAR_MAX_DECODED_PIXELS):
                 return None, 'That image is too large to process.'
             probe.verify()
     except (UnidentifiedImageError, PILImage.DecompressionBombError):

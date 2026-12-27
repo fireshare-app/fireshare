@@ -162,6 +162,10 @@ def _receive_images(config, image_directory, upload_folder, title=None):
         size_err = upload_limits.check_size(_file_size(file), file.filename)
         if size_err:
             return size_err
+        if file.filename and file.filename.rsplit('.', 1)[-1].lower() in SUPPORTED_IMAGE_TYPES:
+            picture_err = upload_limits.check_image(file.stream, file.filename)
+            if picture_err:
+                return picture_err
     room_err = (upload_limits.check_disk(request.content_length or 0, image_directory)
                 or user_storage.reserve(request.content_length or 0)
                 or storage_usage.reserve(request.content_length or 0))

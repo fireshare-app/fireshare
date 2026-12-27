@@ -50,7 +50,8 @@ def integration_info():
     return jsonify({
         'version': _get_local_version(),
         'features': [*FEATURES, *(['images'] if media_import.takes_images() else [])],
-        'limits': {'upload_bytes': upload_limits.max_bytes(), 'resolution': upload_limits.resolution_limit()},
+        'limits': {'upload_bytes': upload_limits.max_bytes(), 'resolution': upload_limits.resolution_limit(),
+                   'image_pixels': upload_limits.max_image_pixels()},
         'videos': {
             'public': linkable.filter(VideoInfo.private.isnot(True)).count(),
             'link_only': linkable.filter(VideoInfo.private.is_(True), VideoInfo.link_access.is_(None)).count(),

@@ -1136,13 +1136,28 @@ def _webp_ready(img):
     return img if img.mode == mode else img.convert(mode)
 
 
+def _too_large(img, src_path):
+    """Whether img, as it would be decoded, is larger than is opened (MAX_IMAGE_PIXELS).
+    Its card and page then show the image itself."""
+    from . import upload_limits
+    if not upload_limits.image_too_large(*img.size):
+        return False
+    logger.warning(f'Not opening {Path(src_path).name}, {img.width}x{img.height}: '
+                   f'the largest image this server opens is {upload_limits.image_limit_label()}')
+    return True
+
+
 def create_image_webp(src_path: Path, out_path: Path, quality: int = 90) -> bool:
     """Convert an image to full-quality WebP for the detail/viewer page. One wider or
     taller than WebP allows is scaled down to fit, keeping its aspect ratio."""
     try:
         from PIL import Image as PILImage
         s = time.time()
-        with PILImage.open(str(src_path)) as img:
+        # One at a time, in every process: each upload is scanned in one of its own, and an
+        # open image takes a few hundred MB.
+        with data_file_lock('library-image'), PILImage.open(str(src_path)) as img:
+            if _too_large(img, src_path):
+                return False
             # Handle animated GIFs — use first frame only
             if hasattr(img, 'n_frames') and img.n_frames > 1:
                 img.seek(0)
@@ -1166,7 +1181,7 @@ def create_image_thumbnail(src_path: Path, out_path: Path, max_width: int = 400,
     try:
         from PIL import Image as PILImage
         s = time.time()
-        with PILImage.open(str(src_path)) as img:
+        with data_file_lock('library-image'), PILImage.open(str(src_path)) as img:
             if hasattr(img, 'n_frames') and img.n_frames > 1:
                 img.seek(0)
             size = None
@@ -1176,6 +1191,8 @@ def create_image_thumbnail(src_path: Path, out_path: Path, max_width: int = 400,
                 # large photo never has to be held in memory at full resolution just to
                 # make a 400px card. Other formats ignore this.
                 img.draft(None, size)
+            if _too_large(img, src_path):
+                return False
             img = _webp_ready(img)
             if size and img.size != size:
                 img = img.resize(size)

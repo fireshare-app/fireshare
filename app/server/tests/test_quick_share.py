@@ -137,7 +137,7 @@ class UploadTest(QuickShareCase):
         # Few bytes, many pixels: refused before the picture is decoded, also past the size
         # where Pillow itself objects.
         for size in ((40, 30), (4000, 1)):
-            with mock.patch.object(quick_share, 'MAX_IMAGE_PIXELS', 1199), \
+            with mock.patch.dict(self.app.config, {'MAX_IMAGE_PIXELS': 1199}), \
                     mock.patch.object(Image, 'MAX_IMAGE_PIXELS', 1500), \
                     mock.patch.object(Image.Image, 'transpose', side_effect=AssertionError), \
                     mock.patch('PIL.ImageFile.ImageFile.load', side_effect=AssertionError):

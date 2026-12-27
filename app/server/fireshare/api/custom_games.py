@@ -25,7 +25,7 @@ from flask import current_app, jsonify, request
 from flask_login import current_user
 from sqlalchemy import func
 
-from .. import db, logger
+from .. import db, logger, upload_limits
 from .. import permissions as P
 from ..models import GameMetadata, CUSTOM_GAME_ID_BASE
 from . import api
@@ -190,7 +190,7 @@ def process_asset_upload(file_storage, asset_type, crop_raw, dest_dir, spec=None
             width, height = probe.size
             if width <= 0 or height <= 0:
                 raise AssetError(f'The {asset_type} image could not be read.')
-            if width * height > MAX_DECODED_PIXELS:
+            if width * height > upload_limits.max_image_pixels(MAX_DECODED_PIXELS):
                 raise AssetError(f'The {asset_type} image is too large to process.')
             probe.verify()
     except AssetError:
