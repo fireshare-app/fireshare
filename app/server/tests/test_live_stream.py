@@ -2510,7 +2510,7 @@ class AnnounceTest(LiveTestCase):
     def announce(self, bid, frame=b'\xff\xd8jpeg'):
         from fireshare import live_announce
         with mock.patch.object(live_announce, 'grab_frame', return_value=frame), \
-                mock.patch.object(live_announce.requests, 'post', self.fake_post):
+                mock.patch.object(live_announce, 'post_webhook', self.fake_post):
             return live_announce.announce(self.app, OWNER, bid)
 
     def test_a_new_stream_is_scheduled_only_with_the_setting_on(self):
@@ -2613,11 +2613,12 @@ class AnnounceTest(LiveTestCase):
         self.assertFalse(self.status()['announces'])
 
     def test_a_failed_post_is_logged_not_raised(self):
+        import requests
         from fireshare import live_announce
         bid = self.go_live()
-        boom = mock.Mock(side_effect=live_announce.requests.ConnectionError('down'))
+        boom = mock.Mock(side_effect=requests.ConnectionError('down'))
         with mock.patch.object(live_announce, 'grab_frame', return_value=None), \
-                mock.patch.object(live_announce.requests, 'post', boom):
+                mock.patch.object(live_announce, 'post_webhook', boom):
             self.assertFalse(live_announce.announce(self.app, OWNER, bid))
 
     def test_the_variable_locks_the_setting(self):
