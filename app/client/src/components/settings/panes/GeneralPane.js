@@ -49,7 +49,7 @@ function TrashSection({ value, onChange, savedValue }) {
   const navigate = useNavigate()
   const days = Number.isFinite(Number(value)) ? Number(value) : 30
   const [summary, setSummary] = React.useState(null)
-  // How many items the typed number would delete as it is saved.
+  // How many items the typed number would delete at the next cleanup.
   React.useEffect(() => {
     let gone = false
     const timer = setTimeout(
@@ -111,13 +111,13 @@ function TrashSection({ value, onChange, savedValue }) {
       {value !== '' && days === 0 && (
         <Note tone="warn">
           With 0 days there is no trash: deleting removes a file at once.
-          {items > 0 && ` The ${plural(items, 'item')} there now ${items === 1 ? 'is' : 'are'} deleted when you save.`}
+          {items > 0 && ` The ${plural(items, 'item')} there now ${items === 1 ? 'is' : 'are'} deleted at the next cleanup, within 6 hours.`}
         </Note>
       )}
       {days > 0 && due > 0 && (
         <Note tone="warn">
           {plural(due, 'item')} {due === 1 ? 'has' : 'have'} been in the trash for more than {plural(days, 'day')}.{' '}
-          {due === 1 ? 'It’s' : 'They’re'} deleted when you save.
+          {due === 1 ? 'It’s' : 'They’re'} deleted at the next cleanup, within 6 hours.
         </Note>
       )}
     </SettingsSection>
