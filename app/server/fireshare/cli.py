@@ -753,6 +753,9 @@ def scan_videos(root):
             rows_by_path.setdefault(vr.path, []).append(vr)
 
         new_videos = []
+        # Rows without their VideoInfo, which no list shows. A scan stopped halfway used to
+        # leave them, and later ones took them for videos already added.
+        half_added = []
         new_ids = set()
         hashed = 0
         # The files whose hash is not their video's id (video_hashes).
@@ -781,6 +784,8 @@ def scan_videos(root):
                 logger.debug(f"Found duplicate video {video_id} as {str(path)}, skipping...")
             elif existing:
                 if path == existing.path:
+                    if existing.info is None:
+                        half_added.append(existing)
                     _record_scan_stats(Video, existing, st)
                     folder = _get_or_create_media_folder(folder_cache, top_level, "video") if top_level else None
                     folder_id = folder.id if folder else None
@@ -826,8 +831,11 @@ def scan_videos(root):
                 logger.info(f"Attributed {len(new_videos)} newly indexed video(s) to '{owner.username}'")
         else:
             logger.info(f"No new videos found, checked {len(video_files)} files.")
-        db.session.commit()
+        if half_added:
+            logger.info(f"Finishing {len(half_added)} video(s) that an earlier scan had only half added")
+            new_videos = half_added + new_videos
 
+        # Committed together with the infos below, so a scan that is stopped adds nothing.
         fd = os.open(str(video_links.absolute()), os.O_DIRECTORY)
         for nv in new_videos:
             src = Path((paths["video"] / nv.path).absolute())
@@ -1977,6 +1985,7 @@ def scan_images(root):
             db.or_(ImageInfo.has_webp.isnot(True), ImageInfo.has_thumbnail.isnot(True))).all()}
 
         new_images = []
+        half_added = []  # rows without their ImageInfo, as in scan_videos
         new_ids = set()
         hashed = 0
         for img_file in image_files:
@@ -2005,6 +2014,8 @@ def scan_images(root):
                 logger.debug(f"Found duplicate image {iid} at {rel_path}, skipping...")
             elif existing:
                 if rel_path == existing.path:
+                    if existing.info is None:
+                        half_added.append(existing)
                     _record_scan_stats(Image, existing, st)
                 if not existing.available:
                     db.session.query(Image).filter_by(image_id=iid).update({"available": True})
@@ -2063,8 +2074,11 @@ def scan_images(root):
             db.session.add_all(new_images)
             if owner:
                 logger.info(f"Attributed {len(new_images)} newly indexed image(s) to '{owner.username}'")
-        db.session.commit()
+        if half_added:
+            logger.info(f"Finishing {len(half_added)} image(s) that an earlier scan had only half added")
+            new_images = half_added + new_images
 
+        # Committed together with the infos below, so a scan that is stopped adds nothing.
         fd = os.open(str(image_links.absolute()), os.O_DIRECTORY)
         for ni in new_images:
             src = Path((images_path / ni.path).absolute())
@@ -2237,13 +2251,6 @@ def scan_image(ctx, path, game_id, tag_ids, title, uploaded_by, client_mtime, so
                         source_kind=source_kind, credited_to=credited_to,
                         scan_size=st.st_size, scan_mtime_ns=st.st_mtime_ns)
             db.session.add(img)
-            db.session.commit()
-            if _lost_insert_race(Image, 'image_id', img):
-                db.session.delete(img)
-                db.session.commit()
-                logger.info(f"Image {iid} at {rel_path} was listed by another scan at the same moment; keeping that one")
-                return
-
             src = images_path / rel_path
             dst = image_links / (iid + img_file.suffix)
             if not dst.exists():
@@ -2256,6 +2263,12 @@ def scan_image(ctx, path, game_id, tag_ids, title, uploaded_by, client_mtime, so
                              private=image_config.get("private", True))
             db.session.add(info)
             db.session.commit()
+            if _lost_insert_race(Image, 'image_id', img):
+                db.session.delete(info)
+                db.session.delete(img)
+                db.session.commit()
+                logger.info(f"Image {iid} at {rel_path} was listed by another scan at the same moment; keeping that one")
+                return
 
             # Apply tags and game
             if tag_ids:
