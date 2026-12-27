@@ -118,7 +118,7 @@ function EmbedSection({ sites, onChange }) {
           </Box>
         </SettingRow>
         {sites.length > 0 && (
-          <SettingRow title="Embed code" description="Paste it into the page’s HTML, once your changes here are saved." top stack>
+          <SettingRow title="Embed code" description="Paste it into the page’s HTML." top stack>
             <Box sx={{ width: { xs: '100%', sm: 340 }, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 1 }}>
               <TextInput
                 multiline

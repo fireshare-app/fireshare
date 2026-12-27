@@ -13,3 +13,5 @@ Uploading a file that is already in the trash is refused, with an offer to resto
 ## How long things are kept
 
 **Settings → General → Trash → Keep deleted items for** sets the time, or `TRASH_RETENTION_DAYS` on the container. `0` turns the trash off, and deleting is then for good at once.
+
+Fireshare checks for what is past its time every 6 hours. Setting a shorter time deletes nothing by itself: what is now past it goes at the next check.

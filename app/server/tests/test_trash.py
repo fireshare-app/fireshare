@@ -322,7 +322,8 @@ class ForGoodTest(TrashTestCase):
                 self.assertEqual(trash.purge_due(), 0)
         self.assertEqual(self.raw_counts(video_id)['video'], 1)
 
-    def test_saving_a_shorter_setting_deletes_what_it_no_longer_keeps(self):
+    def test_saving_a_shorter_setting_leaves_the_deleting_to_the_schedule(self):
+        from fireshare import trash
         old, new = self.full_video(b'old', 'clips/old.mp4'), self.full_video(b'new', 'clips/new.mp4')
         self.delete(old), self.delete(new)
         self.age(old, 8)
@@ -332,6 +333,9 @@ class ForGoodTest(TrashTestCase):
         self.assertEqual(config['app_config']['trash_retention_days'], 30)
         config['app_config']['trash_retention_days'] = 7
         self.assertEqual(self.client.put('/api/admin/config', json={'config': config}).status_code, 200)
+        self.assertEqual({i['id'] for i in self.client.get('/api/trash').get_json()['items']}, {old, new})
+        with self.app.app_context():
+            self.assertEqual(trash.purge_due(), 1)
         self.assertEqual([i['id'] for i in self.client.get('/api/trash').get_json()['items']], [new])
 
     def test_a_restore_wins_over_a_purge_that_was_about_to_run(self):
