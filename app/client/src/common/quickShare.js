@@ -81,8 +81,10 @@ export const remembered = () => {
     return []
   }
 }
+// Those of this page's own uploads, for when the browser wouldn't store them.
+const keys = new Map()
 /** What this browser was given to change or delete one it uploaded, if it did. */
-export const keyOf = (code) => remembered().find((s) => s.code === code)?.key
+export const keyOf = (code) => remembered().find((s) => s.code === code)?.key ?? keys.get(code)
 const save = (list) => {
   try {
     localStorage.setItem(STORE, JSON.stringify(list.slice(0, 100)))
@@ -90,7 +92,12 @@ const save = (list) => {
     // Storage is off or full: the link still works, this browser just won't list it.
   }
 }
-export const remember = ({ code, key }) => save([{ code, key }, ...remembered().filter((s) => s.code !== code)])
-export const forget = (code) => save(remembered().filter((s) => s.code !== code))
-/** Drop the ones that are gone from the server. */
-export const keepOnly = (codes) => save(remembered().filter((s) => codes.includes(s.code)))
+export const remember = ({ code, key }) => {
+  keys.set(code, key)
+  save([{ code, key }, ...remembered().filter((s) => s.code !== code)])
+}
+export const forgetAll = (codes) => {
+  codes.forEach((code) => keys.delete(code))
+  save(remembered().filter((s) => !codes.includes(s.code)))
+}
+export const forget = (code) => forgetAll([code])

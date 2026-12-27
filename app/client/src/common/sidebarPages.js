@@ -76,6 +76,17 @@ export function resolveSidebarPages(uiConfig) {
   return result
 }
 
+// `next`, an arrangement of the pages that were shown, with those of `all` that weren't put
+// back: each after the page it came after, or first if it was first.
+export function withUnseen(next, all) {
+  const result = [...next]
+  all.forEach((page, i) => {
+    if (result.some((p) => p.key === page.key)) return
+    result.splice(i ? result.findIndex((p) => p.key === all[i - 1].key) + 1 : 0, 0, page)
+  })
+  return result
+}
+
 // The ui_config fields that persist an arrangement. The legacy flags are written
 // alongside the list so the two can never disagree.
 export function sidebarPagesPatch(pages) {

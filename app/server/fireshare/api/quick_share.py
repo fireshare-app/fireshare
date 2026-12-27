@@ -158,11 +158,15 @@ def quick_share_view(code):
 @api.route('/api/quick/lookup', methods=['POST'])
 @json_body
 def quick_share_lookup():
-    """The details of the uploads a browser remembers. One that is gone is left out."""
-    codes = request.json_body.get('codes')
-    codes = [c for c in codes if isinstance(c, str)][:100] if isinstance(codes, list) else []
+    """The details of the uploads a browser remembers, as [{code, key}]. One that is gone, or
+    whose key is wrong, is left out: without the keys this would tell which links exist, a
+    hundred guesses at a time."""
+    asked = request.json_body.get('shares')
+    asked = [s for s in asked if isinstance(s, dict)][:100] if isinstance(asked, list) else []
+    keys = {s['code']: s.get('key') for s in asked if isinstance(s.get('code'), str)}
     chosen = quick.settings()
-    return jsonify([_public(s, chosen) for s in map(quick.find, dict.fromkeys(codes)) if s])
+    found = ((quick.find(code), key) for code, key in keys.items())
+    return jsonify([_public(s, chosen) for s, key in found if s and quick.holds_key(s, key)])
 
 
 @api.route('/api/quick/<code>', methods=['DELETE'])

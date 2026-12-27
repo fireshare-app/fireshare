@@ -172,6 +172,8 @@ const VideoModal = ({ open, onClose, videoId, authenticated, updateCallback, onN
       setSelectedGame(null)
       setVideoTags([])
       setEditState(null)
+      // It was about the last video.
+      setDetailsOpen(false)
       setCanEdit(Boolean(authenticated))
       fetch()
       loadEditState(videoId)
@@ -454,6 +456,8 @@ const VideoModal = ({ open, onClose, videoId, authenticated, updateCallback, onN
                       size="small"
                       variant="outlined"
                       startIcon={<EditIcon sx={{ fontSize: '16px !important' }} />}
+                      // Until its details are here, `vid` is still the last video.
+                      disabled={vid.video_id !== videoId}
                       onClick={() => setDetailsOpen(true)}
                       sx={panelButtonSx}
                     >

@@ -385,8 +385,11 @@ def _check_video(file):
 
 
 def _check_image(file):
-    """Refuse what isn't a whole image. Pillow refuses one of an absurd size too."""
+    """Refuse what isn't a whole image, or is a larger one than is taken."""
     from PIL import Image as PILImage
+    too_large = upload_limits.check_image(file)
+    if too_large:
+        raise ImportRefused('resolution', _text(too_large))
     try:
         with PILImage.open(file) as image:
             image.verify()

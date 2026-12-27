@@ -110,6 +110,22 @@ A third check comes once a video has arrived, since only the file says what it h
 Playing and editing a video take memory and processor time in step with its picture, so
 a small server may want this where its uploads are open to others.
 
+Images have a limit of their own:
+
+- **`MAX_IMAGE_PIXELS`** is the largest image the server opens, in pixels, counted as
+  width x height. The default is `50000000`, 50 megapixels. A file of a few hundred KB can
+  hold a picture that takes gigabytes of memory to open, so the size is read from the start
+  of the file, and a larger image is refused with `413 Payload Too Large` before it is
+  opened. It holds for library uploads, imports and Quick Share, and for custom posters,
+  avatars and artwork, which never take more than their own limits. A larger image a scan
+  finds in the image folder is still listed, but is shown as it is, without the smaller
+  copies. `0` leaves only Pillow's own limit, about 179 megapixels.
+
+Making an image's copies takes up to about 330 MB of memory at 25 megapixels as a JPEG and
+500 MB as a PNG, and it grows in step: 750 MB at 50 and 1.3 GB at 100. The library's images
+are done one at a time, and so are Quick Share's. Lower the limit on a server with 1 GB,
+and raise it for photos from a camera of more than 50 megapixels if there is memory to spare.
+
 **Settings → Storage** shows administrators how full the disk is, how much of the
 library is on it and in the bucket, and what the storage limit leaves. S3 has no way to
 report how much room a bucket has left, so for cloud storage only `STORAGE_LIMIT_GB`

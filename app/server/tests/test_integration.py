@@ -523,6 +523,11 @@ class ImageTest(IntegrationTest):
             self.assertEqual(self.start(filename=name).get_json()['error'], 'unsupported_type', name)
         self.assertEqual((self.saved(), self.leftovers(), self.files()), ([], [], []))
 
+    def test_one_larger_than_is_opened_is_refused(self):
+        with mock.patch.dict(self.app.config, {'MAX_IMAGE_PIXELS': 1}):
+            self.assertFailed(self.bring_in(IMAGE_URL), 'resolution')
+        self.assertEqual((self.saved(), self.leftovers(), self.files()), ([], [], []))
+
     def test_the_same_image_is_kept_once_and_can_be_removed(self):
         first = self.bring_in(IMAGE_URL, credited_to='Ana')
         copy = self.bring_in(IMAGE_URL.replace('/1/3/', '/1/4/'))

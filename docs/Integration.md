@@ -92,7 +92,7 @@ A failed one has an `error` to act on and a `message` to show:
 | `error` | Meaning |
 | --- | --- |
 | `too_large` | The file is larger than `MAX_UPLOAD_SIZE_GB`. |
-| `resolution` | The picture is larger than `MAX_UPLOAD_RESOLUTION`. |
+| `resolution` | The picture is larger than `MAX_UPLOAD_RESOLUTION`, or `MAX_IMAGE_PIXELS` for an image. |
 | `no_room` | It doesn't fit in the storage limit, or on the disk right now. |
 | `not_a_video` | The file isn't an MP4, MOV or WebM video, whatever its name says. |
 | `not_an_image` | The file isn't an image Fireshare can read, or only part of one. |
