@@ -417,22 +417,20 @@ def get_user_avatar(username):
     return response
 
 
-def _store_profile_image(user, file_storage, kind):
-    """Validate, re-encode, and persist an uploaded avatar or banner.
+def encode_profile_image(file_storage, kind):
+    """Validate and re-encode an uploaded avatar or banner. Returns (webp bytes, None),
+    or (None, an error message).
 
-    kind is 'avatar' (square) or 'banner' (wide). Returns None on success or an
-    error message. Only decoded pixel data is written out: the original bytes are
-    never saved, so trailing payloads and embedded metadata cannot survive the
-    round trip.
+    kind is 'avatar' (square) or 'banner' (wide). Only decoded pixel data is returned:
+    the original bytes are never kept, so trailing payloads and embedded metadata
+    cannot survive the round trip.
     """
     if kind == 'avatar':
         target_size = (AVATAR_SIZE, AVATAR_SIZE)
         quality = AVATAR_QUALITY
-        target = _avatar_path(user.id)
     elif kind == 'banner':
         target_size = (BANNER_WIDTH, BANNER_HEIGHT)
         quality = BANNER_QUALITY
-        target = _banner_path(user.id)
     else:
         raise ValueError(f'unknown image kind {kind!r}')
 
@@ -441,15 +439,15 @@ def _store_profile_image(user, file_storage, kind):
     # Cheap rejection before reading the body at all. A picture that didn't come with a
     # request is a poster's (poster_profiles.py).
     if has_request_context() and request.content_length and request.content_length > AVATAR_MAX_UPLOAD_BYTES:
-        return f'Images must be smaller than {AVATAR_MAX_UPLOAD_BYTES // (1024 * 1024)}MB.'
+        return None, f'Images must be smaller than {AVATAR_MAX_UPLOAD_BYTES // (1024 * 1024)}MB.'
 
     # Read one byte past the cap so a body with a missing or lying Content-Length
     # is still bounded.
     raw = file_storage.read(AVATAR_MAX_UPLOAD_BYTES + 1)
     if not raw:
-        return 'The uploaded file was empty.'
+        return None, 'The uploaded file was empty.'
     if len(raw) > AVATAR_MAX_UPLOAD_BYTES:
-        return f'Images must be smaller than {AVATAR_MAX_UPLOAD_BYTES // (1024 * 1024)}MB.'
+        return None, f'Images must be smaller than {AVATAR_MAX_UPLOAD_BYTES // (1024 * 1024)}MB.'
 
     import io
     try:
@@ -458,14 +456,14 @@ def _store_profile_image(user, file_storage, kind):
             # a bomb is caught before any large allocation happens.
             width, height = probe.size
             if width <= 0 or height <= 0:
-                return 'That image could not be read.'
+                return None, 'That image could not be read.'
             if width * height > AVATAR_MAX_DECODED_PIXELS:
-                return 'That image is too large to process.'
+                return None, 'That image is too large to process.'
             probe.verify()
     except (UnidentifiedImageError, PILImage.DecompressionBombError):
-        return 'That file is not a supported image.'
+        return None, 'That file is not a supported image.'
     except Exception:
-        return 'That image could not be read.'
+        return None, 'That image could not be read.'
 
     # verify() leaves the file object unusable, so decode from a fresh buffer.
     try:
@@ -478,24 +476,39 @@ def _store_profile_image(user, file_storage, kind):
             # Centre-crop to the target aspect, then scale to the stored size.
             img = ImageOps.fit(img, target_size, method=PILImage.LANCZOS)
 
-            target.parent.mkdir(parents=True, exist_ok=True)
-            # Write to a temp file in the destination directory and replace, so a
-            # concurrent read never observes a partially written avatar.
-            fd, tmp_name = tempfile.mkstemp(dir=str(target.parent), suffix='.tmp')
-            os.close(fd)
-            try:
-                img.save(tmp_name, 'WEBP', quality=quality, method=4)
-                os.replace(tmp_name, str(target))
-            except Exception:
-                if os.path.exists(tmp_name):
-                    os.remove(tmp_name)
-                raise
+            out = io.BytesIO()
+            img.save(out, 'WEBP', quality=quality, method=4)
+            return out.getvalue(), None
     except PILImage.DecompressionBombError:
-        return 'That image is too large to process.'
+        return None, 'That image is too large to process.'
     except Exception as ex:
-        logger.error(f'Failed to process {kind} for user {user.id}: {ex}')
-        return 'That image could not be processed.'
+        logger.error(f'Failed to process {kind}: {ex}')
+        return None, 'That image could not be processed.'
 
+
+def _store_profile_image(user, file_storage, kind):
+    """Save an uploaded avatar or banner as the user's. Returns None on success or an
+    error message."""
+    data, error = encode_profile_image(file_storage, kind)
+    if error:
+        return error
+    target = _avatar_path(user.id) if kind == 'avatar' else _banner_path(user.id)
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # Write to a temp file in the destination directory and replace, so a
+        # concurrent read never observes a partially written avatar.
+        fd, tmp_name = tempfile.mkstemp(dir=str(target.parent), suffix='.tmp')
+        try:
+            with os.fdopen(fd, 'wb') as tmp:
+                tmp.write(data)
+            os.replace(tmp_name, str(target))
+        except Exception:
+            if os.path.exists(tmp_name):
+                os.remove(tmp_name)
+            raise
+    except Exception as ex:
+        logger.error(f'Failed to save the {kind} of user {user.id}: {ex}')
+        return 'That image could not be processed.'
     return None
 
 

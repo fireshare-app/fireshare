@@ -6,6 +6,8 @@ can be used together.
 - [Login IP Whitelist](#login-ip-whitelist) — restrict which IPs may log in.
 - [Two-Factor Authentication (MFA)](#two-factor-authentication-mfa) — require a TOTP code after the password.
 
+[Account requests](#account-requests) lets people ask for an account, which an administrator approves.
+
 Separate from those, [Cookies and cross-origin access](#cookies-and-cross-origin-access) covers the
 browser-facing defaults and the two variables that change them. The defaults suit a normal deployment;
 you only need that section if you serve the frontend from a different origin, or you terminate HTTPS
@@ -275,3 +277,18 @@ python3 -c "import secrets; print(secrets.token_hex(32))"
 ## User accounts and permissions
 
 Account creation, per-user permissions, password setup links, and the guardrails that keep an instance from losing its last administrator are documented in [Users, Permissions, and Profiles](./Users.md).
+
+---
+
+## Account requests
+
+Off by default. Turn on **Settings → General → Let people request an account** (or set
+`ALLOW_ACCOUNT_REQUESTS=true`) and the login page offers **Request an account**. People pick a username
+and password, and can add a display name, a bio and a profile picture.
+
+Nothing is created until an administrator approves it under **Settings → Users**, choosing what the
+account may do. Until then the person can't sign in and doesn't appear anywhere. Denying deletes the
+request. Fireshare sends no email: people find out by signing in.
+
+One address can have three requests waiting at a time, and a server 200. The form follows the
+[login IP whitelist](#login-ip-whitelist): an address that may not log in can't ask for an account.
