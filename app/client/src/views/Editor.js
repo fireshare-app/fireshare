@@ -1519,8 +1519,9 @@ const Editor = ({ authenticated, isAdmin }) => {
               onSelect={(sel) => {
                 if (!editing) return
                 setSelection(sel)
-                // A segment is what these tools are about too; a transition is the Cut tool's.
-                if (sel.kind === 'tr' || !['speed', 'frame'].includes(tool)) setTool('cut')
+                // Clicking a segment also moves the playhead, which every tool has a use for (Details
+                // picks the thumbnail with it), so the tool stays. A transition is only the Cut tool's.
+                if (sel.kind === 'tr') setTool('cut')
               }}
               onSeekSource={seekSource}
               onSeekProgram={seekProgram}
