@@ -13,7 +13,11 @@ const DEFAULTS = {
   daily_gb: 20,
   monthly_gb: 500,
   embed_sites: [],
+  embed_css: '',
 }
+
+/** The longest CSS the server keeps for the upload box on other sites (quick_share.py). */
+export const EMBED_CSS_MAX = 20000
 
 /** The quick_share section of config.json with every setting in it. */
 export const clean = (section) => ({ ...DEFAULTS, ...section })

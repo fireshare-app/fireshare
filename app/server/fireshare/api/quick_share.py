@@ -65,8 +65,10 @@ def quick_share_info():
     """What the upload page says before anything is chosen: the limits, and whether this
     visitor can upload now."""
     chosen = quick.settings()
+    # Only the box on other sites uses it (QuickShareEmbed.js).
+    style = {'embed_css': chosen['embed_css']} if chosen['embed_css'] else {}
     if not chosen['enabled']:
-        return jsonify({'enabled': False})
+        return jsonify({'enabled': False, **style})
     closed = None
     try:
         quick.check_open(quick.address(), chosen, unlimited=_is_admin())
@@ -75,7 +77,7 @@ def quick_share_info():
     return jsonify({
         'enabled': True, 'accept': chosen['accept'], 'max_bytes': int(quick.max_bytes(chosen)),
         'max_minutes': chosen['max_minutes'], 'expire_days': chosen['expire_days'],
-        'uploads_per_hour': chosen['uploads_per_hour'], 'closed': closed,
+        'uploads_per_hour': chosen['uploads_per_hour'], 'closed': closed, **style,
     })
 
 

@@ -102,6 +102,14 @@ def _parse_sites(raw):
     return sites
 
 
+def _parse_embed_css(raw):
+    from .quick_share import EMBED_CSS_MAX
+    css = raw.strip()
+    if len(css) > EMBED_CSS_MAX:
+        raise ValueError(f'must be at most {EMBED_CSS_MAX} characters')
+    return css
+
+
 def _parse_json_object(raw):
     try:
         value = json.loads(raw)
@@ -321,6 +329,7 @@ SETTINGS = (
     Setting(('quick_share', 'daily_gb'), 'QUICK_SHARE_DAILY_GB', _parse_gigabytes),
     Setting(('quick_share', 'monthly_gb'), 'QUICK_SHARE_MONTHLY_GB', _parse_gigabytes),
     Setting(('quick_share', 'embed_sites'), 'QUICK_SHARE_EMBED_SITES', _parse_sites),
+    Setting(('quick_share', 'embed_css'), 'QUICK_SHARE_EMBED_CSS', _parse_embed_css),
 )
 
 BY_VAR = {s.var: s for s in SETTINGS}

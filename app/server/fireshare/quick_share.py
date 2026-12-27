@@ -62,6 +62,9 @@ IMAGE_FORMATS = {'JPEG': 'jpg', 'PNG': 'png', 'WEBP': 'webp', 'GIF': 'gif', 'AVI
 MIME = {**VIDEO_TYPES, 'jpg': 'image/jpeg', 'png': 'image/png',
         'webp': 'image/webp', 'gif': 'image/gif', 'avif': 'image/avif'}
 
+# Everyone who opens the upload box gets it.
+EMBED_CSS_MAX = 20000
+
 MB = 1024 ** 2
 GB = 1024 ** 3
 
@@ -127,6 +130,7 @@ def clean(raw):
         out[key] = _number(out[key], defaults[key])
     listed = out['embed_sites'] if isinstance(out['embed_sites'], list) else []
     out['embed_sites'] = list(dict.fromkeys(filter(None, map(site, listed))))
+    out['embed_css'] = out['embed_css'].strip()[:EMBED_CSS_MAX] if isinstance(out['embed_css'], str) else ''
     return out
 
 

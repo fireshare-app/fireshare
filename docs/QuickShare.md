@@ -54,7 +54,7 @@ The upload box can go in a page of your blog or website, so people upload withou
   style="border:0;max-width:640px" allow="clipboard-write"></iframe>
 ```
 
-The box is just the drop zone, and then the link to copy. Browsers show the box only on the sites you added. Uploads made there follow the same limits and appear in **All uploads** like any other. They are not tied to that site: your readers get a link, and it is up to them to send it to you.
+The box is just the drop zone, and then the link to copy, with a button to upload another. Browsers show the box only on the sites you added. Uploads made there follow the same limits and appear in **All uploads** like any other. They are not tied to that site: your readers get a link, and it is up to them to send it to you.
 
 - If your site uses HTTPS, Fireshare has to as well, or browsers block the box.
 - If a reverse proxy in front of Fireshare adds `X-Frame-Options` or its own `frame-ancestors` rule, leave it off for `/quick/embed`. The proxy also has to pass on Fireshare's `Content-Security-Policy` header, which is what names the approved sites.
@@ -68,6 +68,34 @@ window.addEventListener('message', (e) => {
   // { type: 'fireshare:quick-share', event: 'refused', reason: 'size', size: 641728512, max: 367001600 }
 })
 ```
+
+### Make it match your site
+
+**Settings → Quick Share → On your own sites → Custom CSS** changes how the box looks on your sites. It applies only to that box, never to the rest of Fireshare, and shows the next time the page is loaded. **Reset** goes back to the normal look. Your page's own CSS can't reach into the box, but it does set the frame's width and height.
+
+```css
+.qs-panel { background: #18181b; border-radius: 8px; }
+.qs-drop::after { border-color: #f97316; }
+.qs-button, .qs-copy { background: #f97316; }
+.qs-button:hover, .qs-copy:hover { background: #ea580c; }
+```
+
+These class names stay the same between versions. The others in the page don't.
+
+| Class | What it is |
+| --- | --- |
+| `.qs` | Everything in the frame |
+| `.qs-panel` | The box, whatever it shows. Also `.qs-drop` (waiting for a file), `.qs-upload` (from the upload to the link) or `.qs-closed` (no uploads now) |
+| `.qs-over` | On `.qs-drop` while a file is held over it |
+| `.qs-starting`, `.qs-uploading`, `.qs-processing`, `.qs-ready` | On `.qs-upload`: how far it is |
+| `.qs-drop::after` | The dashed line |
+| `.qs-body`, `.qs-icon`, `.qs-text`, `.qs-title`, `.qs-description`, `.qs-actions`, `.qs-button` | The parts of `.qs-drop` and `.qs-closed` |
+| `.qs-limits` | The line with the size, length and days |
+| `.qs-head`, `.qs-thumb`, `.qs-text`, `.qs-title`, `.qs-status`, `.qs-hint` | The parts of `.qs-upload` |
+| `.qs-progress`, `.qs-bar` | The progress bar, and the filled part of it |
+| `.qs-cancel` | Two buttons, one for narrow frames. Only one shows, so leave their `display` alone |
+| `.qs-share`, `.qs-link`, `.qs-copy`, `.qs-another` | The row with the link, the link, its button, and **Upload another** |
+| `.qs-problem`, `.qs-problem-title`, `.qs-problem-text` | The message when a file can't be uploaded |
 
 ## Managing uploads
 

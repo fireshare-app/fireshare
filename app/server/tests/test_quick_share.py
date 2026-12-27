@@ -544,6 +544,27 @@ class EmbedTest(QuickShareCase):
         with mock.patch.dict(os.environ, {'QUICK_SHARE_EMBED_SITES': 'blog.example.com, https://*.example.org'}):
             self.assertEqual(self.policy(), "frame-ancestors 'self' https://blog.example.com https://*.example.org")
 
+    def css(self):
+        return self.visitor.get('/api/quick').get_json().get('embed_css')
+
+    def test_its_css(self):
+        self.assertIsNone(self.css())
+        self.set(embed_css='  .qs-title { color: red }\n')
+        self.assertEqual(self.css(), '.qs-title { color: red }')
+        self.set(enabled=False)
+        self.assertEqual(self.visitor.get('/api/quick').get_json(), {'enabled': False, 'embed_css': '.qs-title { color: red }'})
+        for bad in (None, 5, ['a'], {}):
+            self.assertEqual(quick_share.clean({'embed_css': bad})['embed_css'], '', bad)
+        self.assertEqual(len(quick_share.clean({'embed_css': 'a' * 30000})['embed_css']), quick_share.EMBED_CSS_MAX)
+
+    def test_the_css_variable(self):
+        from fireshare.env_settings import BY_VAR
+        self.set(embed_css='.qs-title { color: red }')
+        with mock.patch.dict(os.environ, {'QUICK_SHARE_EMBED_CSS': '.qs { color: blue }'}):
+            self.assertEqual(self.css(), '.qs { color: blue }')
+        with self.assertRaises(ValueError):
+            BY_VAR['QUICK_SHARE_EMBED_CSS'].parse('a' * (quick_share.EMBED_CSS_MAX + 1))
+
 
 class EnvironmentTest(QuickShareCase):
     env = {'ENABLE_QUICK_SHARE': 'false', 'QUICK_SHARE_EXPIRE_DAYS': '3'}
