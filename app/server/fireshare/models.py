@@ -1400,6 +1400,36 @@ class LivePollVote(db.Model):
 # Quick Share
 # ---------------------------------------------------------------------------
 
+class AccountRequest(db.Model):
+    """Someone who asked for an account and waits for an administrator to approve it
+    (api/account_requests.py). No User exists until then."""
+    __tablename__ = "account_request"
+
+    id           = db.Column(db.Integer, primary_key=True)
+    username     = db.Column(db.String(100), nullable=False)
+    # Lower case, as two accounts may not differ in case alone.
+    username_key = db.Column(db.String(100), nullable=False, unique=True, index=True)
+    password     = db.Column(db.String(256), nullable=False)  # the hash the account gets
+    display_name = db.Column(db.String(64), nullable=True)
+    bio          = db.Column(db.String(280), nullable=True)
+    avatar       = db.Column(db.LargeBinary, nullable=True)   # re-encoded WebP
+    ip           = db.Column(db.String(64), nullable=False, index=True)
+    created_at   = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+
+    def json(self):
+        """For the administrators' list. Never leaves an admin route."""
+        return {
+            'id': self.id,
+            'username': self.username,
+            'display_name': self.display_name,
+            'bio': self.bio,
+            'avatar_url': (f'/api/admin/account-requests/{self.id}/avatar?t={int(self.created_at.timestamp())}'
+                           if self.avatar else None),
+            'ip': self.ip,
+            'created_at': self.created_at.isoformat(),
+        }
+
+
 class QuickShare(db.Model):
     """A video or image someone uploaded through Quick Share (quick_share.py). Apart from
     the library: its file is in the quick share folder, and it has no Video or Image row."""
