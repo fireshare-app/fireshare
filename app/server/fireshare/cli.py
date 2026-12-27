@@ -21,6 +21,7 @@ import re
 
 from .constants import SUPPORTED_FILE_EXTENSIONS, auto_transcode_default
 from .transcode_qualities import enabled_heights
+from .webhook_post import post_webhook
 from .jsonfile import write_json_atomic
 
 def _write_json_file(path, data):
@@ -165,7 +166,7 @@ def send_discord_webhook(webhook_url=None, video_url=None):
         "avatar_url": "https://github.com/fireshare-app/fireshare/raw/develop/app/client/src/assets/logo_square.png",
     }
     try:
-        response = requests.post(webhook_url, json=payload, timeout=15)
+        response = post_webhook(webhook_url, json=payload, timeout=15)
         response.raise_for_status()
         print("Webhook sent successfully.")
         return {"status": "success", "message": "Webhook sent successfully."} 
@@ -178,7 +179,7 @@ def send_generic_webhook(webhook_url, video_url=None, custom_payload=None):
     if not payload and video_url:
         payload["content"] = video_url
     try:
-        response = requests.post(webhook_url, json=payload, timeout=15)
+        response = post_webhook(webhook_url, json=payload, timeout=15)
         response.raise_for_status()
         return {"status": "success", "code": response.status_code}  
     except requests.exceptions.RequestException as e:
