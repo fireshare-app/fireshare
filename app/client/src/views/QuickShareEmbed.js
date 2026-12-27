@@ -8,6 +8,7 @@ import UploadProgress from '../components/quick/UploadProgress'
 import closedReasons from '../components/quick/closedReasons'
 import useDropAnywhere from '../components/quick/useDropAnywhere'
 import useQuickUpload from '../components/quick/useQuickUpload'
+import { QUICK_SHARE_PATH } from '../common/quickShare'
 import { QuickShareService } from '../services'
 import { Problem } from './QuickShare'
 
@@ -34,6 +35,11 @@ export default function QuickShareEmbed() {
     if (problem?.tooLarge && window.parent !== window)
       window.parent.postMessage({ type: 'fireshare:quick-share', event: 'refused', reason: 'size', ...problem.tooLarge }, '*')
   }, [problem])
+  // Opened by its own address, it would be the upload page that embed_only takes away.
+  const misplaced = Boolean(info?.embed_only) && window.parent === window
+  React.useEffect(() => {
+    if (misplaced) window.location.replace(QUICK_SHARE_PATH)
+  }, [misplaced])
   // When the wait is over the box opens again by itself.
   const minutes = info?.closed?.minutes
   React.useEffect(() => {
@@ -41,17 +47,18 @@ export default function QuickShareEmbed() {
     const timer = setTimeout(load, Math.min(minutes, 60) * 60 * 1000)
     return () => clearTimeout(timer)
   }, [minutes, load])
-  const start = React.useCallback((file) => send(file, info), [send, info])
+  const start = React.useCallback((file) => send(file, info, true), [send, info])
   const another = () => {
     reset()
     // The last one may have been the most this visitor can upload for now.
     load()
   }
-  const open = Boolean(info?.enabled) && !info.closed && !upload
+  const open = Boolean(info?.enabled) && !info.closed && !upload && !misplaced
   const over = useDropAnywhere(open, start)
 
   let body = null
-  if (upload) body = <UploadProgress embedded upload={upload} onCancel={cancel} onAnother={another} />
+  if (misplaced) body = null
+  else if (upload) body = <UploadProgress embedded upload={upload} onCancel={cancel} onAnother={another} />
   else if (failed || (info && !open)) {
     let why = { icon: BoltIcon, title: 'Uploads are off', description: 'This server isn’t taking uploads right now.' }
     if (failed)

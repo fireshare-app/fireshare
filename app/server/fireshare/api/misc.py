@@ -119,8 +119,10 @@ def config():
                                             and not quick_share.only(config))
     # Whether the login page offers a form to ask for an account.
     public_config["account_requests"] = config.get("app_config", {}).get("allow_account_requests") is True
-    # Whether people without an account can upload here, and whether that is all they see.
-    public_config["quick_share"] = {k: quick_share.settings(config)[k] for k in ("enabled", "only")}
+    # Whether people without an account can upload here, whether that is all they see, and
+    # whether they do it on another site.
+    quick = quick_share.settings(config)
+    public_config["quick_share"] = {"enabled": quick["enabled"], "only": quick["only"], **quick_share.elsewhere(quick)}
     public_config["allow_public_folder_selection"] = config.get("app_config", {}).get("allow_public_folder_selection", False)
     public_config["transcoding_enabled"] = current_app.config.get('ENABLE_TRANSCODING', False)
     # The heights live transcoding offers, for the player to list the ones a video

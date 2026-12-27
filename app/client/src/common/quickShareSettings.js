@@ -13,6 +13,7 @@ const DEFAULTS = {
   daily_gb: 20,
   monthly_gb: 500,
   embed_sites: [],
+  embed_only: false,
   embed_css: '',
 }
 

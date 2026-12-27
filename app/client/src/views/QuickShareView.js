@@ -17,7 +17,7 @@ import { IconBtn, SButton, Segmented, SETTINGS_COLORS as C } from '../components
 import { CopyButton, StandalonePage } from '../components/quick/quickUi'
 import TitleInput from '../components/quick/TitleInput'
 import { dialogPaperSx } from '../common/modalStyles'
-import { deletedIn, keyOf, quickShareOn, quickShareUrl, views } from '../common/quickShare'
+import { deletedIn, keyOf, quickShareUrl, uploadAction, views } from '../common/quickShare'
 import { showToast } from '../common/trash'
 import { QuickShareService } from '../services'
 
@@ -165,7 +165,7 @@ export default function QuickShareView() {
       .catch(() => {})
   }, [showing, code])
 
-  const upload = quickShareOn() ? { label: 'Upload your own', to: '/quick' } : null
+  const upload = uploadAction('Upload your own')
   let body
   if (failure === 'gone')
     body = (
