@@ -47,7 +47,8 @@ function HeadingInput(props) {
 }
 
 /** The upload's card: how far it is, its link, and what to do when it is done. `embedded`, in
- * another site's page, it is only the link. */
+ * another site's page, it is only the link. The class names are for the CSS those sites may
+ * give it (docs/QuickShare.md): keep them. */
 export default function UploadProgress({ embedded, upload, onCancel, onAnother, onDelete, onRenamed }) {
   const { phase, file, share, sent, preview, kind } = upload
   const ready = phase === 'ready'
@@ -62,12 +63,12 @@ export default function UploadProgress({ embedded, upload, onCancel, onAnother, 
   }[phase]
   const date = share?.expires_at && new Date(share.expires_at).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })
   return (
-    <Box sx={{ ...(embedded ? embeddedPanelSx : { bgcolor: C.card, border: `1px solid ${C.cardBorder}`, borderRadius: '16px' }), p: { xs: '18px', sm: '24px' } }}>
-      <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
-        <Thumb src={preview} kind={kind} video={kind === 'video'} sx={{ width: 112, borderRadius: '8px' }} />
-        <Box sx={{ flex: 1, minWidth: 0 }}>
+    <Box className={`qs-panel qs-upload qs-${phase}`} sx={{ ...(embedded ? embeddedPanelSx : { bgcolor: C.card, border: `1px solid ${C.cardBorder}`, borderRadius: '16px' }), p: { xs: '18px', sm: '24px' } }}>
+      <Box className="qs-head" sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
+        <Thumb className="qs-thumb" src={preview} kind={kind} video={kind === 'video'} sx={{ width: 112, borderRadius: '8px' }} />
+        <Box className="qs-text" sx={{ flex: 1, minWidth: 0 }}>
           {embedded ? (
-            <Box component="h2" aria-live="polite" sx={headingSx}>
+            <Box component="h2" className="qs-title" aria-live="polite" sx={headingSx}>
               {ready ? 'Your link is ready' : `${phase === 'processing' ? 'Processing' : 'Uploading'} ${file.name}`}
             </Box>
           ) : share ? (
@@ -77,12 +78,12 @@ export default function UploadProgress({ embedded, upload, onCancel, onAnother, 
               {file.name.replace(/\.[^.]*$/, '')}
             </Box>
           )}
-          <Box aria-live={ready ? 'polite' : undefined} sx={{ mt: embedded ? '4px' : '2px', fontSize: 13, lineHeight: 1.5, color: C.muted, overflowWrap: 'anywhere' }}>
+          <Box className="qs-status" aria-live={ready ? 'polite' : undefined} sx={{ mt: embedded ? '4px' : '2px', fontSize: 13, lineHeight: 1.5, color: C.muted, overflowWrap: 'anywhere' }}>
             {status}
           </Box>
         </Box>
         {onCancel && (phase === 'starting' || phase === 'uploading') && (
-          <SButton variant="ghost" onClick={onCancel} sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>
+          <SButton className="qs-cancel" variant="ghost" onClick={onCancel} sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>
             Cancel
           </SButton>
         )}
@@ -90,6 +91,7 @@ export default function UploadProgress({ embedded, upload, onCancel, onAnother, 
       {!ready && (
         <Box
           role="progressbar"
+          className="qs-progress"
           aria-label="Upload"
           aria-valuenow={percent}
           aria-valuemin={0}
@@ -106,17 +108,18 @@ export default function UploadProgress({ embedded, upload, onCancel, onAnother, 
             overflow: 'hidden',
           }}
         >
-          <Box sx={{ width: `${percent}%`, height: '100%', bgcolor: C.accent, transition: 'width .3s' }} />
+          <Box className="qs-bar" sx={{ width: `${percent}%`, height: '100%', bgcolor: C.accent, transition: 'width .3s' }} />
         </Box>
       )}
       {!ready && (
-        <Box sx={{ mt: '12px', fontSize: 13, lineHeight: 1.5, color: C.muted }}>Keep this tab open. You get the link when it’s done.</Box>
+        <Box className="qs-hint" sx={{ mt: '12px', fontSize: 13, lineHeight: 1.5, color: C.muted }}>Keep this tab open. You get the link when it’s done.</Box>
       )}
       {ready && (
         <>
-          <Box sx={{ mt: '20px', display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: '10px' }}>
+          <Box className="qs-share" sx={{ mt: '20px', display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: '10px' }}>
             <Box
               component="input"
+              className="qs-link"
               readOnly
               aria-label="Link"
               value={withoutScheme(url)}
@@ -137,12 +140,17 @@ export default function UploadProgress({ embedded, upload, onCancel, onAnother, 
                 textOverflow: 'ellipsis',
               }}
             />
-            <CopyButton url={url} variant="primary" sx={{ height: 44, minWidth: 124 }} />
+            <CopyButton className="qs-copy" url={url} variant="primary" sx={{ height: 44, minWidth: 124 }} />
           </Box>
-          <Box sx={{ mt: '12px', fontSize: 13, lineHeight: 1.5, color: C.muted }}>
+          <Box className="qs-hint" sx={{ mt: '12px', fontSize: 13, lineHeight: 1.5, color: C.muted }}>
             {['Anyone with the link can open it.', date ? `It’s deleted on ${date}.` : !embedded && 'It stays until you delete it.'].filter(Boolean).join(' ')}
           </Box>
         </>
+      )}
+      {ready && embedded && (
+        <SButton className="qs-another" onClick={onAnother} startIcon={<AddIcon />} sx={{ mt: '18px', alignSelf: 'flex-start' }}>
+          Upload another
+        </SButton>
       )}
       {ready && !embedded && (
         <Box sx={{ mt: '18px', display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
@@ -159,7 +167,7 @@ export default function UploadProgress({ embedded, upload, onCancel, onAnother, 
         </Box>
       )}
       {onCancel && !ready && phase !== 'processing' && (
-        <SButton onClick={onCancel} sx={{ display: { xs: 'flex', sm: 'none' }, mt: '16px', width: '100%', height: 44 }}>
+        <SButton className="qs-cancel" onClick={onCancel} sx={{ display: { xs: 'flex', sm: 'none' }, mt: '16px', width: '100%', height: 44 }}>
           Cancel
         </SButton>
       )}

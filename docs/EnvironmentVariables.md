@@ -129,6 +129,7 @@ Every setting on the Settings pages (the ones Fireshare keeps in `data/config.js
 | `QUICK_SHARE_DAILY_GB` | `quick_share.daily_gb` | Quick Share → Bandwidth for one upload | a number of GB a day, `0` for no limit | `20` | locks |
 | `QUICK_SHARE_MONTHLY_GB` | `quick_share.monthly_gb` | Quick Share → Bandwidth in total | a number of GB a month, `0` for no limit | `500` | locks |
 | `QUICK_SHARE_EMBED_SITES` | `quick_share.embed_sites` | Quick Share → Approved sites | the sites that may show the upload box, separated by commas: `https://blog.example.com, https://*.example.org` | none | locks |
+| `QUICK_SHARE_EMBED_CSS` | `quick_share.embed_css` | Quick Share → Custom CSS | CSS for the upload box on those sites, up to 20,000 characters | *(empty)* | locks |
 | `SHOW_FOLDER_DROPDOWN` | `ui_config.show_folder_dropdown` | Sidebar → Folder filter on Videos and Images | true / false | `true` | locks |
 | `DISCORD_WEBHOOK_URL` | `integrations.discord_webhook_url` | Integrations → Discord | a Discord webhook URL | *(empty)* | locks |
 | `GENERIC_WEBHOOK_URL` | `integrations.generic_webhook_url` | Integrations → Custom webhook | an `http(s)://` URL; needs `GENERIC_WEBHOOK_PAYLOAD` | *(empty)* | locks |

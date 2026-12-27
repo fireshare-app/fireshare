@@ -154,6 +154,8 @@ DEFAULT_CONFIG = {
     # The sites that may show the upload box in their pages: "https://blog.example.com",
     # or "https://*.example.com" for every subdomain.
     "embed_sites": [],
+    # CSS for the upload box on those sites, and nowhere else.
+    "embed_css": "",
   }
 }
 

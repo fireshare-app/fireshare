@@ -71,7 +71,7 @@ export function CopyButton({ url, label = 'Copy link', what = 'link', ...rest })
 }
 
 /** A small picture of an upload, or an icon for one that has none. */
-export function Thumb({ src, kind, video, sx }) {
+export function Thumb({ src, kind, video, sx, className }) {
   const [broken, setBroken] = React.useState(false)
   React.useEffect(() => setBroken(false), [src])
   const Icon = kind === 'image' ? ImageOutlinedIcon : PlayArrowIcon
@@ -79,6 +79,7 @@ export function Thumb({ src, kind, video, sx }) {
   return (
     <Box
       aria-hidden
+      className={className}
       sx={{ aspectRatio: '16 / 9', flexShrink: 0, overflow: 'hidden', display: 'grid', placeItems: 'center', bgcolor: 'rgba(30, 60, 130, 0.2)', color: C.faint, ...sx }}
     >
       {!src || broken ? (

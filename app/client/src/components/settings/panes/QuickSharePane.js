@@ -17,7 +17,7 @@ import {
 import { CopyButton } from '../../quick/quickUi'
 import { QUICK_SHARE_ADMIN_PATH, embedCode } from '../../../common/quickShare'
 import { useSettingLock } from '../../../common/settingLocks'
-import { clean, siteOf } from '../../../common/quickShareSettings'
+import { clean, EMBED_CSS_MAX, siteOf } from '../../../common/quickShareSettings'
 import { plural, sizeLabel } from '../../../common/trash'
 import { QuickShareService } from '../../../services'
 
@@ -55,10 +55,11 @@ function LimitRow({ name, title, description, unit, min = 0, whole = true, value
 }
 
 // The sites that may show the upload box, and what to paste into them.
-function EmbedSection({ sites, onChange }) {
+function EmbedSection({ sites, onChange, css, onCss }) {
   const [text, setText] = React.useState('')
   const [error, setError] = React.useState(null)
   const locked = Boolean(useSettingLock('quick_share.embed_sites'))
+  const cssLocked = Boolean(useSettingLock('quick_share.embed_css'))
   const add = (e) => {
     e.preventDefault()
     if (!text.trim()) return
@@ -131,6 +132,33 @@ function EmbedSection({ sites, onChange }) {
                 sx={{ width: '100%', boxSizing: 'border-box' }}
               />
               <CopyButton url={embedCode()} label="Copy code" what="code" />
+            </Box>
+          </SettingRow>
+        )}
+        {(sites.length > 0 || css) && (
+          <SettingRow
+            title="Custom CSS"
+            description="Changes how the box looks on your sites. The Quick Share guide lists the class names."
+            setting="quick_share.embed_css"
+            htmlFor="quick-share-css"
+            top
+            stack
+          >
+            <Box sx={{ width: { xs: '100%', sm: 340 }, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 1 }}>
+              <TextInput
+                id="quick-share-css"
+                multiline
+                mono
+                rows={6}
+                maxLength={EMBED_CSS_MAX}
+                value={css}
+                placeholder=".qs-panel { background: #111; }"
+                autoCapitalize="none"
+                spellCheck={false}
+                onChange={(e) => onCss(e.target.value)}
+                sx={{ width: '100%', boxSizing: 'border-box' }}
+              />
+              {css && !cssLocked && <SButton onClick={() => onCss('')}>Reset</SButton>}
             </Box>
           </SettingRow>
         )}
@@ -261,7 +289,9 @@ export default function QuickSharePane({ draft, patch }) {
           </SettingsSection>
         </>
       )}
-      {quick.enabled && <EmbedSection sites={quick.embed_sites} onChange={set('embed_sites')} />}
+      {quick.enabled && (
+        <EmbedSection sites={quick.embed_sites} onChange={set('embed_sites')} css={quick.embed_css} onCss={set('embed_css')} />
+      )}
       {(quick.enabled || summary?.count > 0) && (
         <SettingsSection title="Uploads">
           <SettingsCard>

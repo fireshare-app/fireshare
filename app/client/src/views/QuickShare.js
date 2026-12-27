@@ -64,8 +64,8 @@ export function Problem({ problem, onClose }) {
     >
       <ErrorOutlineIcon sx={{ fontSize: 20, color: C.danger, mt: '1px' }} />
       <Box sx={{ flex: 1, minWidth: 0, fontSize: 14, lineHeight: 1.5 }}>
-        <Box sx={{ fontWeight: 700, overflowWrap: 'anywhere' }}>{problem.title}</Box>
-        <Box sx={{ fontSize: 13, color: C.muted }}>{problem.text}</Box>
+        <Box className="qs-problem-title" sx={{ fontWeight: 700, overflowWrap: 'anywhere' }}>{problem.title}</Box>
+        <Box className="qs-problem-text" sx={{ fontSize: 13, color: C.muted }}>{problem.text}</Box>
       </Box>
       <IconBtn onClick={onClose} aria-label="Dismiss" size={28}>
         <CloseIcon />
