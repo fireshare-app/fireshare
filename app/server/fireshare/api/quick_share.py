@@ -8,7 +8,7 @@ from pathlib import Path
 from flask import Response, current_app, jsonify, redirect, render_template, request, send_file
 from flask_login import current_user
 
-from .. import db, quick_share as quick, storage_usage
+from .. import db, quick_share as quick, remote_storage, storage_usage
 from ..models import QuickShare, QuickShareBlock, QuickShareReport, QuickShareTraffic, QuickShareUpload
 from . import api
 from .decorators import admin_required, json_body
@@ -252,13 +252,28 @@ def quick_share_file(code, name):
         return Response(status=404)
     path = {f'media.{share.extension}': quick.media_path(share),
             quick.poster_name(share): quick.poster_path(share)}.get(name)
-    if path is None or not path.is_file():
+    if path is None:
         return Response(status=404)
     media = path == quick.media_path(share)
+    # Asked first: its row is there before the local file goes.
+    copy = quick.bucket_copy(share) if media else None
+    if copy is None and not path.is_file():
+        return Response(status=404)
     if media:
         quick.collect_traffic()
         if quick.paused(share):
             return Response(status=429, response='This upload has reached its bandwidth limit for now.')
+    filename = f'{share.name}.{share.extension}' if media and 'download' in request.args else None
+    if copy is not None:
+        size = copy.size
+        resp = quick.bucket_redirect(share, copy, filename)
+        if resp is not None:
+            if request.method == 'GET':
+                quick.count_opened(share, size, request.headers.get('Range'))
+            resp.headers['X-Robots-Tag'] = 'noindex, nofollow'
+            return resp
+        if not path.is_file():
+            return Response(status=404)
     mime = quick.MIME[path.suffix[1:]]
     if current_app.config.get('ENVIRONMENT') == 'production':
         # nginx sends it, and logs how much (prod.conf, /_internal/quick-share/).
@@ -269,8 +284,8 @@ def quick_share_file(code, name):
         resp = send_file(path, mimetype=mime, conditional=True)
         if request.method == 'GET':
             quick.count_sent({share.folder: resp.content_length or 0})
-    if media and 'download' in request.args:
-        resp.headers.set('Content-Disposition', 'attachment', filename=f'{share.name}.{share.extension}')
+    if filename:
+        resp.headers.set('Content-Disposition', 'attachment', filename=filename)
     # Asked for again each time: a deleted one must stop, and the limits must count.
     resp.headers['Cache-Control'] = 'private, no-cache'
     resp.headers['X-Content-Type-Options'] = 'nosniff'
@@ -312,8 +327,10 @@ def quick_shares_list():
 @api.route('/api/admin/quick-shares/summary', methods=['GET'])
 @admin_required
 def quick_shares_summary():
-    """For Settings: how many there are, and the address limits count this browser by."""
-    return jsonify({'count': QuickShare.query.count(), 'used_bytes': quick.used_bytes(), 'address': quick.address()})
+    """For Settings: how many there are, the address limits count this browser by, and
+    whether there is an S3 bucket to keep them in."""
+    return jsonify({'count': QuickShare.query.count(), 'used_bytes': quick.used_bytes(), 'address': quick.address(),
+                    's3_available': remote_storage.enabled()})
 
 
 @api.route('/api/admin/quick-shares/delete', methods=['POST'])

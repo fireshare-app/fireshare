@@ -141,6 +141,9 @@ DEFAULT_CONFIG = {
     "expire_days": 14,
     # By IP address.
     "uploads_per_hour": 10,
+    # Where the files are kept: "local" (the quick share folder) or "s3" (the S3 bucket,
+    # once they are ready; the same as "local" without S3_BUCKET).
+    "storage": "local",
     "storage_gb": 20,
     # What one upload may send in a day, and all of them together in a month.
     "daily_gb": 20,

@@ -150,6 +150,7 @@ export default function QuickSharePane({ draft, patch }) {
       .then((res) => setSummary(res.data))
       .catch(() => {})
   }, [])
+  const fromBucket = quick.storage === 's3' && Boolean(summary?.s3_available)
 
   return (
     <SettingsPage title="Quick Share" description="Quick uploads for people without an account. They stay out of your library and delete themselves.">
@@ -205,9 +206,35 @@ export default function QuickSharePane({ draft, patch }) {
               <LimitRow {...limit('max_size_mb')} title="Largest file" min={1} unit="MB" />
               {quick.accept !== 'images' && <LimitRow {...limit('max_minutes')} title="Longest video" description={quick.max_minutes === 0 ? 'No limit: a video can be any length.' : 'Set it to 0 for no limit.'} unit="minutes" />}
               <LimitRow {...limit('expire_days')} title="Delete after" description="Counted from the upload. 0 keeps them until someone deletes them." unit="days" />
+              {summary?.s3_available && (
+                <SettingRow
+                  title="Keep files in"
+                  description={
+                    fromBucket
+                      ? 'Each upload moves to the S3 bucket about a minute after it’s ready, and viewers get it from there.'
+                      : 'On this server, which also sends them to viewers.'
+                  }
+                  setting="quick_share.storage"
+                  stack
+                >
+                  <Segmented
+                    label="Keep files in"
+                    fullWidth="xs"
+                    value={quick.storage}
+                    onChange={set('storage')}
+                    options={[
+                      { value: 'local', label: 'This server' },
+                      { value: 's3', label: 'S3 bucket' },
+                    ]}
+                  />
+                </SettingRow>
+              )}
             </SettingsCard>
           </SettingsSection>
-          <SettingsSection title="Limits" description="0 turns a limit off.">
+          <SettingsSection
+            title="Limits"
+            description={`0 turns a limit off.${fromBucket ? ' From the S3 bucket, bandwidth is an estimate: each time a file is opened counts as all of it.' : ''}`}
+          >
             <SettingsCard>
               <LimitRow
                 {...limit('uploads_per_hour')}

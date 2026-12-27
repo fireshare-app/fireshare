@@ -1043,7 +1043,9 @@ class RemoteObject(db.Model):
     __table_args__ = (db.UniqueConstraint('media_type', 'media_id', 'name', name='uq_remote_object_file'),)
 
     id          = db.Column(db.Integer, primary_key=True)
-    media_type  = db.Column(db.String(8), nullable=False)    # "video" or "image"
+    # "video", "image", "vod" (a live stream's) or "quick" (a quick share's, whose
+    # media_id is its folder and whose name is "media").
+    media_type  = db.Column(db.String(8), nullable=False)
     media_id    = db.Column(db.String(32), nullable=False, index=True)
     name        = db.Column(db.String(256), nullable=False)
     key         = db.Column(db.String(1024), nullable=False)
@@ -1402,7 +1404,8 @@ class LivePollVote(db.Model):
 
 class QuickShare(db.Model):
     """A video or image someone uploaded through Quick Share (quick_share.py). Apart from
-    the library: its file is in the quick share folder, and it has no Video or Image row."""
+    the library: its file is in the quick share folder or the S3 bucket (RemoteObject), and
+    it has no Video or Image row."""
     __tablename__ = "quick_share"
 
     id          = db.Column(db.Integer, primary_key=True)

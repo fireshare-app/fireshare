@@ -13,6 +13,13 @@ Limits. Uploads are counted by address, in the database, so every web worker see
 count. What each upload sends is counted from the log nginx keeps of just these files
 (collect_traffic): nginx sends them, so nothing else knows how much of one a viewer took.
 A transfer is logged when it ends, so a limit is passed by whatever was under way.
+
+The bucket. With `storage` set to "s3" and S3 storage set up, an upload is made ready here
+like any other, then goes on the list of files to move (remote_storage.queue) and is gone
+from this disk about a minute later. Only its poster stays. Until then, and while the bucket
+can't be reached, it is served from here. After that a browser is redirected to the bucket,
+so nginx doesn't see what is sent: each time a file is opened from its start counts as all
+of it (count_opened).
 """
 import fcntl
 import hashlib
@@ -111,6 +118,8 @@ def clean(raw):
     out['show_login'] = out['show_login'] is not False
     if out['accept'] not in ('both', 'videos', 'images'):
         out['accept'] = defaults['accept']
+    if out['storage'] not in ('local', 's3'):
+        out['storage'] = defaults['storage']
     for key in ('max_minutes', 'expire_days', 'uploads_per_hour'):
         out[key] = min(_number(out[key], defaults[key], int), 100000)
     out['max_size_mb'] = max(1, _number(out['max_size_mb'], defaults['max_size_mb'], int))
@@ -176,6 +185,18 @@ def poster_name(share):
 
 def poster_path(share):
     return folder_of(share) / poster_name(share)
+
+
+def in_bucket(chosen):
+    """Whether finished uploads go to the S3 bucket, by these settings."""
+    from . import remote_storage
+    return chosen['storage'] == 's3' and remote_storage.enabled()
+
+
+def bucket_copy(share):
+    """Its file's RemoteObject, or None while the file is only on this disk."""
+    from . import remote_storage
+    return remote_storage.rows_for('quick', share.folder).get('media')
 
 
 def used_bytes():
@@ -413,6 +434,10 @@ def finish(share):
     if not kept:
         shutil.rmtree(folder_of(share), ignore_errors=True)
         raise Refused('gone', 'This upload was removed.', 404)
+    if in_bucket(chosen):
+        from . import remote_storage
+        remote_storage.queue('quick', share.folder, now=True)
+        remote_storage.wake()
     return share
 
 
@@ -482,7 +507,7 @@ def find(code):
     share = QuickShare.query.filter_by(code=code).first()
     if share is None or (share.expires_at and share.expires_at <= datetime.utcnow()):
         return None
-    if share.status == 'ready' and not media_path(share).is_file():
+    if share.status == 'ready' and not media_path(share).is_file() and bucket_copy(share) is None:
         return None
     return share
 
@@ -523,6 +548,30 @@ def count_sent(sent):
         'ON CONFLICT (month) DO UPDATE SET sent = sent + :n'), {'m': day[:7], 'n': total})
     db.session.commit()
     db.session.expire_all()
+
+
+def bucket_redirect(share, copy, download_name=None):
+    """The browser's way to the bucket's copy, or None while the bucket isn't set up. The
+    link works without asking again, so it doesn't outlast the upload."""
+    from . import remote_storage
+    if not remote_storage.enabled():
+        return None
+    ttl = remote_storage.video_url_ttl(share.duration) if share.kind == 'video' else remote_storage.IMAGE_URL_TTL
+    if share.expires_at:
+        ttl = min(ttl, max(1, int((share.expires_at - datetime.utcnow()).total_seconds())))
+    return remote_storage._redirect_to(copy.key, ttl, download_name=download_name, content_type=MIME[share.extension])
+
+
+def count_opened(share, size, asked):
+    """Count a file the bucket sends. `asked` is the request's Range header. A player asks
+    again for each jump in a video, so only the start counts, and as the whole file."""
+    match = re.match(r'^bytes=(\d+)-(\d*)$', (asked or 'bytes=0-').strip())
+    if not match or int(match.group(1)):
+        return
+    end = int(match.group(2)) + 1 if match.group(2) else size
+    # Safari asks for the first two bytes before it asks for the file.
+    if end > 2:
+        count_sent({share.folder: min(end, size)})
 
 
 _collected = {'at': 0.0}
@@ -578,6 +627,8 @@ def remove(shares):
     for folder in folders:
         if FOLDER_RE.match(folder):
             shutil.rmtree(root() / folder, ignore_errors=True)
+    from . import remote_storage
+    remote_storage.queue_tidy(now=True)
     return len(ids)
 
 
@@ -592,7 +643,9 @@ def remove_abandoned():
 
 def sweep():
     """Delete what has expired or was given up on, rows whose file is gone, and folders
-    without a row. Returns how many quick shares went."""
+    without a row, and list what should be in the bucket and isn't: what was uploaded before
+    that was chosen, or couldn't be moved. Returns how many quick shares went."""
+    from . import remote_storage
     from .models import QuickShare as Q, QuickShareUpload as U
     now = datetime.utcnow()
     if not root().exists() and db.session.query(Q.id).first() is None:
@@ -604,11 +657,18 @@ def sweep():
     db.session.commit()
 
     made = datetime.utcfromtimestamp((folder / MARKER).stat().st_mtime)
+    moved = remote_storage.remote_names_by_id('quick')
     missing = [s for s in Q.query.filter_by(status='ready').all() if not media_path(s).is_file()
-               and (s.created_at > made or now - made > GRACE)]
+               and s.folder not in moved and (s.created_at > made or now - made > GRACE)]
     if missing:
         logger.info(f'Removing {len(missing)} quick share(s) whose files are gone')
         gone += remove(missing)
+    if in_bucket(settings()):
+        waiting = [s for s in Q.query.filter_by(status='ready').all() if media_path(s).is_file()]
+        for share in waiting:
+            remote_storage.queue('quick', share.folder, now=True)
+        if waiting:
+            remote_storage.wake()
 
     known = {f for f, in db.session.query(Q.folder)}
     for entry in os.scandir(folder):

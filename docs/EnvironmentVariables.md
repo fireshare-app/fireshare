@@ -123,6 +123,7 @@ Every setting on the Settings pages (the ones Fireshare keeps in `data/config.js
 | `QUICK_SHARE_MAX_MINUTES` | `quick_share.max_minutes` | Quick Share → Longest video | a number of minutes, `0` for no limit | `10` | locks |
 | `QUICK_SHARE_EXPIRE_DAYS` | `quick_share.expire_days` | Quick Share → Delete after | a number of days, `0` to keep uploads | `14` | locks |
 | `QUICK_SHARE_UPLOADS_PER_HOUR` | `quick_share.uploads_per_hour` | Quick Share → Uploads per person | a number, `0` for no limit | `10` | locks |
+| `QUICK_SHARE_STORAGE` | `quick_share.storage` | Quick Share → Keep files in | `local` (this server) or `s3` (the S3 bucket; needs `S3_BUCKET`) | `local` | locks |
 | `QUICK_SHARE_STORAGE_GB` | `quick_share.storage_gb` | Quick Share → Storage for quick shares | a number of GB, `0` for no limit | `20` | locks |
 | `QUICK_SHARE_DAILY_GB` | `quick_share.daily_gb` | Quick Share → Bandwidth for one upload | a number of GB a day, `0` for no limit | `20` | locks |
 | `QUICK_SHARE_MONTHLY_GB` | `quick_share.monthly_gb` | Quick Share → Bandwidth in total | a number of GB a month, `0` for no limit | `500` | locks |

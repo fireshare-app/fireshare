@@ -315,6 +315,7 @@ SETTINGS = (
     Setting(('quick_share', 'max_minutes'), 'QUICK_SHARE_MAX_MINUTES', _parse_whole),
     Setting(('quick_share', 'expire_days'), 'QUICK_SHARE_EXPIRE_DAYS', _parse_days),
     Setting(('quick_share', 'uploads_per_hour'), 'QUICK_SHARE_UPLOADS_PER_HOUR', _parse_whole),
+    Setting(('quick_share', 'storage'), 'QUICK_SHARE_STORAGE', _choice('local', 's3')),
     Setting(('quick_share', 'storage_gb'), 'QUICK_SHARE_STORAGE_GB', _parse_gigabytes),
     Setting(('quick_share', 'daily_gb'), 'QUICK_SHARE_DAILY_GB', _parse_gigabytes),
     Setting(('quick_share', 'monthly_gb'), 'QUICK_SHARE_MONTHLY_GB', _parse_gigabytes),
