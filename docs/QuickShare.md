@@ -60,6 +60,15 @@ The box is just the drop zone, and then the link to copy. Browsers show the box 
 - If a reverse proxy in front of Fireshare adds `X-Frame-Options` or its own `frame-ancestors` rule, leave it off for `/quick/embed`. The proxy also has to pass on Fireshare's `Content-Security-Policy` header, which is what names the approved sites.
 - Approving a site controls where the box is shown. It isn't a login: anyone who can open your server can still upload at `/quick`.
 
+When someone picks a file over the size limit, the box says so, and also tells your page with a [message](https://developer.mozilla.org/en-US/docs/Web/API/Window/postMessage), in case you want to show something of your own. `size` and `max` are in bytes. The file's name isn't included.
+
+```js
+window.addEventListener('message', (e) => {
+  if (e.origin !== 'https://your.domain' || e.data?.type !== 'fireshare:quick-share') return
+  // { type: 'fireshare:quick-share', event: 'refused', reason: 'size', size: 641728512, max: 367001600 }
+})
+```
+
 ## Managing uploads
 
 Administrators get **All uploads** on the Quick Share page: every upload with its views, size, the bandwidth it used and the address it came from. Delete one or many, read what visitors reported, and block an address from uploading again, with or without deleting what it uploaded.
