@@ -2371,10 +2371,13 @@ def purge_trash():
 
 @cli.command()
 def sweep_quick_shares():
-    """Delete the quick shares that have expired, and those whose files are gone."""
+    """Delete the quick shares that have expired, and those whose files are gone, and move
+    to the S3 bucket those that belong there."""
     from . import quick_share
     with _app_context():
         click.echo(f"Deleted {quick_share.sweep()} quick share(s)")
+        # The web app's timer doesn't know what this put on the list.
+        remote_storage.offload_due()
 
 
 if __name__=="__main__":

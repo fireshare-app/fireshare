@@ -8,6 +8,7 @@ Run from app/server, with the server's requirements installed:
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -563,6 +564,169 @@ class EnvironmentTest(QuickShareCase):
         with mock.patch.dict(os.environ, {'QUICK_SHARE_SHOW_LOGIN': 'false'}):
             self.set(show_login=True)
             self.assertIs(shown(), False)
+
+
+class BucketTest(QuickShareCase):
+    """Quick shares kept in the S3 bucket, which a folder stands in for."""
+    env = {'S3_BUCKET': 'bucket', 'S3_ACCESS_KEY_ID': 'test', 'S3_SECRET_ACCESS_KEY': 'test', 'S3_REGION': 'auto',
+           'S3_ENDPOINT_URL': 'https://s3.example.com'}
+
+    def setUp(self):
+        super().setUp()
+        from fireshare import remote_storage
+        self.rs = remote_storage
+        self.bucket = Path(self.tmp, 'bucket')
+        self.bucket.mkdir()
+        self.reachable = True
+
+        def delete(keys, app=None):
+            for key in keys:
+                self.at(key).unlink(missing_ok=True)
+            return set()
+        self._patch(mock.patch.object(remote_storage, '_clients', {}))
+        self._patch(mock.patch.object(remote_storage, 'check_bucket', lambda app: self.reachable))
+        self._patch(mock.patch.object(remote_storage, 'upload', lambda path, key: shutil.copyfile(path, self.at(key))))
+        self._patch(mock.patch.object(remote_storage, 'delete_keys', delete))
+        self.set(storage='s3')
+
+    def at(self, key):
+        return self.bucket / key.replace('/', '_')
+
+    def run_due(self):
+        with self.app.app_context():
+            self.rs.offload_due()
+
+    def moved(self, *args, **kw):
+        share = self.shared(*args, **kw)
+        self.run_due()
+        return share, self.row(share['code'])
+
+    def local(self, row):
+        return sorted(p.name for p in (self.root / row.folder).iterdir())
+
+    def test_it_moves_at_once_and_opens_from_the_bucket(self):
+        content = png()
+        share = self.shared(content, 'My shot.png')
+        row = self.row(share['code'])
+        # From here until the job has run.
+        self.assertEqual(self.visitor.get(share['media']).data, content)
+        self.run_due()
+        self.assertEqual(self.local(row), ['poster.webp'])
+        self.assertEqual([p.read_bytes() for p in self.bucket.iterdir()], [content])
+        sent = self.visitor.get(share['media'])
+        self.assertEqual((sent.status_code, sent.headers['Cache-Control']), (302, 'no-store'))
+        self.assertIn(f'/quicks/{row.folder}/media.png', sent.location)
+        self.assertIn('response-content-type=image%2Fpng', sent.location)
+        self.assertIn('X-Amz-Expires=900', sent.location)
+        self.assertNotIn('attachment', sent.location)
+        self.assertIn('My%20shot.png', self.visitor.get(share['media'] + '?download').location)
+        self.assertEqual(self.visitor.get(share['poster']).status_code, 200)
+        self.assertEqual(self.visitor.get(f"/api/quick/{share['code']}").get_json()['status'], 'ready')
+
+    def test_the_bucket_link_ends_with_the_upload(self):
+        share, _ = self.moved()
+        self.row(share['code'], expires_at=datetime.utcnow() + timedelta(seconds=60))
+        expires = int(re.search(r'X-Amz-Expires=(\d+)', self.visitor.get(share['media']).location).group(1))
+        self.assertTrue(50 <= expires <= 60, expires)
+        self.row(share['code'], expires_at=datetime.utcnow() - timedelta(seconds=1))
+        self.assertEqual(self.visitor.get(share['media']).status_code, 404)
+
+    def test_local_is_the_default_and_stays_here(self):
+        self.set(storage='local')
+        share, row = self.moved()
+        self.assertEqual(self.local(row), ['media.png', 'poster.webp'])
+        self.assertEqual(self.visitor.get(share['media']).status_code, 200)
+        from fireshare import quick_share
+        self.assertEqual(quick_share.clean({})['storage'], 'local')
+        self.assertEqual(quick_share.clean({'storage': 'elsewhere'})['storage'], 'local')
+
+    def test_without_a_bucket_it_stays_here(self):
+        self.app.config['S3_BUCKET'] = None
+        share, row = self.moved()
+        self.assertEqual(self.local(row), ['media.png', 'poster.webp'])
+        self.assertEqual(self.visitor.get(share['media']).status_code, 200)
+
+    def test_deleting_and_expiry_empty_the_bucket(self):
+        (one, _), (two, _) = self.moved(), self.moved()
+        self.assertEqual(len(list(self.bucket.iterdir())), 2)
+        self.visitor.delete(f"/api/quick/{one['code']}", headers={'X-Quick-Share-Key': one['key']})
+        self.run_due()
+        self.assertEqual(len(list(self.bucket.iterdir())), 1)
+        self.row(two['code'], expires_at=datetime.utcnow() - timedelta(seconds=1))
+        self.assertEqual(self.sweep(), 1)
+        self.run_due()
+        self.assertEqual(list(self.bucket.iterdir()), [])
+        from fireshare.models import RemoteObject
+        with self.app.app_context():
+            self.assertEqual(RemoteObject.query.count(), 0)
+
+    def test_deleted_on_its_way_leaves_nothing(self):
+        from fireshare import quick_share
+        from fireshare.models import QuickShare
+        share = self.shared()
+
+        def upload(path, key):
+            shutil.copyfile(path, self.at(key))
+            quick_share.remove(QuickShare.query.all())
+        with mock.patch.object(self.rs, 'upload', upload):
+            self.run_due()
+        self.run_due()
+        self.assertIsNone(self.row(share['code']))
+        self.assertEqual(list(self.bucket.iterdir()), [])
+
+    def test_the_sweep_keeps_moved_ones_and_moves_the_rest(self):
+        moved, row = self.moved()
+        self.set(storage='local')
+        before = self.shared()
+        self.run_due()
+        self.set(storage='s3')
+        os.utime(self.root / '.fireshare-quick-share', (1, 1))
+        self.assertEqual(self.sweep(), 0)
+        self.run_due()
+        self.assertEqual(self.local(self.row(before['code'])), ['poster.webp'])
+        for share in (moved, before):
+            self.assertEqual(self.visitor.get(share['media']).status_code, 302)
+
+    def test_an_unreachable_bucket_leaves_it_here(self):
+        self.reachable = False
+        share, row = self.moved()
+        self.assertEqual(self.visitor.get(share['media']).status_code, 200)
+        self.reachable = True
+        self.assertEqual(self.sweep(), 0)
+        self.run_due()
+        self.assertEqual(self.visitor.get(share['media']).status_code, 302)
+
+    def test_bandwidth_counts_each_opening(self):
+        share, _ = self.moved()
+        size = len(png())
+        for asked, counted in ((None, size), ('bytes=0-', size), ('bytes=0-1', 0), ('bytes=50-', 0), ('bytes=0-9', 10)):
+            before = self.row(share['code']).sent_total
+            self.visitor.get(share['media'], headers={'Range': asked} if asked else {})
+            self.assertEqual(self.row(share['code']).sent_total - before, counted, asked)
+        self.set(daily_gb=1 / GB)
+        self.assertEqual(self.visitor.get(share['media']).status_code, 429)
+
+    def test_storage_used_counts_each_file_once(self):
+        from fireshare import db, storage_usage
+        from fireshare.models import RemoteObject
+        def usage():
+            with self.app.app_context():
+                return storage_usage._measure()
+        self.shared()
+        here = usage()
+        self.run_due()
+        there = usage()
+        self.assertGreater(here['quick_bytes'], 0)
+        self.assertEqual(there['quick_bytes'], here['quick_bytes'])
+        self.assertEqual((here['remote_bytes'], there['remote_bytes']), (0, len(png())))
+        # Nor is a live stream's VOD taken for one of a video's files.
+        with self.app.app_context():
+            db.session.add(RemoteObject(media_type='vod', media_id='v', name='video', key='k', size=1000))
+            db.session.commit()
+        self.assertEqual(usage()['derived_bytes'], there['derived_bytes'])
+
+    def test_settings_knows_there_is_a_bucket(self):
+        self.assertIs(self.admin.get('/api/admin/quick-shares/summary').get_json()['s3_available'], True)
 
 
 if __name__ == '__main__':

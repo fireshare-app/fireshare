@@ -31,6 +31,9 @@ than `S3_URL_TTL` seconds. The video's bytes come straight from the bucket and
 never pass through your server. With Cloudflare R2, which charges nothing for
 downloads, that makes playback free however much it is watched.
 
+[Quick shares](./QuickShare.md#in-your-s3-bucket) stay on local disk unless you choose the
+bucket for them too, under **Settings → Quick Share → Keep files in**.
+
 Videos played from a collection page are the exception. A bucket link names the
 object, and the object's name holds the video's id, which would let a viewer open
 the video outside the collection. So Fireshare's own nginx fetches those files from
