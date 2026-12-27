@@ -227,23 +227,32 @@ class Setting:
 
     path is where it lives in config.json, e.g. ('app_config', 'allow_public_upload').
     default_only: the variable sets the default instead of locking the setting.
+    old_var: the variable's name before it was renamed, used while var is unset or blank.
     """
 
-    def __init__(self, path, var, parse, default_only=False, accepts=''):
+    def __init__(self, path, var, parse, default_only=False, accepts='', old_var=None):
         self.path = path
         self.var = var
         self.parse = parse
         self.default_only = default_only
         self.accepts = accepts
+        self.old_var = old_var
 
     @property
     def key(self):
         return '.'.join(self.path)
 
+    def set_by(self, environ=None):
+        """The name of the variable that holds the setting: old_var if only that is set."""
+        env = os.environ if environ is None else environ
+        if self.old_var and not (env.get(self.var) or '').strip() and (env.get(self.old_var) or '').strip():
+            return self.old_var
+        return self.var
+
     def read(self, environ=None):
         """The variable's value, parsed, or None when it is unset or blank."""
         env = os.environ if environ is None else environ
-        raw = env.get(self.var)
+        raw = env.get(self.set_by(env))
         if raw is None or not raw.strip():
             return None
         return self.parse(raw)
@@ -261,6 +270,8 @@ SETTINGS = (
     Setting(('app_config', 'default_user_storage_limit_gb'), 'DEFAULT_USER_STORAGE_LIMIT_GB', _parse_gigabytes),
     Setting(('app_config', 'trash_retention_days'), 'TRASH_RETENTION_DAYS', _parse_days),
     Setting(('app_config', 'audio_track_cache_gb'), 'AUDIO_TRACK_CACHE_GB', _parse_gigabytes),
+    Setting(('app_config', 'trusted_proxies'), 'TRUSTED_PROXIES', _parse_whole,
+            old_var='LOGIN_IP_WHITELIST_TRUSTED_PROXIES'),
     Setting(('app_config', 'allow_public_upload'), 'ALLOW_PUBLIC_UPLOAD', parse_bool),
     Setting(('app_config', 'public_upload_folder_name'), 'PUBLIC_UPLOAD_FOLDER_NAME', _parse_folder_name),
     Setting(('app_config', 'allow_public_folder_selection'), 'ALLOW_PUBLIC_FOLDER_SELECTION', parse_bool),
@@ -344,7 +355,7 @@ def validate(environ=None):
         try:
             setting.read(environ)
         except ValueError as e:
-            errors.append(f'{setting.var}: {e}')
+            errors.append(f'{setting.set_by(environ)}: {e}')
     return errors
 
 
@@ -404,7 +415,7 @@ def locks(environ=None):
         if setting.default_only or setting.read(environ) is None:
             continue
         for path in _paths(setting):
-            result['.'.join(path)] = {'source': 'env', 'variable': setting.var}
+            result['.'.join(path)] = {'source': 'env', 'variable': setting.set_by(environ)}
     return result
 
 
