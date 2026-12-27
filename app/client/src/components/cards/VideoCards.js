@@ -134,6 +134,7 @@ const VideoCards = ({
                   selected={selectedVideos.has(v.video_id)}
                   onSelect={onVideoSelect}
                   onRemoveFromView={handleDelete}
+                  onUpdate={handleUpdate}
                   removeOnMove={removeOnMove}
                   hideUploader={hideUploader}
                 />

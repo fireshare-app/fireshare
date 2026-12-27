@@ -57,6 +57,8 @@ const CompactVideoCard = ({
   selected = false,
   onSelect,
   onRemoveFromView,
+  // Told what was edited here, as the video modal's updateCallback is, so the list has it too.
+  onUpdate,
   removeOnMove = false,
   showTypeIndicator = false,
   hideUploader = false,
@@ -428,6 +430,7 @@ const CompactVideoCard = ({
     setGame(update.game)
     setLocalTags(update.tags)
     setIntVideo((v) => applyVideoUpdate(v, update))
+    onUpdate?.({ id: video.video_id, details: update })
   }
 
   const handleTitleSave = async () => {
@@ -437,6 +440,7 @@ const CompactVideoCard = ({
     setTitle(trimmed)
     try {
       await VideoService.updateTitle(video.video_id, trimmed)
+      onUpdate?.({ id: video.video_id, title: trimmed })
     } catch (err) {
       console.error('Failed to save title:', err)
       setTitle(title)

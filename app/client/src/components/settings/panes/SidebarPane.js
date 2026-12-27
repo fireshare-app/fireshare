@@ -3,7 +3,7 @@ import Box from '@mui/material/Box'
 import { SettingsPage, SettingsSection, SettingsCard, SwitchRow, LockNote, SETTINGS_COLORS as C } from '../SettingsUI'
 import { useSettingLock } from '../../../common/settingLocks'
 import SidebarPagesEditor from '../SidebarPagesEditor'
-import { SIDEBAR_PAGES, resolveSidebarPages, sidebarPagesPatch } from '../../../common/sidebarPages'
+import { SIDEBAR_PAGES, resolveSidebarPages, sidebarPagesPatch, withUnseen } from '../../../common/sidebarPages'
 import { clean } from '../../../common/quickShareSettings'
 import { getSetting } from '../../../common/utils'
 
@@ -81,8 +81,7 @@ export default function SidebarPane({ draft, patch, setDraft }) {
   const pagesLock = useSettingLock('ui_config.sidebar_pages')
 
   const setPages = (next) => {
-    const unseen = allPages.filter((p) => !next.some((n) => n.key === p.key))
-    setDraft((prev) => ({ ...prev, ui_config: { ...prev.ui_config, ...sidebarPagesPatch([...next, ...unseen]) } }))
+    setDraft((prev) => ({ ...prev, ui_config: { ...prev.ui_config, ...sidebarPagesPatch(withUnseen(next, allPages)) } }))
   }
 
   return (
