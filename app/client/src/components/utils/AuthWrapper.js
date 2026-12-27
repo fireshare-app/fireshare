@@ -18,6 +18,7 @@ const AuthWrapper = ({ children, redirect, browse = false }) => {
   const [quickShareLogin, setQuickShareLogin] = React.useState(true)
   const [currentUser, setCurrentUser] = React.useState(null)
   const [permissions, setPermissions] = React.useState([])
+  const [accountRequestsWaiting, setAccountRequestsWaiting] = React.useState(0)
 
   const checkLogin = React.useCallback(async () => {
     try {
@@ -31,6 +32,7 @@ const AuthWrapper = ({ children, redirect, browse = false }) => {
         setQuickShareOnly(Boolean(response.quick_share_only))
         setQuickShareLogin(response.quick_share_login !== false)
         setPermissions(response.permissions || [])
+        setAccountRequestsWaiting(response.account_requests_waiting || 0)
         setCurrentUser(
           response.authenticated
             ? {
@@ -95,6 +97,7 @@ const AuthWrapper = ({ children, redirect, browse = false }) => {
     loginAllowed,
     currentUser,
     permissions,
+    accountRequestsWaiting,
     quickShareOnly,
     quickShareLogin,
     // Admins bypass every server-side check, so `can` mirrors that rather than

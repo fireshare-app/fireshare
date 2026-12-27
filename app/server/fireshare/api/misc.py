@@ -117,6 +117,8 @@ def config():
     public_config["allow_public_game_tag"] = config.get("app_config", {}).get("allow_public_game_tag", False)
     public_config["allow_public_upload"] = (config.get("app_config", {}).get("allow_public_upload", False)
                                             and not quick_share.only(config))
+    # Whether the login page offers a form to ask for an account.
+    public_config["account_requests"] = config.get("app_config", {}).get("allow_account_requests") is True
     # Whether people without an account can upload here, and whether that is all they see.
     public_config["quick_share"] = {k: quick_share.settings(config)[k] for k in ("enabled", "only")}
     public_config["allow_public_folder_selection"] = config.get("app_config", {}).get("allow_public_folder_selection", False)
