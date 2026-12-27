@@ -46,7 +46,7 @@ People are counted by IP address (an IPv6 address by its /64 network). Behind a 
 
 The upload box can go in a page of your blog or website, so people upload without leaving it.
 
-1. Under **Settings → Quick Share → On your own sites**, add the site's address, like `https://blog.example.com`, and save. `https://*.example.com` covers every subdomain, but not `example.com` itself.
+1. Under **Settings → Quick Share → On your own sites**, add the site's address, like `https://blog.example.com`. `https://*.example.com` covers every subdomain, but not `example.com` itself.
 2. Copy the **embed code** and paste it into the page's HTML.
 
 ```html
