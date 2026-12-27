@@ -21,6 +21,9 @@ DEFAULT_CONFIG = {
     # Games, Tags, Folders, Collections, profiles, the RSS feed) ask them to sign
     # in first.
     "require_login_to_browse": False,
+    # The login page offers a form to ask for an account. An administrator approves
+    # each one under Settings > Users before it can sign in.
+    "allow_account_requests": False,
     "public_upload_folder_name": "public uploads",
     "admin_upload_folder_name": "uploads",
     # How much each account's uploads may take up, in GiB, unless a limit is set on
