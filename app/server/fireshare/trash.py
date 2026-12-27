@@ -16,8 +16,8 @@ every link is made from a row that is now hidden.
 restore() undoes all of it. The rows about the item (title, edits, tags, collections,
 views, comments) were never touched, so they come back with it.
 
-purge_due() deletes what has waited longer than the retention. It runs at each scan, on
-a timer, and when the setting is saved.
+purge_due() deletes what has waited longer than the retention. It runs on a
+timer (schedule.py), never when the setting is saved.
 """
 import math
 import os

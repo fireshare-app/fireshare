@@ -17,7 +17,7 @@ const smallLabelSx = {
   color: C.faint,
 }
 
-// The sidebar as it will look once saved, with the page it opens on selected.
+// The sidebar as it will look, with the page it opens on selected.
 function SidebarPreview({ pages }) {
   const shown = pages.filter((p) => p.enabled)
   return (
@@ -62,7 +62,7 @@ function SidebarPreview({ pages }) {
         })}
       </Box>
       <Box sx={{ fontSize: 12.5, lineHeight: 1.5, color: C.muted }}>
-        Updates as you drag, so you can see the sidebar before you save.
+        Updates as you drag.
       </Box>
     </Box>
   )

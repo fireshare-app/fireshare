@@ -673,65 +673,76 @@ export function Note({ tone = 'warn', icon, children, action, sx }) {
   )
 }
 
+const barSx = (floating) => ({
+  position: 'sticky',
+  bottom: floating ? 16 : 20,
+  zIndex: 5,
+  display: 'flex',
+  alignItems: 'center',
+  bgcolor: C.raised,
+  border: `1px solid ${C.raisedBorder}`,
+  boxShadow: floating ? '0 18px 40px rgba(0, 0, 0, 0.55)' : '0 18px 40px rgba(0, 0, 0, 0.5)',
+})
+
 /**
- * The bar that appears only while there are unsaved changes. Beside the menu it
- * sticks to the bottom of the page; `floating`, in the phone layout, it floats
- * over the screen's bottom edge with bigger touch targets.
+ * The bar for changes that didn't save by themselves: they need a yes, or the save failed.
+ * It sticks to the bottom of the page; `floating`, in the phone layout, has bigger touch
+ * targets.
  */
-export function SaveBar({ count, onDiscard, onSave, saveDisabled, hint, busy, floating }) {
+export function SaveBar({ title, hint, action, onDiscard, onSave, busy, floating }) {
   const buttonHeight = floating ? 44 : 36
   return (
     <Box
       role="region"
       aria-label="Unsaved changes"
       sx={{
-        position: floating ? 'fixed' : 'sticky',
-        bottom: floating ? 16 : 20,
-        left: floating ? 12 : 'auto',
-        right: floating ? 12 : 'auto',
-        zIndex: 5,
-        display: 'flex',
-        alignItems: 'center',
+        ...barSx(floating),
         gap: floating ? '8px' : '10px',
         p: floating ? '10px 10px 10px 16px' : '10px 10px 10px 18px',
         borderRadius: floating ? '16px' : '14px',
-        bgcolor: C.raised,
-        border: `1px solid ${C.raisedBorder}`,
-        boxShadow: floating ? '0 18px 40px rgba(0, 0, 0, 0.55)' : '0 18px 40px rgba(0, 0, 0, 0.5)',
       }}
     >
       <Box sx={{ flex: '1 1 auto', minWidth: 0, fontSize: 14, fontWeight: 600, lineHeight: 1.4 }}>
-        {count === 1 ? '1 unsaved change' : `${count} unsaved changes`}
-        {(hint || !floating) && (
-          <Box
-            component="span"
-            sx={{
-              fontWeight: 400,
-              color: hint ? C.warn : C.muted,
-              display: floating ? 'block' : 'inline',
-              fontSize: floating ? 12.5 : 14,
-            }}
-          >
-            {floating
-              ? `${hint.charAt(0).toUpperCase()}${hint.slice(1)}`
-              : hint
-                ? ` · ${hint}`
-                : ' · saved settings apply within a minute'}
-          </Box>
-        )}
+        {title}
+        <Box
+          component="span"
+          sx={{ fontWeight: 400, color: C.warn, display: floating ? 'block' : 'inline', fontSize: floating ? 12.5 : 14 }}
+        >
+          {floating ? `${hint.charAt(0).toUpperCase()}${hint.slice(1)}` : ` · ${hint}`}
+        </Box>
       </Box>
-      <SButton variant="ghost" onClick={onDiscard} sx={{ height: buttonHeight }}>
-        Discard
+      <SButton variant="ghost" onClick={onDiscard} disabled={busy} sx={{ height: buttonHeight }}>
+        Undo
       </SButton>
-      <SButton
-        variant="primary"
-        onClick={onSave}
-        disabled={saveDisabled || busy}
-        startIcon={floating ? null : <CheckIcon />}
-        sx={{ height: buttonHeight }}
-      >
-        {busy ? 'Saving…' : floating ? 'Save' : 'Save changes'}
+      <SButton variant="primary" onClick={onSave} disabled={busy} sx={{ height: buttonHeight }}>
+        {busy ? 'Saving…' : action}
       </SButton>
+    </Box>
+  )
+}
+
+/** Says that a change is being saved, then that it was. Always there, so it is read out. */
+export function SaveStatus({ saving, saved, floating }) {
+  const shown = saving || saved
+  return (
+    <Box
+      role="status"
+      sx={{
+        ...barSx(floating),
+        ...(floating ? { width: 'fit-content', mx: 'auto' } : { alignSelf: 'flex-end' }),
+        gap: '6px',
+        height: 34,
+        px: '14px',
+        borderRadius: '17px',
+        fontSize: 13,
+        fontWeight: 600,
+        pointerEvents: 'none',
+        opacity: shown ? 1 : 0,
+        transition: 'opacity 0.15s',
+        '& svg': { fontSize: 16, width: 16, height: 16 },
+      }}
+    >
+      {saving ? 'Saving…' : saved ? <><CheckIcon /> Saved</> : null}
     </Box>
   )
 }
