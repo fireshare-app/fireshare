@@ -83,7 +83,7 @@ export const RenderingCard = ({ job, videoId }) => {
 /** What the video is: its edit (with Revert…), dynamic range, resolution, audio and the
  * files it plays from. `state` is the editor's, for those who can edit it; without it
  * the card says what the video's info alone can. */
-export const VideoInfoCard = ({ info, state, rendering, onRevert }) => {
+export const VideoInfoCard = ({ info, extension, state, rendering, onRevert }) => {
   const source = state?.source
   const tracks = state?.audio_tracks || []
   const hasEdit = Boolean(info.has_crop)
@@ -163,6 +163,13 @@ export const VideoInfoCard = ({ info, state, rendering, onRevert }) => {
             <dd>
               {playsCodec} · {heights.map((h) => `${h}p`).join(', ')}
             </dd>
+          </>
+        )}
+        {/* What a download gives back: the file as it was uploaded. */}
+        {extension && (
+          <>
+            <dt>File type</dt>
+            <dd>{extension.replace(/^\./, '').toUpperCase()}</dd>
           </>
         )}
         {source?.codec && (

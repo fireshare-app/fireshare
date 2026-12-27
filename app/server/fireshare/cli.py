@@ -451,6 +451,9 @@ def _reconcile_media_folders(media_type, model, snapshot):
         # Folder lost all available members. Determine where its previous members went.
         prev_member_ids = [rid for rid, prev_fid in snapshot.items() if prev_fid == folder.id]
         if not prev_member_ids:
+            if folder.available and folder.on_disk():
+                # Nothing left it: it was made empty and is waiting for its first file.
+                continue
             folder.available = False
             folder.updated_at = datetime.utcnow()
             continue

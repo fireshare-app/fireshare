@@ -71,7 +71,7 @@ import CollectionVideoRow, { formatVideoDate, videoDate } from '../components/co
 import CollectionLockScreen from '../components/collections/CollectionLockScreen'
 import CollectionDialog from '../components/collections/CollectionDialog'
 import AddVideosDialog from '../components/collections/AddVideosDialog'
-import { pageContainer, PAGE_MD, PAGE_SM } from '../components/collections/pageWidth'
+import { pageContainer, PAGE_MD, PAGE_SM, PAGE_WIDE } from '../components/collections/pageWidth'
 import {
   accessLabel,
   accessMode,
@@ -136,6 +136,8 @@ const toggleSx = {
   },
 }
 
+const narrowToggleSx = { px: 1, fontSize: 12 }
+
 const actionButtonSx = {
   ml: 0,
   borderRadius: '8px',
@@ -147,7 +149,8 @@ const actionButtonSx = {
 
 // The filter box, the Default / Newest / Oldest switch and Hide watched, over the
 // list on the collection page and under the player.
-const ListControls = ({ filter, onFilter, order, onOrder, hideWatched, onHideWatched, disabled }) => (
+// `inPlayer`: over the list beside the player, where the buttons have to share one narrow row.
+const ListControls = ({ filter, onFilter, order, onOrder, hideWatched, onHideWatched, disabled, inPlayer }) => (
   <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
     <TextField
       size="small"
@@ -160,6 +163,7 @@ const ListControls = ({ filter, onFilter, order, onOrder, hideWatched, onHideWat
         flex: 1,
         minWidth: 200,
         maxWidth: 360,
+        ...(inPlayer && { [PAGE_WIDE]: { flex: '1 1 100%', maxWidth: 'none' } }),
         '& .MuiOutlinedInput-root': {
           ...inputSx['& .MuiOutlinedInput-root'],
           height: CONTROL_HEIGHT,
@@ -181,7 +185,7 @@ const ListControls = ({ filter, onFilter, order, onOrder, hideWatched, onHideWat
       value={order}
       onChange={(_, v) => v && onOrder(v)}
       disabled={disabled}
-      sx={toggleSx}
+      sx={inPlayer ? [toggleSx, { [PAGE_WIDE]: { '& .MuiToggleButton-root': narrowToggleSx } }] : toggleSx}
     >
       <ToggleButton value="default">Default</ToggleButton>
       <ToggleButton value="newest">Newest</ToggleButton>
@@ -201,6 +205,7 @@ const ListControls = ({ filter, onFilter, order, onOrder, hideWatched, onHideWat
           bgcolor: '#FFFFFF08',
           gap: 0.5,
           whiteSpace: 'nowrap',
+          ...(inPlayer && { [PAGE_WIDE]: narrowToggleSx }),
         }}
       >
         <DoneAllIcon sx={{ fontSize: 16 }} /> Hide watched
@@ -632,6 +637,18 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }, [uuid, currentVideoId])
 
+  // Beside the player the list scrolls on its own: keep the playing video in sight there.
+  // Set on the list itself, as scrollIntoView would move the page as well. Under the
+  // player the list is as tall as its videos and this does nothing.
+  const listRef = React.useRef(null)
+  React.useEffect(() => {
+    const list = listRef.current
+    const row = list?.querySelector(`[data-collection-video="${CSS.escape(String(currentVideoId))}"]`)
+    if (!row) return
+    const offset = row.getBoundingClientRect().top - list.getBoundingClientRect().top
+    list.scrollTop += offset - (list.clientHeight - row.offsetHeight) / 3
+  }, [currentVideoId])
+
   // A link to a video that is no longer in the collection falls back to the list.
   React.useEffect(() => {
     if (data && currentId && !current) setSearchParams({}, { replace: true })
@@ -869,7 +886,8 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
     </>
   )
 
-  // ---- Player: the video across the page, the collection underneath ------
+  // ---- Player: the video, with the collection beside it on a wide page and
+  // underneath on any other ------
   if (current) {
     const position = currentIndex >= 0 ? currentIndex + 1 : null
     const unlocked =
@@ -881,7 +899,20 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
       <>
         {shared}
         <Box sx={pageContainer}>
-          <Box sx={{ p: 0, [PAGE_SM]: { p: 2 }, [PAGE_MD]: { p: 3 } }}>
+          <Box
+            sx={{
+              p: 0,
+              [PAGE_SM]: { p: 2 },
+              [PAGE_MD]: { p: 3 },
+              [PAGE_WIDE]: {
+                display: 'grid',
+                gridTemplateColumns: 'minmax(0, 1fr) clamp(360px, 27cqw, 460px)',
+                columnGap: 3,
+                alignItems: 'start',
+              },
+            }}
+          >
+            <Box sx={{ minWidth: 0 }}>
             <CollectionPlayer
               key={current.id}
               uuid={uuid}
@@ -990,6 +1021,7 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
                 </Box>
               )}
             </Box>
+            </Box>
 
             <Box
               sx={{
@@ -999,6 +1031,20 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
                 px: 1,
                 [PAGE_SM]: { px: 0 },
                 [PAGE_MD]: { mt: 4 },
+                [PAGE_WIDE]: {
+                  mt: 0,
+                  px: 0.5,
+                  pt: 1.5,
+                  position: 'sticky',
+                  top: 24,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  maxHeight: 'max(360px, calc(100vh - 48px))',
+                  border: '1px solid #FFFFFF14',
+                  borderRadius: '12px',
+                  bgcolor: '#FFFFFF08',
+                  overflow: 'hidden',
+                },
               }}
             >
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1 }}>
@@ -1041,18 +1087,28 @@ const CollectionView = ({ authenticated, can = () => false, currentUser, uploadT
                   onOrder={setOrder}
                   hideWatched={hideWatched}
                   onHideWatched={setHideWatched}
+                  inPlayer
                 />
               </Box>
               {visible.length === 0 ? (
                 emptyList('inline')
               ) : (
-                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                <Box
+                  ref={listRef}
+                  sx={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 0.5,
+                    [PAGE_WIDE]: { flex: 1, minHeight: 0, overflowY: 'auto', px: 0.5, pb: 1 },
+                  }}
+                >
                   {visible.map((video, i) => (
                     <CollectionVideoRow
                       key={video.id}
                       uuid={uuid}
                       video={video}
                       index={order === 'default' && !needle ? ordered.indexOf(video) : i}
+                      inPlayer
                       nowPlaying={video.id === current.id}
                       progress={progressById[video.id]}
                       access={collection.access}

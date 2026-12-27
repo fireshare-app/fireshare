@@ -98,7 +98,9 @@ import {
 } from '../../common/uploadLimits'
 import SidebarUploadButton from './SidebarUploadButton'
 import UploadLimitNote from './UploadLimitNote'
-import UploadTagField, { resolveUploadTags } from './UploadTagField'
+import UploadTagField, { resolveUploadTags, withTyped } from './UploadTagField'
+import usePerFileDetails from './usePerFileDetails'
+import DetailsScopeToggle from './DetailsScopeToggle'
 import { VideoIcon } from '../settings/settingsIcons'
 
 const Input = styled('input')({
@@ -213,6 +215,25 @@ const UploadCard = React.forwardRef(function UploadCard(
   const previewUrlRef = React.useRef(null)
   const inputRef = React.useRef(null)
 
+  const details = usePerFileDetails({
+    count: pendingFiles.length,
+    // Text still in the Tags field counts, as if Enter had been pressed.
+    form: {
+      game: selectedGame,
+      toGameFolder: uploadToGameFolder,
+      folder: selectedFolder,
+      tags: withTyped(selectedTags, tagInput, allTags),
+    },
+    loadForm: (form) => {
+      setSelectedGame(form.game)
+      setUploadToGameFolder(form.toGameFolder)
+      // Empty when it was kept before the folders had loaded.
+      setSelectedFolder((current) => form.folder || current)
+      setSelectedTags(form.tags)
+      setTagInput('')
+    },
+  })
+
   // Called once the dialog has closed, by Upload or Cancel; see options.onClosed.
   const onClosedRef = React.useRef(null)
   const runOnClosed = () => {
@@ -276,7 +297,11 @@ const UploadCard = React.forwardRef(function UploadCard(
     [],
   )
 
+  // The file the thumbnail is being made for: one asked for earlier can finish later.
+  const thumbnailForRef = React.useRef(null)
+
   const extractThumbnail = (file) => {
+    thumbnailForRef.current = file
     setThumbnail(null)
     setThumbnailReady(false)
     const url = URL.createObjectURL(file)
@@ -295,13 +320,14 @@ const UploadCard = React.forwardRef(function UploadCard(
         canvas.getContext('2d').drawImage(video, 0, 0)
         const dataUrl = canvas.toDataURL('image/jpeg', 0.85)
         URL.revokeObjectURL(url)
+        if (thumbnailForRef.current !== file) return
         setThumbnail(dataUrl)
         setThumbnailReady(true)
       })
     })
     video.addEventListener('error', () => {
-      setThumbnailReady(true)
       URL.revokeObjectURL(url)
+      if (thumbnailForRef.current === file) setThumbnailReady(true)
     })
     video.load()
   }
@@ -309,6 +335,7 @@ const UploadCard = React.forwardRef(function UploadCard(
   const openMetadataDialog = (files, { collection: presetCollection = null } = {}) => {
     setPendingFiles(files)
     setPendingTitles(files.map((f) => f.name.replace(/\.[^/.]+$/, '')))
+    details.reset()
     setSelectedGame(null)
     setSelectedTags([])
     setTagInput('')
@@ -369,21 +396,27 @@ const UploadCard = React.forwardRef(function UploadCard(
   }
 
   const handleDialogConfirm = async () => {
-    // Text still in the Tags field counts, as if Enter had been pressed.
-    const tag_ids = await resolveUploadTags(selectedTags, tagInput, allTags)
-    setTagInput('')
-    const metadata = {
-      tag_ids,
-      game_id: selectedGame ? selectedGame.id : null,
-      folder: (uploadToGameFolder && selectedGame ? selectedGame.name : selectedFolder) || null,
-      collection: (authenticated && selectedCollection?.title && selectedCollection.uuid) || null,
+    // One form after the other, and a shared one once: two files can bring the same new tag.
+    const metadataOf = new Map()
+    for (const form of details.forms) {
+      if (metadataOf.has(form)) continue
+      metadataOf.set(form, {
+        tag_ids: await resolveUploadTags(form.tags, '', allTags),
+        game_id: form.game ? form.game.id : null,
+        folder: (form.toGameFolder && form.game ? form.game.name : form.folder) || null,
+        collection: (authenticated && selectedCollection?.title && selectedCollection.uuid) || null,
+      })
     }
+    setTagInput('')
     const isBatch = pendingFiles.length > 1
     const items = pendingFiles.map((file, idx) => ({
       id: `${Date.now()}-${idx}-${file.name}`,
       file,
       // Single file uses the big inline title; batches use the per-file title inputs
-      metadata: { ...metadata, title: (isBatch ? pendingTitles[idx]?.trim() : titleInput.trim()) || null },
+      metadata: {
+        ...metadataOf.get(details.forms[idx]),
+        title: (isBatch ? pendingTitles[idx]?.trim() : titleInput.trim()) || null,
+      },
       progress: 0,
       rate: null,
       status: 'queued',
@@ -413,9 +446,10 @@ const UploadCard = React.forwardRef(function UploadCard(
     runOnClosed()
   }
 
-  const handleGameInputChange = async (_, value) => {
+  const handleGameInputChange = async (_, value, reason) => {
     setGameInput(value)
-    if (!value || value.length < 2) {
+    // 'reset' is the field showing the game just picked, not someone searching.
+    if (reason === 'reset' || !value || value.length < 2) {
       setGameOptions(allGames.map((g) => ({ ...g, _source: 'db' })))
       return
     }
@@ -755,6 +789,24 @@ const UploadCard = React.forwardRef(function UploadCard(
   const percentText = `${(100 * overallProgress).toFixed(0)}%`
   const stateText = allWaiting ? 'Waiting for space' : allSent ? 'Processing...' : `Uploading ${percentText}`
 
+  const showPreviewOf = (index) => {
+    createPreviewUrl(pendingFiles[index])
+    extractThumbnail(pendingFiles[index])
+  }
+
+  // With each video on its own, the preview and the fields are the picked one's.
+  const selectPending = (index) => {
+    // A game being added goes to the video it was picked for.
+    if (!details.separate || index === details.active || gameCreating) return
+    details.select(index)
+    showPreviewOf(index)
+  }
+
+  const changeSeparate = (on) => {
+    details.changeSeparate(on)
+    if (!on && details.active !== 0) showPreviewOf(0)
+  }
+
   const inlineTitleEl = isBatchPending ? (
     <Box sx={{ mb: 2 }}>
       <Typography
@@ -769,8 +821,16 @@ const UploadCard = React.forwardRef(function UploadCard(
         {pendingFiles.length} videos
       </Typography>
       <Typography sx={{ fontSize: 12, color: '#FFFFFF66', mt: 0.25 }}>
-        Game, folder and tags below will be applied to all {pendingFiles.length} videos.
+        {details.separate
+          ? `Game, folder and tags are for “${pendingTitles[details.active]?.trim() || pendingFiles[details.active]?.name}”. Pick another video from the list to set its own.`
+          : `Game, folder and tags below will be applied to all ${pendingFiles.length} videos.`}
       </Typography>
+      <DetailsScopeToggle
+        noun="video"
+        separate={details.separate}
+        onChange={changeSeparate}
+        disabled={gameCreating}
+      />
     </Box>
   ) : (
     <Box sx={{ mb: 2 }}>
@@ -855,7 +915,7 @@ const UploadCard = React.forwardRef(function UploadCard(
       <Typography sx={{ ...labelSx, mb: 0.75 }}>Titles</Typography>
       <Box
         sx={{
-          maxHeight: 150,
+          maxHeight: details.separate ? 220 : 150,
           overflowY: 'auto',
           pr: 0.5,
           display: 'flex',
@@ -863,33 +923,61 @@ const UploadCard = React.forwardRef(function UploadCard(
           gap: 0.75,
         }}
       >
-        {pendingFiles.map((f, idx) => (
-          <Box
-            key={`${f.name}-${idx}`}
-            component="input"
-            value={pendingTitles[idx] ?? ''}
-            placeholder={f.name.replace(/\.[^/.]+$/, '')}
-            onChange={(e) => updatePendingTitle(idx, e.target.value)}
-            maxLength={200}
-            title={f.name}
-            sx={{
-              width: '100%',
-              boxSizing: 'border-box',
-              background: '#FFFFFF0D',
-              border: '1px solid #FFFFFF14',
-              borderRadius: '6px',
-              outline: 'none',
-              color: 'white',
-              fontSize: 12.5,
-              lineHeight: 1.4,
-              padding: '5px 8px',
-              fontFamily: 'inherit',
-              transition: 'border-color 0.15s, background 0.15s',
-              '&::placeholder': { color: '#FFFFFF4D' },
-              '&:focus': { borderColor: '#2684FF80', background: '#FFFFFF14' },
-            }}
-          />
-        ))}
+        {pendingFiles.map((f, idx) => {
+          const picked = details.separate && idx === details.active
+          const { game, tags } = details.forms[idx]
+          const summary = [game?.name, tags.map((t) => t.name).join(', ')].filter(Boolean).join(' · ')
+          return (
+            <Box
+              key={`${f.name}-${idx}`}
+              onClick={() => selectPending(idx)}
+              sx={{
+                borderRadius: '6px',
+                border: '1px solid',
+                borderColor: picked ? '#2684FF' : '#FFFFFF14',
+                background: picked ? '#2684FF1F' : '#FFFFFF0D',
+                cursor: details.separate ? 'pointer' : 'default',
+                transition: 'border-color 0.15s, background 0.15s',
+                '&:focus-within': { borderColor: picked ? '#2684FF' : '#2684FF80' },
+              }}
+            >
+              <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                <Box
+                  component="input"
+                  value={pendingTitles[idx] ?? ''}
+                  placeholder={f.name.replace(/\.[^/.]+$/, '')}
+                  onChange={(e) => updatePendingTitle(idx, e.target.value)}
+                  onFocus={() => selectPending(idx)}
+                  maxLength={200}
+                  title={f.name}
+                  aria-label={`Title of ${f.name}`}
+                  sx={{
+                    flex: 1,
+                    minWidth: 0,
+                    boxSizing: 'border-box',
+                    background: 'none',
+                    border: 'none',
+                    outline: 'none',
+                    color: 'white',
+                    fontSize: 12.5,
+                    lineHeight: 1.4,
+                    padding: '5px 8px',
+                    fontFamily: 'inherit',
+                    '&::placeholder': { color: '#FFFFFF4D' },
+                  }}
+                />
+                <Typography component="span" sx={{ flexShrink: 0, pr: 1, fontSize: 11, color: '#FFFFFF66' }}>
+                  {f.name.match(/\.[^/.]+$/)?.[0].toLowerCase()}
+                </Typography>
+              </Box>
+              {details.separate && (
+                <Typography noWrap sx={{ px: 1, pb: 0.5, fontSize: 11, color: summary ? '#FFFFFF99' : '#FFFFFF4D' }}>
+                  {summary || 'No game or tags'}
+                </Typography>
+              )}
+            </Box>
+          )
+        })}
       </Box>
     </Box>
   ) : (

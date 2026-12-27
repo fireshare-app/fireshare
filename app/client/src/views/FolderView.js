@@ -5,6 +5,7 @@ import { useParams } from 'react-router-dom'
 import FolderOpenIcon from '@mui/icons-material/FolderOpen'
 import FolderOffIcon from '@mui/icons-material/FolderOff'
 import Select from 'react-select'
+import sortOptionLabel from '../components/ui/SortLabel'
 import { FolderService } from '../services'
 import VideoCards from '../components/cards/VideoCards'
 import ImageCards from '../components/cards/ImageCards'
@@ -187,6 +188,7 @@ const FolderView = ({ authenticated, cardSize, searchText }) => {
             <Select
               value={sortOrder}
               options={SORT_OPTIONS}
+              formatOptionLabel={sortOptionLabel}
               onChange={setSortOrder}
               styles={selectSortTheme}
               menuPortalTarget={document.body}

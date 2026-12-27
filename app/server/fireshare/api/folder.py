@@ -108,7 +108,9 @@ def get_folders():
 
     folders = query.all()
     results = [_folder_json(f, authenticated) for f in folders]
-    return jsonify([f for f in results if f["item_count"] > 0])
+    # An empty folder is only shown to an administrator, who can have just made it here.
+    show_empty = current_user.is_authenticated and current_user.admin
+    return jsonify([f for f in results if show_empty or f["item_count"] > 0])
 
 
 @api.route('/api/folders/by-path', methods=['GET'])
