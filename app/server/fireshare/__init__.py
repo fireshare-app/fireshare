@@ -269,6 +269,13 @@ def create_app(init_schedule=False, cli=False):
     except ValueError as e:
         logger.error(f"FATAL: MAX_UPLOAD_RESOLUTION: {e}")
         sys.exit(1)
+    # The largest image that is opened, in pixels (upload_limits.py). 0 is any.
+    try:
+        app.config['MAX_IMAGE_PIXELS'] = upload_limits.parse_image_pixels(os.getenv('MAX_IMAGE_PIXELS'))
+    except ValueError as e:
+        logger.error(f"FATAL: MAX_IMAGE_PIXELS: {e}")
+        sys.exit(1)
+    upload_limits.allow_large_images(app.config['MAX_IMAGE_PIXELS'])
     # The site name on the previews other apps make of shared links (og:site_name).
     app.config['SHARE_SITE_NAME'] = ' '.join((os.getenv('SHARE_SITE_NAME') or '').split()) or 'Fireshare'
     # A shared secret for /api/usage, so a monitoring job can read it without an

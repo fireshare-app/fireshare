@@ -121,6 +121,14 @@ class CustomPosterContentCheckTests(AppTestCase):
             Image.new('RGB', (64, 64), 'red').save(image, kind)
             self.assertEqual(self._send(image.getvalue(), f'image/{kind}').status_code, 200, kind)
 
+    def test_an_image_larger_than_is_opened_is_refused(self):
+        from PIL import Image
+        image = io.BytesIO()
+        Image.new('RGB', (64, 64), 'red').save(image, 'png')
+        with mock.patch.dict(self.app.config, {'MAX_IMAGE_PIXELS': 64 * 64 - 1}):
+            self.assertEqual(self._send(image.getvalue(), 'image/png').status_code, 413)
+        self.assertEqual(list(self.derived.iterdir()), [])
+
     def test_a_playlist_sent_as_an_image_is_refused(self):
         # Beside the upload's temporary file, where a playlist may name it on any ffmpeg.
         with tempfile.NamedTemporaryFile(prefix='secret', suffix='.mp4') as secret:

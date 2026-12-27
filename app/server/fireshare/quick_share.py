@@ -55,9 +55,6 @@ FOLDER_RE = re.compile(r'^[0-9a-f]{32}$')
 # An upload nothing has arrived for in this long was given up on.
 ABANDONED = timedelta(minutes=30)
 GRACE = timedelta(hours=24)
-# The largest image it opens, in pixels. A few hundred KB can hold a picture that takes
-# gigabytes of memory to open.
-MAX_IMAGE_PIXELS = 50_000_000
 # How long after an address opened a bucket's file its jumps in it are part of that opening.
 OPENED_SECONDS = 60 * 60
 _OPENED_DIR = Path(tempfile.gettempdir()) / 'fireshare-quick-opened'
@@ -502,15 +499,17 @@ def _finish_video(share, staging, chosen):
 def _finish_image(share, staging, chosen):
     """Served as it came. Only its name follows what it really is."""
     from PIL import Image, ImageOps
-    too_large = Refused('resolution', 'This image’s picture is larger than this server takes. '
-                                      f'The largest is {MAX_IMAGE_PIXELS // 1_000_000} megapixels.', 413)
+    from . import upload_limits
+    limit = upload_limits.image_limit_label()
+    too_large = Refused('resolution', 'This image’s picture is larger than this server takes.'
+                                      + (f' The largest is {limit}.' if limit else ''), 413)
     try:
         # One at a time, in every worker: each can take a few hundred MB while it is open.
         with util.data_file_lock('quick-share-image'), Image.open(staging, formats=list(IMAGE_FORMATS)) as img:
             extension = IMAGE_FORMATS[img.format]
             # Known before any of the picture is decoded.
             width, height = img.size
-            if width * height > MAX_IMAGE_PIXELS:
+            if upload_limits.image_too_large(width, height):
                 raise too_large
             img.load()
             # A phone's upright photo is stored on its side: measured and previewed as shown.
