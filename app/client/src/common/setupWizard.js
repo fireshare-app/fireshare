@@ -11,6 +11,7 @@ import { SetupService } from '../services'
 export const SETUP_STEPS = [
   { key: 'account', label: 'Your account' },
   { key: 'sharing', label: 'Sharing' },
+  { key: 'proxies', label: 'Visitor addresses' },
   { key: 'artwork', label: 'Game artwork' },
   { key: 'discord', label: 'Discord alerts' },
   { key: 'clips', label: 'Add your media' },
@@ -20,13 +21,15 @@ export const SETUP_STEPS = [
  * The steps this run of the wizard shows. The account step is left out when the
  * signed-in administrator has already changed the default password and turned on
  * two-factor, unless it was already done or skipped in this run, so the count an
- * administrator has seen never shrinks under them.
+ * administrator has seen never shrinks under them. The proxies step is left out when
+ * the TRUSTED_PROXIES variable holds that setting, as there is nothing to change.
  */
 export const wizardSteps = (state) => {
   if (!state) return SETUP_STEPS
   const touched = (state.done || []).includes('account') || (state.skipped || []).includes('account')
   const needed = state.default_password === true || state.mfa_enabled === false
-  return needed || touched ? SETUP_STEPS : SETUP_STEPS.filter((s) => s.key !== 'account')
+  const hidden = { account: !needed && !touched, proxies: state.proxies_locked === true }
+  return SETUP_STEPS.filter((s) => !hidden[s.key])
 }
 
 let current = null
@@ -82,8 +85,8 @@ export const ADMIN_CONFIG_SAVED = 'fireshare:admin-config-saved'
 
 /**
  * Start over from the welcome screen, which opens the wizard straight away. It waits
- * for the server: a hidden wizard has no account facts yet (default password,
- * two-factor), and the wizard reads them the moment it opens.
+ * for the server: a hidden wizard has no facts yet (default password,
+ * two-factor, locked proxies), and the wizard reads them the moment it opens.
  */
 export const restartSetup = () => {
   const seq = ++saveSeq
