@@ -14,14 +14,14 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, unquote
 
-from flask import current_app, jsonify, request, Response, send_file
+from flask import current_app, jsonify, make_response, request, Response, send_file
 from flask_login import login_required, current_user
 from werkzeug.security import generate_password_hash, check_password_hash
 from sqlalchemy import func
 from sqlalchemy.sql import text
 
 from .. import access, audio_tracks, db, logger, util, remote_storage, video_edit, editor_files, worker_hold
-from .. import env_settings, folder_rules, live_clips, upload_limits
+from .. import env_settings, folder_rules, live_clips, upload_body, upload_limits
 from ..ip_whitelist import get_viewer_ip
 from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, FolderRule, Collection, CollectionVideo, ShareLink
 from .. import permissions as P
@@ -1401,6 +1401,11 @@ def get_video_poster():
 _POSTER_FORMATS = 'image2,jpeg_pipe,png_pipe,apng,webp_pipe,webp_anim'
 
 
+def _poster_too_large():
+    limit = upload_limits.image_limit_label()
+    return make_response(jsonify({'message': 'That image is too large.' + (f' The largest is {limit}.' if limit else '')}), 413)
+
+
 @api.route('/api/video/<video_id>/poster/custom', methods=['POST'])
 @require_perm(P.EDIT_OWN, P.EDIT_ANY)
 def upload_custom_poster(video_id):
@@ -1409,6 +1414,7 @@ def upload_custom_poster(video_id):
         return jsonify({'message': 'Video not found'}), 404
     if not current_user.can_modify(_v, 'edit'):
         return Response(status=403, response='You can only edit your own uploads.')
+    upload_body.at_most(upload_limits.max_image_bytes(), _poster_too_large)
     if 'file' not in request.files:
         return jsonify({'message': 'No file provided'}), 400
     file = request.files['file']
@@ -1437,8 +1443,7 @@ def upload_custom_poster(video_id):
         file.save(tmp_path)
         # ffmpeg opens the whole picture too.
         if upload_limits.check_image(tmp_path):
-            limit = upload_limits.image_limit_label()
-            return jsonify({'message': 'That image is too large.' + (f' The largest is {limit}.' if limit else '')}), 413
+            return _poster_too_large()
         # One frame only. The content type is the client's word, and ffmpeg decodes
         # whatever it is given, so without a limit a video or an animated image
         # was converted in full, in this request, into an animated poster.
