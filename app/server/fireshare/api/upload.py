@@ -7,8 +7,8 @@ from subprocess import Popen
 from flask import current_app, jsonify, request, Response
 from flask_login import login_required, current_user
 
-from .. import (chunked_upload, db, logger, quick_share, remote_storage, storage_usage, trash, upload_claims, upload_limits,
-                user_storage, util)
+from .. import (chunked_upload, db, logger, quick_share, remote_storage, storage_usage, trash, upload_body, upload_claims,
+                upload_limits, user_storage, util)
 from ..constants import SUPPORTED_FILE_TYPES, auto_transcode_default
 from ..models import Collection, Video
 from .. import video_hashes
@@ -590,9 +590,10 @@ def _receive_chunked_upload(config, upload_folder, collection_id=None, name_in_f
     return Response(status=201)
 
 
-def _public_upload_setup():
+def _public_upload_setup(parts=False):
     """Settings and folder for an upload from the public form, as
-    (config, folder, None), or (None, None, response) when it is refused."""
+    (config, folder, None), or (None, None, response) when it is refused. parts is for
+    one part of a file."""
     try:
         config = load_config()
     except ValueError:
@@ -605,20 +606,24 @@ def _public_upload_setup():
         logger.warning("A public upload attempt was made but public uploading is disabled")
         return None, None, Response(status=401)
 
+    upload_body.library(current_app.config['PATHS']['video'], parts=parts,
+                        default_folder=app_config['public_upload_folder_name'])
     folder = requested_upload_folder(app_config['public_upload_folder_name'],
                                      allowed=app_config.get('allow_public_folder_selection', False))
     return config, folder, None
 
 
-def _member_upload_setup():
+def _member_upload_setup(parts=False):
     """Settings, folder and collection for an upload from a signed-in account, as
     (config, folder, collection_id, None), or (None, None, None, response) when it
-    is refused."""
+    is refused. parts is for one part of a file."""
     try:
         config = load_config()
     except ValueError:
         return None, None, None, Response(status=500, response="Invalid or corrupt config file")
 
+    upload_body.library(current_app.config['PATHS']['video'], parts=parts,
+                        default_folder=config['app_config']['admin_upload_folder_name'])
     collection_id, collection_error = _requested_collection()
     if collection_error:
         return None, None, None, collection_error
@@ -637,7 +642,7 @@ def public_upload_video():
 
 @api.route('/api/uploadChunked/public', methods=['POST'])
 def public_upload_videoChunked():
-    config, folder, refused = _public_upload_setup()
+    config, folder, refused = _public_upload_setup(parts=True)
     if refused:
         return refused
     return _receive_chunked_upload(config, folder, name_in_form=False)
@@ -700,7 +705,7 @@ def upload_video():
 @api.route('/api/uploadChunked', methods=['POST'])
 @require_perm(P.UPLOAD)
 def upload_videoChunked():
-    config, folder, collection_id, refused = _member_upload_setup()
+    config, folder, collection_id, refused = _member_upload_setup(parts=True)
     if refused:
         return refused
     return _receive_chunked_upload(config, folder, collection_id=collection_id)
