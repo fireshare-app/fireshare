@@ -138,6 +138,27 @@ class SharedUsageCacheTest(AppTestCase):
         with self.app.app_context():
             self.assertEqual(storage_usage.library_usage()['used_bytes'], 0)
 
+    def test_a_cache_from_a_version_without_a_figure_is_measured_again(self):
+        # Upgraded within a minute of the old version's walk: its cache is still
+        # fresh, but has no quick_bytes, and /api/usage answered 500.
+        import json
+        from fireshare import storage_usage
+        with self.app.app_context():
+            storage_usage.library_usage()
+        path = self.data / storage_usage._STATE_FILE
+        state = json.loads(path.read_text())
+        del state['usage']['quick_bytes']
+        path.write_text(json.dumps(state))
+        self.login()
+        response = self.client.get('/api/usage')
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        self.assertEqual(response.get_json()['storage']['quick_bytes'], 0)
+
+    def test_the_cache_is_checked_for_every_figure_measured(self):
+        from fireshare import storage_usage
+        with self.app.app_context():
+            self.assertEqual(set(storage_usage._measure()), storage_usage._USAGE_KEYS)
+
 
 class UnkeptUploadTest(AppTestCase):
     """Room reserved for an upload that isn't kept is handed back."""
