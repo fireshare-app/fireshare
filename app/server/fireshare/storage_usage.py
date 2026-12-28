@@ -37,6 +37,10 @@ _TTL = 60  # seconds
 # anyone signed in can ask for one, and each walks the whole library.
 _MIN_REFRESH_SECONDS = 10
 _STATE_FILE = 'storage_usage.json'
+# Every figure _measure returns. A cache without one of them was saved by a version
+# that didn't count it, before an upgrade, and is measured again.
+_USAGE_KEYS = frozenset({'videos_bytes', 'derived_bytes', 'images_bytes', 'vods_bytes', 'quick_bytes',
+                         'remote_bytes', 'used_bytes'})
 _lock = threading.Lock()
 # Used only when the shared file can't be opened.
 _memory = {}
@@ -251,7 +255,7 @@ def _usage_in(state, refresh=False):
     """library_usage, given the shared state already locked."""
     usage = state.get('usage')
     now = time.time()
-    if isinstance(usage, dict):
+    if isinstance(usage, dict) and _USAGE_KEYS <= usage.keys():
         fresh = now < state.get('expires_at', 0)
         # A refresh right after a walk would only walk again to the same figure.
         recent = now - state.get('measured_at', 0) < _MIN_REFRESH_SECONDS
