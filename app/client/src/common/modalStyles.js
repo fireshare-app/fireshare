@@ -79,3 +79,17 @@ export const timeInputStyle = {
 // also removes the space that normally sits between a switch and its label.
 // A Checkbox keeps its own padding, so this is only needed for switches.
 export const switchLabelSx = { ml: 1 }
+
+// A small segmented switch inside a dialog.
+export const toggleGroupSx = {
+  bgcolor: '#FFFFFF08',
+  borderRadius: '8px',
+  '& .MuiToggleButton-root': {
+    color: '#FFFFFFB3',
+    borderColor: '#FFFFFF1F',
+    textTransform: 'none',
+    fontSize: 13,
+    py: 0.5,
+    '&.Mui-selected': { color: 'white', bgcolor: '#3399FF33', '&:hover': { bgcolor: '#3399FF44' } },
+  },
+}

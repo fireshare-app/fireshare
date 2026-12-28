@@ -8,7 +8,7 @@ from datetime import datetime
 from contextlib import nullcontext
 from flask import current_app, has_app_context, request
 from fireshare import access, create_app, db, util, logger, permissions, remote_storage, trash, upload_claims
-from fireshare import env_settings, processed_repair, video_hashes
+from fireshare import env_settings, folder_rules, processed_repair, video_hashes
 from fireshare.models import User, Video, VideoInfo, FolderRule, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageFolderRule, MediaFolder, Collection, LiveBroadcast
 from werkzeug.security import generate_password_hash
 from pathlib import Path
@@ -21,6 +21,7 @@ import re
 
 from .constants import SUPPORTED_FILE_EXTENSIONS, auto_transcode_default
 from .transcode_qualities import enabled_heights
+from .webhook_post import post_webhook
 from .jsonfile import write_json_atomic
 
 def _write_json_file(path, data):
@@ -165,7 +166,7 @@ def send_discord_webhook(webhook_url=None, video_url=None):
         "avatar_url": "https://github.com/fireshare-app/fireshare/raw/develop/app/client/src/assets/logo_square.png",
     }
     try:
-        response = requests.post(webhook_url, json=payload, timeout=15)
+        response = post_webhook(webhook_url, json=payload, timeout=15)
         response.raise_for_status()
         print("Webhook sent successfully.")
         return {"status": "success", "message": "Webhook sent successfully."} 
@@ -178,7 +179,7 @@ def send_generic_webhook(webhook_url, video_url=None, custom_payload=None):
     if not payload and video_url:
         payload["content"] = video_url
     try:
-        response = requests.post(webhook_url, json=payload, timeout=15)
+        response = post_webhook(webhook_url, json=payload, timeout=15)
         response.raise_for_status()
         return {"status": "success", "code": response.status_code}  
     except requests.exceptions.RequestException as e:
@@ -451,6 +452,9 @@ def _reconcile_media_folders(media_type, model, snapshot):
         # Folder lost all available members. Determine where its previous members went.
         prev_member_ids = [rid for rid, prev_fid in snapshot.items() if prev_fid == folder.id]
         if not prev_member_ids:
+            if folder.available and folder.on_disk():
+                # Nothing left it: it was made empty and is waiting for its first file.
+                continue
             folder.available = False
             folder.updated_at = datetime.utcnow()
             continue
@@ -749,6 +753,9 @@ def scan_videos(root):
             rows_by_path.setdefault(vr.path, []).append(vr)
 
         new_videos = []
+        # Rows without their VideoInfo, which no list shows. A scan stopped halfway used to
+        # leave them, and later ones took them for videos already added.
+        half_added = []
         new_ids = set()
         hashed = 0
         # The files whose hash is not their video's id (video_hashes).
@@ -777,6 +784,8 @@ def scan_videos(root):
                 logger.debug(f"Found duplicate video {video_id} as {str(path)}, skipping...")
             elif existing:
                 if path == existing.path:
+                    if existing.info is None:
+                        half_added.append(existing)
                     _record_scan_stats(Video, existing, st)
                     folder = _get_or_create_media_folder(folder_cache, top_level, "video") if top_level else None
                     folder_id = folder.id if folder else None
@@ -822,8 +831,11 @@ def scan_videos(root):
                 logger.info(f"Attributed {len(new_videos)} newly indexed video(s) to '{owner.username}'")
         else:
             logger.info(f"No new videos found, checked {len(video_files)} files.")
-        db.session.commit()
+        if half_added:
+            logger.info(f"Finishing {len(half_added)} video(s) that an earlier scan had only half added")
+            new_videos = half_added + new_videos
 
+        # Committed together with the infos below, so a scan that is stopped adds nothing.
         fd = os.open(str(video_links.absolute()), os.O_DIRECTORY)
         for nv in new_videos:
             src = Path((paths["video"] / nv.path).absolute())
@@ -846,21 +858,19 @@ def scan_videos(root):
         # they can name the game
         auto_tagged = set()
         if new_videos:
-            folder_rules = {rule.folder_path: rule.game_id for rule in FolderRule.query.all()}
-            if folder_rules:
-                logger.info(f"Checking {len(new_videos)} new video(s) against {len(folder_rules)} folder rule(s)")
+            rules = {rule.folder_path: rule.game_id for rule in FolderRule.query.all()}
+            if rules:
+                logger.info(f"Checking {len(new_videos)} new video(s) against {len(rules)} folder rule(s)")
             for nv in new_videos:
-                parts = nv.path.split('/')
-                if len(parts) > 1:
-                    folder = parts[0]
-                    if folder in folder_rules:
-                        game_id = folder_rules[folder]
-                        existing = VideoGameLink.query.filter_by(video_id=nv.video_id, game_id=game_id).first()
-                        if not existing:
-                            link = VideoGameLink(video_id=nv.video_id, game_id=game_id, created_at=datetime.utcnow())
-                            db.session.add(link)
-                        auto_tagged.add(nv.video_id)
-                        logger.info(f"[Folder Rule] Auto-tagged {nv.video_id} to game {game_id} (folder: {folder})")
+                folder = folder_rules.closest(rules, nv.path)
+                if folder is not None:
+                    game_id = rules[folder]
+                    existing = VideoGameLink.query.filter_by(video_id=nv.video_id, game_id=game_id).first()
+                    if not existing:
+                        link = VideoGameLink(video_id=nv.video_id, game_id=game_id, created_at=datetime.utcnow())
+                        db.session.add(link)
+                    auto_tagged.add(nv.video_id)
+                    logger.info(f"[Folder Rule] Auto-tagged {nv.video_id} to game {game_id} (folder: {folder})")
             if auto_tagged:
                 db.session.commit()
                 logger.info(f"Auto-tagged {len(auto_tagged)} video(s) via folder rules")
@@ -959,14 +969,15 @@ def scan_videos(root):
 @click.option("--uploaded-by", type=int, help="id of the user who uploaded this video", required=False, default=None)
 @click.option("--client-mtime", type=float, help="the file's modified time on the uploader's machine, in seconds since the epoch; the recorded date when the file carries none of its own", required=False, default=None)
 @click.option("--collection-id", type=int, help="id of the collection to add this video to", required=False, default=None)
-@click.option("--source-kind", help="what the video was made from: video, vod or live", required=False, default=None)
+@click.option("--credited-to", help="who posted the video where it was imported from", required=False, default=None)
+@click.option("--source-kind", help="what the video was made from: video, vod or live, or import for one another service saved here", required=False, default=None)
 @click.option("--source-id", help="id of the video or stream it was made from", required=False, default=None)
 @click.option("--source-start", type=float, help="where in that it starts, in seconds", required=False, default=None)
 @click.option("--copy-from", help="id of a video whose privacy, password, game and tags the new one starts with", required=False, default=None)
 @click.option("--private/--public", "set_private", default=None, help="whether the video starts private, whatever the default is or the video it copies says")
 @click.option("--tonemap", help="tone map operator for its SDR version, or off; the server's default when left out", required=False, default=None)
 def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, collection_id,
-               source_kind, source_id, source_start, copy_from, set_private, tonemap):
+               credited_to, source_kind, source_id, source_start, copy_from, set_private, tonemap):
     with _app_context():
         paths = current_app.config['PATHS']
         videos_path = paths["video"]
@@ -1044,6 +1055,7 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, co
                 folder = _get_or_create_media_folder({}, top_level, "video") if top_level else None
                 v = Video(video_id=video_id, extension=video_file.suffix, path=path, available=True, created_at=created_at, updated_at=updated_at, recorded_at=recorded_at, folder_id=folder.id if folder else None, uploaded_by=_resolve_uploader(uploaded_by),
                           scan_size=st.st_size, scan_mtime_ns=st.st_mtime_ns,
+                          credited_to=credited_to,
                           source_kind=source_kind, source_id=source_id, source_start=source_start,
                           source_user_id=_streamer_of(source_kind, source_id))
                 logger.info(f"Adding new Video {video_id} at {str(path)} (created {created_at.isoformat()}, updated {updated_at.isoformat()}, recorded {recorded_at.isoformat() if recorded_at else 'N/A'})")
@@ -1111,18 +1123,15 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, co
 
                 # Check folder rules for auto-tagging
                 auto_tagged = False
-                parts = v.path.split('/')
-                if len(parts) > 1:
-                    folder = parts[0]
-                    folder_rule = FolderRule.query.filter_by(folder_path=folder).first()
-                    if folder_rule:
-                        existing = VideoGameLink.query.filter_by(video_id=v.video_id, game_id=folder_rule.game_id).first()
-                        if not existing:
-                            link = VideoGameLink(video_id=v.video_id, game_id=folder_rule.game_id, created_at=datetime.utcnow())
-                            db.session.add(link)
-                            db.session.commit()
-                        auto_tagged = True
-                        logger.info(f"[Folder Rule] Auto-tagged {v.video_id} to game {folder_rule.game_id} (folder: {folder})")
+                folder_rule = folder_rules.rule_for(FolderRule, v.path)
+                if folder_rule:
+                    existing = VideoGameLink.query.filter_by(video_id=v.video_id, game_id=folder_rule.game_id).first()
+                    if not existing:
+                        link = VideoGameLink(video_id=v.video_id, game_id=folder_rule.game_id, created_at=datetime.utcnow())
+                        db.session.add(link)
+                        db.session.commit()
+                    auto_tagged = True
+                    logger.info(f"[Folder Rule] Auto-tagged {v.video_id} to game {folder_rule.game_id} (folder: {folder_rule.folder_path})")
 
                 # Automatic game detection (skip if already auto-tagged)
                 if not auto_tagged and util.game_suggestions_enabled(config):
@@ -1976,6 +1985,7 @@ def scan_images(root):
             db.or_(ImageInfo.has_webp.isnot(True), ImageInfo.has_thumbnail.isnot(True))).all()}
 
         new_images = []
+        half_added = []  # rows without their ImageInfo, as in scan_videos
         new_ids = set()
         hashed = 0
         for img_file in image_files:
@@ -2004,6 +2014,8 @@ def scan_images(root):
                 logger.debug(f"Found duplicate image {iid} at {rel_path}, skipping...")
             elif existing:
                 if rel_path == existing.path:
+                    if existing.info is None:
+                        half_added.append(existing)
                     _record_scan_stats(Image, existing, st)
                 if not existing.available:
                     db.session.query(Image).filter_by(image_id=iid).update({"available": True})
@@ -2062,8 +2074,11 @@ def scan_images(root):
             db.session.add_all(new_images)
             if owner:
                 logger.info(f"Attributed {len(new_images)} newly indexed image(s) to '{owner.username}'")
-        db.session.commit()
+        if half_added:
+            logger.info(f"Finishing {len(half_added)} image(s) that an earlier scan had only half added")
+            new_images = half_added + new_images
 
+        # Committed together with the infos below, so a scan that is stopped adds nothing.
         fd = os.open(str(image_links.absolute()), os.O_DIRECTORY)
         for ni in new_images:
             src = Path((images_path / ni.path).absolute())
@@ -2087,15 +2102,13 @@ def scan_images(root):
                 logger.info(f"Checking {len(new_images)} new image(s) against {len(img_folder_rules)} image folder rule(s)")
                 auto_tagged = 0
                 for ni in new_images:
-                    parts = ni.path.split('/')
-                    if len(parts) > 1:
-                        folder = parts[0]
-                        if folder in img_folder_rules:
-                            game_id = img_folder_rules[folder]
-                            link = ImageGameLink(image_id=ni.image_id, game_id=game_id, created_at=datetime.utcnow())
-                            db.session.add(link)
-                            auto_tagged += 1
-                            logger.debug(f"[Image Folder Rule] Auto-tagged {ni.image_id} to game {game_id} (folder: {folder})")
+                    folder = folder_rules.closest(img_folder_rules, ni.path)
+                    if folder is not None:
+                        game_id = img_folder_rules[folder]
+                        link = ImageGameLink(image_id=ni.image_id, game_id=game_id, created_at=datetime.utcnow())
+                        db.session.add(link)
+                        auto_tagged += 1
+                        logger.debug(f"[Image Folder Rule] Auto-tagged {ni.image_id} to game {game_id} (folder: {folder})")
                 if auto_tagged:
                     db.session.commit()
                     logger.info(f"Auto-tagged {auto_tagged} image(s) via image folder rules")
@@ -2156,7 +2169,9 @@ def scan_images(root):
 @click.option("--title", help="Initial title for the image", required=False, default=None)
 @click.option("--uploaded-by", type=int, help="id of the user who uploaded this image", required=False, default=None)
 @click.option("--client-mtime", type=float, help="the file's modified time on the uploader's machine, in seconds since the epoch; the image's date when it carries none of its own", required=False, default=None)
-def scan_image(ctx, path, game_id, tag_ids, title, uploaded_by, client_mtime):
+@click.option("--source-kind", help="import for an image another service saved here", required=False, default=None)
+@click.option("--credited-to", help="who posted the image where it was imported from", required=False, default=None)
+def scan_image(ctx, path, game_id, tag_ids, title, uploaded_by, client_mtime, source_kind, credited_to):
     """Scan a single image file and index it."""
     with _app_context():
         image_directory = current_app.config.get('IMAGE_DIRECTORY')
@@ -2233,15 +2248,9 @@ def scan_image(ctx, path, game_id, tag_ids, title, uploaded_by, client_mtime):
             img = Image(image_id=iid, extension=img_file.suffix, path=rel_path,
                         available=True, created_at=created_at, updated_at=updated_at,
                         source_folder=source_folder, uploaded_by=_resolve_uploader(uploaded_by),
+                        source_kind=source_kind, credited_to=credited_to,
                         scan_size=st.st_size, scan_mtime_ns=st.st_mtime_ns)
             db.session.add(img)
-            db.session.commit()
-            if _lost_insert_race(Image, 'image_id', img):
-                db.session.delete(img)
-                db.session.commit()
-                logger.info(f"Image {iid} at {rel_path} was listed by another scan at the same moment; keeping that one")
-                return
-
             src = images_path / rel_path
             dst = image_links / (iid + img_file.suffix)
             if not dst.exists():
@@ -2254,6 +2263,12 @@ def scan_image(ctx, path, game_id, tag_ids, title, uploaded_by, client_mtime):
                              private=image_config.get("private", True))
             db.session.add(info)
             db.session.commit()
+            if _lost_insert_race(Image, 'image_id', img):
+                db.session.delete(info)
+                db.session.delete(img)
+                db.session.commit()
+                logger.info(f"Image {iid} at {rel_path} was listed by another scan at the same moment; keeping that one")
+                return
 
             # Apply tags and game
             if tag_ids:
@@ -2261,6 +2276,9 @@ def scan_image(ctx, path, game_id, tag_ids, title, uploaded_by, client_mtime):
                     if not ImageTagLink.query.filter_by(image_id=iid, tag_id=tid).first():
                         db.session.add(ImageTagLink(image_id=iid, tag_id=tid, created_at=datetime.utcnow()))
                 db.session.commit()
+            # The game picked for the upload, or else its folder's.
+            folder_rule = None if game_id else folder_rules.rule_for(ImageFolderRule, rel_path)
+            game_id = game_id or (folder_rule.game_id if folder_rule else None)
             if game_id and not ImageGameLink.query.filter_by(image_id=iid).first():
                 db.session.add(ImageGameLink(image_id=iid, game_id=game_id, created_at=datetime.utcnow()))
                 db.session.commit()
@@ -2363,6 +2381,17 @@ def purge_trash():
     with _app_context():
         gone = trash.purge_due()
         click.echo(f"Deleted {gone} item(s) from the trash")
+
+
+@cli.command()
+def sweep_quick_shares():
+    """Delete the quick shares that have expired, and those whose files are gone, and move
+    to the S3 bucket those that belong there."""
+    from . import quick_share
+    with _app_context():
+        click.echo(f"Deleted {quick_share.sweep()} quick share(s)")
+        # The web app's timer doesn't know what this put on the list.
+        remote_storage.offload_due()
 
 
 if __name__=="__main__":

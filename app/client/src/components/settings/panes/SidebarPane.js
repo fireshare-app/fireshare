@@ -3,7 +3,8 @@ import Box from '@mui/material/Box'
 import { SettingsPage, SettingsSection, SettingsCard, SwitchRow, LockNote, SETTINGS_COLORS as C } from '../SettingsUI'
 import { useSettingLock } from '../../../common/settingLocks'
 import SidebarPagesEditor from '../SidebarPagesEditor'
-import { SIDEBAR_PAGES, resolveSidebarPages, sidebarPagesPatch } from '../../../common/sidebarPages'
+import { SIDEBAR_PAGES, resolveSidebarPages, sidebarPagesPatch, withUnseen } from '../../../common/sidebarPages'
+import { clean } from '../../../common/quickShareSettings'
 import { getSetting } from '../../../common/utils'
 
 const PAGES_BY_KEY = Object.fromEntries(SIDEBAR_PAGES.map((p) => [p.key, p]))
@@ -16,7 +17,7 @@ const smallLabelSx = {
   color: C.faint,
 }
 
-// The sidebar as it will look once saved, with the page it opens on selected.
+// The sidebar as it will look, with the page it opens on selected.
 function SidebarPreview({ pages }) {
   const shown = pages.filter((p) => p.enabled)
   return (
@@ -61,7 +62,7 @@ function SidebarPreview({ pages }) {
         })}
       </Box>
       <Box sx={{ fontSize: 12.5, lineHeight: 1.5, color: C.muted }}>
-        Updates as you drag, so you can see the sidebar before you save.
+        Updates as you drag.
       </Box>
     </Box>
   )
@@ -69,15 +70,19 @@ function SidebarPreview({ pages }) {
 
 export default function SidebarPane({ draft, patch, setDraft }) {
   const ui = draft.ui_config || {}
-  const pages = React.useMemo(() => resolveSidebarPages(ui), [ui])
+  // Quick Share has a row only while it is on. Off, it keeps its place unseen.
+  const quickOn = clean(draft.quick_share).enabled
+  const allPages = React.useMemo(() => resolveSidebarPages(ui), [ui])
+  const pages = React.useMemo(() => allPages.filter((p) => p.key !== 'quick' || quickOn), [allPages, quickOn])
   // Whether this server streams live comes from /api/config, not from the draft: it is
   // the server's, not a setting.
   const liveOn = getSetting('ui_config')?.live_streaming_enabled === true
   // SIDEBAR_PAGES sets the whole arrangement at once.
   const pagesLock = useSettingLock('ui_config.sidebar_pages')
 
-  const setPages = (next) =>
-    setDraft((prev) => ({ ...prev, ui_config: { ...prev.ui_config, ...sidebarPagesPatch(next) } }))
+  const setPages = (next) => {
+    setDraft((prev) => ({ ...prev, ui_config: { ...prev.ui_config, ...sidebarPagesPatch(withUnseen(next, allPages)) } }))
+  }
 
   return (
     <SettingsPage title="Sidebar" description="Choose which pages appear in the sidebar, and in what order.">

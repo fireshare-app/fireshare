@@ -13,6 +13,7 @@ import {
   applyImageUpdate,
   copyLink,
   downloadFile,
+  downloadLabel,
   downloadName,
   getImageApiUrl,
   getImageUrl,
@@ -386,7 +387,7 @@ const ImageModal = ({ open, onClose, image, alertHandler, authenticated, onNext,
           <LinkIcon sx={{ fontSize: 20 }} />
         </IconButton>
       </Tooltip>
-      <Tooltip title="Download">
+      <Tooltip title={downloadLabel(shown.extension)}>
         <IconButton
           size="small"
           aria-label="Download"
@@ -440,7 +441,12 @@ const ImageModal = ({ open, onClose, image, alertHandler, authenticated, onNext,
       <Box>
         <MediaTitle>{savedTitle}</MediaTitle>
         <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', mt: 0.5, gap: 2 }}>
-          <MediaMetaRow viewCount={shown.view_count} date={savedCreatedAt} uploader={shown.uploader} />
+          <MediaMetaRow
+            viewCount={shown.view_count}
+            date={savedCreatedAt}
+            uploader={shown.uploader}
+            creditedTo={shown.credited_to}
+          />
           <GamePill game={selectedGame} />
           {tags.length > 0 && (
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 0.5 }}>

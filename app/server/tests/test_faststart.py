@@ -141,6 +141,34 @@ class FaststartInPlaceTest(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), at_end())
         self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ['clip.mp4'])
 
+    def test_a_timecode_track_is_left_for_ffmpeg_to_write(self):
+        video, audio = SIGNATURE[0]
+        timecode = ('data', None, 'tmcd')
+        # Wherever it was among the streams, ffmpeg writes it last.
+        signatures = [([video, timecode, audio], 12.0), ([video, audio, timecode], 12.0)]
+        with mock.patch.object(util, '_stream_signature', side_effect=signatures), \
+                mock.patch.object(util.sp, 'run', side_effect=fake_ffmpeg()) as run:
+            self.assertTrue(util.faststart_in_place(self.path))
+        cmd = run.call_args[0][0]
+        self.assertEqual([cmd[i + 1] for i, arg in enumerate(cmd) if arg == '-map'], ['0', '-0:1'])
+        self.assertEqual(self.path.read_bytes(), at_front())
+
+    def test_keeps_the_original_when_the_timecode_was_lost(self):
+        signatures = [(SIGNATURE[0] + [('data', None, 'tmcd')], 12.0), SIGNATURE]
+        with mock.patch.object(util, '_stream_signature', side_effect=signatures), \
+                mock.patch.object(util.sp, 'run', side_effect=fake_ffmpeg()):
+            self.assertFalse(util.faststart_in_place(self.path))
+        self.assertEqual(self.path.read_bytes(), at_end())
+
+    def test_a_mov_timecode_track_is_copied(self):
+        mov = self.dir / 'clip.mov'
+        mov.write_bytes(at_end())
+        signature = (SIGNATURE[0] + [('data', None, 'tmcd')], 12.0)
+        with mock.patch.object(util, '_stream_signature', return_value=signature), \
+                mock.patch.object(util.sp, 'run', side_effect=fake_ffmpeg()) as run:
+            self.assertTrue(util.faststart_in_place(mov))
+        self.assertEqual(run.call_args[0][0].count('-map'), 1)
+
     def test_keeps_the_original_when_the_length_changed(self):
         signatures = [SIGNATURE, (SIGNATURE[0], 9.0)]
         with mock.patch.object(util, '_stream_signature', side_effect=signatures), \

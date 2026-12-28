@@ -1,6 +1,7 @@
 """Turning a file Fireshare made into a video in the library.
 
-A clip of a stream, an edit saved as a new video and a montage all end here. Whoever
+A clip of a stream, an edit saved as a new video, a montage and a video another service
+sent here (media_import.py) all end here. Whoever
 makes the file:
 
   1. asks check_room() with a guess at its size, before the work;
@@ -70,7 +71,7 @@ def file_name(title, extension='.mp4'):
 
 
 def add(made, *, user, title, folder='', source_kind=None, source_id=None, source_start=None,
-        copy_from=None, private=None, tonemap=None, game_id=None, tag_ids=None, client_mtime=None, wait=120):
+        copy_from=None, private=None, tonemap=None, game_id=None, tag_ids=None, client_mtime=None, credited_to=None, wait=120):
     """Move the file `made` into the library as a new video of this account's, and return
     its id once it is listed.
 
@@ -79,6 +80,7 @@ def add(made, *, user, title, folder='', source_kind=None, source_id=None, sourc
     copy_from   a video whose privacy, password, game and tags it starts with
     private     whether it starts private; None for as copy_from is, or the server's default
     client_mtime  when it was recorded, in seconds since the epoch, unless the file says
+    credited_to who posted it, for one that was imported
     tonemap     the operator an HDR video's SDR version is made with (VideoInfo.tonemap)
 
     Raises LibraryVideoError, leaving nothing in the library, when there is no room for
@@ -110,8 +112,9 @@ def add(made, *, user, title, folder='', source_kind=None, source_id=None, sourc
         scan = _launch_scan_video(
             str(target), load_config(), tag_ids=tag_ids, game_id=game_id, title=title, uploaded_by=user.id,
             source=(source_kind, source_id, source_start) if source_kind else None,
-            copy_from=copy_from, private=private, tonemap=tonemap, client_mtime=client_mtime)
-        _wait_until_listed(media_id, scan, wait)
+            copy_from=copy_from, private=private, tonemap=tonemap, client_mtime=client_mtime,
+            credited_to=credited_to)
+        wait_until_listed(lambda: Video.query.filter_by(video_id=media_id).first(), scan, wait)
         return media_id
     except Exception as e:
         db.session.rollback()
@@ -128,18 +131,18 @@ def add(made, *, user, title, folder='', source_kind=None, source_id=None, sourc
         made.unlink(missing_ok=True)
 
 
-def _wait_until_listed(media_id, scan, seconds):
-    """Wait for the scan to list the video. The scan itself goes on, with the poster and
-    the transcodes, for as long as they take."""
+def wait_until_listed(find, scan, seconds):
+    """Wait for the scan to list the file, which is when find() finds it. The scan itself
+    goes on, with the poster and the transcodes, for as long as they take."""
     until = time.monotonic() + seconds
     while True:
         ended = scan.poll() is not None
         # End the read, so the next one sees what the scan has committed since.
         db.session.rollback()
-        if Video.query.filter_by(video_id=media_id).first() is not None:
+        if find() is not None:
             return
         if ended or time.monotonic() > until:
             if not ended:
                 scan.terminate()
-            raise LibraryVideoError("The video was made, but couldn't be added to the library.")
+            raise LibraryVideoError("The file was made, but couldn't be added to the library.")
         time.sleep(0.25)

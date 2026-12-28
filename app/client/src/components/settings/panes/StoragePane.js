@@ -155,6 +155,7 @@ export default function StoragePane() {
     ['Videos', library.videos_bytes],
     ['Images', library.images_bytes],
     ['Saved live streams', library.vods_bytes],
+    ...(library.quick_bytes ? [['Quick shares', library.quick_bytes]] : []),
     ['Posters, transcodes and trash', library.derived_bytes],
   ]
   const delay = cloud?.offload_delay_minutes
@@ -264,6 +265,13 @@ export default function StoragePane() {
               >
                 <Box sx={{ fontSize: 14, color: C.soft, flexShrink: 0 }}>
                   {storage.max_upload_resolution?.label || 'Any resolution'}
+                </Box>
+              </SettingRow>
+              <SettingRow title="Largest image" description="The largest image this server opens, counted as width x height.">
+                <Box sx={{ fontSize: 14, color: C.soft, flexShrink: 0 }}>
+                  {storage.max_image_pixels
+                    ? `${Number((storage.max_image_pixels / 1e6).toFixed(2))} megapixels`
+                    : 'Any resolution'}
                 </Box>
               </SettingRow>
             </SettingsCard>

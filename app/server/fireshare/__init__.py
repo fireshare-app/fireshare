@@ -269,11 +269,25 @@ def create_app(init_schedule=False, cli=False):
     except ValueError as e:
         logger.error(f"FATAL: MAX_UPLOAD_RESOLUTION: {e}")
         sys.exit(1)
+    # The largest image that is opened, in pixels (upload_limits.py). 0 is any.
+    try:
+        app.config['MAX_IMAGE_PIXELS'] = upload_limits.parse_image_pixels(os.getenv('MAX_IMAGE_PIXELS'))
+    except ValueError as e:
+        logger.error(f"FATAL: MAX_IMAGE_PIXELS: {e}")
+        sys.exit(1)
+    from .upload_body import UploadRequest
+    app.request_class = UploadRequest
+    upload_limits.allow_large_images(app.config['MAX_IMAGE_PIXELS'])
     # The site name on the previews other apps make of shared links (og:site_name).
     app.config['SHARE_SITE_NAME'] = ' '.join((os.getenv('SHARE_SITE_NAME') or '').split()) or 'Fireshare'
     # A shared secret for /api/usage, so a monitoring job can read it without an
     # admin login. Unset means only a signed-in admin can.
     app.config['USAGE_API_TOKEN'] = os.getenv('USAGE_API_TOKEN') or None
+    # Lets another service, such as a chat bot, save videos to this library through
+    # /api/integration (api/integration.py). Unset turns those routes off.
+    # Where nginx logs what each quick share sends (prod.conf).
+    app.config['QUICK_SHARE_TRAFFIC_LOG'] = '/var/log/nginx/quick-share.log' if app.config['ENVIRONMENT'] == 'production' else None
+    app.config['INTEGRATION_API_TOKEN'] = (os.getenv('INTEGRATION_API_TOKEN') or '').strip() or None
     # Optional S3 tier for the large media files (see remote_storage.py). Off
     # unless S3_BUCKET is set. Credentials left unset fall back to boto3's own
     # chain (AWS_* variables, instance roles).
@@ -347,19 +361,6 @@ def create_app(init_schedule=False, cli=False):
 
     from .ip_whitelist import parse_ip_whitelist
     app.config['LOGIN_IP_WHITELIST'] = parse_ip_whitelist(os.getenv('LOGIN_IP_WHITELIST', ''))
-    # In the container the bundled nginx is one trusted hop in front of gunicorn; in dev
-    # Flask is exposed directly, so client-supplied X-Forwarded-For must be ignored.
-    _default_hops = '1' if os.getenv('ENVIRONMENT', '') == 'production' else '0'
-    try:
-        app.config['LOGIN_IP_WHITELIST_TRUSTED_PROXIES'] = int(os.getenv('LOGIN_IP_WHITELIST_TRUSTED_PROXIES') or _default_hops)
-    except ValueError:
-        logger.error("FATAL: LOGIN_IP_WHITELIST_TRUSTED_PROXIES must be an integer")
-        sys.exit(1)
-    if app.config['LOGIN_IP_WHITELIST'] is not None:
-        logger.info(
-            f"Login IP whitelist active with {len(app.config['LOGIN_IP_WHITELIST'])} "
-            f"entries ({app.config['LOGIN_IP_WHITELIST_TRUSTED_PROXIES']} trusted proxy hops)"
-        )
 
     #Integrations
     app.config['DISCORD_WEBHOOK_URL'] = os.getenv('DISCORD_WEBHOOK_URL', '')
@@ -564,6 +565,15 @@ def create_app(init_schedule=False, cli=False):
         except Exception as e:
             logger.warning(f"Could not recover the editor's renders: {e}")
 
+    # Imports (media_import.py) run in the web workers' threads too, and end with them.
+    if init_schedule and app.config['INTEGRATION_API_TOKEN'] and claim_sentinel("fireshare_import_recovery.lock", on_error=True):
+        try:
+            from . import media_import
+            with app.app_context():
+                media_import.recover_interrupted(before_recovery)
+        except Exception as e:
+            logger.warning(f"Could not recover interrupted imports: {e}")
+
     # Earlier versions kept the editor's working files in derived/, which nginx serves
     # to anyone who may watch the video (editor_files). Delete what they left, once per
     # server start and off the startup path, since it lists every video's folder.
@@ -613,7 +623,7 @@ def create_app(init_schedule=False, cli=False):
         _init_schedule(app.config['SCHEDULED_JOBS_DATABASE_URI'],
             app.config['MINUTES_BETWEEN_VIDEO_SCANS'],
             offload=bool(app.config.get('S3_BUCKET')),
-            upload_roots=_upload_roots(paths))
+            upload_roots=_upload_roots(paths), quick_shares=True)
     if not cli:
         # The NVENC check takes a moment; start it before the first page asks.
         live_transcode.probe_gpu_in_background(app)
@@ -680,6 +690,11 @@ def create_app(init_schedule=False, cli=False):
     # chosen in Settings for when the variables are removed.
 
     with app.app_context():
+        if app.config['LOGIN_IP_WHITELIST'] is not None:
+            from .ip_whitelist import trusted_proxies
+            logger.info(f"Login IP whitelist active with {len(app.config['LOGIN_IP_WHITELIST'])} "
+                        f"entries ({trusted_proxies()} trusted proxy hops)")
+
         # db.create_all()
 
         from sqlalchemy.exc import IntegrityError, OperationalError
@@ -811,6 +826,17 @@ def create_app(init_schedule=False, cli=False):
                 except Exception as e:
                     db.session.rollback()
                     logger.warning(f"Could not clear the rows deleted accounts left: {e}")
+            # Quick shares that expired while the server was stopped, and their folder if
+            # it was deleted meanwhile.
+            if init_schedule and claim_sentinel("fireshare_quick_shares.lock"):
+                try:
+                    from . import quick_share
+                    if quick_share.settings()['enabled']:
+                        quick_share.ensure_root()
+                    quick_share.sweep()
+                except Exception as e:
+                    db.session.rollback()
+                    logger.warning(f"Could not tidy up the quick shares: {e}")
         except OperationalError:
             pass  # tables don't exist yet (e.g. during flask db upgrade), skip init
 

@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="/favicon.ico">
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+    <link rel="manifest" href="/manifest.json">
+    <meta name="theme-color" content="#000000">
+    {% include 'quick_share_tags.html' %}
+</head>
+
+<body>
+    <script>
+        window.location.replace("/quick/{{ share.code }}" + window.location.search);
+    </script>
+</body>
+
+</html>

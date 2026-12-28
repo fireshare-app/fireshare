@@ -5,6 +5,7 @@ import SportsEsportsIcon from '@mui/icons-material/SportsEsports'
 import LocalOfferIcon from '@mui/icons-material/LocalOffer'
 import FolderCopyIcon from '@mui/icons-material/FolderCopy'
 import CollectionsBookmarkIcon from '@mui/icons-material/CollectionsBookmark'
+import BoltIcon from '@mui/icons-material/Bolt'
 import SensorsIcon from '@mui/icons-material/Sensors'
 
 // The content pages an administrator can reorder or hide under Settings → Sidebar.
@@ -35,6 +36,8 @@ export const SIDEBAR_PAGES = [
     Icon: CollectionsBookmarkIcon,
     legacyFlag: 'show_collections',
   },
+  // Only there while Quick Share is on (Settings → Quick Share).
+  { key: 'quick', href: '/quick', title: 'Quick Share', Icon: BoltIcon, legacyFlag: 'show_quick', requiresQuick: true },
 ]
 
 const KNOWN = new Map(SIDEBAR_PAGES.map((p) => [p.key, p]))
@@ -73,6 +76,17 @@ export function resolveSidebarPages(uiConfig) {
   return result
 }
 
+// `next`, an arrangement of the pages that were shown, with those of `all` that weren't put
+// back: each after the page it came after, or first if it was first.
+export function withUnseen(next, all) {
+  const result = [...next]
+  all.forEach((page, i) => {
+    if (result.some((p) => p.key === page.key)) return
+    result.splice(i ? result.findIndex((p) => p.key === all[i - 1].key) + 1 : 0, 0, page)
+  })
+  return result
+}
+
 // The ui_config fields that persist an arrangement. The legacy flags are written
 // alongside the list so the two can never disagree.
 export function sidebarPagesPatch(pages) {
@@ -94,7 +108,9 @@ export function landingHref(uiConfig) {
   return first ? KNOWN.get(first.key).href : '/videos'
 }
 
-// Whether a page has anything to open on: Live needs live streaming on.
+// Whether a page has anything to open on: Live needs live streaming on, and Quick Share
+// itself.
 function canOpenOn(key, uiConfig) {
+  if (KNOWN.get(key).requiresQuick) return uiConfig.quick_share?.enabled === true
   return !KNOWN.get(key).requiresLive || uiConfig.live_streaming_enabled === true
 }

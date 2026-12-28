@@ -21,6 +21,9 @@ DEFAULT_CONFIG = {
     # Games, Tags, Folders, Collections, profiles, the RSS feed) ask them to sign
     # in first.
     "require_login_to_browse": False,
+    # The login page offers a form to ask for an account. An administrator approves
+    # each one under Settings > Users before it can sign in.
+    "allow_account_requests": False,
     "public_upload_folder_name": "public uploads",
     "admin_upload_folder_name": "uploads",
     # How much each account's uploads may take up, in GiB, unless a limit is set on
@@ -31,6 +34,9 @@ DEFAULT_CONFIG = {
     # restored. 0: there is no trash, and deleting is for good.
     "trash_retention_days": 30,
     "audio_track_cache_gb": 10,
+    # How many proxies in front of the app to trust for a visitor's address, counting the
+    # bundled nginx (ip_whitelist.py). None: just that one, or none outside the container.
+    "trusted_proxies": None,
     # Suggest a game for videos with none, from the folder or file name. Off: scans
     # make no suggestions and the ones already made aren't shown.
     "game_suggestions": True,
@@ -124,6 +130,38 @@ DEFAULT_CONFIG = {
     # How viewers get the video: "direct" (low-latency HLS from this server) or
     # "bucket" (segments played from the S3 bucket; needs S3_BUCKET).
     "delivery": "direct",
+  },
+  # Uploads from people without an account, each with a short link (quick_share.py). They
+  # are not library videos and never appear in Videos, search or folders.
+  "quick_share": {
+    "enabled": False,
+    # Signed-out visitors get only the upload page and a login button. Browsing the
+    # library then needs an account, whatever require_login_to_browse says.
+    "only": False,
+    # The login button on that page. /login itself always works.
+    "show_login": True,
+    "accept": "both",
+    "max_size_mb": 250,
+    # 0 turns any of these off.
+    "max_minutes": 10,
+    "expire_days": 14,
+    # By IP address.
+    "uploads_per_hour": 10,
+    # Where the files are kept: "local" (the quick share folder) or "s3" (the S3 bucket,
+    # once they are ready; the same as "local" without S3_BUCKET).
+    "storage": "local",
+    "storage_gb": 20,
+    # What one upload may send in a day, and all of them together in a month.
+    "daily_gb": 20,
+    "monthly_gb": 500,
+    # The sites that may show the upload box in their pages: "https://blog.example.com",
+    # or "https://*.example.com" for every subdomain.
+    "embed_sites": [],
+    # Only the upload box on those sites takes uploads. The Quick Share page lists the
+    # visitor's own.
+    "embed_only": False,
+    # CSS for the upload box on those sites, and nowhere else.
+    "embed_css": "",
   }
 }
 

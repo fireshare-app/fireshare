@@ -33,7 +33,7 @@ from flask_login import current_user, login_required
 from werkzeug.security import check_password_hash
 
 from .. import logger, remote_storage
-from ..ip_whitelist import get_client_ip
+from ..ip_whitelist import get_client_ip, get_viewer_ip
 from ..models import VideoView
 from . import api
 from .collection import (
@@ -278,7 +278,7 @@ def collection_video_view(uuid, link_id):
     link, error = _open(uuid, link_id, play=True)
     if error:
         return error
-    VideoView.add_view(link.video_id, get_client_ip())
+    VideoView.add_view(link.video_id, get_viewer_ip())
     return Response(status=200)
 
 

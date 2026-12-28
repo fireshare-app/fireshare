@@ -10,6 +10,7 @@ import { getSetting, setSetting } from '../../common/utils'
 import { loadUiConfig } from '../../common/uiConfig'
 import { ADMIN_CONFIG_SAVED, saveSetupState, wizardSteps } from '../../common/setupWizard'
 import { lockNote } from '../../common/settingLocks'
+import { addressBehind, tooManyProxies } from '../../common/visitorAddress'
 import PipeWizard, { PIPE_WIZARD_HEADROOM } from './PipeWizard'
 import { PASSWORD_MIN_LENGTH } from '../../common/constants'
 
@@ -25,7 +26,7 @@ const MONO = 'Consolas, Menlo, monospace'
 // The same check Settings makes before it saves a Discord link.
 const DISCORD_WEBHOOK = /^https:\/\/discord\.com\/api\/webhooks\/\d{17,20}\/[\w-]{60,}$/
 const DISCORD_LINK_HINT = "That doesn't look like a webhook link. It starts with https://discord.com/api/webhooks/"
-const NUMBER_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five']
+const NUMBER_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six']
 
 // ── Shared styles ──────────────────────────────────────────────────────────────
 
@@ -265,6 +266,10 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
   const [passwordAgain, setPasswordAgain] = React.useState('')
   const [otp, setOtp] = React.useState('')
 
+  // Visitor addresses: what the server sees of this browser, and the number as typed
+  const [seen, setSeen] = React.useState(null)
+  const [proxies, setProxies] = React.useState('')
+
   // Sharing, game artwork, Discord
   const [privacy, setPrivacy] = React.useState('link')
   const [publicUpload, setPublicUpload] = React.useState(false)
@@ -306,6 +311,20 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
       })
       .catch((err) => console.error(err))
   }, [])
+
+  React.useEffect(() => {
+    if (pos !== 'proxies' || seen) return
+    ConfigService.getClientAddress()
+      .then((res) => {
+        setProxies(String(res.data.trusted_proxies))
+        setSeen(res.data)
+      })
+      .catch((err) => {
+        console.error(err)
+        setError("Couldn't check your address. Skip this for now and set it later in Settings.")
+      })
+  }, [pos, seen])
+  const proxyCount = /^\d+$/.test(proxies) ? Number(proxies) : null
 
   const index = keys.indexOf(pos)
   const doneCount = keys.filter((k) => done.includes(k)).length
@@ -456,6 +475,15 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
           // Not offered while comments are off, so not changed either.
           if (commentsOn) config.community = { ...config.community, guests_can_comment: guestComments }
           config.ui_config = { ...config.ui_config, shareable_link_domain: domain.trim().replace(/\/+$/, '') }
+        })
+        completeStep()
+      })
+    }
+    if (pos === 'proxies') {
+      if (proxyCount === null) return setError('Type a whole number, 0 or more.')
+      return run(async () => {
+        await saveConfig((config) => {
+          config.app_config = { ...config.app_config, trusted_proxies: proxyCount }
         })
         completeStep()
       })
@@ -971,6 +999,84 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
     </span>
   )
 
+  const proxySetups = [
+    ['1', 'Nothing else in front, just Fireshare’s built-in proxy'],
+    ['2', 'Your own proxy, like Traefik, Caddy or Nginx Proxy Manager'],
+    ['3', 'Cloudflare, then your own proxy'],
+  ]
+  const tooMany = seen && proxyCount !== null ? tooManyProxies(seen, proxyCount) : null
+
+  const visitorAddresses = (
+    <div>
+      {eyebrow()}
+      <h2 style={headingStyle}>Is this your address?</h2>
+      <p style={leadStyle(20)}>
+        Sign-in, comments, view counts and upload limits tell visitors apart by IP address. Behind a proxy, everyone
+        can look like the same person.
+      </p>
+      {seen && (
+        <>
+          <div style={{ ...rowCardStyle, marginBottom: 20 }}>
+            <span aria-hidden="true" style={iconTileStyle(40, '10px', '#3399FF1F')}>
+              <Icon size={20} stroke="#66B2FF">
+                <circle cx="12" cy="12" r="8.5" />
+                <path d="M3.5 12h17M12 3.5c2.5 2.4 3.7 5.2 3.7 8.5s-1.2 6.1-3.7 8.5c-2.5-2.4-3.7-5.2-3.7-8.5s1.2-6.1 3.7-8.5z" />
+              </Icon>
+            </span>
+            <span
+              role="status"
+              style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}
+            >
+              <span style={{ fontSize: 13, color: '#B2BAC2' }}>Fireshare sees your address as</span>
+              <span style={{ fontFamily: MONO, fontSize: 16, fontWeight: 700, overflowWrap: 'anywhere' }}>
+                {proxyCount === null ? '–' : addressBehind(seen, proxyCount)}
+              </span>
+            </span>
+          </div>
+          <div style={fieldStyle}>
+            <label htmlFor="wiz-proxies" style={labelStyle}>
+              Proxies in front of Fireshare
+            </label>
+            <Box
+              component="input"
+              id="wiz-proxies"
+              type="number"
+              min={0}
+              step={1}
+              inputMode="numeric"
+              aria-describedby="wiz-proxies-help"
+              value={proxies}
+              onChange={(e) => {
+                setProxies(e.target.value)
+                setError(null)
+              }}
+              onKeyDown={(e) => e.key === 'Enter' && !busy && configLoaded && primary()}
+              sx={{ ...inputSx, width: 96 }}
+            />
+            <span id="wiz-proxies-help" style={{ fontSize: 13, lineHeight: 1.45, color: '#B2BAC2' }}>
+              If the address above is your proxy or server instead of you, raise this by one.
+            </span>
+          </div>
+          {tooMany && (
+            <p role="status" style={{ margin: '8px 0 0', fontSize: 13, lineHeight: 1.45, color: '#FFD08A' }}>
+              {tooMany}
+            </p>
+          )}
+        </>
+      )}
+      <FieldError>{error}</FieldError>
+      <p style={{ ...labelStyle, margin: '20px 0 12px' }}>Common setups</p>
+      <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '10px' }}>
+        {proxySetups.map(([n, text]) => (
+          <li key={n} style={bulletStyle}>
+            <strong style={{ width: 24, flexShrink: 0, textAlign: 'center' }}>{n}</strong>
+            <span style={{ color: '#B2BAC2' }}>{text}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+
   const artwork = (
     <div>
       {eyebrow(' · Optional')}
@@ -1281,9 +1387,10 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
                 display: 'flex',
                 alignItems: 'center',
                 gap: '12px',
-                minHeight: 44,
+                // Six of these and the buttons under them fit without scrolling.
+                minHeight: 38,
                 boxSizing: 'border-box',
-                padding: '4px 8px 4px 14px',
+                padding: '0 8px 0 14px',
                 borderTop: i === 0 ? 0 : '1px solid #FFFFFF14',
               }}
             >
@@ -1333,6 +1440,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
   let body = welcome
   if (pos === 'account') body = { mfa: accountMfa, password: accountPassword, intro: accountIntro }[accountView]
   if (pos === 'sharing') body = sharing
+  if (pos === 'proxies') body = visitorAddresses
   if (pos === 'artwork') body = artwork
   if (pos === 'discord') body = discord
   if (pos === 'clips') body = clips
@@ -1524,7 +1632,11 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
           <Btn
             variant="primary"
             onClick={primary}
-            disabled={busy || (!configLoaded && ['sharing', 'artwork', 'discord'].includes(pos))}
+            disabled={
+              busy ||
+              (!configLoaded && ['sharing', 'proxies', 'artwork', 'discord'].includes(pos)) ||
+              (pos === 'proxies' && !seen)
+            }
           >
             {primaryLabel}
           </Btn>

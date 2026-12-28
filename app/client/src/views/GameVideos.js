@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom'
 import { Box, useTheme, useMediaQuery } from '@mui/material'
 import { useParams } from 'react-router-dom'
 import Select from 'react-select'
+import sortOptionLabel from '../components/ui/SortLabel'
 import SportsEsportsIcon from '@mui/icons-material/SportsEsports'
 import { GameService } from '../services'
 import { recordAssetBust, applyAssetBusts } from '../services/GameService'
@@ -106,6 +107,7 @@ const GameVideos = ({ cardSize, authenticated, can, searchText }) => {
                 <Select
                   value={sortOrder}
                   options={SORT_OPTIONS}
+                  formatOptionLabel={sortOptionLabel}
                   onChange={setSortOrder}
                   styles={folderSelectTheme}
                   menuPortalTarget={document.body}

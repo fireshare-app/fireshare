@@ -114,6 +114,16 @@ colour derived from the username.
 Uploads show a clickable uploader byline on the main video and image pages, which
 links to that person's profile.
 
+### Profiles nobody signs in to
+
+A service that saves videos and images here, such as a chat bot, can keep a profile for each person
+who posted them ([Saving from another service](./Integration.md#profiles-for-posters)).
+They have no password and no permissions. **Settings → Users** lists them apart from the
+accounts, under **Profiles from integrations**, with what created each one. There you can hide one, delete it, or make a setup
+link that turns it into that person's account. A deleted one comes back with that person's next post, so hide
+it to keep it out of sight. Someone who has an account already can have their posts
+[go under that](./Integration.md#people-who-have-an-account) instead.
+
 ## Media ownership
 
 Videos and images record who uploaded them. Ownership is what makes `edit_own`

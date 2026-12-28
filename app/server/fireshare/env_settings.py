@@ -36,6 +36,8 @@ SIDEBAR_PAGES = (
     ('tags', 'show_tags'),
     ('folders', 'show_folders'),
     ('collections', 'show_collections'),
+    # Only there while Quick Share is on.
+    ('quick', 'show_quick'),
 )
 
 _TRUE = ('true', '1', 'yes', 'on')
@@ -89,6 +91,25 @@ def _parse_name_list(raw):
     return [name.strip() for name in raw.split(',') if name.strip()]
 
 
+def _parse_sites(raw):
+    """A comma-separated list of sites: "https://blog.example.com, *.example.org"."""
+    from .quick_share import site
+    sites = []
+    for name in _parse_name_list(raw):
+        if not site(name):
+            raise ValueError(f"'{name}' is not a site, such as https://blog.example.com")
+        sites.append(site(name))
+    return sites
+
+
+def _parse_embed_css(raw):
+    from .quick_share import EMBED_CSS_MAX
+    css = raw.strip()
+    if len(css) > EMBED_CSS_MAX:
+        raise ValueError(f'must be at most {EMBED_CSS_MAX} characters')
+    return css
+
+
 def _parse_json_object(raw):
     try:
         value = json.loads(raw)
@@ -128,6 +149,25 @@ def _parse_gigabytes(raw):
         raise ValueError(f"'{raw.strip()}' is not a number of GB")
     if size < 0 or size != size or size == float('inf'):
         raise ValueError(f"'{raw.strip()}' is not 0 or more")
+    return size
+
+
+def _parse_whole(raw):
+    """A whole number, 0 (no limit) or more."""
+    try:
+        count = int(raw.strip())
+    except ValueError:
+        raise ValueError(f"'{raw.strip()}' is not a whole number")
+    if count < 0:
+        raise ValueError(f"'{raw.strip()}' is less than 0")
+    return count
+
+
+def _parse_megabytes(raw):
+    """A whole number of MB, 1 or more."""
+    size = _parse_whole(raw)
+    if size < 1:
+        raise ValueError(f"'{raw.strip()}' is less than 1")
     return size
 
 
@@ -187,23 +227,32 @@ class Setting:
 
     path is where it lives in config.json, e.g. ('app_config', 'allow_public_upload').
     default_only: the variable sets the default instead of locking the setting.
+    old_var: the variable's name before it was renamed, used while var is unset or blank.
     """
 
-    def __init__(self, path, var, parse, default_only=False, accepts=''):
+    def __init__(self, path, var, parse, default_only=False, accepts='', old_var=None):
         self.path = path
         self.var = var
         self.parse = parse
         self.default_only = default_only
         self.accepts = accepts
+        self.old_var = old_var
 
     @property
     def key(self):
         return '.'.join(self.path)
 
+    def set_by(self, environ=None):
+        """The name of the variable that holds the setting: old_var if only that is set."""
+        env = os.environ if environ is None else environ
+        if self.old_var and not (env.get(self.var) or '').strip() and (env.get(self.old_var) or '').strip():
+            return self.old_var
+        return self.var
+
     def read(self, environ=None):
         """The variable's value, parsed, or None when it is unset or blank."""
         env = os.environ if environ is None else environ
-        raw = env.get(self.var)
+        raw = env.get(self.set_by(env))
         if raw is None or not raw.strip():
             return None
         return self.parse(raw)
@@ -214,12 +263,15 @@ SETTINGS = (
     Setting(('app_config', 'video_defaults', 'private'), 'VIDEO_DEFAULTS_PRIVATE', parse_bool, default_only=True),
     Setting(('app_config', 'image_defaults', 'private'), 'IMAGE_DEFAULTS_PRIVATE', parse_bool, default_only=True),
     Setting(('app_config', 'require_login_to_browse'), 'REQUIRE_LOGIN_TO_BROWSE', parse_bool),
+    Setting(('app_config', 'allow_account_requests'), 'ALLOW_ACCOUNT_REQUESTS', parse_bool),
     Setting(('ui_config', 'shareable_link_domain'), 'SHAREABLE_LINK_DOMAIN', _parse_text),
     Setting(('ui_config', 'show_admin_upload'), 'SHOW_ADMIN_UPLOAD', parse_bool),
     Setting(('app_config', 'admin_upload_folder_name'), 'ADMIN_UPLOAD_FOLDER_NAME', _parse_folder_name),
     Setting(('app_config', 'default_user_storage_limit_gb'), 'DEFAULT_USER_STORAGE_LIMIT_GB', _parse_gigabytes),
     Setting(('app_config', 'trash_retention_days'), 'TRASH_RETENTION_DAYS', _parse_days),
     Setting(('app_config', 'audio_track_cache_gb'), 'AUDIO_TRACK_CACHE_GB', _parse_gigabytes),
+    Setting(('app_config', 'trusted_proxies'), 'TRUSTED_PROXIES', _parse_whole,
+            old_var='LOGIN_IP_WHITELIST_TRUSTED_PROXIES'),
     Setting(('app_config', 'allow_public_upload'), 'ALLOW_PUBLIC_UPLOAD', parse_bool),
     Setting(('app_config', 'public_upload_folder_name'), 'PUBLIC_UPLOAD_FOLDER_NAME', _parse_folder_name),
     Setting(('app_config', 'allow_public_folder_selection'), 'ALLOW_PUBLIC_FOLDER_SELECTION', parse_bool),
@@ -274,6 +326,22 @@ SETTINGS = (
     Setting(('live_streaming', 'qualities'), 'LIVE_QUALITIES', parse_bool),
     Setting(('live_streaming', 'quality_sizes'), 'LIVE_QUALITY_SIZES', _parse_live_sizes),
     Setting(('live_streaming', 'quality_max'), 'LIVE_QUALITY_MAX', _parse_live_quality_max),
+    # Quick Share
+    Setting(('quick_share', 'enabled'), 'ENABLE_QUICK_SHARE', parse_bool),
+    Setting(('quick_share', 'only'), 'QUICK_SHARE_ONLY', parse_bool),
+    Setting(('quick_share', 'show_login'), 'QUICK_SHARE_SHOW_LOGIN', parse_bool),
+    Setting(('quick_share', 'accept'), 'QUICK_SHARE_ACCEPT', _choice('both', 'videos', 'images')),
+    Setting(('quick_share', 'max_size_mb'), 'QUICK_SHARE_MAX_SIZE_MB', _parse_megabytes),
+    Setting(('quick_share', 'max_minutes'), 'QUICK_SHARE_MAX_MINUTES', _parse_whole),
+    Setting(('quick_share', 'expire_days'), 'QUICK_SHARE_EXPIRE_DAYS', _parse_days),
+    Setting(('quick_share', 'uploads_per_hour'), 'QUICK_SHARE_UPLOADS_PER_HOUR', _parse_whole),
+    Setting(('quick_share', 'storage'), 'QUICK_SHARE_STORAGE', _choice('local', 's3')),
+    Setting(('quick_share', 'storage_gb'), 'QUICK_SHARE_STORAGE_GB', _parse_gigabytes),
+    Setting(('quick_share', 'daily_gb'), 'QUICK_SHARE_DAILY_GB', _parse_gigabytes),
+    Setting(('quick_share', 'monthly_gb'), 'QUICK_SHARE_MONTHLY_GB', _parse_gigabytes),
+    Setting(('quick_share', 'embed_sites'), 'QUICK_SHARE_EMBED_SITES', _parse_sites),
+    Setting(('quick_share', 'embed_only'), 'QUICK_SHARE_EMBED_ONLY', parse_bool),
+    Setting(('quick_share', 'embed_css'), 'QUICK_SHARE_EMBED_CSS', _parse_embed_css),
 )
 
 BY_VAR = {s.var: s for s in SETTINGS}
@@ -287,7 +355,7 @@ def validate(environ=None):
         try:
             setting.read(environ)
         except ValueError as e:
-            errors.append(f'{setting.var}: {e}')
+            errors.append(f'{setting.set_by(environ)}: {e}')
     return errors
 
 
@@ -347,7 +415,7 @@ def locks(environ=None):
         if setting.default_only or setting.read(environ) is None:
             continue
         for path in _paths(setting):
-            result['.'.join(path)] = {'source': 'env', 'variable': setting.var}
+            result['.'.join(path)] = {'source': 'env', 'variable': setting.set_by(environ)}
     return result
 
 

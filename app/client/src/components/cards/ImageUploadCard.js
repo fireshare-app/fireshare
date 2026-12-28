@@ -27,7 +27,9 @@ import { ACCEPTED_IMAGE_TYPES } from '../../common/constants'
 import { withinUploadLimit } from '../../common/uploadLimits'
 import UploadLimitNote from './UploadLimitNote'
 import SidebarUploadButton from './SidebarUploadButton'
-import UploadTagField, { resolveUploadTags } from './UploadTagField'
+import UploadTagField, { resolveUploadTags, withTyped } from './UploadTagField'
+import usePerFileDetails from './usePerFileDetails'
+import DetailsScopeToggle from './DetailsScopeToggle'
 import { ImageIcon as ImageStrokeIcon } from '../settings/settingsIcons'
 
 const Input = styled('input')({ display: 'none' })
@@ -58,6 +60,25 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
   const [selectedTags, setSelectedTags] = React.useState([])
   const [tagInput, setTagInput] = React.useState('')
 
+  const details = usePerFileDetails({
+    count: pendingFiles.length,
+    // Text still in the Tags field counts, as if Enter had been pressed.
+    form: {
+      game: selectedGame,
+      toGameFolder: uploadToGameFolder,
+      folder: selectedFolder,
+      tags: withTyped(selectedTags, tagInput, allTags),
+    },
+    loadForm: (form) => {
+      setSelectedGame(form.game)
+      setUploadToGameFolder(form.toGameFolder)
+      // Empty when it was kept before the folders had loaded.
+      setSelectedFolder((current) => form.folder || current)
+      setSelectedTags(form.tags)
+      setTagInput('')
+    },
+  })
+
   React.useImperativeHandle(ref, () => ({
     openFiles(files) {
       openDialog(Array.from(files))
@@ -72,6 +93,7 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
     )
     if (imageFiles.length === 0) return
     setPendingFiles(imageFiles)
+    details.reset()
     // Generate previews
     const urls = imageFiles.map((f) => URL.createObjectURL(f))
     setPreviews(urls)
@@ -132,9 +154,10 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
     setDialogOpen(false)
   }
 
-  const handleGameInputChange = async (_, value) => {
+  const handleGameInputChange = async (_, value, reason) => {
     setGameInput(value)
-    if (!value || value.length < 2) {
+    // 'reset' is the field showing the game just picked, not someone searching.
+    if (reason === 'reset' || !value || value.length < 2) {
       setGameOptions(allGames.map((g) => ({ ...g, _source: 'db' })))
       return
     }
@@ -181,12 +204,20 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
     setGameCreating(false)
   }
 
+  // With each image on its own, the fields are the picked one's. A game being added goes
+  // to the image it was picked for.
+  const selectPending = (index) => {
+    if (!uploading && !gameCreating) details.select(index)
+  }
+
   const handleUpload = async () => {
     setUploading(true)
-    const game_id = selectedGame?.id || null
-    let tag_ids = null
+    // One form after the other, and a shared one once: two files can bring the same new tag.
+    const tagIdsOf = new Map()
     try {
-      tag_ids = await resolveUploadTags(selectedTags, tagInput, allTags)
+      for (const form of details.forms) {
+        if (!tagIdsOf.has(form)) tagIdsOf.set(form, await resolveUploadTags(form.tags, '', allTags))
+      }
     } catch {
       handleAlert({ type: 'error', message: "Couldn't create the new tags. Upload again without them.", open: true })
       setUploading(false)
@@ -203,9 +234,11 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
       const formData = new FormData()
       formData.append('file', file)
       appendLastModified(formData, file)
-      if (game_id) formData.append('game_id', game_id)
+      const { game, toGameFolder, folder: pickedFolder } = details.forms[i]
+      const tag_ids = tagIdsOf.get(details.forms[i])
+      if (game?.id) formData.append('game_id', game.id)
       if (tag_ids) formData.append('tag_ids', tag_ids)
-      const folder = (uploadToGameFolder && selectedGame ? selectedGame.name : selectedFolder) || null
+      const folder = (toGameFolder && game ? game.name : pickedFolder) || null
       if (folder) formData.append('folder', folder)
       try {
         const uploadFn = authenticated ? ImageService.upload : ImageService.publicUpload
@@ -312,15 +345,53 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
                   key={i}
                   component="img"
                   src={url}
+                  alt={pendingFiles[i]?.name}
+                  title={pendingFiles[i]?.name}
+                  {...(details.separate && {
+                    role: 'button',
+                    tabIndex: 0,
+                    'aria-pressed': i === details.active,
+                    onClick: () => selectPending(i),
+                    onKeyDown: (e) => {
+                      if (e.key !== 'Enter' && e.key !== ' ') return
+                      e.preventDefault()
+                      selectPending(i)
+                    },
+                  })}
                   sx={{
                     width: '100%',
                     aspectRatio: '1',
                     objectFit: 'cover',
                     borderRadius: '6px',
-                    border: uploading && i === uploadIndex ? '2px solid #BC00E6' : '2px solid transparent',
+                    boxSizing: 'border-box',
+                    cursor: details.separate && !uploading ? 'pointer' : 'default',
+                    border: '2px solid',
+                    borderColor: uploading
+                      ? i === uploadIndex
+                        ? '#BC00E6'
+                        : 'transparent'
+                      : details.separate && i === details.active
+                        ? '#2684FF'
+                        : 'transparent',
                   }}
                 />
               ))}
+            </Box>
+          )}
+
+          {pendingFiles.length > 1 && !uploading && (
+            <Box sx={{ mb: 2 }}>
+              <Typography sx={{ fontSize: 12, color: '#FFFFFF66' }}>
+                {details.separate
+                  ? `Game, folder and tags are for ${pendingFiles[details.active]?.name}. Pick another image above to set its own.`
+                  : `Game, folder and tags below will be applied to all ${pendingFiles.length} images.`}
+              </Typography>
+              <DetailsScopeToggle
+                noun="image"
+                separate={details.separate}
+                onChange={details.changeSeparate}
+                disabled={gameCreating}
+              />
             </Box>
           )}
 
@@ -345,7 +416,7 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
 
           {/* Game selector */}
           <Box sx={{ mb: 2 }}>
-            <Typography sx={labelSx}>Game (applies to all)</Typography>
+            <Typography sx={labelSx}>Game</Typography>
             <Autocomplete
               options={gameOptions}
               getOptionLabel={(o) => o.name || ''}

@@ -23,6 +23,7 @@ import FileManager from './views/FileManager'
 import Trash from './views/Trash'
 import Profile from './views/Profile'
 import SetupPassword from './views/SetupPassword'
+import RequestAccount from './views/RequestAccount'
 import Editor from './views/Editor'
 import darkTheme from './common/darkTheme'
 import { getSetting } from './common/utils'
@@ -31,6 +32,9 @@ import AuthWrapper from './components/utils/AuthWrapper'
 import LandingRoute from './components/utils/LandingRoute'
 import MainNavbar from './components/nav/MainNavbar'
 import GlobalDragDropOverlay from './components/utils/GlobalDragDropOverlay'
+import QuickShareRoute from './components/quick/QuickShareRoute'
+import QuickShareEmbed from './views/QuickShareEmbed'
+import QuickShareView from './views/QuickShareView'
 import RendersTray from './components/renders/RendersTray'
 import TrashHost from './components/trash/TrashHost'
 
@@ -75,6 +79,18 @@ export default function App() {
           <Embed videoId={embed[1]} />
         </React.Suspense>
       </ThemeProvider>
+    )
+
+  // The same for the upload box.
+  if (/^\/quick\/embed\/?$/.test(window.location.pathname))
+    return (
+      <Router>
+        <ThemeProvider theme={muitheme}>
+          <CssBaseline />
+          <QuickShareEmbed />
+          <TrashHost />
+        </ThemeProvider>
+      </Router>
     )
 
   const drawerOpen = getSetting('drawerOpen') === undefined ? true : getSetting('drawerOpen')
@@ -315,6 +331,24 @@ export default function App() {
               }
             />
             <Route
+              path="/quick"
+              element={
+                <AuthWrapper>
+                  <QuickShareRoute collapsed={!drawerOpen} />
+                </AuthWrapper>
+              }
+            />
+            <Route
+              path="/quick/all-uploads"
+              element={
+                <AuthWrapper redirect={'/login'}>
+                  <QuickShareRoute all collapsed={!drawerOpen} />
+                </AuthWrapper>
+              }
+            />
+            {/* What a quick share's link opens (/q/<code>), whoever opens it. */}
+            <Route path="/quick/:code" element={<QuickShareView />} />
+            <Route
               path="/profile/:username"
               element={
                 <AuthWrapper browse>
@@ -376,6 +410,16 @@ export default function App() {
                 <AuthWrapper redirect={'/login'}>
                   <Editor />
                 </AuthWrapper>
+              }
+            />
+            <Route
+              path="/request-account"
+              element={
+                <MainNavbar page="/request-account" mainPadding={0} toolbar={false}>
+                  <AuthWrapper>
+                    <RequestAccount />
+                  </AuthWrapper>
+                </MainNavbar>
               }
             />
             <Route

@@ -117,17 +117,20 @@ def video_url_ttl(duration):
     return max(VIDEO_URL_TTL, int(2 * (duration or 0)) + IMAGE_URL_TTL)
 
 
-def presigned_url(key, download_name=None, app=None, ttl=None):
+def presigned_url(key, download_name=None, app=None, ttl=None, content_type=None):
     """A URL the browser can fetch the object from for `ttl` seconds, never more
     than S3_URL_TTL.
 
     With `download_name` the bucket answers with Content-Disposition: attachment,
-    so the browser saves the file under that name instead of playing it.
+    so the browser saves the file under that name instead of playing it. With
+    `content_type` it answers with that type instead of the one the object has.
     """
     app = app or current_app
     params = {'Bucket': app.config['S3_BUCKET'], 'Key': key}
     if download_name:
         params['ResponseContentDisposition'] = _attachment(download_name)
+    if content_type:
+        params['ResponseContentType'] = content_type
     limit = int(app.config.get('S3_URL_TTL') or 21600)
     return _client(for_browser=True, app=app).generate_presigned_url(
         'get_object', Params=params, ExpiresIn=min(limit, int(ttl)) if ttl else limit)
@@ -286,8 +289,8 @@ def _video_local_path(video, name):
 # Serving
 # ---------------------------------------------------------------------------
 
-def _redirect_to(key, ttl, download_name=None):
-    resp = redirect(presigned_url(key, download_name=download_name, ttl=ttl), code=302)
+def _redirect_to(key, ttl, download_name=None, content_type=None):
+    resp = redirect(presigned_url(key, download_name=download_name, ttl=ttl, content_type=content_type), code=302)
     # The URL it points at expires, so the redirect itself must not be kept.
     resp.headers['Cache-Control'] = 'no-store'
     return resp
@@ -630,13 +633,14 @@ def forget_stale():
     was removed or is being remade. Every delete path in Fireshare is covered by
     this one sweep, so none of them has to know about the bucket."""
     from . import trash
-    from .models import RemoteObject, Video, VideoInfo, Image, LiveBroadcast
+    from .models import RemoteObject, Video, VideoInfo, Image, LiveBroadcast, QuickShare
     # What is in the trash keeps its copies until it is deleted for good.
     with trash.included():
         video_flags = {vi.video_id: vi for vi in VideoInfo.query.all()}
         video_ids = {vid for (vid,) in db.session.query(Video.video_id)}
         image_ids = {iid for (iid,) in db.session.query(Image.image_id)}
     vod_ids = {bid for (bid,) in db.session.query(LiveBroadcast.id).filter(LiveBroadcast.status == 'ready')}
+    quick_folders = {folder for (folder,) in db.session.query(QuickShare.folder)}
     stale = []
     for row in RemoteObject.query.all():
         if row.media_type == 'video':
@@ -653,6 +657,10 @@ def forget_stale():
         elif row.media_type == 'vod':
             # A live stream's VOD (live_streaming.py): only its video goes to the bucket.
             if row.media_id not in vod_ids or row.name != 'video':
+                stale.append(row)
+        elif row.media_type == 'quick':
+            # A quick share (quick_share.py): its poster stays local.
+            if row.media_id not in quick_folders:
                 stale.append(row)
         else:
             stale.append(row)
@@ -811,6 +819,27 @@ def vod_redirect(broadcast, download_name=None):
     return presigned_url(row.key, download_name, ttl=video_url_ttl(broadcast.duration))
 
 
+def _offload_quick(share, delay, now):
+    """Move a quick share's file to the bucket, when that is where they are kept. No
+    delay: nothing works on it again. Its poster stays local."""
+    from . import quick_share
+    from .models import QuickShare
+    if share.status != 'ready' or not quick_share.in_bucket(quick_share.settings()):
+        return None
+    folder, path = share.folder, quick_share.media_path(share)
+    try:
+        stat = path.stat()
+    except FileNotFoundError:
+        return None
+    row = _store('quick', folder, 'media', key_for('quick', folder, path.name), path, stat, rows_for('quick', folder))
+    if db.session.query(QuickShare.id).filter_by(folder=folder).first() is None:
+        # Deleted while it was on its way: its copy must go too.
+        queue_tidy(now=True)
+    freed = _drop_local(path, row)
+    logger.info(f"S3: moved a quick share to the bucket ({freed:,} bytes freed)")
+    return freed
+
+
 def offload_pass():
     """Move processed files that are due to the bucket, looking at every video and
     image. Every scan ends with this, so a manual scan catches anything the list
@@ -918,7 +947,7 @@ def offload_pass():
 # ---------------------------------------------------------------------------
 #
 # One empty file per entry in <data>/offload-queue: "video-<id>", "image-<id>",
-# "vod-<id>" (a live stream's VOD), or "tidy" for a deletion's leftovers. Files rather than a table, so the CLI
+# "vod-<id>" (a live stream's VOD), "quick-<folder>" (a quick share), or "tidy" for a deletion's leftovers. Files rather than a table, so the CLI
 # commands and every web worker share it with no migration, and it outlasts a
 # restart. An entry is due S3_OFFLOAD_DELAY_MINUTES after its file's mtime (a
 # tidy-up after TIDY_GRACE_SECONDS), so marking it again restarts the wait.
@@ -953,7 +982,7 @@ def _entry_from(path):
     if path.name == TIDY:
         return _Entry(path, TIDY, None, mtime_ns)
     kind, _, media_id = path.name.partition('-')
-    if kind not in ('video', 'image', 'vod') or not media_id:
+    if kind not in ('video', 'image', 'vod', 'quick') or not media_id:
         return None
     return _Entry(path, kind, media_id, mtime_ns)
 
@@ -1006,9 +1035,10 @@ def queue(media_type, media_id, app=None, now=False):
         logger.warning(f"S3: could not list {media_type} {media_id} for the bucket: {e}")
 
 
-def queue_tidy(app=None):
+def queue_tidy(app=None, now=False):
     """Ask for the bucket copies nothing uses any more to be removed (forget_stale):
-    after a deletion, or a video's derived file being dropped."""
+    after a deletion, or a video's derived file being dropped. `now` skips the wait, for
+    a deletion that is already committed."""
     try:
         app = app or current_app._get_current_object()
     except RuntimeError:
@@ -1016,7 +1046,7 @@ def queue_tidy(app=None):
     if not enabled(app):
         return
     try:
-        _mark(app, TIDY)
+        _mark(app, TIDY, mtime=1 if now else None)
     except OSError as e:
         logger.warning(f"S3: could not ask for a tidy-up of the bucket: {e}")
         return
@@ -1091,7 +1121,7 @@ def offload_video_now(video):
 def _offload_entries(app, due, delay, now, later):
     """offload_due's work, with the lock held."""
     from . import util
-    from .models import Video, Image, TranscodeJob, LiveBroadcast
+    from .models import Video, Image, TranscodeJob, LiveBroadcast, QuickShare
     paths = app.config['PATHS']
     if not check_bucket(app):
         for entry in due:
@@ -1120,6 +1150,8 @@ def _offload_entries(app, due, delay, now, later):
             item, offload = Video.query.filter_by(video_id=entry.media_id, available=True).first(), _offload_video
         elif entry.kind == 'vod':
             item, offload = LiveBroadcast.query.filter_by(id=entry.media_id, status='ready').first(), _offload_vod
+        elif entry.kind == 'quick':
+            item, offload = QuickShare.query.filter_by(folder=entry.media_id).first(), _offload_quick
         else:
             item, offload = Image.query.filter_by(image_id=entry.media_id, available=True).first(), _offload_image
         if item is None:

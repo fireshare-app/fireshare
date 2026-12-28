@@ -5,11 +5,14 @@ import { useWatchReporter } from '../../common/watchSync'
 import { Box, Button, IconButton, Tooltip, Typography } from '@mui/material'
 import TagChip from '../ui/TagChip'
 import EditIcon from '@mui/icons-material/Edit'
+import ContentCutIcon from '@mui/icons-material/ContentCut'
 import DownloadIcon from '@mui/icons-material/Download'
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
 import VisibilityIcon from '@mui/icons-material/Visibility'
 import {
   downloadFile,
+  downloadLabel,
+  applyVideoUpdate,
   downloadName,
   getVideoSources,
   getVideoUrl,
@@ -32,6 +35,7 @@ import MediaModalShell, {
   labelSx,
   panelButtonSx,
 } from './MediaModalShell'
+import UpdateDetailsModal from './UpdateDetailsModal'
 import { RenderingCard, RevertDialog, VideoInfoCard } from './VideoEditCards'
 import ShareButton from '../share/ShareButton'
 import ShareDialog from '../share/ShareDialog'
@@ -65,6 +69,7 @@ const VideoModal = ({ open, onClose, videoId, authenticated, updateCallback, onN
   const [editState, setEditState] = React.useState(null)
   const [canEdit, setCanEdit] = React.useState(false)
   const [revertOpen, setRevertOpen] = React.useState(false)
+  const [detailsOpen, setDetailsOpen] = React.useState(false)
   const render = useVideoRender(videoId)
   const [tab, setTab] = React.useState('video')
   // Where the player was when Share was pressed, while its dialog is open.
@@ -76,7 +81,7 @@ const VideoModal = ({ open, onClose, videoId, authenticated, updateCallback, onN
   const lastSavedRef = useRef(0)
 
   useEffect(() => {
-    if (!open) return
+    if (!open || detailsOpen) return
     const handler = (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return
       if (e.key === 'ArrowRight') onNext?.()
@@ -84,7 +89,7 @@ const VideoModal = ({ open, onClose, videoId, authenticated, updateCallback, onN
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [open, onNext, onPrev])
+  }, [open, detailsOpen, onNext, onPrev])
 
   useEffect(() => {
     let cancelled = false
@@ -112,7 +117,10 @@ const VideoModal = ({ open, onClose, videoId, authenticated, updateCallback, onN
             live: uiConfig.live_transcode,
           })
         : null,
-    [vid, uiConfig],
+    // By id and version, not by the video itself, whose title and tags change under a
+    // playing video when its details are edited.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [vid?.video_id, playerVersion, uiConfig],
   )
 
   const loadEditState = React.useCallback(
@@ -164,6 +172,8 @@ const VideoModal = ({ open, onClose, videoId, authenticated, updateCallback, onN
       setSelectedGame(null)
       setVideoTags([])
       setEditState(null)
+      // It was about the last video.
+      setDetailsOpen(false)
       setCanEdit(Boolean(authenticated))
       fetch()
       loadEditState(videoId)
@@ -220,6 +230,7 @@ const VideoModal = ({ open, onClose, videoId, authenticated, updateCallback, onN
       playerRef.current = null
       setTab('video')
       setSharing(null)
+      setDetailsOpen(false)
     }
   }, [open])
 
@@ -253,6 +264,17 @@ const VideoModal = ({ open, onClose, videoId, authenticated, updateCallback, onN
     } catch (err) {
       setAlert({ type: 'error', message: err.response?.data?.message || 'The video could not be reverted.', open: true })
     }
+  }
+
+  // What Edit changed, or null when it was cancelled. The sources are kept as they are,
+  // so the player carries on where it was.
+  const handleDetailsClosed = (update) => {
+    setDetailsOpen(false)
+    if (!update) return
+    setSelectedGame(update.game)
+    setVideoTags(update.tags)
+    setVideo((v) => applyVideoUpdate(v, update))
+    updateCallback?.({ id: vid.video_id, details: update })
   }
 
   const seek = (seconds) => {
@@ -301,6 +323,20 @@ const VideoModal = ({ open, onClose, videoId, authenticated, updateCallback, onN
         onCancel={() => setRevertOpen(false)}
         onRevert={revert}
       />
+      {open && detailsOpen && (
+        <UpdateDetailsModal
+          open
+          close={handleDetailsClosed}
+          videoId={vid.video_id}
+          currentTitle={title}
+          currentDescription={description}
+          currentRecordedAt={vid.recorded_at}
+          currentGame={selectedGame}
+          currentHasPassword={vid.info?.has_password}
+          currentUploader={vid.uploader}
+          alertHandler={setAlert}
+        />
+      )}
       <ShareDialog
         open={open && sharing !== null}
         onClose={() => setSharing(null)}
@@ -388,7 +424,7 @@ const VideoModal = ({ open, onClose, videoId, authenticated, updateCallback, onN
                   sx={{ height: ACTION_HEIGHT, borderRadius: '8px' }}
                 />
 
-                <Tooltip title="Download">
+                <Tooltip title={downloadLabel(vid.extension)}>
                   <IconButton
                     size="small"
                     aria-label="Download"
@@ -405,15 +441,29 @@ const VideoModal = ({ open, onClose, videoId, authenticated, updateCallback, onN
                 </Tooltip>
 
                 {authenticated && canEdit && (
-                  <Button
-                    size="small"
-                    variant="outlined"
-                    startIcon={<EditIcon sx={{ fontSize: '16px !important' }} />}
-                    onClick={() => navigate(`/edit/${vid.video_id}`)}
-                    sx={panelButtonSx}
-                  >
-                    Edit
-                  </Button>
+                  <>
+                    <Tooltip title="Trim and edit the video">
+                      <IconButton
+                        size="small"
+                        aria-label="Edit video"
+                        onClick={() => navigate(`/edit/${vid.video_id}`)}
+                        sx={actionBtnSx}
+                      >
+                        <ContentCutIcon sx={{ fontSize: 20 }} />
+                      </IconButton>
+                    </Tooltip>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={<EditIcon sx={{ fontSize: '16px !important' }} />}
+                      // Until its details are here, `vid` is still the last video.
+                      disabled={vid.video_id !== videoId}
+                      onClick={() => setDetailsOpen(true)}
+                      sx={panelButtonSx}
+                    >
+                      Edit
+                    </Button>
+                  </>
                 )}
               </>
             }
@@ -426,7 +476,12 @@ const VideoModal = ({ open, onClose, videoId, authenticated, updateCallback, onN
                 <Box>
                   <MediaTitle>{title}</MediaTitle>
                   <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', mt: 0.5, gap: 2 }}>
-                    <MediaMetaRow viewCount={vid.view_count} date={vid.recorded_at} uploader={vid.uploader} />
+                    <MediaMetaRow
+                      viewCount={vid.view_count}
+                      date={vid.recorded_at}
+                      uploader={vid.uploader}
+                      creditedTo={vid.credited_to}
+                    />
                     <GamePill game={selectedGame} />
                     <Reactions data={comments} signedIn={authenticated} small />
                     {videoTags.length > 0 && (
@@ -448,6 +503,7 @@ const VideoModal = ({ open, onClose, videoId, authenticated, updateCallback, onN
                 {showInfo && (
                   <VideoInfoCard
                     info={vid.info}
+                    extension={vid.extension}
                     state={editState}
                     rendering={Boolean(render)}
                     onRevert={() => setRevertOpen(true)}

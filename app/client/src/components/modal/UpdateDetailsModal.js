@@ -306,6 +306,12 @@ const PasswordField = ({ videoId, hasPassword, onPasswordChange, alertHandler })
   )
 }
 
+// The server answers with a sentence, or with one inside a JSON object.
+const errorMessage = (err) => {
+  const data = err.response?.data
+  return (typeof data === 'string' ? data : data?.message) || 'An unknown error occurred.'
+}
+
 // ─── Main component ───────────────────────────────────────────────────────────
 
 const UpdateDetailsModal = ({
@@ -328,7 +334,10 @@ const UpdateDetailsModal = ({
   const [description, setDescription] = React.useState(currentDescription)
   const [selectedDate, setSelectedDate] = React.useState(null)
   const [selectedTime, setSelectedTime] = React.useState('')
-  const [linkedGame, setLinkedGame] = React.useState(currentGame || null)
+  // The game picked here, or undefined until one is picked or taken off. Until then it is the
+  // video's own, which can arrive after the dialog opened.
+  const [pickedGame, setPickedGame] = React.useState(undefined)
+  const linkedGame = pickedGame === undefined ? currentGame || null : pickedGame
   const [loading, setLoading] = React.useState(false)
   const [localTags, setLocalTags] = React.useState([])
   const [allTags, setAllTags] = React.useState([])
@@ -338,19 +347,24 @@ const UpdateDetailsModal = ({
   const [passwordCollections, setPasswordCollections] = React.useState([])
   const [uploader, setUploader] = React.useState(currentUploader?.username ?? null)
   const initialTagsRef = React.useRef([])
+  const initialDateRef = React.useRef(null)
   const { users: uploaderCandidates, forbidden: uploaderForbidden } = useUploaderCandidates(open)
 
   React.useEffect(() => {
     if (!open) return
     setTitle(currentTitle)
     setDescription(currentDescription)
-    setLinkedGame(currentGame || null)
+    setPickedGame(undefined)
     setHasPassword(currentHasPassword || false)
     setUploader(currentUploader?.username ?? null)
     setTagInput('')
     setPasswordCollections([])
     VideoService.getDetails(videoId)
-      .then((res) => setPasswordCollections(res.data?.password_collections || []))
+      .then((res) => {
+        setPasswordCollections(res.data?.password_collections || [])
+        // A password is set or removed at once, so what the card was given can be old.
+        setHasPassword(Boolean(res.data?.info?.has_password))
+      })
       .catch(() => {})
     Promise.all([TagService.getVideoTags(videoId), TagService.getTags()])
       .then(([videoTagsRes, allTagsRes]) => {
@@ -360,22 +374,20 @@ const UpdateDetailsModal = ({
         setAllTags(allTagsRes.data || [])
       })
       .catch(() => {})
-    if (!currentRecordedAt) {
-      setSelectedDate(null)
-      setSelectedTime('')
-      return
-    }
-    const d = new Date(currentRecordedAt)
+    const d = currentRecordedAt ? new Date(currentRecordedAt) : null
     const pad = (n) => n.toString().padStart(2, '0')
+    const time = d ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : ''
     setSelectedDate(d)
-    setSelectedTime(`${pad(d.getHours())}:${pad(d.getMinutes())}`)
+    setSelectedTime(time)
+    initialDateRef.current = toRecordedAtISO(d, time)
   }, [open])
 
-  const getRecordedAtISO = () => {
-    if (!selectedDate) return null
-    const d = new Date(selectedDate)
-    if (selectedTime) {
-      const [h, m] = selectedTime.split(':')
+  const toRecordedAtISO = (date, time) => {
+    // An empty string, not null, is what clears the date on the server.
+    if (!date) return ''
+    const d = new Date(date)
+    if (time) {
+      const [h, m] = time.split(':')
       d.setHours(+h, +m, 0, 0)
     }
     // Return a naive local ISO string (no Z/offset) so the server stores the
@@ -387,11 +399,20 @@ const UpdateDetailsModal = ({
   const handleSave = async () => {
     setLoading(true)
     try {
+      // The date only when it was changed: the field has no seconds, so sending it back
+      // as it was would still move the video.
+      const recordedAt = toRecordedAtISO(selectedDate, selectedTime)
+      const dateChanged = recordedAt !== initialDateRef.current
       await VideoService.updateDetails(videoId, {
         title: title || currentTitle,
         description: description ?? currentDescription,
-        recorded_at: getRecordedAtISO(),
+        ...(dateChanged && { recorded_at: recordedAt }),
       })
+
+      if ((linkedGame?.id ?? null) !== (currentGame?.id ?? null)) {
+        if (linkedGame) await GameService.linkVideoToGame(videoId, linkedGame.id)
+        else await GameService.unlinkVideoFromGame(videoId)
+      }
 
       // Apply tag changes: diff localTags vs what was on the video when modal opened
       const initialTags = initialTagsRef.current
@@ -434,32 +455,14 @@ const UpdateDetailsModal = ({
         description: description ?? currentDescription,
         game: linkedGame,
         tags: finalTags,
-        ...(uploaderChanged && { uploader: finalUploader }),
+        recorded_at: dateChanged ? recordedAt || null : currentRecordedAt,
+        has_password: hasPassword,
+        uploader: finalUploader,
       })
     } catch (err) {
-      alertHandler?.({ open: true, type: 'error', message: err.response?.data || 'An unknown error occurred.' })
+      alertHandler?.({ open: true, type: 'error', message: errorMessage(err) })
     }
     setLoading(false)
-  }
-
-  const handleGameLinked = async (game) => {
-    try {
-      await GameService.linkVideoToGame(videoId, game.id)
-      setLinkedGame(game)
-      alertHandler?.({ open: true, type: 'success', message: `Linked to ${game.name}` })
-    } catch (err) {
-      alertHandler?.({ open: true, type: 'error', message: 'Failed to link game.' })
-    }
-  }
-
-  const handleGameUnlink = async () => {
-    try {
-      await GameService.unlinkVideoFromGame(videoId)
-      setLinkedGame(null)
-      alertHandler?.({ open: true, type: 'info', message: 'Game unlinked.' })
-    } catch (err) {
-      alertHandler?.({ open: true, type: 'error', message: 'Failed to unlink game.' })
-    }
   }
 
   return (
@@ -499,8 +502,8 @@ const UpdateDetailsModal = ({
           <LabeledField label="Linked Game">
             <LinkedGameField
               game={linkedGame}
-              onLink={handleGameLinked}
-              onUnlink={handleGameUnlink}
+              onLink={setPickedGame}
+              onUnlink={() => setPickedGame(null)}
               alertHandler={alertHandler}
             />
           </LabeledField>

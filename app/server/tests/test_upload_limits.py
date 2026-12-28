@@ -177,6 +177,105 @@ class MaxUploadResolutionSettingTest(unittest.TestCase):
                     case.doCleanups()
 
 
+def picture(width, height, fmt='PNG'):
+    from PIL import Image
+    out = io.BytesIO()
+    Image.new('RGB', (width, height), (200, 30, 30)).save(out, fmt)
+    return out.getvalue()
+
+
+class MaxImagePixelsTest(UploadCase):
+    env = {'MAX_IMAGE_PIXELS': '1200'}
+
+    def send(self, content, url='/api/upload/image/public', name='shot.png', **headers):
+        return self.client.post(url, data={'file': (io.BytesIO(content), name, 'image/png')}, headers=headers,
+                                content_type='multipart/form-data')
+
+    def saved(self):
+        return sorted(name for _, _, names in os.walk(self.images) for name in names)
+
+    def test_an_image_at_the_limit_is_taken_whole(self):
+        content = picture(40, 30)
+        self.assertEqual(self.send(content).status_code, 201)
+        self.assertEqual(next(self.images.rglob('shot.png')).read_bytes(), content)
+
+    def test_a_larger_one_is_refused_without_being_decoded(self):
+        from PIL import Image
+        with mock.patch('PIL.ImageFile.ImageFile.load', side_effect=AssertionError):
+            response = self.send(picture(41, 30))
+            self.assertEqual(response.status_code, 413)
+            self.assertIn('shot.png is 41x30', response.get_data(as_text=True))
+            # Past the size where Pillow itself objects.
+            with mock.patch.object(Image, 'MAX_IMAGE_PIXELS', 100):
+                self.assertEqual(self.send(picture(41, 30)).status_code, 413)
+        self.assertEqual(self.saved(), [])
+
+    def test_a_token_upload_is_refused_too(self):
+        from fireshare.api import upload_tokens
+        self._patch(mock.patch.object(upload_tokens, '_launch_scan_image'))
+        self.login()
+        made = self.client.post('/api/account/upload-tokens', json={'name': 'test'})
+        bearer = {'Authorization': f"Bearer {made.get_json()['token']['secret']}"}
+        self.assertEqual(self.send(picture(41, 30), '/api/upload/token', **bearer).status_code, 413)
+        self.assertEqual(self.saved(), [])
+        self.assertEqual(self.send(picture(40, 30), '/api/upload/token', **bearer).status_code, 201)
+        told = self.client.get('/api/upload/token', headers=bearer).get_json()
+        self.assertEqual(told['max_image_pixels'], 1200)
+
+    def test_an_avatar_is_refused(self):
+        self.login()
+        self.assertEqual(self.send(picture(41, 30), '/api/account/avatar').status_code, 400)
+        self.assertEqual(self.send(picture(40, 30), '/api/account/avatar').status_code, 200)
+
+    def test_no_copies_are_made_of_a_larger_one_a_scan_finds(self):
+        from fireshare import util
+        src, out = self.images / 'big.png', self.images / 'out.webp'
+        src.write_bytes(picture(41, 30))
+        with self.app.app_context():
+            for make in (util.create_image_webp, util.create_image_thumbnail):
+                with mock.patch('PIL.ImageFile.ImageFile.load', side_effect=AssertionError):
+                    self.assertFalse(make(src, out))
+                self.assertFalse(out.exists())
+            src.write_bytes(picture(40, 30))
+            self.assertTrue(util.create_image_webp(src, out))
+
+    def test_a_jpeg_that_decodes_small_still_gets_its_thumbnail(self):
+        from fireshare import util
+        src, out = self.images / 'big.jpg', self.images / 'out.webp'
+        src.write_bytes(picture(160, 80, 'JPEG'))
+        with self.app.app_context():
+            self.assertTrue(util.create_image_thumbnail(src, out, max_width=20))
+            self.assertFalse(util.create_image_webp(src, out))
+
+
+class ImagePixelsSettingTest(unittest.TestCase):
+    def test_what_it_takes(self):
+        from fireshare.upload_limits import parse_image_pixels
+        for value, expected in ((None, 50_000_000), ('', 50_000_000), ('0', 0), (' 25000000 ', 25_000_000)):
+            self.assertEqual(parse_image_pixels(value), expected, value)
+        for value in ('50MP', '-1', '1.5', 'nan'):
+            with self.assertRaises(ValueError):
+                parse_image_pixels(value)
+
+    def test_the_server_does_not_start_on_anything_else(self):
+        case = NoMaxUploadSizeTest('test_any_size_is_taken')
+        case.env = {'MAX_IMAGE_PIXELS': 'big'}
+        try:
+            with self.assertRaises(SystemExit):
+                case.setUp()
+        finally:
+            case.doCleanups()
+
+    def test_a_limit_above_pillows_own_is_kept(self):
+        from PIL import Image
+        from fireshare.upload_limits import allow_large_images
+        with mock.patch.object(Image, 'MAX_IMAGE_PIXELS', 1000):
+            allow_large_images(50_000_000)
+            self.assertEqual(Image.MAX_IMAGE_PIXELS, 1000)
+            allow_large_images(200_000_000)
+            self.assertEqual(Image.MAX_IMAGE_PIXELS, 200_000_000)
+
+
 class DiskRoomTest(UploadCase):
     def setUp(self):
         super().setUp()

@@ -13,6 +13,8 @@ import {
   Modal,
   Stack,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
 } from '@mui/material'
 import CreateNewFolderIcon from '@mui/icons-material/CreateNewFolder'
@@ -20,7 +22,7 @@ import DriveFileRenameOutlineIcon from '@mui/icons-material/DriveFileRenameOutli
 import FolderIcon from '@mui/icons-material/Folder'
 import Select from 'react-select'
 import { folderSelectTheme as selectFolderTheme } from '../../common/reactSelectThemes'
-import { dialogPaperSx, dialogTitleSx, inputSx, labelSx, rowBoxSx } from '../../common/modalStyles'
+import { dialogPaperSx, dialogTitleSx, inputSx, labelSx, rowBoxSx, toggleGroupSx } from '../../common/modalStyles'
 import UploaderPicker from '../user/UploaderPicker'
 import { RENAME_OPERATIONS, applyRenameOperation, countOf } from './fileManagerUtils'
 
@@ -139,7 +141,8 @@ export function MoveDialog({ open, onClose, busy, count, noun, root, currentFold
 }
 
 // Names a new folder in the root of the media directory.
-export function CreateFolderDialog({ open, onClose, busy, root, name, onNameChange, onConfirm }) {
+// With onRootChange the dialog also asks which of the two directories it goes in.
+export function CreateFolderDialog({ open, onClose, busy, root, onRootChange, name, onNameChange, onConfirm }) {
   return (
     <Dialog
       open={open}
@@ -151,6 +154,21 @@ export function CreateFolderDialog({ open, onClose, busy, root, name, onNameChan
         <DialogContentText sx={{ color: '#FFFFFFAA', mb: 2 }}>
           Enter a name for the new folder. It will be created in the root of your {root} directory.
         </DialogContentText>
+        {onRootChange && (
+          <ToggleButtonGroup
+            exclusive
+            fullWidth
+            size="small"
+            value={root}
+            onChange={(_, v) => v && onRootChange(v)}
+            disabled={busy}
+            aria-label="What the folder holds"
+            sx={{ mb: 2, ...toggleGroupSx }}
+          >
+            <ToggleButton value="videos">Videos</ToggleButton>
+            <ToggleButton value="images">Images</ToggleButton>
+          </ToggleButtonGroup>
+        )}
         <TextField
           autoFocus
           fullWidth

@@ -1,0 +1,30 @@
+{# What other apps make a quick share's card from: on its link (quick_share.html), and put
+   into the app's own page at /quick/<code> (api/quick_share.py). #}
+{% set page = domain ~ '/q/' ~ share.code %}
+{% set media = page ~ '/media.' ~ share.extension %}
+{% set picture = (page ~ '/' ~ poster) if poster else (media if share.kind == 'image' and playable else '') %}
+<title>{{ share.name }}</title>
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="description" content="{{ summary }}">
+    <meta property="og:site_name" content="{{ config.SHARE_SITE_NAME }}">
+    <meta property="og:url" content="{{ page }}">
+    <meta property="og:type" content="{{ 'video.other' if share.kind == 'video' else 'website' }}">
+    <meta property="og:title" content="{{ share.name }}">
+    <meta property="og:description" content="{{ summary }}">
+    <meta name="twitter:card" content="{{ 'summary_large_image' if picture else 'summary' }}">
+    <meta name="twitter:title" content="{{ share.name }}">
+    <meta name="twitter:description" content="{{ summary }}">
+    {% if picture %}
+    <meta property="og:image" content="{{ picture }}">
+    <meta property="og:image:alt" content="{{ share.name }}">
+    <meta name="twitter:image" content="{{ picture }}">
+    {% endif %}
+    {% if share.kind == 'video' and playable %}
+    <meta property="og:video" content="{{ media }}">
+    <meta property="og:video:secure_url" content="{{ media }}">
+    <meta property="og:video:type" content="{{ mime }}">
+    {% if share.width and share.height %}
+    <meta property="og:video:width" content="{{ share.width }}">
+    <meta property="og:video:height" content="{{ share.height }}">
+    {% endif %}
+    {% endif %}

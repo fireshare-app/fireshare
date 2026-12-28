@@ -8,6 +8,7 @@ import ChatBubbleOutlineIcon from '@mui/icons-material/ChatBubbleOutline'
 import CloudOffIcon from '@mui/icons-material/CloudOff'
 import CommentsDisabledOutlinedIcon from '@mui/icons-material/CommentsDisabledOutlined'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
+import { loadUiConfig } from '../../common/uiConfig'
 import { SButton, TextInput, menuItemSx, menuPaperSx } from '../settings/SettingsUI'
 import { showToast } from '../../common/trash'
 import { LIVE_COLORS as C, parseIso } from '../live/liveUi'
@@ -50,6 +51,12 @@ function Note({ icon: Icon, title, body, action }) {
 function SignIn() {
   const navigate = useNavigate()
   const { pathname, search } = useLocation()
+  const [accountRequests, setAccountRequests] = React.useState(false)
+  React.useEffect(() => {
+    loadUiConfig()
+      .then((config) => setAccountRequests(Boolean(config.account_requests)))
+      .catch(() => {})
+  }, [])
   return (
     <Box
       sx={{
@@ -66,6 +73,11 @@ function SignIn() {
       }}
     >
       <Box sx={{ flex: '1 1 180px' }}>Sign in to comment and react.</Box>
+      {accountRequests && (
+        <SButton size="sm" onClick={() => navigate('/request-account')}>
+          Request an account
+        </SButton>
+      )}
       <SButton
         size="sm"
         variant="primary"

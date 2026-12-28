@@ -384,18 +384,20 @@ def get_media_info(path, formats=None):
         logger.warning('Could not extract video info')
         return None
 
-def get_video_duration(path):
+def get_video_duration(path, formats=None):
     """
     Get the duration of a video file in seconds.
     
     Args:
         path: Path to the video file
+        formats: What it may be opened as (see get_media_info)
     
     Returns:
         float: Duration in seconds, or None if unable to determine
     """
     try:
-        cmd = ['ffprobe', '-v', 'quiet', '-print_format', 'json', '-show_entries', 'format=duration', str(path)]
+        cmd = ['ffprobe', '-v', 'quiet', '-print_format', 'json', '-show_entries', 'format=duration',
+               *(['-format_whitelist', formats] if formats else []), str(path)]
         logger.debug(f"$ {' '.join(cmd)}")
         data = json.loads(sp.check_output(cmd).decode('utf-8'))
         if 'format' in data and 'duration' in data['format']:
@@ -784,6 +786,8 @@ FASTSTART_FORMATS = {'.mp4': 'mp4', '.m4v': 'mp4', '.mov': 'mov'}
 FASTSTART_SPARE_BYTES = 256 * 1024 * 1024
 # A stream copy reads and writes the file twice; this is far longer than that takes.
 FASTSTART_TIMEOUT = 3600
+# A timecode track, which video editors add: one sample, the time the video starts at.
+TIMECODE_TAG = 'tmcd'
 
 
 def moov_before_mdat_at(read_at, size):
@@ -837,11 +841,13 @@ def moov_before_mdat(path):
         return None
 
 
-def _stream_signature(path):
+def _stream_signature(path, formats=None):
     """The streams of a file (type, codec and codec tag of each, in order) and its
-    duration in seconds, from ffprobe; None when ffprobe can't read it."""
+    duration in seconds, from ffprobe; None when ffprobe can't read it. `formats` limits what
+    it may be opened as (see get_media_info)."""
     cmd = ['ffprobe', '-v', 'error', '-show_entries',
-           'stream=codec_type,codec_name,codec_tag_string:format=duration', '-of', 'json', str(path)]
+           'stream=codec_type,codec_name,codec_tag_string:format=duration', '-of', 'json',
+           *(['-format_whitelist', formats] if formats else []), str(path)]
     try:
         out = sp.run(cmd, stdout=sp.PIPE, stderr=sp.DEVNULL, timeout=60, check=True).stdout
         info = json.loads(out)
@@ -856,13 +862,21 @@ def _stream_signature(path):
     return streams, duration
 
 
-def faststart_in_place(path):
+def _timecode_last(signature):
+    """A _stream_signature with its timecode tracks after the other streams, where
+    ffmpeg puts the one it writes."""
+    streams, duration = signature
+    return sorted(streams, key=lambda s: s[2] == TIMECODE_TAG), duration
+
+
+def faststart_in_place(path, formats=None):
     """Move an MP4 or MOV file's index to the front, so a browser can start playing it
     and seek in it without first fetching the end of the file. Returns True when the
     file was rewritten.
 
     It's a remux (ffmpeg -c copy): every stream is kept as it is, nothing is decoded,
-    so it costs disk reads and writes, not CPU. The file is left alone when it's
+    so it costs disk reads and writes, not CPU. An MP4's timecode track is the one
+    exception: ffmpeg can't copy it, and writes it anew. The file is left alone when it's
     already faststart, isn't an MP4 or MOV, the disk hasn't room for a second copy,
     ffmpeg fails, or the new file's streams or length differ from the old one's. The
     new file keeps the old one's modified time.
@@ -871,6 +885,8 @@ def faststart_in_place(path):
     before the file is first hashed (api/upload.py), so the id is the new file's. For
     a video already in the library, faststart_library keeps the id it has and records
     the new file's size and time, so scans don't hash it again.
+
+    `formats` limits what the file may be opened as (see get_media_info).
     """
     path = Path(path)
     fmt = FASTSTART_FORMATS.get(path.suffix.lower())
@@ -885,14 +901,24 @@ def faststart_in_place(path):
     if free < st.st_size + FASTSTART_SPARE_BYTES:
         logger.warning(f'Faststart skipped for {path}: not enough free disk for a second copy')
         return False
-    before = _stream_signature(path)
+    before = _stream_signature(path, formats)
     if before is None:
         logger.warning(f'Faststart skipped for {path}: ffprobe could not read it')
         return False
+    # ffmpeg refuses to copy a timecode track into an MP4 ("Could not find tag for codec
+    # none"). Left out, it writes one itself from the timecode it read with the video.
+    # The check below still wants it there afterwards.
+    left_out = []
+    if fmt == 'mp4':
+        for i, stream in enumerate(before[0]):
+            if stream[2] == TIMECODE_TAG:
+                left_out += ['-map', f'-0:{i}']
+        before = _timecode_last(before)
     # Not a video extension, so a library scan never picks up a half-written copy.
     tmp_path = path.with_name(f'{path.name}.faststart.tmp')
-    cmd = ['ffmpeg', '-nostdin', '-v', 'error', '-y', '-i', str(path),
-           '-map', '0', '-c', 'copy', '-map_metadata', '0',
+    cmd = ['ffmpeg', '-nostdin', '-v', 'error', '-y',
+           *(['-format_whitelist', formats] if formats else []), '-i', str(path),
+           '-map', '0', *left_out, '-c', 'copy', '-map_metadata', '0',
            '-movflags', '+faststart', '-f', fmt, str(tmp_path)]
     logger.debug(f"$ {' '.join(cmd)}")
     try:
@@ -902,7 +928,7 @@ def faststart_in_place(path):
             err = result.stderr.decode('utf-8', 'replace').strip()[-500:]
             logger.warning(f'Faststart failed for {path} (exit code {result.returncode}): {err}')
             return False
-        after = _stream_signature(tmp_path)
+        after = _stream_signature(tmp_path, formats)
         if (after is None or after[0] != before[0] or moov_before_mdat(tmp_path) is not True
                 or (before[1] is not None and (after[1] is None or abs(after[1] - before[1]) > 1))):
             logger.warning(f'Faststart discarded for {path}: the remuxed copy does not match it '
@@ -1034,7 +1060,9 @@ def playback_source(video_info, processed_root):
     return path, duration
 
 
-def create_poster(video_path, out_path, second=0):
+def create_poster(video_path, out_path, second=0, formats=None):
+    """A frame of the video as a JPEG. `formats` limits what the file may be opened as, for
+    one that is as it was uploaded (see get_media_info)."""
     s = time.time()
     out_path = Path(out_path)
     # Rendered beside the final path and renamed in, so a request for the poster never
@@ -1044,7 +1072,8 @@ def create_poster(video_path, out_path, second=0):
     # -threads 1 for the same reason as render_tonemap_preview: FFmpeg 6.1.0 can abort
     # when a one-frame limit stops a threaded decode of a stream-copied file.
     def poster_command(at):
-        return ['ffmpeg', '-v', 'quiet', '-y', '-threads', '1', '-ss', str(at), '-i', str(video_path), '-vframes', '1',
+        return ['ffmpeg', '-v', 'quiet', '-y', '-threads', '1',
+                *(['-format_whitelist', formats] if formats else []), '-ss', str(at), '-i', str(video_path), '-vframes', '1',
                 '-vf', 'scale=iw:ih:force_original_aspect_ratio=decrease', str(tmp_path)]
     cmd = poster_command(second)
     logger.debug(f"$ {' '.join(cmd)}")
@@ -1107,13 +1136,28 @@ def _webp_ready(img):
     return img if img.mode == mode else img.convert(mode)
 
 
+def _too_large(img, src_path):
+    """Whether img, as it would be decoded, is larger than is opened (MAX_IMAGE_PIXELS).
+    Its card and page then show the image itself."""
+    from . import upload_limits
+    if not upload_limits.image_too_large(*img.size):
+        return False
+    logger.warning(f'Not opening {Path(src_path).name}, {img.width}x{img.height}: '
+                   f'the largest image this server opens is {upload_limits.image_limit_label()}')
+    return True
+
+
 def create_image_webp(src_path: Path, out_path: Path, quality: int = 90) -> bool:
     """Convert an image to full-quality WebP for the detail/viewer page. One wider or
     taller than WebP allows is scaled down to fit, keeping its aspect ratio."""
     try:
         from PIL import Image as PILImage
         s = time.time()
-        with PILImage.open(str(src_path)) as img:
+        # One at a time, in every process: each upload is scanned in one of its own, and an
+        # open image takes a few hundred MB.
+        with data_file_lock('library-image'), PILImage.open(str(src_path)) as img:
+            if _too_large(img, src_path):
+                return False
             # Handle animated GIFs — use first frame only
             if hasattr(img, 'n_frames') and img.n_frames > 1:
                 img.seek(0)
@@ -1137,7 +1181,7 @@ def create_image_thumbnail(src_path: Path, out_path: Path, max_width: int = 400,
     try:
         from PIL import Image as PILImage
         s = time.time()
-        with PILImage.open(str(src_path)) as img:
+        with data_file_lock('library-image'), PILImage.open(str(src_path)) as img:
             if hasattr(img, 'n_frames') and img.n_frames > 1:
                 img.seek(0)
             size = None
@@ -1147,6 +1191,8 @@ def create_image_thumbnail(src_path: Path, out_path: Path, max_width: int = 400,
                 # large photo never has to be held in memory at full resolution just to
                 # make a 400px card. Other formats ignore this.
                 img.draft(None, size)
+            if _too_large(img, src_path):
+                return False
             img = _webp_ready(img)
             if size and img.size != size:
                 img = img.resize(size)
@@ -2651,20 +2697,21 @@ def detect_game_from_filename(filename: str, steamgriddb_api_key: str = None, pa
 
     # Step 0: Try folder name first (highest confidence source)
     # Skip folder-based detection for upload folders (they're not game names)
-    from fireshare.constants import DEFAULT_CONFIG
-    upload_folders = {
-        DEFAULT_CONFIG['app_config']['admin_upload_folder_name'].lower(),
-        DEFAULT_CONFIG['app_config']['public_upload_folder_name'].lower(),
-    }
+    from fireshare.folder_rules import DISCORD_FOLDER, may_name_a_game
 
     if path:
         normalized_path = path.replace('\\', '/')
         parts = [part for part in normalized_path.split('/') if part]
         if len(parts) > 1:  # Has at least one folder
             folder_name = parts[0]  # Top-level folder
+            # Beneath it is a folder for each channel. Some are named for a game, but most
+            # aren't, so those are only looked for among the library's own games.
+            is_channel = folder_name.lower() == DISCORD_FOLDER and len(parts) > 2
+            if is_channel:
+                folder_name = parts[1]
 
             # Skip folder-based detection for upload folders
-            if folder_name.lower() not in upload_folders:
+            if is_channel or may_name_a_game(folder_name):
                 # Try matching folder name against local game database
                 games = GameMetadata.query.all()
                 if games:
@@ -2684,7 +2731,7 @@ def detect_game_from_filename(filename: str, steamgriddb_api_key: str = None, pa
                         return best_match
 
                 # Try SteamGridDB with folder name
-                if steamgriddb_api_key:
+                if steamgriddb_api_key and not is_channel:
                     logger.debug(f"No local folder match, searching SteamGridDB for folder: '{folder_name}'")
                     from fireshare.steamgrid import SteamGridDBClient
                     client = SteamGridDBClient(steamgriddb_api_key)
