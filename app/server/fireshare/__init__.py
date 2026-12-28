@@ -275,6 +275,8 @@ def create_app(init_schedule=False, cli=False):
     except ValueError as e:
         logger.error(f"FATAL: MAX_IMAGE_PIXELS: {e}")
         sys.exit(1)
+    from .upload_body import UploadRequest
+    app.request_class = UploadRequest
     upload_limits.allow_large_images(app.config['MAX_IMAGE_PIXELS'])
     # The site name on the previews other apps make of shared links (og:site_name).
     app.config['SHARE_SITE_NAME'] = ' '.join((os.getenv('SHARE_SITE_NAME') or '').split()) or 'Fireshare'

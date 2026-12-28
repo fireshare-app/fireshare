@@ -96,6 +96,11 @@ route:
   signed-in user's upload back as "Waiting for space" for up to 30 minutes while earlier
   uploads move to the bucket, then sends it.
 
+Both go by the request's `Content-Length` first, so an upload that is too large is turned
+away before the server reads it. One sent without a length is stopped once it is over. A
+file sent whole passes through the temp folder (`/tmp`) on its way, so that needs room for
+it too: twice the file's size when both are on the same disk.
+
 A third check comes once a video has arrived, since only the file says what it holds:
 
 - **`MAX_UPLOAD_RESOLUTION`** is the largest picture an uploaded video may have: a name

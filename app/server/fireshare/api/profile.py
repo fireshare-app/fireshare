@@ -21,12 +21,12 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
-from flask import current_app, has_request_context, jsonify, request, Response, send_file, render_template, redirect, abort
+from flask import current_app, has_request_context, jsonify, make_response, request, Response, send_file, render_template, redirect, abort
 from flask_login import login_required, current_user
 from sqlalchemy import func
 from sqlalchemy.sql import text
 
-from .. import access, db, logger, upload_limits
+from .. import access, db, logger, upload_body, upload_limits
 from .. import permissions as perms
 from ..models import (User, Video, VideoInfo, VideoView, VideoTagLink, VideoGameLink,
                       Image, ImageInfo, ImageView, ImageTagLink, ImageGameLink,
@@ -436,10 +436,9 @@ def encode_profile_image(file_storage, kind):
 
     from PIL import Image as PILImage, ImageOps, UnidentifiedImageError
 
-    # Cheap rejection before reading the body at all. A picture that didn't come with a
-    # request is a poster's (poster_profiles.py).
+    # A picture that didn't come with a request is a poster's (poster_profiles.py).
     if has_request_context() and request.content_length and request.content_length > AVATAR_MAX_UPLOAD_BYTES:
-        return None, f'Images must be smaller than {AVATAR_MAX_UPLOAD_BYTES // (1024 * 1024)}MB.'
+        return None, _image_too_big()
 
     # Read one byte past the cap so a body with a missing or lying Content-Length
     # is still bounded.
@@ -447,7 +446,7 @@ def encode_profile_image(file_storage, kind):
     if not raw:
         return None, 'The uploaded file was empty.'
     if len(raw) > AVATAR_MAX_UPLOAD_BYTES:
-        return None, f'Images must be smaller than {AVATAR_MAX_UPLOAD_BYTES // (1024 * 1024)}MB.'
+        return None, _image_too_big()
 
     import io
     try:
@@ -486,6 +485,15 @@ def encode_profile_image(file_storage, kind):
         return None, 'That image could not be processed.'
 
 
+def _image_too_big():
+    return f'Images must be smaller than {AVATAR_MAX_UPLOAD_BYTES // (1024 * 1024)}MB.'
+
+
+def admit_profile_image():
+    """End a request that brings an avatar or banner when it is too big, before it is read."""
+    upload_body.at_most(AVATAR_MAX_UPLOAD_BYTES, lambda: make_response(jsonify({'error': _image_too_big()}), 400))
+
+
 def _store_profile_image(user, file_storage, kind):
     """Save an uploaded avatar or banner as the user's. Returns None on success or an
     error message."""
@@ -515,6 +523,7 @@ def _store_profile_image(user, file_storage, kind):
 @api.route('/api/account/avatar', methods=['POST'])
 @login_required
 def upload_own_avatar():
+    admit_profile_image()
     if 'file' not in request.files:
         return jsonify({'error': 'No file was provided.'}), 400
 
@@ -589,6 +598,7 @@ def get_user_banner(username):
 @api.route('/api/account/banner', methods=['POST'])
 @login_required
 def upload_own_banner():
+    admit_profile_image()
     if 'file' not in request.files:
         return jsonify({'error': 'No file was provided.'}), 400
 

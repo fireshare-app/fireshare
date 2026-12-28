@@ -22,7 +22,7 @@ from ..quick_share import address
 from . import api
 from .decorators import admin_required, json_body
 from .helpers import load_config
-from .profile import _avatar_path, encode_profile_image
+from .profile import _avatar_path, admit_profile_image, encode_profile_image
 
 # How many requests may wait at once: from one address, and in all. The form is open to
 # anyone, and each request holds a picture and a place in the administrator's list.
@@ -68,6 +68,7 @@ def request_account():
             or waiting_count() >= MAX_WAITING):
         return jsonify({'error': 'There are too many requests waiting already. Try again later.'}), 429
 
+    admit_profile_image()
     form = request.form
     error = perms.username_error(form.get('username')) or perms.password_error(form.get('password'))
     if error:
