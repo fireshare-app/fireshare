@@ -42,6 +42,7 @@ ABANDONED_UPLOAD_SECONDS = 24 * 60 * 60
 # Everything a chunked upload leaves on disk, named for the upload it belongs to:
 # its parts, a part caught mid-write, and the file its parts are joined into.
 _LEFTOVER = re.compile(r'^(?P<upload>.+?)\.(?:part\d{4,}(?:\.[0-9a-f]+\.tmp)?|assembling)$')
+_FINISHED_PART = re.compile(r'\.part\d{4,}$')
 
 
 def part_path(directory, check_sum, part):
@@ -102,6 +103,33 @@ def bytes_here(part):
     except OSError:
         return 0
     return total
+
+
+def largest_part(roots, default_folder=None):
+    """The size of the largest finished part in the folders uploads go in: each media root
+    in `roots`, the folders directly in it, and its default_folder."""
+    largest = 0
+    for root in roots:
+        folders = {str(root)}
+        if default_folder:
+            folders.add(os.path.normpath(os.path.join(root, default_folder)))
+        try:
+            with os.scandir(root) as entries:
+                folders.update(entry.path for entry in entries if entry.is_dir())
+        except OSError:
+            continue
+        for folder in folders:
+            try:
+                with os.scandir(folder) as entries:
+                    parts = [entry.path for entry in entries if _FINISHED_PART.search(entry.name)]
+            except OSError:
+                continue
+            for part in parts:
+                try:
+                    largest = max(largest, os.path.getsize(part))
+                except OSError:
+                    pass  # joined or removed since the listing
+    return largest
 
 
 def _claim_staging(path, now=None):

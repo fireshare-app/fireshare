@@ -1,6 +1,7 @@
 """What one upload may be, whatever room the library's storage limit leaves.
 
-Two checks are made before any of the file is kept:
+Two checks are made before any of the file is kept, first on the request's length, before
+its body is read (upload_body.py), then on the file:
 
 * MAX_UPLOAD_SIZE_GB, the largest file the server takes. A larger one is refused with
   413.
@@ -13,6 +14,12 @@ A third is made once a video has arrived, since only the file itself says what i
 
 * MAX_UPLOAD_RESOLUTION, the largest picture a video may have. A larger one is deleted
   and refused with 413.
+
+Images have a limit of their own, MAX_IMAGE_PIXELS, since opening one takes memory in step
+with its picture, however small the file: a few hundred KB can hold one that takes
+gigabytes. It is read from the file's header, before any of the picture is decoded, and
+holds for every image: uploads, imports, Quick Share, posters, avatars and artwork. One a
+scan finds in the image folder is listed, but is shown as it is, without smaller copies.
 
 Every message is plain text, which the upload dialogs show as the reason.
 """
@@ -33,6 +40,11 @@ RESOLUTION_NAMES = {
     '2160p': (3840, 2160),
     '4k': (3840, 2160),
 }
+
+# The largest image opened, in pixels, unless MAX_IMAGE_PIXELS says otherwise.
+DEFAULT_IMAGE_PIXELS = 50_000_000
+# Pillow refuses to open anything larger than this by itself.
+_PILLOW_PIXELS = 178_956_970
 
 # Kept free on the disk: room for the database, posters and whatever else is running.
 SPARE_BYTES = 256 * 1024 * 1024
@@ -99,6 +111,74 @@ def check_resolution(width, height, name=None):
     )
 
 
+def parse_image_pixels(raw):
+    """MAX_IMAGE_PIXELS as a whole number of pixels. Empty is the default, and 0 no limit
+    but Pillow's own. Raises ValueError for anything else."""
+    cleaned = (raw or '').strip().replace('_', '')
+    if not cleaned:
+        return DEFAULT_IMAGE_PIXELS
+    if not (cleaned.isascii() and cleaned.isdigit()):
+        raise ValueError(f"'{raw.strip()}' is not a whole number of pixels, such as 50000000")
+    return int(cleaned)
+
+
+def allow_large_images(limit):
+    """Have Pillow open images up to `limit` pixels, when that is more than it would."""
+    if limit > _PILLOW_PIXELS:
+        from PIL import Image
+        Image.MAX_IMAGE_PIXELS = limit
+
+
+def max_image_pixels(at_most=None):
+    """The largest image opened, in pixels, or None for any. `at_most` is a limit of the
+    caller's own, which holds when it is the smaller."""
+    return min(filter(None, (current_app.config.get('MAX_IMAGE_PIXELS'), at_most)), default=None)
+
+
+def max_image_bytes():
+    """More than the file of any image that is opened can hold: no format takes more than
+    8 bytes for a pixel. Without a limit in pixels, Pillow stops at twice its own."""
+    return 8 * (max_image_pixels() or 2 * _PILLOW_PIXELS)
+
+
+def image_too_large(width, height):
+    """Whether an image of this size is larger than is opened."""
+    limit = max_image_pixels()
+    return limit is not None and width * height > limit
+
+
+def image_limit_label():
+    """The limit as text: "50 megapixels", or "2.5 megapixels". None without one."""
+    limit = max_image_pixels()
+    return f'{limit / 1_000_000:.2f}'.rstrip('0').rstrip('.') + ' megapixels' if limit else None
+
+
+def check_image(source, name=None):
+    """A 413 Response when an image, a path or a file open for reading, is larger than is
+    opened, else None. A file is left at its start. One that can't be read is let through:
+    what comes next says what is wrong with it."""
+    from PIL import Image
+    size = None
+    try:
+        with Image.open(source) as image:
+            size = image.size
+        if not image_too_large(*size):
+            return None
+    except Image.DecompressionBombError:
+        pass
+    except Exception:
+        return None
+    finally:
+        if hasattr(source, 'seek'):
+            source.seek(0)
+    limit = image_limit_label()
+    return Response(
+        status=413,
+        response=(f"{name or 'This image'} is {f'{size[0]}x{size[1]}, which is ' if size else ''}larger than this server takes."
+                  + (f' The largest image it takes is {limit}.' if limit else '')),
+    )
+
+
 def disk_space(path):
     """(total, free) bytes of the disk `path` is on, or None when it can't be told. The
     folder itself need not exist yet. Some network mounts report a size of 0, which says
@@ -135,13 +215,13 @@ def check_size(size, name=None):
     )
 
 
-def check_disk(incoming, directory):
+def check_disk(incoming, directory, spare=SPARE_BYTES):
     """A 507 Response when `incoming` more bytes would leave the disk `directory` is on
-    without SPARE_BYTES free, else None."""
+    without `spare` bytes free, else None."""
     space = disk_space(directory)
-    if space is None or space[1] - incoming >= SPARE_BYTES:
+    if space is None or space[1] - incoming >= spare:
         return None
-    if incoming > space[0] - SPARE_BYTES:
+    if incoming > space[0] - spare:
         # Not a matter of waiting: it wouldn't fit on the disk empty.
         return Response(status=507, response="This upload is too large for the server's disk.")
     message = "The server's disk doesn't have enough free space for this upload right now."

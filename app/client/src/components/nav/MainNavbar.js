@@ -37,6 +37,7 @@ import SnackbarAlert from '../alert/SnackbarAlert'
 import { getSetting, setSetting, uploadsAllowed } from '../../common/utils'
 import { SIDEBAR_PAGES, resolveSidebarPages } from '../../common/sidebarPages'
 import { useLiveStatus } from '../../common/liveStatus'
+import { quickShareOn, quickShareOnly } from '../../common/quickShare'
 import { loadUiConfig } from '../../common/uiConfig'
 import GameScanStatus from './GameScanStatus'
 import TranscodingStatus from './TranscodingStatus'
@@ -163,6 +164,7 @@ function MainNavbar({
   currentUser,
   permissions = [],
   can = () => false,
+  accountRequestsWaiting = 0,
   latestRelease,
   loginAllowed,
   page,
@@ -349,22 +351,27 @@ function MainNavbar({
   // group keeps its fixed place after them.
   const sidebarPages = React.useMemo(() => resolveSidebarPages(uiConfig), [uiConfig])
   // Live isn't listed to a visitor a private room keeps out. Without live streaming on
-  // the server it stays, and says so, until it is hidden under Settings → Sidebar. With "only while someone is streaming" it comes and
-  // goes with the stream; while it's on, it carries a LIVE badge.
+  // the server it stays for signed-in accounts, and says so, until it is hidden under
+  // Settings → Sidebar; a signed-out visitor has no use for it, so it isn't listed to
+  // them. With "only while someone is streaming" it comes and goes with the stream;
+  // while it's on, it carries a LIVE badge.
   const liveOffered = uiConfig.live_streaming_enabled === true
   const liveStatus = useLiveStatus(liveOffered)
   const liveShown =
-    (liveOffered || uiConfig.live_streaming_enabled === false) &&
+    (liveOffered || (uiConfig.live_streaming_enabled === false && authenticated)) &&
     liveStatus?.access !== false &&
     (uiConfig.live_only_while_streaming !== true || liveStatus?.live === true || page === '/live')
   const orderedPages = React.useMemo(() => {
     const content = sidebarPages
       .filter((entry) => entry.enabled)
       .filter((entry) => entry.key !== 'live' || liveShown)
+      .filter((entry) => entry.key !== 'quick' || quickShareOn(uiConfig))
+      // A signed-out visitor who followed a link here can't open the others.
+      .filter((entry) => entry.key === 'quick' || authenticated || !quickShareOnly(uiConfig))
       .map((entry) => withProfile.find((p) => p.key === entry.key))
       .filter(Boolean)
     return [...content, ...withProfile.filter((p) => !p.key)]
-  }, [withProfile, sidebarPages, uiConfig, liveShown])
+  }, [withProfile, sidebarPages, uiConfig, liveShown, authenticated])
   const liveNow = liveStatus?.live === true
 
   const allowedPages = orderedPages.filter((p) => {
@@ -608,6 +615,25 @@ function MainNavbar({
                     sx={{ minWidth: effectiveOpen ? 34 : 0, position: 'relative', '& svg': { fontSize: 21 } }}
                   >
                     {p.icon}
+                    {p.href === '/settings' && accountRequestsWaiting > 0 && (
+                      <Box
+                        component="span"
+                        role="img"
+                        aria-label="Someone is asking for an account"
+                        title="Someone is asking for an account"
+                        sx={{
+                          position: 'absolute',
+                          top: -3,
+                          // On the icon's corner; the icon's column is wider while the sidebar is open.
+                          ...(effectiveOpen ? { left: 16 } : { right: -5 }),
+                          width: 8,
+                          height: 8,
+                          borderRadius: '50%',
+                          bgcolor: '#FFB020',
+                          boxShadow: '0 0 0 2px #0A1929',
+                        }}
+                      />
+                    )}
                     {p.key === 'live' && liveNow && !effectiveOpen && (
                       <Box
                         component="span"
@@ -781,7 +807,7 @@ function MainNavbar({
   )
   return (
     <Box sx={{ display: 'flex', height: '100%', overflow: 'hidden' }}>
-      {page !== '/login' && page !== '/watch' && showTopBar && (
+      {page !== '/login' && page !== '/request-account' && page !== '/watch' && showTopBar && (
         <AppBar
           position="fixed"
           open={open}
@@ -866,7 +892,7 @@ function MainNavbar({
           </Toolbar>
         </AppBar>
       )}
-      {page !== '/login' && (
+      {page !== '/login' && page !== '/request-account' && (
         <Box
           component="nav"
           sx={{ width: { sm: open ? drawerWidth : minimizedDrawerWidth }, flexShrink: { sm: 0 } }}

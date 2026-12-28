@@ -35,7 +35,7 @@ from pathlib import Path
 from flask import current_app, g, jsonify, request, Response
 from flask_login import current_user
 
-from .. import chunked_upload, db, logger, remote_storage, storage_usage, trash, upload_claims, upload_limits, video_hashes
+from .. import chunked_upload, db, logger, remote_storage, storage_usage, trash, upload_body, upload_claims, upload_limits, video_hashes
 from .. import permissions as P
 from ..constants import SUPPORTED_FILE_TYPES
 from ..ip_whitelist import get_client_ip
@@ -54,7 +54,7 @@ from .helpers import (
     with_default_folder,
 )
 from .image import SUPPORTED_IMAGE_TYPES, _launch_scan_image, reject_trashed_image
-from .upload import (_check_chunk_room, _check_upload_size, _launch_scan_video, _reject_unreadable, _parse_chunk_numbers,
+from .upload import (_check_chunk_room, _check_upload_size, _discard_upload, _launch_scan_video, _reject_unreadable, _parse_chunk_numbers,
                      _faststart_upload, _parse_upload_metadata, _positive_int, _reject_duplicate)
 
 # Identifies a Fireshare upload token on sight, the way `ghp_` does for GitHub.
@@ -430,6 +430,17 @@ def _requested_collection(token_user, media_type):
     return collection, None
 
 
+def _admit_upload(parts=False):
+    """End the request when what it brings is too big to take, before it is read. Only the
+    file's name, inside it, says whether it is a video or an image."""
+    paths = current_app.config['PATHS']
+    try:
+        default_folder = load_config()['app_config'].get('admin_upload_folder_name', 'uploads')
+    except Exception:
+        default_folder = None  # _prepare_upload answers for a config that can't be read
+    upload_body.library(*filter(None, (paths['video'], paths.get('images'))), parts=parts, default_folder=default_folder)
+
+
 def _prepare_upload(raw_filename, file_size, token_user, check_quota=True):
     """Validate a token upload and work out where it belongs.
 
@@ -503,6 +514,10 @@ def _prepare_upload(raw_filename, file_size, token_user, check_quota=True):
 def _finish_upload(plan, save_path, token_user):
     """Hand a fully written upload to the background scan and answer the caller."""
     if plan['media_type'] == 'image':
+        too_large = upload_limits.check_image(save_path, plan['filename'])
+        if too_large:
+            _discard_upload(save_path)
+            return too_large
         in_trash = reject_trashed_image(save_path, token_user)
         if in_trash:
             return in_trash
@@ -554,6 +569,7 @@ def token_upload(token_user):
       lastModified  optional original modified time, ms since the epoch; the
                     item's date when the file carries none of its own
     """
+    _admit_upload()
     if 'file' not in request.files:
         return Response(status=400, response='A "file" part is required.')
     file = request.files['file']
@@ -597,6 +613,7 @@ def token_upload_chunked(token_user):
       fileSize     the finished file's size in bytes, verified after reassembly (required)
       title / folder / game_id / game / tag_ids / collection / lastModified as for /api/upload/token
     """
+    _admit_upload(parts=True)
     if 'blob' not in request.files:
         return Response(status=400, response='A "blob" part is required.')
     blob = request.files['blob']
@@ -719,6 +736,8 @@ def token_upload_check(token_user):
         # The largest picture a video may have: {width, height, label}, compared by
         # width x height. None is any.
         'max_upload_resolution': upload_limits.resolution_limit(),
+        # The largest image, in pixels (width x height). None is any.
+        'max_image_pixels': upload_limits.max_image_pixels(),
     })
 
 
@@ -801,11 +820,12 @@ def token_upload_options(token_user):
     # mapping, and filing a clip in the folder its game already owns is how it
     # ends up tagged without the tool having to ask for a tag at all. Rules
     # without a game are left out: they describe nothing a caller can act on.
+    # So are subfolders': an upload's folder is a top-level one.
     def rules_json(rules):
         return [
             {'folder': r.folder_path, 'game_id': r.game_id, 'game': r.game.name}
             for r in rules
-            if r.game
+            if r.game and '/' not in r.folder_path
         ]
 
     return jsonify({

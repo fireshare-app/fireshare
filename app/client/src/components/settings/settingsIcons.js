@@ -333,6 +333,8 @@ export const RssIcon = icon(
   </>,
 )
 
+export const BoltIcon = icon('BoltIcon', <path d="M13 3 5 13.5h6L10 21l9-11h-6.5z" />)
+
 // An arc that spins: progress for a scan or test that is still running.
 export const SpinnerIcon = ({ size = 16, sx }) => (
   <Box

@@ -29,6 +29,10 @@ export const TAG_SELECT_WIDTH = { xs: 112, sm: 152 }
 // app/server/fireshare/permissions.py). The password forms check it before sending.
 export const PASSWORD_MIN_LENGTH = 8
 
+// The longest a profile's fields may be, as the server cuts them.
+export const BIO_MAX = 280
+export const DISPLAY_NAME_MAX = 64
+
 // What the upload file pickers offer, matching what the server accepts
 // (SUPPORTED_FILE_EXTENSIONS and util.SUPPORTED_IMAGE_EXTENSIONS). Extensions are
 // listed because .mov and .m4v have no MIME type every browser agrees on.

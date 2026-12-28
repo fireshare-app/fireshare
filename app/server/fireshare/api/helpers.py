@@ -1,3 +1,4 @@
+import hmac
 import json
 import os
 import re
@@ -10,7 +11,7 @@ from pathlib import Path
 from datetime import datetime
 from flask import current_app, jsonify, request, Response
 from .. import db, logger
-from .. import env_settings
+from .. import env_settings, folder_rules
 from ..constants import TRASH_DIR
 from ..models import TranscodeJob, Video, VideoInfo, Image, MediaFolder, ImageFolderRule, ImageGameLink, CollectionVideo
 
@@ -18,6 +19,17 @@ from ..models import TranscodeJob, Video, VideoInfo, Image, MediaFolder, ImageFo
 def secure_filename(filename):
     clean = re.sub(r"[/\\?%*:|\"<>\x7F\x00-\x1F\s]", "-", filename)
     return clean
+
+
+def bearer_token_is(expected):
+    """Whether the request carries this secret as "Authorization: Bearer <secret>". Never
+    when there is no secret to compare with."""
+    if not expected:
+        return False
+    header = request.headers.get('Authorization', '')
+    if not header.startswith('Bearer '):
+        return False
+    return hmac.compare_digest(header[len('Bearer '):].strip().encode(), expected.encode())
 
 
 def parse_client_mtime(last_modified_ms):
@@ -300,7 +312,7 @@ def move_image_file(img, image_root, target_folder_path, target_folder, processe
     img.path = new_path
     img.folder_id = get_or_create_media_folder(target_folder.split('/')[0], "image").id if target_folder else None
 
-    folder_rule = ImageFolderRule.query.filter_by(folder_path=target_folder).first()
+    folder_rule = folder_rules.rule_for(ImageFolderRule, new_path)
     if folder_rule:
         existing_link = ImageGameLink.query.filter_by(image_id=img.image_id).first()
         if existing_link:

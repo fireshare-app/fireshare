@@ -18,9 +18,11 @@ import { loadUiConfig } from '../common/uiConfig'
 import { ADMIN_CONFIG_SAVED, restartSetup } from '../common/setupWizard'
 import { SIDEBAR_PAGES } from '../common/sidebarPages'
 import { SettingLocksContext } from '../common/settingLocks'
-import { SaveBar, SETTINGS_COLORS as C } from '../components/settings/SettingsUI'
+import { changedPaths, rebase, sortChanges, withPaths } from '../common/settingsAutosave'
+import { SaveBar, SaveStatus, SETTINGS_COLORS as C } from '../components/settings/SettingsUI'
 import { SettingsNav, SettingsMenuList } from '../components/settings/SettingsNav'
 import {
+  BoltIcon,
   ChevronLeftIcon,
   DiskIcon,
   FolderIcon,
@@ -37,8 +39,9 @@ import {
   WrenchIcon,
 } from '../components/settings/settingsIcons'
 import GeneralPane from '../components/settings/panes/GeneralPane'
+import QuickSharePane from '../components/settings/panes/QuickSharePane'
 import SidebarPane from '../components/settings/panes/SidebarPane'
-import IntegrationsPane, { isValidDiscordWebhook } from '../components/settings/panes/IntegrationsPane'
+import IntegrationsPane from '../components/settings/panes/IntegrationsPane'
 import PlaybackPane from '../components/settings/panes/PlaybackPane'
 import TranscodingPane from '../components/settings/panes/TranscodingPane'
 import FolderRulesPane from '../components/settings/panes/FolderRulesPane'
@@ -65,6 +68,7 @@ const GROUPS = [
       { key: 'users', label: 'Users', icon: UsersIcon, admin: true },
       { key: 'storage', label: 'Storage', icon: DiskIcon, admin: true },
       { key: 'sidebar', label: 'Sidebar', icon: PanelLeftIcon, admin: true },
+      { key: 'quick', label: 'Quick Share', icon: BoltIcon, admin: true },
       { key: 'integrations', label: 'Integrations', icon: PlugIcon, admin: true },
       // Not with ENABLE_LIVE_STREAMING=false.
       { key: 'live', label: 'Live streaming', icon: BroadcastIcon, admin: true, live: true },
@@ -108,20 +112,11 @@ const SECTION_TAB = {
   transcoding: 'transcoding',
   live_streaming: 'live',
   community: 'comments',
+  quick_share: 'quick',
 }
 const APP_TAB = { game_suggestions: 'integrations', ignored_suggestion_games: 'integrations' }
 const LEGACY_SIDEBAR_FLAGS = new Set(SIDEBAR_PAGES.map((p) => p.legacyFlag))
 const NO_LOCKS = {}
-
-/** Every leaf path where two configs differ. Arrays count as one value. */
-const changedPaths = (a, b, prefix = []) => {
-  if (_.isEqual(a, b)) return []
-  if (_.isPlainObject(a) || _.isPlainObject(b)) {
-    const keys = _.union(Object.keys(a || {}), Object.keys(b || {}))
-    return keys.flatMap((k) => changedPaths(a?.[k], b?.[k], [...prefix, k]))
-  }
-  return [prefix]
-}
 
 // One choice can write several keys: the sidebar order writes the list and each
 // legacy flag, the default visibility writes videos and images. Count it once.
@@ -137,6 +132,10 @@ const tabForChange = (change) => {
   if (section === 'app_config' && APP_TAB[key]) return APP_TAB[key]
   return SECTION_TAB[section] || 'general'
 }
+
+/** Whether a control is typed into, rather than switched or picked from. */
+const isTextField = (el) =>
+  el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !['checkbox', 'radio', 'range', 'button'].includes(el.type))
 
 const payloadText = (config) => {
   const payload = config?.integrations?.generic_webhook_payload
@@ -166,6 +165,11 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
   const [updatedConfig, setUpdatedConfig] = React.useState({})
   const [webhookJson, setWebhookJson] = React.useState('')
   const [saving, setSaving] = React.useState(false)
+  const [justSaved, setJustSaved] = React.useState(false)
+  // The draft that couldn't be saved.
+  const [saveFailed, setSaveFailed] = React.useState(null)
+  // Whether a text field is being typed in.
+  const [typing, setTyping] = React.useState(false)
   const [tonemapCaps, setTonemapCaps] = React.useState(null)
   const [transcodingStatus, setTranscodingStatus] = React.useState({
     enabled: false,
@@ -176,6 +180,8 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
   const [imageFolderRules, setImageFolderRules] = React.useState([])
   const [missingMedia, setMissingMedia] = React.useState(null)
   const [menuCounts, setMenuCounts] = React.useState({})
+  // People waiting for an administrator to approve their account.
+  const [requestsWaiting, setRequestsWaiting] = React.useState(0)
 
   const shellRef = React.useRef(null)
   const shellWidth = useWidth(shellRef)
@@ -390,6 +396,13 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
       .catch(() => setTonemapCaps({ operators: [], auto_default: null }))
   }, [transcodingStatus.enabled])
 
+  React.useEffect(() => {
+    if (!canSeeConfig) return
+    UserService.listAccountRequests()
+      .then(({ data }) => setRequestsWaiting((data.requests || []).length))
+      .catch(() => {})
+  }, [canSeeConfig])
+
   // The phone menu shows how many users and tokens there are; fetch the counts
   // only when that menu is on screen.
   React.useEffect(() => {
@@ -412,6 +425,10 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
     if (!config) return []
     return _.uniq(changedPaths(config, updatedConfig).map(logicalChange))
   }, [config, updatedConfig])
+  const pending = React.useMemo(
+    () => (config ? sortChanges(config, updatedConfig) : { ready: [], confirm: [], invalid: [] }),
+    [config, updatedConfig],
+  )
   const dirtyTabs = React.useMemo(() => new Set(changes.map(tabForChange)), [changes])
 
   const patch = React.useCallback(
@@ -419,42 +436,117 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
     [],
   )
 
-  const discordUrl = updatedConfig.integrations?.discord_webhook_url || ''
-  const discordInvalid = discordUrl !== '' && !isValidDiscordWebhook(discordUrl)
-
   const handleDiscard = () => {
+    setSaveFailed(null)
     setUpdatedConfig(config)
     setWebhookJson(payloadText(config))
   }
 
-  const handleSave = async () => {
+  // The save under way, and the config it set out from with its changes in it.
+  const savingRef = React.useRef(null)
+  const sentRef = React.useRef(null)
+  const save = (paths) => {
+    savingRef.current = sendChanges(paths)
+    return savingRef.current
+  }
+  // Saves the changes at `paths`, laid over what the server holds now: another tab, or
+  // another page, may have saved something since this one loaded.
+  const sendChanges = async (paths) => {
+    const sent = withPaths(config, updatedConfig, paths)
+    sentRef.current = sent
     setSaving(true)
     try {
-      await ConfigService.updateConfig(updatedConfig)
-      setConfig(_.cloneDeep(updatedConfig))
+      const latest = (await ConfigService.getAdminConfig()).data
+      const next = withPaths(latest, updatedConfig, paths)
+      await ConfigService.updateConfig(next)
+      setConfig(next)
+      // Keeps what was typed or switched while this was on its way.
+      setUpdatedConfig((draft) => rebase(sent, draft, next))
+      setSaveFailed(null)
+      setJustSaved(true)
       // Live transcoding can be turned on or off here: show what it does now.
-      ConfigService.getAdminConfig()
-        .then((res) => {
-          const live = res.data?.transcoding_status?.live
-          if (live) setTranscodingStatus((prev) => ({ ...prev, live }))
-        })
-        .catch((err) => console.error(err))
+      if (paths.some(([section]) => section === 'transcoding')) {
+        ConfigService.getAdminConfig()
+          .then((res) => {
+            const live = res.data?.transcoding_status?.live
+            if (live) setTranscodingStatus((prev) => ({ ...prev, live }))
+          })
+          .catch((err) => console.error(err))
+      }
       // The cached ui_config is the public config, which carries keys the admin
       // config's ui_config does not (transcoding_enabled, allow_public_upload and
       // others), so the saved values are laid over it rather than replacing it.
       // The public config is then fetched again for the keys this save changed
       // outside ui_config.
-      setSetting('ui_config', { ...getSetting('ui_config'), ...updatedConfig.ui_config })
+      setSetting('ui_config', { ...getSetting('ui_config'), ...next.ui_config })
       window.dispatchEvent(new Event('ui_config_updated'))
       loadUiConfig({ refresh: true })
         .then(() => window.dispatchEvent(new Event('ui_config_updated')))
         .catch((err) => console.error(err))
-      setAlert({ open: true, type: 'success', message: 'Saved. Changes can take up to a minute to take effect.' })
     } catch (err) {
       console.error(err)
-      setAlert({ open: true, type: 'error', message: err.response?.data || 'Could not save your changes.' })
+      // Not tried again by itself until something else changes.
+      setSaveFailed(updatedConfig)
+      const reason = err.response?.data
+      setAlert({
+        open: true,
+        type: 'error',
+        message: typeof reason === 'string' && reason.length < 200 && !reason.includes('<') ? reason : 'Could not save your changes.',
+      })
     }
     setSaving(false)
+  }
+
+  // A switch or a list saves at once. A text field saves when it is left, or on Enter: half
+  // a number or an address is not a setting.
+  const ready = !typing && !saving && pending.ready.length > 0 && saveFailed !== updatedConfig
+  const saveRef = React.useRef(null)
+  saveRef.current = () => save(pending.ready)
+  React.useEffect(() => {
+    if (!ready) return undefined
+    // Long enough for a click that changes two things, or a quick change of mind.
+    const timer = setTimeout(() => saveRef.current(), 250)
+    return () => clearTimeout(timer)
+  }, [ready, updatedConfig])
+
+  // Leaving Settings saves what was still waiting; closing the tab can't, so it asks.
+  const leaving = React.useRef(null)
+  leaving.current = () => {
+    if (saving) {
+      // What was changed since that save began goes after it.
+      const { ready: late } = sortChanges(sentRef.current, updatedConfig)
+      if (late.length > 0) savingRef.current.then(() => save(late))
+    } else if (pending.ready.length > 0 && saveFailed !== updatedConfig) save(pending.ready)
+  }
+  React.useEffect(() => () => leaving.current?.(), [])
+  const unsaved = changes.length > 0
+  React.useEffect(() => {
+    if (!unsaved) return undefined
+    const ask = (e) => e.preventDefault()
+    window.addEventListener('beforeunload', ask)
+    return () => window.removeEventListener('beforeunload', ask)
+  }, [unsaved])
+
+  // Another page takes the field with it, without it being left.
+  React.useEffect(() => setTyping(false), [activeTab])
+
+  React.useEffect(() => {
+    if (!justSaved || saving) return undefined
+    const timer = setTimeout(() => setJustSaved(false), 2000)
+    return () => clearTimeout(timer)
+  }, [justSaved, saving])
+
+  const typingProps = {
+    onInput: (e) => setTyping(isTextField(e.target)),
+    onBlur: () => setTyping(false),
+    onSubmit: () => setTyping(false),
+    onKeyDown: (e) => {
+      if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.target.tagName !== 'TEXTAREA') setTyping(false)
+    },
+    // A tap on a phone doesn't take the focus from a field.
+    onClick: (e) => {
+      if (!isTextField(e.target)) setTyping(false)
+    },
   }
 
   const onRestartSetup = isAdmin
@@ -474,7 +566,12 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
     const toReview = [...folderRules, ...imageFolderRules].filter((r) => !r.rule && r.suggested_game).length
     const missing = missingMedia ? (missingMedia.videos || 0) + (missingMedia.images || 0) : 0
     const values = {
-      users: menuCounts.users !== undefined ? { value: String(menuCounts.users) } : null,
+      users: requestsWaiting
+        ? { value: `${requestsWaiting} waiting`, valueTone: 'warn' }
+        : menuCounts.users !== undefined
+          ? { value: String(menuCounts.users) }
+          : null,
+      quick: config ? { value: config.quick_share?.enabled ? 'On' : 'Off' } : null,
       integrations: config && connected ? { value: `${connected} on` } : null,
       transcoding: config ? { value: transcodingStatus.enabled ? 'On' : 'Off' } : null,
       folders: toReview ? { value: `${toReview} to review`, valueTone: 'warn' } : null,
@@ -482,7 +579,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
       tokens: menuCounts.tokens !== undefined ? { value: String(menuCounts.tokens) } : null,
     }
     return groups.map((g) => ({ ...g, items: g.items.map((i) => ({ ...i, ...values[i.key] })) }))
-  }, [groups, config, folderRules, imageFolderRules, missingMedia, menuCounts, transcodingStatus.enabled])
+  }, [groups, config, folderRules, imageFolderRules, missingMedia, menuCounts, requestsWaiting, transcodingStatus.enabled])
 
   // ---- The page ----
 
@@ -494,6 +591,8 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
         return configLoaded && <GeneralPane {...paneProps} saved={config} />
       case 'sidebar':
         return configLoaded && <SidebarPane {...paneProps} />
+      case 'quick':
+        return configLoaded && <QuickSharePane {...paneProps} />
       case 'integrations':
         return (
           configLoaded && (
@@ -546,7 +645,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
       case 'storage':
         return <StoragePane />
       case 'users':
-        return <UserManagement />
+        return <UserManagement onRequestsLoaded={setRequestsWaiting} />
       case 'live':
         return (
           configLoaded && (
@@ -570,17 +669,23 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
     }
   }
 
-  const saveBar = changes.length > 0 && (
-    <SaveBar
-      count={changes.length}
-      busy={saving}
-      onDiscard={handleDiscard}
-      onSave={handleSave}
-      saveDisabled={discordInvalid}
-      hint={discordInvalid ? 'fix the Discord webhook URL to save' : null}
-      floating={listMode}
-    />
-  )
+  // Only for what doesn't save by itself: a save that failed, and changes that delete things.
+  // The second goes first, as its button saves both.
+  const failed = saveFailed !== null && saveFailed === updatedConfig && pending.confirm.length === 0
+  const saveBar =
+    !typing && (failed || pending.confirm.length > 0) ? (
+      <SaveBar
+        title={failed ? 'Your changes aren’t saved' : 'A shorter time can delete items'}
+        hint={failed ? 'the server didn’t take them' : 'whatever is past it goes at the next cleanup'}
+        action={failed ? 'Try again' : 'Save anyway'}
+        busy={saving}
+        onDiscard={handleDiscard}
+        onSave={() => save([...pending.ready, ...pending.confirm])}
+        floating={listMode}
+      />
+    ) : (
+      <SaveStatus saving={saving} saved={justSaved} floating={listMode} />
+    )
 
   // Settings the server locks (config.locked) are disabled one by one, with a note
   // saying why.
@@ -599,12 +704,13 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
       </SnackbarAlert>
       <Box
         ref={shellRef}
+        {...typingProps}
         sx={{
           maxWidth: 1160,
           mx: 'auto',
           px: listMode ? '16px' : '40px',
           pt: listMode ? '16px' : '40px',
-          pb: listMode ? '112px' : '56px',
+          pb: listMode ? '24px' : '56px',
           color: '#fff',
         }}
       >
@@ -646,17 +752,28 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
                 groups={groups}
                 active={activeTab}
                 dirtyKeys={dirtyTabs}
+                waiting={{ users: requestsWaiting }}
                 onSelect={(key) => goTo(key)}
                 onRestartSetup={onRestartSetup}
               />
             </Box>
-            <Box sx={{ flex: '1 1 0', minWidth: 0, maxWidth: 760, display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <Box
+              sx={{
+                flex: '1 1 0',
+                minWidth: 0,
+                // Its tables need every bit there is.
+                maxWidth: activeTab === 'users' ? 'none' : 760,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 4,
+              }}
+            >
               {pane}
               {saveBar}
             </Box>
           </Box>
         )}
-        {listMode && saveBar}
+        {listMode && <Box sx={{ mt: 2.5, position: 'sticky', bottom: 16, zIndex: 5 }}>{saveBar}</Box>}
       </Box>
     </>
   )

@@ -7,8 +7,8 @@ from subprocess import Popen
 from flask import current_app, jsonify, request, Response
 from flask_login import login_required, current_user
 
-from .. import (chunked_upload, db, logger, remote_storage, storage_usage, trash, upload_claims, upload_limits,
-                user_storage, util)
+from .. import (chunked_upload, db, logger, quick_share, remote_storage, storage_usage, trash, upload_body, upload_claims,
+                upload_limits, user_storage, util)
 from ..constants import SUPPORTED_FILE_TYPES, auto_transcode_default
 from ..models import Collection, Video
 from .. import video_hashes
@@ -402,7 +402,8 @@ def _may_see_existing(video, user):
 
 
 def _launch_scan_video(save_path, config, tag_ids=None, game_id=None, title=None, uploaded_by=None,
-                       client_mtime=None, collection_id=None, source=None, copy_from=None, private=None, tonemap=None):
+                       client_mtime=None, collection_id=None, source=None, copy_from=None, private=None, tonemap=None,
+                       credited_to=None):
     """
     Launch scan-video and publish an initial transcoding-running status when
     auto-transcode is enabled so SSE subscribers can reflect upload-triggered work.
@@ -413,8 +414,9 @@ def _launch_scan_video(save_path, config, tag_ids=None, game_id=None, title=None
 
     For a video made here rather than uploaded (library_video): source is what it was
     made from, (kind, id, start in seconds), copy_from the video it starts out like,
-    private whether it starts private (None: as copy_from is, or the default), and
-    tonemap the operator its SDR version is made with.
+    private whether it starts private (None: as copy_from is, or the default),
+    tonemap the operator its SDR version is made with, and credited_to who posted it
+    where it was imported from.
     """
     paths = current_app.config['PATHS']
     data_path = paths['data']
@@ -446,6 +448,8 @@ def _launch_scan_video(save_path, config, tag_ids=None, game_id=None, title=None
         cmd.append("--private" if private else "--public")
     if tonemap:
         cmd.append(f"--tonemap={tonemap}")
+    if credited_to:
+        cmd.append(f"--credited-to={credited_to}")
     scan_proc = Popen(cmd, shell=False, start_new_session=True)
     # Counted against the uploader's limit as a file from here, until its row is made.
     user_storage.settle(uploaded_by, 'video', save_path)
@@ -586,9 +590,10 @@ def _receive_chunked_upload(config, upload_folder, collection_id=None, name_in_f
     return Response(status=201)
 
 
-def _public_upload_setup():
+def _public_upload_setup(parts=False):
     """Settings and folder for an upload from the public form, as
-    (config, folder, None), or (None, None, response) when it is refused."""
+    (config, folder, None), or (None, None, response) when it is refused. parts is for
+    one part of a file."""
     try:
         config = load_config()
     except ValueError:
@@ -596,24 +601,29 @@ def _public_upload_setup():
         return None, None, Response(status=400)
 
     app_config = config['app_config']
-    if not app_config['allow_public_upload']:
+    # Not beside "Visitors only see Quick Share", whose limits it would get around.
+    if not app_config['allow_public_upload'] or quick_share.only(config):
         logger.warning("A public upload attempt was made but public uploading is disabled")
         return None, None, Response(status=401)
 
+    upload_body.library(current_app.config['PATHS']['video'], parts=parts,
+                        default_folder=app_config['public_upload_folder_name'])
     folder = requested_upload_folder(app_config['public_upload_folder_name'],
                                      allowed=app_config.get('allow_public_folder_selection', False))
     return config, folder, None
 
 
-def _member_upload_setup():
+def _member_upload_setup(parts=False):
     """Settings, folder and collection for an upload from a signed-in account, as
     (config, folder, collection_id, None), or (None, None, None, response) when it
-    is refused."""
+    is refused. parts is for one part of a file."""
     try:
         config = load_config()
     except ValueError:
         return None, None, None, Response(status=500, response="Invalid or corrupt config file")
 
+    upload_body.library(current_app.config['PATHS']['video'], parts=parts,
+                        default_folder=config['app_config']['admin_upload_folder_name'])
     collection_id, collection_error = _requested_collection()
     if collection_error:
         return None, None, None, collection_error
@@ -632,7 +642,7 @@ def public_upload_video():
 
 @api.route('/api/uploadChunked/public', methods=['POST'])
 def public_upload_videoChunked():
-    config, folder, refused = _public_upload_setup()
+    config, folder, refused = _public_upload_setup(parts=True)
     if refused:
         return refused
     return _receive_chunked_upload(config, folder, name_in_form=False)
@@ -675,7 +685,7 @@ def get_public_upload_folders():
     except Exception:
         return jsonify({'folders': [], 'default_folder': None})
 
-    if not config.get('app_config', {}).get('allow_public_folder_selection', False):
+    if not config.get('app_config', {}).get('allow_public_folder_selection', False) or quick_share.only(config):
         return Response(status=403)
 
     default_folder = config['app_config'].get('public_upload_folder_name')
@@ -695,7 +705,7 @@ def upload_video():
 @api.route('/api/uploadChunked', methods=['POST'])
 @require_perm(P.UPLOAD)
 def upload_videoChunked():
-    config, folder, collection_id, refused = _member_upload_setup()
+    config, folder, collection_id, refused = _member_upload_setup(parts=True)
     if refused:
         return refused
     return _receive_chunked_upload(config, folder, collection_id=collection_id)

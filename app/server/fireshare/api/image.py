@@ -10,7 +10,8 @@ from flask_login import login_required, current_user
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.sql import text
 
-from .. import db, logger, remote_storage, storage_usage, trash, upload_claims, upload_limits, user_storage, util
+from .. import db, logger, quick_share, remote_storage, storage_usage, trash, upload_body, upload_claims, upload_limits, user_storage, util
+from ..ip_whitelist import get_viewer_ip
 from ..models import Image, ImageInfo, ImageView, ImageGameLink, ImageTagLink, GameMetadata, MediaFolder
 from .. import permissions as P
 from . import api
@@ -43,9 +44,10 @@ SUPPORTED_IMAGE_TYPES = {ext.lstrip('.') for ext in util.SUPPORTED_IMAGE_EXTENSI
 
 
 def _launch_scan_image(save_path, config, game_id=None, tag_ids=None, title=None, uploaded_by=None,
-                       client_mtime=None):
+                       client_mtime=None, source_kind=None, credited_to=None):
     """Launch scan-image in the background after an image upload. client_mtime is
-    the uploader's original modified time (see helpers.parse_client_mtime)."""
+    the uploader's original modified time (see helpers.parse_client_mtime). source_kind
+    and credited_to are for one that was imported (library_image.py)."""
     image_directory = current_app.config.get('IMAGE_DIRECTORY')
     if not image_directory:
         return None
@@ -61,6 +63,10 @@ def _launch_scan_image(save_path, config, game_id=None, tag_ids=None, title=None
         cmd.append(f"--uploaded-by={int(uploaded_by)}")
     if client_mtime is not None:
         cmd.append(f"--client-mtime={float(client_mtime)}")
+    if source_kind:
+        cmd.append(f"--source-kind={source_kind}")
+    if credited_to:
+        cmd.append(f"--credited-to={credited_to}")
     proc = Popen(cmd, shell=False, start_new_session=True)
     # Counted against the uploader's limit as a file from here, until its row is made.
     user_storage.settle(uploaded_by, 'image', save_path)
@@ -156,6 +162,10 @@ def _receive_images(config, image_directory, upload_folder, title=None):
         size_err = upload_limits.check_size(_file_size(file), file.filename)
         if size_err:
             return size_err
+        if file.filename and file.filename.rsplit('.', 1)[-1].lower() in SUPPORTED_IMAGE_TYPES:
+            picture_err = upload_limits.check_image(file.stream, file.filename)
+            if picture_err:
+                return picture_err
     room_err = (upload_limits.check_disk(request.content_length or 0, image_directory)
                 or user_storage.reserve(request.content_length or 0)
                 or storage_usage.reserve(request.content_length or 0))
@@ -238,6 +248,7 @@ def upload_image():
     except Exception:
         return Response(status=500, response='Invalid config file.')
 
+    upload_body.images(image_directory)
     upload_folder = requested_upload_folder(config['app_config'].get('admin_upload_folder_name', 'uploads'))
     title = request.form.get('title', '').strip() or None
     return _receive_images(config, image_directory, upload_folder, title=title)
@@ -255,9 +266,10 @@ def upload_image_public():
         return Response(status=500, response='Invalid config file.')
 
     app_config = config['app_config']
-    if not app_config.get('allow_public_upload', False):
+    if not app_config.get('allow_public_upload', False) or quick_share.only(config):
         return Response(status=401)
 
+    upload_body.images(image_directory)
     upload_folder = requested_upload_folder(app_config.get('public_upload_folder_name', 'public uploads'),
                                             allowed=app_config.get('allow_public_folder_selection', False))
     return _receive_images(config, image_directory, upload_folder)
@@ -290,7 +302,7 @@ def get_public_image_upload_folders():
     except Exception:
         return jsonify({'folders': [], 'default_folder': None})
 
-    if not config.get('app_config', {}).get('allow_public_folder_selection', False):
+    if not config.get('app_config', {}).get('allow_public_folder_selection', False) or quick_share.only(config):
         return Response(status=403)
 
     folders = media_folder_names('image', image_directory) if image_directory else []
@@ -541,8 +553,7 @@ def add_image_view():
     img = Image.query.filter_by(image_id=image_id).first()
     if not img:
         return Response(status=404)
-    ip = request.headers.get('X-Forwarded-For', request.remote_addr)
-    ImageView.add_view(image_id, ip)
+    ImageView.add_view(image_id, get_viewer_ip())
     return Response(status=200)
 
 

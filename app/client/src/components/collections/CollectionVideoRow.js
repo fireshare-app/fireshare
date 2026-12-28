@@ -5,7 +5,7 @@ import MoreVertIcon from '@mui/icons-material/MoreVert'
 import LockIcon from '@mui/icons-material/Lock'
 import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 import { getCollectionPosterUrl, toHHMMSS } from '../../common/utils'
-import { PAGE_SM } from './pageWidth'
+import { PAGE_SM, PAGE_WIDE } from './pageWidth'
 
 const bounce = keyframes`
   0%, 100% { transform: scaleY(0.35); }
@@ -59,7 +59,7 @@ const clampSx = (lines) => ({
 
 /**
  * One video in a collection, as a full-width row of the collection page and of
- * the list under the player. `uuid` is the collection's: the video is named by its
+ * the list with the player. `inPlayer` is for that list, a narrow column on a wide page. `uuid` is the collection's: the video is named by its
  * `id` in the collection, never by its own id.
  *
  * `progress` is the viewer's { watched, fraction } (see getWatchState): a watched
@@ -79,7 +79,10 @@ const CollectionVideoRow = ({
   onMenu,
   dragHandle = null,
   access,
+  inPlayer = false,
 }) => {
+  // What changes in the column beside the player.
+  const beside = (sx) => (inPlayer ? { [PAGE_WIDE]: sx } : {})
   const [posterBroken, setPosterBroken] = React.useState(false)
   const info = video.info || {}
   const locked = info.has_password && !info.session_unlocked
@@ -112,6 +115,7 @@ const CollectionVideoRow = ({
         transition: 'background-color 0.15s ease',
         '&:hover': { bgcolor: nowPlaying ? '#3399FF29' : '#FFFFFF0D' },
         '&:hover .row-menu': { opacity: 1 },
+        ...beside({ gap: 1.25, p: 0.75, flexShrink: 0 }),
       }}
     >
       {dragHandle}
@@ -125,6 +129,7 @@ const CollectionVideoRow = ({
           color: nowPlaying ? '#66B2FF' : '#FFFFFF66',
           display: 'none',
           [PAGE_SM]: { display: 'block' },
+          ...beside({ width: 20, fontSize: 12.5 }),
         }}
       >
         {nowPlaying ? (
@@ -141,6 +146,7 @@ const CollectionVideoRow = ({
           flexShrink: 0,
           width: 136,
           [PAGE_SM]: { width: 220 },
+          ...beside({ width: 128 }),
           aspectRatio: '16 / 9',
           borderRadius: '8px',
           overflow: 'hidden',
@@ -300,6 +306,7 @@ const CollectionVideoRow = ({
             fontWeight: 700,
             fontSize: 14.5,
             [PAGE_SM]: { fontSize: 16 },
+            ...beside({ fontSize: 13.5 }),
             lineHeight: 1.35,
             color: dimmed ? '#FFFFFF99' : 'white',
             wordBreak: 'break-word',
@@ -316,6 +323,7 @@ const CollectionVideoRow = ({
             color: '#FFFFFF80',
             fontSize: 13,
             flexWrap: 'wrap',
+            ...beside({ fontSize: 12, gap: 0.5 }),
           }}
         >
           {date && <span>{date}</span>}
@@ -336,7 +344,16 @@ const CollectionVideoRow = ({
           {video.withheld && <span>· Made private, hidden from visitors</span>}
         </Box>
         {info.description && (
-          <Typography sx={{ ...clampSx(2), mt: 0.5, fontSize: 13, color: '#FFFFFF99', lineHeight: 1.5 }}>
+          <Typography
+            sx={{
+              ...clampSx(2),
+              mt: 0.5,
+              fontSize: 13,
+              color: '#FFFFFF99',
+              lineHeight: 1.5,
+              ...beside({ display: 'none' }),
+            }}
+          >
             {info.description}
           </Typography>
         )}

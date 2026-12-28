@@ -322,32 +322,35 @@ def ensure_game(steamgriddb_id, name, release_date=None):
 
     client = SteamGridDBClient(api_key)
 
-    # Download and save assets
-    paths = current_app.config['PATHS']
-    game_assets_dir = paths['data'] / 'game_assets'
+    # One request at a time per game. Someone who clicks again while the artwork is still
+    # downloading waits for that download and gets its game, instead of starting another
+    # and adding the game twice.
+    with util.data_file_lock(f'game-{steamgriddb_id}'):
+        existing_game = GameMetadata.query.filter_by(steamgriddb_id=steamgriddb_id).first()
+        if existing_game:
+            current_app.logger.info(f"Game {name} was created by another request, returning existing")
+            return existing_game, 200, None, []
 
-    result = client.download_and_save_assets(steamgriddb_id, game_assets_dir)
+        # Download and save assets
+        paths = current_app.config['PATHS']
+        game_assets_dir = paths['data'] / 'game_assets'
 
-    if not result['success']:
-        current_app.logger.error(f"Failed to download assets for game {name}: {result['error']}")
-        return None, 500, f"Failed to download game assets: {result['error']}", []
+        result = client.download_and_save_assets(steamgriddb_id, game_assets_dir)
 
-    # Re-check for existing game after asset download (handles race condition)
-    existing_game = GameMetadata.query.filter_by(steamgriddb_id=steamgriddb_id).first()
-    if existing_game:
-        current_app.logger.info(f"Game {name} was created by another request, returning existing")
-        return existing_game, 200, None, []
+        if not result['success']:
+            current_app.logger.error(f"Failed to download assets for game {name}: {result['error']}")
+            return None, 500, f"Failed to download game assets: {result['error']}", []
 
-    game = GameMetadata(
-        steamgriddb_id=steamgriddb_id,
-        name=name,
-        release_date=release_date,
-        created_at=datetime.utcnow(),
-        updated_at=datetime.utcnow()
-    )
+        game = GameMetadata(
+            steamgriddb_id=steamgriddb_id,
+            name=name,
+            release_date=release_date,
+            created_at=datetime.utcnow(),
+            updated_at=datetime.utcnow()
+        )
 
-    db.session.add(game)
-    db.session.commit()
+        db.session.add(game)
+        db.session.commit()
 
     current_app.logger.info(f"Created game {name} with assets: {result['assets']}")
     return game, 201, None, [k for k, v in result['assets'].items() if v == 0]

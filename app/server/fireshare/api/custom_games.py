@@ -21,11 +21,11 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 
-from flask import current_app, jsonify, request
+from flask import current_app, jsonify, make_response, request
 from flask_login import current_user
 from sqlalchemy import func
 
-from .. import db, logger
+from .. import db, logger, upload_body, upload_limits
 from .. import permissions as P
 from ..models import GameMetadata, CUSTOM_GAME_ID_BASE
 from . import api
@@ -167,6 +167,10 @@ def _centered_box(width, height, aspect):
     return (left, top, left + w, top + h)
 
 
+def asset_too_big(which):
+    return f'{which} image must be smaller than {MAX_UPLOAD_BYTES // (1024 * 1024)}MB.'
+
+
 def process_asset_upload(file_storage, asset_type, crop_raw, dest_dir, spec=None):
     """Validate, crop, scale and write one upload as <slot>.webp inside dest_dir.
 
@@ -181,7 +185,7 @@ def process_asset_upload(file_storage, asset_type, crop_raw, dest_dir, spec=None
     if not raw:
         raise AssetError(f'The {asset_type} image was empty.')
     if len(raw) > MAX_UPLOAD_BYTES:
-        raise AssetError(f'The {asset_type} image must be smaller than {MAX_UPLOAD_BYTES // (1024 * 1024)}MB.')
+        raise AssetError(asset_too_big(f'The {asset_type}'))
 
     try:
         with PILImage.open(io.BytesIO(raw)) as probe:
@@ -190,7 +194,7 @@ def process_asset_upload(file_storage, asset_type, crop_raw, dest_dir, spec=None
             width, height = probe.size
             if width <= 0 or height <= 0:
                 raise AssetError(f'The {asset_type} image could not be read.')
-            if width * height > MAX_DECODED_PIXELS:
+            if width * height > upload_limits.max_image_pixels(MAX_DECODED_PIXELS):
                 raise AssetError(f'The {asset_type} image is too large to process.')
             probe.verify()
     except AssetError:
@@ -255,6 +259,13 @@ def process_asset_upload(file_storage, asset_type, crop_raw, dest_dir, spec=None
 # Request helpers
 # ---------------------------------------------------------------------------
 
+def _admit_artwork():
+    """End the request when it is larger than artwork for every slot may be together,
+    before it is read. Each image is held to its own limit once it is here."""
+    upload_body.at_most(len(ASSET_SPECS) * MAX_UPLOAD_BYTES,
+                        lambda: make_response(jsonify({'error': asset_too_big('Each')}), 400))
+
+
 def _uploaded(asset_type):
     """The FileStorage for this slot, or None when the part is absent or empty."""
     f = request.files.get(asset_type)
@@ -312,6 +323,7 @@ def create_custom_game():
     slot in ASSET_SPECS with hero, logo and icon required, and an optional
     <slot>_crop JSON rectangle beside each file.
     """
+    _admit_artwork()
     name = P.clean_text_field(request.form.get('name'), NAME_MAX_LENGTH)
     if not name:
         return jsonify({'error': 'A game name is required.'}), 400
@@ -383,6 +395,7 @@ def update_custom_game(public_id):
     if game is None:
         return jsonify({'error': 'Custom game not found.'}), 404
 
+    _admit_artwork()
     name = game.name
     if 'name' in request.form:
         name = P.clean_text_field(request.form.get('name'), NAME_MAX_LENGTH)

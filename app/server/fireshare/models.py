@@ -57,6 +57,14 @@ class User(UserMixin, db.Model):
     # game's art and then to a generated gradient.
     banner_version = db.Column(db.Integer, nullable=False, default=0, server_default='0')
 
+    # Set for someone whose posts another service saves here: its key for them
+    # (poster_profiles.py).
+    poster_key = db.Column(db.String(64), nullable=True, unique=True, index=True)
+    # What made the profile, as a name to show ("Discord"), and a hash of the address
+    # its picture came from.
+    poster_source = db.Column(db.String(32), nullable=True)
+    poster_avatar = db.Column(db.String(64), nullable=True)
+
     # Long-lived credentials for machine uploads. Deleted with the account: a
     # token outliving its owner would authenticate as a user that no longer exists.
     upload_tokens = db.relationship(
@@ -70,7 +78,7 @@ class User(UserMixin, db.Model):
 
     def can(self, permission):
         """Whether this user may perform the named capability."""
-        if self.disabled:
+        if self.disabled or self.profile_only:
             return False
         if self.admin:
             return True
@@ -95,6 +103,11 @@ class User(UserMixin, db.Model):
             and owner_id is not None
             and owner_id == self.id
         )
+
+    @property
+    def profile_only(self):
+        """Whether this is a poster's profile that nobody can sign in to."""
+        return bool(self.poster_key) and not (self.password or self.invite_token_hash or self.admin)
 
     @property
     def has_avatar(self):
@@ -167,6 +180,8 @@ class User(UserMixin, db.Model):
             "profile_public": bool(self.profile_public),
             "avatar_url": self.avatar_url(),
             "status": status,
+            "profile_only": self.profile_only,
+            "created_by": self.poster_source,
             "invite_expires_at": self.invite_expires_at.isoformat() if self.invite_expires_at else None,
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "last_login_at": self.last_login_at.isoformat() if self.last_login_at else None,
@@ -198,10 +213,14 @@ class Video(db.Model):
     uploaded_by = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True, index=True)
     # Where a video made in Fireshare came from: 'video' (saved from another video in
     # the editor), 'vod' or 'live' (a clip of a stream); the id of that video or
-    # broadcast; and where in it this one starts, in seconds. None for the rest.
+    # broadcast; and where in it this one starts, in seconds. 'import' is one another
+    # service saved here (media_import.py), with the import's id. None for the rest.
     source_kind  = db.Column(db.String(16), nullable=True)
     source_id    = db.Column(db.String(32), nullable=True, index=True)
     source_start = db.Column(db.Float, nullable=True)
+    # Who posted an imported video where it came from, as a name to show, when its
+    # uploader is the owner of the library. None when it is under a profile of theirs.
+    credited_to  = db.Column(db.String(80), nullable=True)
     # Whose stream it is a clip of. Kept here so they are still credited, and can still
     # delete it, once the stream itself is gone.
     source_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True, index=True)
@@ -226,6 +245,7 @@ class Video(db.Model):
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
             "info": self.info.json(),
             "uploader": self.uploader.mention_json() if self.uploader else None,
+            "credited_to": self.credited_to,
         }
         return j
 
@@ -654,6 +674,9 @@ class Image(db.Model):
     folder_id     = db.Column(db.Integer, db.ForeignKey("media_folder.id"), nullable=True)
     # See Video.uploaded_by.
     uploaded_by   = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True, index=True)
+    # As on Video. source_kind is only ever 'import'.
+    source_kind   = db.Column(db.String(16), nullable=True)
+    credited_to   = db.Column(db.String(80), nullable=True)
     # See Video.deleted_at.
     deleted_at    = db.Column(db.DateTime(), nullable=True, index=True)
     deleted_by    = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
@@ -672,6 +695,7 @@ class Image(db.Model):
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
             "info": self.info.json() if self.info else {},
             "uploader": self.uploader.mention_json() if self.uploader else None,
+            "credited_to": self.credited_to,
         }
 
     def __repr__(self):
@@ -810,6 +834,13 @@ class MediaFolder(db.Model):
             "private": self.private,
             "available": self.available,
         }
+
+    def on_disk(self):
+        """Whether the folder's directory is in the library, with or without files in it."""
+        import os
+        from flask import current_app
+        root = current_app.config['PATHS'].get('images' if self.media_type == 'image' else 'video')
+        return bool(root) and os.path.isdir(os.path.join(root, self.path))
 
     @staticmethod
     def cleanup_if_orphaned(folder_id, model):
@@ -1012,7 +1043,9 @@ class RemoteObject(db.Model):
     __table_args__ = (db.UniqueConstraint('media_type', 'media_id', 'name', name='uq_remote_object_file'),)
 
     id          = db.Column(db.Integer, primary_key=True)
-    media_type  = db.Column(db.String(8), nullable=False)    # "video" or "image"
+    # "video", "image", "vod" (a live stream's) or "quick" (a quick share's, whose
+    # media_id is its folder and whose name is "media").
+    media_type  = db.Column(db.String(8), nullable=False)
     media_id    = db.Column(db.String(32), nullable=False, index=True)
     name        = db.Column(db.String(256), nullable=False)
     key         = db.Column(db.String(1024), nullable=False)
@@ -1178,6 +1211,29 @@ class VideoHash(db.Model):
         return "<VideoHash {} -> {}>".format(self.hash, self.video_id)
 
 
+class MediaImport(db.Model):
+    """One video or image another service asked this library to fetch and keep (media_import.py),
+    and how that went. Kept for a day, for the service to ask about."""
+    __tablename__ = "media_import"
+
+    id         = db.Column(db.String(32), primary_key=True)
+    # A hash of the file's address without its signature, so asking twice makes one import.
+    source     = db.Column(db.String(64), nullable=False, index=True)
+    # downloading, saving, done or failed
+    status     = db.Column(db.String(16), nullable=False, default='downloading')
+    # 'video' or 'image', and the id of the one it became, or was already.
+    kind       = db.Column(db.String(8), nullable=False, default='video')
+    media_id   = db.Column(db.String(32), nullable=True)
+    already_there = db.Column(db.Boolean, nullable=False, default=False)
+    # Why it failed: a word for the service, and a sentence for whoever asked.
+    error      = db.Column(db.String(32), nullable=True)
+    message    = db.Column(db.String(512), nullable=True)
+    created_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+
+    def __repr__(self):
+        return "<MediaImport {} {}>".format(self.id, self.status)
+
+
 class EditRender(db.Model):
     """One "Save & render" from the video editor: the edit it renders, and how far it
     has got. The editor, the renders tray and the video cards follow it from here; the
@@ -1340,6 +1396,114 @@ class LivePollVote(db.Model):
 
     def __repr__(self):
         return "<LivePollVote {} {}>".format(self.poll_id, self.choice)
+
+
+# ---------------------------------------------------------------------------
+# Quick Share
+# ---------------------------------------------------------------------------
+
+class AccountRequest(db.Model):
+    """Someone who asked for an account and waits for an administrator to approve it
+    (api/account_requests.py). No User exists until then."""
+    __tablename__ = "account_request"
+
+    id           = db.Column(db.Integer, primary_key=True)
+    username     = db.Column(db.String(100), nullable=False)
+    # Lower case, as two accounts may not differ in case alone.
+    username_key = db.Column(db.String(100), nullable=False, unique=True, index=True)
+    password     = db.Column(db.String(256), nullable=False)  # the hash the account gets
+    display_name = db.Column(db.String(64), nullable=True)
+    bio          = db.Column(db.String(280), nullable=True)
+    avatar       = db.Column(db.LargeBinary, nullable=True)   # re-encoded WebP
+    ip           = db.Column(db.String(64), nullable=False, index=True)
+    created_at   = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+
+    def json(self):
+        """For the administrators' list. Never leaves an admin route."""
+        return {
+            'id': self.id,
+            'username': self.username,
+            'display_name': self.display_name,
+            'bio': self.bio,
+            'avatar_url': (f'/api/admin/account-requests/{self.id}/avatar?t={int(self.created_at.timestamp())}'
+                           if self.avatar else None),
+            'ip': self.ip,
+            'created_at': self.created_at.isoformat(),
+        }
+
+
+class QuickShare(db.Model):
+    """A video or image someone uploaded through Quick Share (quick_share.py). Apart from
+    the library: its file is in the quick share folder or the S3 bucket (RemoteObject), and
+    it has no Video or Image row."""
+    __tablename__ = "quick_share"
+
+    id          = db.Column(db.Integer, primary_key=True)
+    # In its link, /q/<code>. Letters of either case, so never the name of a file: some
+    # disks take two that differ only in case for the same one.
+    code        = db.Column(db.String(12), nullable=False, unique=True, index=True)
+    # The folder its files are in. Lower case only.
+    folder      = db.Column(db.String(32), nullable=False, unique=True, index=True)
+    # SHA-256 of the key the uploader's browser keeps, with which it can delete this.
+    key_hash    = db.Column(db.String(64), nullable=False)
+    kind        = db.Column(db.String(8), nullable=False)     # video or image
+    status      = db.Column(db.String(12), nullable=False)    # uploading, processing or ready
+    name        = db.Column(db.String(160), nullable=False)
+    extension   = db.Column(db.String(8), nullable=False)
+    # What it takes up. While it uploads, what it said it would.
+    size        = db.Column(db.BigInteger, nullable=False, default=0)
+    width       = db.Column(db.Integer, nullable=True)
+    height      = db.Column(db.Integer, nullable=True)
+    duration    = db.Column(db.Float, nullable=True)
+    ip          = db.Column(db.String(64), nullable=True, index=True)
+    created_at  = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+    # When a part of it last arrived.
+    active_at   = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+    # Null keeps it until someone deletes it.
+    expires_at  = db.Column(db.DateTime(), nullable=True, index=True)
+    views       = db.Column(db.Integer, nullable=False, default=0)
+    # What it has sent: ever, and on sent_day (UTC, YYYY-MM-DD).
+    sent_total  = db.Column(db.BigInteger, nullable=False, default=0)
+    sent_today  = db.Column(db.BigInteger, nullable=False, default=0)
+    sent_day    = db.Column(db.String(10), nullable=True)
+
+
+class QuickShareReport(db.Model):
+    """Someone reporting a quick share, once for each address."""
+    __tablename__ = "quick_share_report"
+    __table_args__ = (db.UniqueConstraint('share_id', 'ip', name='uq_quick_share_report'),)
+
+    id         = db.Column(db.Integer, primary_key=True)
+    share_id   = db.Column(db.Integer, db.ForeignKey('quick_share.id', ondelete='CASCADE'), nullable=False, index=True)
+    ip         = db.Column(db.String(64), nullable=False)
+    reason     = db.Column(db.String(300), nullable=True)
+    created_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+
+
+class QuickShareUpload(db.Model):
+    """One upload started, for the hourly limit. Kept apart from the upload itself, so
+    deleting that doesn't give the turn back. Cleared after a day."""
+    __tablename__ = "quick_share_upload"
+
+    id         = db.Column(db.Integer, primary_key=True)
+    ip         = db.Column(db.String(64), nullable=False, index=True)
+    created_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow, index=True)
+
+
+class QuickShareBlock(db.Model):
+    """An address that may not upload to Quick Share."""
+    __tablename__ = "quick_share_block"
+
+    ip         = db.Column(db.String(64), primary_key=True)
+    created_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+
+
+class QuickShareTraffic(db.Model):
+    """What all quick shares together sent in a month (UTC, YYYY-MM)."""
+    __tablename__ = "quick_share_traffic"
+
+    month = db.Column(db.String(7), primary_key=True)
+    sent  = db.Column(db.BigInteger, nullable=False, default=0)
 
 
 # ---------------------------------------------------------------------------

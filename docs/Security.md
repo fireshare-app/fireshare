@@ -6,6 +6,8 @@ can be used together.
 - [Login IP Whitelist](#login-ip-whitelist) — restrict which IPs may log in.
 - [Two-Factor Authentication (MFA)](#two-factor-authentication-mfa) — require a TOTP code after the password.
 
+[Account requests](#account-requests) lets people ask for an account, which an administrator approves.
+
 Separate from those, [Cookies and cross-origin access](#cookies-and-cross-origin-access) covers the
 browser-facing defaults and the two variables that change them. The defaults suit a normal deployment;
 you only need that section if you serve the frontend from a different origin, or you terminate HTTPS
@@ -27,13 +29,13 @@ visitors — the whitelist gates authentication only.
 | Variable                               | Description                                                                                   | Default     |
 | -------------------------------------- | --------------------------------------------------------------------------------------------- | ----------- |
 | `LOGIN_IP_WHITELIST`                 | Comma-separated IPs and/or CIDR ranges, IPv4 and IPv6. Unset or empty disables the whitelist. | *(unset)* |
-| `LOGIN_IP_WHITELIST_TRUSTED_PROXIES` | Trusted reverse-proxy hops in front of the app. See [below](#how-the-client-ip-is-determined).  | `1`       |
+| `TRUSTED_PROXIES` | Trusted reverse-proxy hops in front of the app. See [below](#how-the-client-ip-is-determined).  | `1`       |
 
 ```yaml
 # docker-compose.yml
 environment:
   - LOGIN_IP_WHITELIST=203.0.113.5,10.0.0.0/8,2001:db8::/32
-  - LOGIN_IP_WHITELIST_TRUSTED_PROXIES=1
+  - TRUSTED_PROXIES=1
 ```
 
 Bare IPs and CIDR ranges mix freely. On startup, an active whitelist logs:
@@ -57,6 +59,12 @@ whitelist can't be bypassed by spoofing the header.
 | Clients reach the Fireshare container directly                        | `1` |
 | Clients → your reverse proxy (Traefik, NPM, Caddy, ...) → Fireshare | `2` |
 | Clients → Cloudflare → your reverse proxy → Fireshare              | `3` |
+
+Set it in the setup wizard or under **Settings → General → Visitor addresses**, which shows the address Fireshare sees for you as
+you change it, or with `TRUSTED_PROXIES`, which locks that setting. (`LOGIN_IP_WHITELIST_TRUSTED_PROXIES`,
+its old name, still works.) Everything that goes by a visitor's address uses it: the login whitelist, Quick
+Share limits, comments, live chat and view counts. With a login whitelist on, Settings refuses a number that
+would shut you out.
 
 Each chained proxy adds one:
 
@@ -275,3 +283,18 @@ python3 -c "import secrets; print(secrets.token_hex(32))"
 ## User accounts and permissions
 
 Account creation, per-user permissions, password setup links, and the guardrails that keep an instance from losing its last administrator are documented in [Users, Permissions, and Profiles](./Users.md).
+
+---
+
+## Account requests
+
+Off by default. Turn on **Settings → General → Let people request an account** (or set
+`ALLOW_ACCOUNT_REQUESTS=true`) and the login page offers **Request an account**. People pick a username
+and password, and can add a display name, a bio and a profile picture.
+
+Nothing is created until an administrator approves it under **Settings → Users**, choosing what the
+account may do. Until then the person can't sign in and doesn't appear anywhere. Denying deletes the
+request. Fireshare sends no email: people find out by signing in.
+
+One address can have three requests waiting at a time, and a server 200. The form follows the
+[login IP whitelist](#login-ip-whitelist): an address that may not log in can't ask for an account.

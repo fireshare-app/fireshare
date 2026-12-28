@@ -14,14 +14,15 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, unquote
 
-from flask import current_app, jsonify, request, Response, send_file
+from flask import current_app, jsonify, make_response, request, Response, send_file
 from flask_login import login_required, current_user
 from werkzeug.security import generate_password_hash, check_password_hash
 from sqlalchemy import func
 from sqlalchemy.sql import text
 
 from .. import access, audio_tracks, db, logger, util, remote_storage, video_edit, editor_files, worker_hold
-from .. import env_settings, live_clips
+from .. import env_settings, folder_rules, live_clips, upload_body, upload_limits
+from ..ip_whitelist import get_viewer_ip
 from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, FolderRule, Collection, CollectionVideo, ShareLink
 from .. import permissions as P
 from ..transcode_qualities import allowed_heights, enabled_heights
@@ -1100,7 +1101,7 @@ def move_video(id):
 
         video.path = new_path
 
-        folder_rule = FolderRule.query.filter_by(folder_path=target_folder).first()
+        folder_rule = folder_rules.rule_for(FolderRule, new_path)
         if folder_rule:
             existing_link = VideoGameLink.query.filter_by(video_id=id).first()
             if existing_link:
@@ -1394,6 +1395,17 @@ def get_video_poster():
     return Response(status=404)
 
 
+# What ffmpeg may open a custom poster as: JPEG, PNG and WebP, still or animated. A playlist
+# (HLS, DASH, ffconcat) sent as an image is none of these, so it is refused instead of
+# followed to another video, whose frame would become the poster (as in GHSA-ccq4-hh84-9v79).
+_POSTER_FORMATS = 'image2,jpeg_pipe,png_pipe,apng,webp_pipe,webp_anim'
+
+
+def _poster_too_large():
+    limit = upload_limits.image_limit_label()
+    return make_response(jsonify({'message': 'That image is too large.' + (f' The largest is {limit}.' if limit else '')}), 413)
+
+
 @api.route('/api/video/<video_id>/poster/custom', methods=['POST'])
 @require_perm(P.EDIT_OWN, P.EDIT_ANY)
 def upload_custom_poster(video_id):
@@ -1402,6 +1414,7 @@ def upload_custom_poster(video_id):
         return jsonify({'message': 'Video not found'}), 404
     if not current_user.can_modify(_v, 'edit'):
         return Response(status=403, response='You can only edit your own uploads.')
+    upload_body.at_most(upload_limits.max_image_bytes(), _poster_too_large)
     if 'file' not in request.files:
         return jsonify({'message': 'No file provided'}), 400
     file = request.files['file']
@@ -1428,10 +1441,13 @@ def upload_custom_poster(video_id):
     os.close(out_fd)
     try:
         file.save(tmp_path)
+        # ffmpeg opens the whole picture too.
+        if upload_limits.check_image(tmp_path):
+            return _poster_too_large()
         # One frame only. The content type is the client's word, and ffmpeg decodes
         # whatever it is given, so without a limit a video or an animated image
         # was converted in full, in this request, into an animated poster.
-        cmd = ['ffmpeg', '-y', '-i', tmp_path, '-frames:v', '1', out_path]
+        cmd = ['ffmpeg', '-y', '-format_whitelist', _POSTER_FORMATS, '-i', tmp_path, '-frames:v', '1', out_path]
         result = subprocess.run(cmd, capture_output=True, text=True)
         if result.returncode != 0:
             current_app.logger.error("ffmpeg failed for custom poster: %s", result.stderr)
@@ -1467,15 +1483,11 @@ def delete_custom_poster(video_id):
 @api.route('/api/video/view', methods=['POST'])
 def add_video_view():
     video_id = request.json['video_id']
-    if request.headers.getlist("X-Forwarded-For"):
-        ip_address = request.headers.getlist("X-Forwarded-For")[0].split(",")[0]
-    else:
-        ip_address = request.remote_addr
     # A page left open can still report a view of a video deleted since.
     video = Video.query.filter_by(video_id=video_id).first()
     if video is None or (video.info and not access.may_open(video.info)):
         return Response(status=404)
-    VideoView.add_view(video_id, ip_address)
+    VideoView.add_view(video_id, get_viewer_ip())
     share = access.live_share(request.json.get('share'), video_id)
     if share is not None:
         ShareLink.query.filter_by(id=share.id).update(

@@ -1,9 +1,15 @@
 import React from 'react'
-import { Box, Skeleton } from '@mui/material'
+import { Box, Skeleton, Typography } from '@mui/material'
 import CardEditButton from '../cards/CardEditButton'
 
 const GameVideosHeader = ({ game, height = 200, onEditAssets }) => {
-  const bgUrl = game?.banner_url || game?.hero_url || null
+  // Artwork that didn't load. SteamGridDB has none for some games: their header is a
+  // plain band with the name on it.
+  const [failed, setFailed] = React.useState(new Set())
+  const artFailed = (url) => setFailed((prev) => new Set(prev).add(url))
+  const usable = (url) => (url && !failed.has(url) ? url : null)
+  const bgUrl = usable(game?.banner_url) || usable(game?.hero_url)
+  const logoUrl = usable(game?.logo_url)
   const [imgLoaded, setImgLoaded] = React.useState(false)
   const imgRef = React.useRef(null)
 
@@ -23,6 +29,7 @@ const GameVideosHeader = ({ game, height = 200, onEditAssets }) => {
         width: '100%',
         height,
         overflow: 'hidden',
+        bgcolor: '#FFFFFF14',
         mb: 2,
       }}
     >
@@ -45,6 +52,7 @@ const GameVideosHeader = ({ game, height = 200, onEditAssets }) => {
             ref={imgRef}
             src={bgUrl}
             onLoad={() => setImgLoaded(true)}
+            onError={() => artFailed(bgUrl)}
             sx={{
               position: 'absolute',
               inset: 0,
@@ -69,16 +77,34 @@ const GameVideosHeader = ({ game, height = 200, onEditAssets }) => {
           px: 3,
         }}
       >
-        {game?.logo_url && (
+        {logoUrl ? (
           <Box
             component="img"
-            src={game.logo_url}
+            src={logoUrl}
+            alt={game.name}
+            onError={() => artFailed(logoUrl)}
             sx={{
               maxHeight: 80,
               maxWidth: 300,
               objectFit: 'contain',
             }}
           />
+        ) : (
+          game && (
+            <Typography
+              component="h1"
+              sx={{
+                fontWeight: 900,
+                fontSize: { xs: 28, sm: 36 },
+                lineHeight: 1.1,
+                color: 'white',
+                overflowWrap: 'anywhere',
+                textShadow: '0 2px 8px #000000AA',
+              }}
+            >
+              {game.name}
+            </Typography>
+          )
         )}
       </Box>
       {onEditAssets && game && <CardEditButton label="Edit game" onClick={onEditAssets} />}

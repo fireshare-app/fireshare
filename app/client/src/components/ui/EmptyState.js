@@ -11,6 +11,8 @@ import SearchOffIcon from '@mui/icons-material/SearchOff'
 // variant="page" is a framed panel for when a whole page has nothing to show.
 // variant="inline" drops the frame and scales down, for a list or table inside
 // a page that already has its own chrome.
+//
+// `names` gives each part a class name (`<names>-title`), for where people may write their own CSS.
 
 const SIZES = {
   page: { tile: 64, icon: 30, title: 18, body: 14, py: { xs: 7, sm: 9 }, gap: 2.5, maxWidth: 460 },
@@ -43,12 +45,13 @@ const secondarySx = {
   '&:hover': { borderColor: '#FFFFFF59', bgcolor: '#FFFFFF0A' },
 }
 
-function Action({ action, primary }) {
+function Action({ action, primary, className }) {
   if (!action) return null
-  const { label, icon: Icon, onClick, to, disabled } = action
-  const linkProps = to ? { component: RouterLink, to } : {}
+  const { label, icon: Icon, onClick, to, href, disabled } = action
+  const linkProps = to ? { component: RouterLink, to } : href ? { href } : {}
   return (
     <Button
+      className={className}
       variant={primary ? 'contained' : 'outlined'}
       startIcon={Icon ? <Icon /> : undefined}
       onClick={onClick}
@@ -61,7 +64,7 @@ function Action({ action, primary }) {
   )
 }
 
-function IconTile({ icon: Icon, size }) {
+function IconTile({ icon: Icon, size, className }) {
   const ring = (inset, alpha) => ({
     content: '""',
     position: 'absolute',
@@ -73,6 +76,7 @@ function IconTile({ icon: Icon, size }) {
   return (
     <Box
       aria-hidden
+      className={className}
       sx={{
         position: 'relative',
         width: size.tile,
@@ -103,12 +107,15 @@ export default function EmptyState({
   secondaryAction,
   variant = 'page',
   framed = variant === 'page',
+  names,
   sx,
 }) {
   const size = SIZES[variant] || SIZES.page
+  const name = (part) => (names ? `${names}-${part}` : undefined)
   return (
     <Box
       role="status"
+      className={name('body')}
       sx={{
         position: 'relative',
         overflow: 'hidden',
@@ -131,24 +138,25 @@ export default function EmptyState({
         ...sx,
       }}
     >
-      <IconTile icon={icon} size={size} />
-      <Box sx={{ maxWidth: size.maxWidth, display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+      <IconTile icon={icon} size={size} className={name('icon')} />
+      <Box className={name('text')} sx={{ maxWidth: size.maxWidth, display: 'flex', flexDirection: 'column', gap: 0.75 }}>
         <Typography
           component="h2"
+          className={name('title')}
           sx={{ m: 0, fontSize: size.title, fontWeight: 600, lineHeight: 1.35, color: '#F3F6F9', letterSpacing: 0 }}
         >
           {title}
         </Typography>
         {description && (
-          <Typography sx={{ fontSize: size.body, lineHeight: 1.6, color: '#B2BAC2', letterSpacing: 0 }}>
+          <Typography className={name('description')} sx={{ fontSize: size.body, lineHeight: 1.6, color: '#B2BAC2', letterSpacing: 0 }}>
             {description}
           </Typography>
         )}
       </Box>
       {(primaryAction || secondaryAction) && (
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 1.5, mt: 0.5 }}>
-          <Action action={primaryAction} primary />
-          <Action action={secondaryAction} />
+        <Box className={name('actions')} sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 1.5, mt: 0.5 }}>
+          <Action action={primaryAction} primary className={name('button')} />
+          <Action action={secondaryAction} className={name('button')} />
         </Box>
       )}
     </Box>

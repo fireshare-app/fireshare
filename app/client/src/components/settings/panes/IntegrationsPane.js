@@ -17,10 +17,9 @@ import {
 } from '../SettingsUI'
 import { CopyIcon, EyeIcon, EyeOffIcon, GamepadIcon, MessageIcon, SendIcon, WebhookIcon } from '../settingsIcons'
 import { useSettingLock } from '../../../common/settingLocks'
+import { isValidDiscordWebhook, isValidGenericWebhook } from '../../../common/settingsAutosave'
 import WebhookFieldsDialog from '../WebhookFieldsDialog'
 
-export const isValidDiscordWebhook = (url) => /^https:\/\/discord\.com\/api\/webhooks\/\d{17,20}\/[\w-]{60,}$/.test(url)
-const isValidGenericWebhook = (url) => /^https?:\/\/[^\s/$.?#].[^\s]*$/.test(url)
 export const isValidJson = (str) => {
   try {
     JSON.parse(str)
@@ -35,8 +34,8 @@ const readOnlyBg = { bgcolor: '#041223' }
 
 /**
  * Where a service stands: set up as saved, changed here but not saved yet, or not
- * set up. A URL typed (and even tested) does nothing until Save changes, and the
- * pill says so rather than "Not set up".
+ * set up. A URL is saved once the field is left, if it is one, and does nothing until
+ * then: the pill says so rather than "Not set up".
  */
 function serviceStatus(saved, draft) {
   const s = (saved || '').trim()
@@ -47,8 +46,8 @@ function serviceStatus(saved, draft) {
 
 const STATUS_PILLS = {
   connected: { tone: 'on', label: 'Connected' },
-  unsaved: { tone: 'warn', label: 'Save to connect' },
-  removing: { tone: 'warn', label: 'Removed on save' },
+  unsaved: { tone: 'warn', label: 'Not saved yet' },
+  removing: { tone: 'warn', label: 'Not saved yet' },
   off: { tone: 'off', label: 'Not set up' },
 }
 
@@ -151,9 +150,7 @@ export default function IntegrationsPane({
       'discord',
       '/api/test-discord-webhook',
       { webhook_url: discordUrl, video_url: 'https://fireshare.test.worked' },
-      discordUrl.trim() === (savedIntegrations.discord_webhook_url || '').trim()
-        ? 'Test message sent to Discord.'
-        : 'Test message sent to Discord. Save changes to start posting there.',
+      'Test message sent to Discord.',
     )
 
   const testWebhook = () => {
@@ -168,9 +165,7 @@ export default function IntegrationsPane({
       'webhook',
       '/api/test-webhook',
       { webhook_url: webhookUrl, video_url: 'https://fireshare.test.worked', payload },
-      webhookUrl.trim() === (savedIntegrations.generic_webhook_url || '').trim()
-        ? 'Test webhook sent.'
-        : 'Test webhook sent. Save changes to start sending there.',
+      'Test webhook sent.',
     )
   }
 

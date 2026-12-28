@@ -14,7 +14,9 @@ from werkzeug.security import generate_password_hash
 from sqlalchemy import func
 
 from .. import access, db, logger, remote_storage, trash, util
-from .. import env_settings
+from .. import env_settings, folder_rules
+from ..ip_whitelist import (address_chain, client_ip_behind, default_trusted_proxies, get_client_ip, is_ip_permitted,
+                            is_proxy_count, trusted_proxies)
 from ..models import Video, VideoInfo, VideoView, GameMetadata, CustomTag, VideoGameLink, Image, ImageInfo, ImageGameLink, TranscodeJob, MediaFolder, RemoteObject, CollectionVideo, VideoWatch
 from .. import permissions as perms
 from ..default_credentials import DEFAULT_CREDENTIALS_WARNING, default_credentials_in_use
@@ -42,6 +44,24 @@ from .setup import _write_config
 
 # Stands in for a SteamGridDB key set by STEAMGRIDDB_API_KEY in what Settings is sent.
 STEAMGRIDDB_KEY_MASK = '••••••••'
+
+
+def _trusted_proxies_error(config):
+    """Why the number of trusted proxies being saved can't be, or None."""
+    if 'app_config.trusted_proxies' in env_settings.locks():
+        return None
+    app_config = config.get('app_config')
+    proxies = app_config.get('trusted_proxies') if isinstance(app_config, dict) else None
+    if proxies is None:
+        proxies = default_trusted_proxies()
+    elif not is_proxy_count(proxies):
+        return 'The number of proxies must be a whole number, 0 or more.'
+    # The login whitelist goes by the same address: don't let a wrong number lock out
+    # the administrator saving it.
+    seen = client_ip_behind(proxies)
+    if is_ip_permitted(get_client_ip()) and not is_ip_permitted(seen):
+        return f'With {proxies}, your address would be {seen}, which LOGIN_IP_WHITELIST does not let log in.'
+    return None
 
 
 @api.route('/api/admin/config', methods=["GET", "PUT"])
@@ -93,6 +113,9 @@ def get_or_update_config():
         # save can't change it, and the choice made here comes back if the variable is
         # removed. The value Settings was shown is the variable's, not the stored one.
         config = env_settings.keep_locked(config, on_disk)
+        error = _trusted_proxies_error(config)
+        if error:
+            return Response(status=400, response=error)
         # A quality TRANSCODE_QUALITIES leaves out keeps its stored value, so it can't be
         # switched on here, and comes back as it was if the variable is removed.
         if isinstance(config.get('transcoding'), dict):
@@ -111,8 +134,6 @@ def get_or_update_config():
         live_transcode.probe_gpu_in_background(current_app._get_current_object())
         # The cache may have been turned off or made smaller.
         live_transcode.sweep_soon()
-        # What the trash no longer keeps goes now, as Settings says it will.
-        trash.purge_due()
 
         # Check if SteamGridDB API key was added and remove warning if present
         steamgrid_api_key = config.get('integrations', {}).get('steamgriddb_api_key', '')
@@ -122,6 +143,14 @@ def get_or_update_config():
                 current_app.config['WARNINGS'].remove(steamgridWarning)
 
         return Response(status=200)
+
+
+@api.route('/api/admin/client-address', methods=["GET"])
+@admin_required
+def client_address():
+    """For Settings: this browser's address for each number of trusted proxies (the first
+    is for none), and the number trusted now."""
+    return jsonify({'addresses': address_chain(), 'trusted_proxies': trusted_proxies()})
 
 
 @api.route('/api/admin/live/cache', methods=["GET"])
@@ -616,7 +645,7 @@ def bulk_move_files():
             )
 
             from ..models import FolderRule
-            folder_rule = FolderRule.query.filter_by(folder_path=target_folder).first()
+            folder_rule = folder_rules.rule_for(FolderRule, new_path)
             if folder_rule:
                 existing_link = VideoGameLink.query.filter_by(video_id=vid_id).first()
                 if existing_link:
@@ -658,6 +687,10 @@ def _create_media_folder(media_type, root):
     try:
         new_folder_path.mkdir()
         logger.info(f"Created {label}: {new_folder_path}")
+        # Listed on the Folders page from now on, rather than from its first file.
+        folder = _get_or_create_media_folder(folder_name, media_type)
+        folder.available = True
+        db.session.commit()
         return Response(status=201)
     except Exception as e:
         logger.error(f"Error creating {label} {folder_name}: {e}")

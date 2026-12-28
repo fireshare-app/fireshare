@@ -21,9 +21,8 @@ import threading
 from datetime import datetime
 from urllib.parse import quote
 
-import requests
-
 from . import db, logger, live_streaming as live
+from .webhook_post import post_webhook
 
 ANNOUNCE_DELAY = 15
 FRAME_TIMEOUT = 20
@@ -113,9 +112,9 @@ def message(broadcast, user, site, has_frame):
 def post(webhook, payload, frame):
     if frame:
         files = {'files[0]': (FRAME_NAME, frame, 'image/jpeg')}
-        r = requests.post(webhook, data={'payload_json': json.dumps(payload)}, files=files, timeout=POST_TIMEOUT)
+        r = post_webhook(webhook, data={'payload_json': json.dumps(payload)}, files=files, timeout=POST_TIMEOUT)
     else:
-        r = requests.post(webhook, json=payload, timeout=POST_TIMEOUT)
+        r = post_webhook(webhook, json=payload, timeout=POST_TIMEOUT)
     r.raise_for_status()
 
 

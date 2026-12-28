@@ -46,6 +46,10 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
   const [addingGame, setAddingGame] = React.useState(false)
   const [alert, setAlert] = React.useState({ open: false })
   const [loadedHeroes, setLoadedHeroes] = React.useState(new Set())
+  // Artwork that didn't load, by URL, so new artwork for the same game is tried again.
+  // SteamGridDB has none for some games, whose cards show their name instead.
+  const [failedArt, setFailedArt] = React.useState(new Set())
+  const artFailed = (url) => setFailedArt((prev) => new Set(prev).add(url))
   // null until known. Only an admin can add the key, so only an admin is asked to.
   const [steamGridConfigured, setSteamGridConfigured] = React.useState(null)
   const navigate = useNavigate()
@@ -247,6 +251,8 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
         <Grid container spacing={2}>
           {filteredGames.map((game, index) => {
               const isSelected = selectedGames.has(game.steamgriddb_id)
+              const heroUrl = failedArt.has(game.hero_url) ? null : game.hero_url
+              const logoUrl = failedArt.has(game.logo_url) ? null : game.logo_url
 
               return (
                 <Grid item xs={12} sm={6} md={4} key={game.id}>
@@ -263,6 +269,7 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
                         height: 170,
                         borderRadius: 2,
                         overflow: 'hidden',
+                        bgcolor: '#FFFFFF14',
                         cursor: 'pointer',
                         transition: 'transform 0.2s ease, box-shadow 0.2s ease, border 0.2s ease',
                         border: '2px solid',
@@ -284,7 +291,7 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
                         <CardEditButton label="Edit game" onClick={() => setEditingGame(game)} />
                       )}
 
-                      {game.hero_url && (
+                      {heroUrl && (
                         <>
                           <Skeleton
                             variant="rectangular"
@@ -300,11 +307,9 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
                           />
                           <Box
                             component="img"
-                            src={game.hero_url}
+                            src={heroUrl}
                             onLoad={() => setLoadedHeroes((prev) => new Set([...prev, game.id]))}
-                            onError={(e) => {
-                              e.currentTarget.style.display = 'none'
-                            }}
+                            onError={() => artFailed(heroUrl)}
                             sx={{
                               width: '100%',
                               height: '100%',
@@ -317,13 +322,11 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
                           />
                         </>
                       )}
-                      {game.logo_url && (
+                      {logoUrl ? (
                         <Box
                           component="img"
-                          src={game.logo_url}
-                          onError={(e) => {
-                            e.currentTarget.style.display = 'none'
-                          }}
+                          src={logoUrl}
+                          onError={() => artFailed(logoUrl)}
                           sx={{
                             position: 'absolute',
                             top: '50%',
@@ -335,6 +338,32 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
                             zIndex: 1,
                           }}
                         />
+                      ) : (
+                        <Box
+                          sx={{
+                            position: 'absolute',
+                            inset: 0,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            p: 2,
+                            zIndex: 1,
+                          }}
+                        >
+                          <Typography
+                            sx={{
+                              fontWeight: 800,
+                              fontSize: 22,
+                              lineHeight: 1.2,
+                              color: 'white',
+                              textAlign: 'center',
+                              overflowWrap: 'anywhere',
+                              textShadow: '0 2px 8px #000000AA',
+                            }}
+                          >
+                            {game.name}
+                          </Typography>
+                        </Box>
                       )}
                     </Box>
                   </motion.div>

@@ -265,7 +265,7 @@ const Watch = ({ authenticated }) => {
       <Helmet>
         <title>{details?.info?.title}</title>
         <meta name="description" content={details?.info?.description} />
-        <meta name="author" content={details?.uploader?.name || ''} />
+        <meta name="author" content={details?.credited_to || details?.uploader?.name || ''} />
         <meta property="og:type" content="video" />
         <meta property="og:url" content={window.location.href} />
         <meta property="og:title" content={details?.info?.title} />
@@ -445,6 +445,14 @@ const Watch = ({ authenticated }) => {
                   <>
                     <Typography sx={{ fontSize: 14, color: '#FFFFFF55' }}>|</Typography>
                     <UploaderMention uploader={details.uploader} size={20} />
+                  </>
+                )}
+                {details?.credited_to && (
+                  <>
+                    <Typography sx={{ fontSize: 14, color: '#FFFFFF55' }}>|</Typography>
+                    <Typography sx={{ fontSize: 14, color: '#FFFFFF55', minWidth: 0, overflowWrap: 'anywhere' }}>
+                      Posted by {details.credited_to}
+                    </Typography>
                   </>
                 )}
               </Box>
