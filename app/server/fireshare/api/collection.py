@@ -26,13 +26,13 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 
-from flask import current_app, jsonify, request, Response, send_file, session
+from flask import current_app, jsonify, make_response, request, Response, send_file, session
 from flask_login import current_user
 from sqlalchemy import and_, false, func, or_, true
 from sqlalchemy.orm import joinedload
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from .. import access, db, logger, trash
+from .. import access, db, logger, trash, upload_body
 from .. import permissions as P
 from ..models import (
     COLLECTION_ACCESS_MODES,
@@ -47,7 +47,7 @@ from ..models import (
 )
 from . import api
 from ..ip_whitelist import get_client_ip
-from .custom_games import AssetError, process_asset_upload
+from .custom_games import MAX_UPLOAD_BYTES, AssetError, asset_too_big, process_asset_upload
 from .decorators import browse_login_required, browse_requires_login, json_body, require_perm
 from .helpers import add_poster_cache_headers, viewer_sees_private
 from .watch import watch_states
@@ -1075,6 +1075,7 @@ def upload_collection_thumbnail(uuid):
     collection = find_collection(uuid)
     if not collection:
         return _not_found()
+    upload_body.at_most(MAX_UPLOAD_BYTES, lambda: make_response(jsonify({'error': asset_too_big('The thumbnail')}), 400))
     upload = request.files.get('file')
     if upload is None or not upload.filename:
         return jsonify({'error': 'Choose an image to upload.'}), 400

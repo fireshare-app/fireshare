@@ -1,6 +1,7 @@
 """What one upload may be, whatever room the library's storage limit leaves.
 
-Two checks are made before any of the file is kept:
+Two checks are made before any of the file is kept, first on the request's length, before
+its body is read (upload_body.py), then on the file:
 
 * MAX_UPLOAD_SIZE_GB, the largest file the server takes. A larger one is refused with
   413.
@@ -134,6 +135,12 @@ def max_image_pixels(at_most=None):
     return min(filter(None, (current_app.config.get('MAX_IMAGE_PIXELS'), at_most)), default=None)
 
 
+def max_image_bytes():
+    """More than the file of any image that is opened can hold: no format takes more than
+    8 bytes for a pixel. Without a limit in pixels, Pillow stops at twice its own."""
+    return 8 * (max_image_pixels() or 2 * _PILLOW_PIXELS)
+
+
 def image_too_large(width, height):
     """Whether an image of this size is larger than is opened."""
     limit = max_image_pixels()
@@ -208,13 +215,13 @@ def check_size(size, name=None):
     )
 
 
-def check_disk(incoming, directory):
+def check_disk(incoming, directory, spare=SPARE_BYTES):
     """A 507 Response when `incoming` more bytes would leave the disk `directory` is on
-    without SPARE_BYTES free, else None."""
+    without `spare` bytes free, else None."""
     space = disk_space(directory)
-    if space is None or space[1] - incoming >= SPARE_BYTES:
+    if space is None or space[1] - incoming >= spare:
         return None
-    if incoming > space[0] - SPARE_BYTES:
+    if incoming > space[0] - spare:
         # Not a matter of waiting: it wouldn't fit on the disk empty.
         return Response(status=507, response="This upload is too large for the server's disk.")
     message = "The server's disk doesn't have enough free space for this upload right now."

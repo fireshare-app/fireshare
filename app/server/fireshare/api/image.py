@@ -10,7 +10,7 @@ from flask_login import login_required, current_user
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.sql import text
 
-from .. import db, logger, quick_share, remote_storage, storage_usage, trash, upload_claims, upload_limits, user_storage, util
+from .. import db, logger, quick_share, remote_storage, storage_usage, trash, upload_body, upload_claims, upload_limits, user_storage, util
 from ..ip_whitelist import get_viewer_ip
 from ..models import Image, ImageInfo, ImageView, ImageGameLink, ImageTagLink, GameMetadata, MediaFolder
 from .. import permissions as P
@@ -248,6 +248,7 @@ def upload_image():
     except Exception:
         return Response(status=500, response='Invalid config file.')
 
+    upload_body.images(image_directory)
     upload_folder = requested_upload_folder(config['app_config'].get('admin_upload_folder_name', 'uploads'))
     title = request.form.get('title', '').strip() or None
     return _receive_images(config, image_directory, upload_folder, title=title)
@@ -268,6 +269,7 @@ def upload_image_public():
     if not app_config.get('allow_public_upload', False) or quick_share.only(config):
         return Response(status=401)
 
+    upload_body.images(image_directory)
     upload_folder = requested_upload_folder(app_config.get('public_upload_folder_name', 'public uploads'),
                                             allowed=app_config.get('allow_public_folder_selection', False))
     return _receive_images(config, image_directory, upload_folder)
