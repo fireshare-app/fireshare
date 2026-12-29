@@ -5,6 +5,8 @@ Run from app/server, with the server's requirements installed:
 
     python -m unittest discover -s tests
 """
+import base64
+import io
 import json
 import re
 import threading
@@ -206,7 +208,7 @@ class SignInTest(DesktopTestCase):
 
     def test_what_a_server_says_to_anyone(self):
         r = self.api('GET', '/api/app/info')
-        self.assertEqual(set(r.json), {'fireshare', 'api', 'name', 'rooms', 'voice', 'account_requests'})
+        self.assertEqual(set(r.json), {'fireshare', 'api', 'name', 'picture', 'rooms', 'voice', 'account_requests'})
         self.assertFalse(r.json['rooms'])
 
 
@@ -221,7 +223,7 @@ class ServerNameTest(DesktopTestCase):
         owner = self.device('owner')
         before = self.shown()
         self.assertEqual(self.api('GET', '/api/app/server-name', owner).json,
-                         {'name': '', 'shown': before, 'default': before, 'locked': False})
+                         {'name': '', 'shown': before, 'default': before, 'locked': False, 'picture': None})
         r = self.put(owner, '  Frag\n House\u200b ')
         self.assertEqual((r.status_code, r.json['name'], self.shown()), (200, 'Frag House', 'Frag House'))
         # The website's own pages keep theirs.
@@ -252,6 +254,45 @@ class ServerNameTest(DesktopTestCase):
             self.assertEqual(self.shown(), 'Held')
             self.assertTrue(self.api('GET', '/api/app/server-name', owner).json['locked'])
             self.assertEqual(self.put(owner, 'Mine').status_code, 409)
+
+
+class ServerPictureTest(DesktopTestCase):
+    def put(self, device, picture):
+        return self.api('PUT', '/api/app/server-picture', device, json={'picture': picture})
+
+    def shown(self):
+        return self.api('GET', '/api/app/info').json['picture']
+
+    def png(self, mode='RGBA', color=(255, 0, 0, 0), size=(300, 200)):
+        from PIL import Image
+        out = io.BytesIO()
+        Image.new(mode, size, color).save(out, 'PNG')
+        return base64.b64encode(out.getvalue()).decode()
+
+    def test_an_administrator_sets_it_and_takes_it_off(self):
+        from PIL import Image
+        owner = self.device('owner')
+        self.assertIsNone(self.shown())
+        r = self.put(owner, self.png())
+        self.assertEqual((r.status_code, r.json['picture']), (200, self.shown()))
+        kind, data = self.shown().split(',')
+        self.assertEqual(kind, 'data:image/webp;base64')
+        image = Image.open(io.BytesIO(base64.b64decode(data)))
+        # Square, and a logo's empty parts stay empty.
+        self.assertEqual((image.size, image.mode), ((160, 160), 'RGBA'))
+        self.assertEqual(self.api('GET', '/api/app/server-name', owner).json['picture'], self.shown())
+        self.assertEqual(self.api('DELETE', '/api/app/server-picture', owner).json, {'picture': None})
+        self.assertIsNone(self.shown())
+        self.assertEqual(self.api('DELETE', '/api/app/server-picture', owner).status_code, 200)
+
+    def test_what_is_refused(self):
+        owner = self.device('owner')
+        for picture in (None, 5, '', 'not base64!', base64.b64encode(b'<svg/>').decode(), 'A' * (3 * 1024 * 1024)):
+            self.assertEqual(self.put(owner, picture).status_code, 400, str(picture)[:20])
+        self.add_user('sam', ['manage_rooms', 'invite_people'])
+        self.assertEqual(self.put(self.device('sam'), self.png()).status_code, 403)
+        self.assertEqual(self.put(None, self.png()).status_code, 401)
+        self.assertIsNone(self.shown())
 
 
 class InviteTest(DesktopTestCase):

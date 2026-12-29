@@ -44,6 +44,9 @@ AVATAR_QUALITY = 82
 BANNER_WIDTH = 1920
 BANNER_HEIGHT = 620
 BANNER_QUALITY = 82
+# The desktop app's icon for the server. It goes with the server's name, so it is small.
+SERVER_PICTURE_SIZE = 160
+SERVER_PICTURE_QUALITY = 85
 # Generous for a 256px square, tight enough that a worker never buffers anything
 # large. Checked before the body is read, then again against what was read.
 AVATAR_MAX_UPLOAD_BYTES = 5 * 1024 * 1024
@@ -418,10 +421,11 @@ def get_user_avatar(username):
 
 
 def encode_profile_image(file_storage, kind):
-    """Validate and re-encode an uploaded avatar or banner. Returns (webp bytes, None),
+    """Validate and re-encode an uploaded avatar, banner or server picture. Returns (webp bytes, None),
     or (None, an error message).
 
-    kind is 'avatar' (square) or 'banner' (wide). Only decoded pixel data is returned:
+    kind is 'avatar' (square), 'banner' (wide) or 'server' (square, and may be see-through,
+    as logos are). Only decoded pixel data is returned:
     the original bytes are never kept, so trailing payloads and embedded metadata
     cannot survive the round trip.
     """
@@ -431,6 +435,9 @@ def encode_profile_image(file_storage, kind):
     elif kind == 'banner':
         target_size = (BANNER_WIDTH, BANNER_HEIGHT)
         quality = BANNER_QUALITY
+    elif kind == 'server':
+        target_size = (SERVER_PICTURE_SIZE, SERVER_PICTURE_SIZE)
+        quality = SERVER_PICTURE_QUALITY
     else:
         raise ValueError(f'unknown image kind {kind!r}')
 
@@ -471,7 +478,8 @@ def encode_profile_image(file_storage, kind):
                 img.seek(0)  # animated source: keep the first frame only
             # Honour EXIF rotation before the orientation tag is discarded.
             img = ImageOps.exif_transpose(img)
-            img = img.convert('RGB')
+            clear = kind == 'server' and (img.mode in ('RGBA', 'LA', 'PA') or 'transparency' in img.info)
+            img = img.convert('RGBA' if clear else 'RGB')
             # Centre-crop to the target aspect, then scale to the stored size.
             img = ImageOps.fit(img, target_size, method=PILImage.LANCZOS)
 

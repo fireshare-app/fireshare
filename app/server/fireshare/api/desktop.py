@@ -4,10 +4,15 @@ and invites.
 Everything else the app uses is the API the website uses, opened to a device's token by
 device_tokens.ALLOWED.
 """
+import base64
+import binascii
+import io
 import json
+import os
 import re
 import secrets
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from flask import Response, current_app, g, jsonify, render_template, request
 from flask_login import current_user, login_required
@@ -24,12 +29,15 @@ from ..quick_share import address
 from . import account_requests, api
 from .decorators import admin_required, browse_requires_login, json_body, require_perm
 from .helpers import config_file_path, load_config, resolve_upload_directory, sanitize_upload_folder
+from .profile import encode_profile_image
 
 # Raised when the app could no longer work with this server as it was.
 API_VERSION = 1
 MFA_SECONDS = 300
 WRONG = 'That username or password isn\'t right.'
 BAD_INVITE = 'This invite doesn\'t work. It may have expired or been used up. Ask for a new one.'
+# The app sends one it has already made small.
+PICTURE_MOST = 2 * 1024 * 1024
 UPLOAD_ID_RE = re.compile(r'^[A-Za-z0-9_-]{16,128}$')
 
 
@@ -80,6 +88,19 @@ def server_name(config):
     return _own_name(config) or current_app.config['SHARE_SITE_NAME']
 
 
+def _picture_file():
+    return Path(current_app.config['PATHS']['data']) / 'app_server_picture.webp'
+
+
+def server_picture():
+    """The app's icon for this server, or None. It goes whole with the name, so the app has
+    it before anyone signs in and keeps it while the server can't be reached."""
+    try:
+        return 'data:image/webp;base64,' + base64.b64encode(_picture_file().read_bytes()).decode()
+    except OSError:
+        return None
+
+
 @api.route('/api/app/info', methods=['GET'])
 def app_info():
     """What the app shows before anyone signs in. Open to all, so nothing here says who
@@ -90,6 +111,7 @@ def app_info():
         'fireshare': True,
         'api': API_VERSION,
         'name': server_name(config),
+        'picture': server_picture(),
         'rooms': on,
         'voice': on and rooms.key() is not None,
         'account_requests': account_requests.enabled(config),
@@ -117,7 +139,42 @@ def app_server_name():
         logger.info(f"'{current_user.username}' changed the server's name in the app to '{name}'")
     config = _config()
     return _no_store(jsonify({'name': _own_name(config), 'shown': server_name(config),
-                              'default': current_app.config['SHARE_SITE_NAME'], 'locked': locked}))
+                              'default': current_app.config['SHARE_SITE_NAME'], 'locked': locked,
+                              'picture': server_picture()}))
+
+
+@api.route('/api/app/server-picture', methods=['PUT', 'DELETE'])
+@admin_required
+def app_server_picture():
+    """The app's icon for this server, for an administrator to change. The website keeps
+    Fireshare's own."""
+    file = _picture_file()
+    if request.method == 'DELETE':
+        file.unlink(missing_ok=True)
+        logger.info(f"'{current_user.username}' took off the server's picture in the app")
+        return _no_store(jsonify({'picture': None}))
+    most = PICTURE_MOST * 4 // 3 + 1024
+    # Read one byte past the most, as a body may not say how long it is.
+    raw = b'' if (request.content_length or 0) > most else request.stream.read(most + 1)
+    if not raw or len(raw) > most:
+        return jsonify({'error': f'Use a picture of up to {PICTURE_MOST // (1024 * 1024)} MB.'}), 400
+    try:
+        picture = base64.b64decode(json.loads(raw)['picture'], validate=True)
+    except (binascii.Error, KeyError, TypeError, ValueError):
+        return jsonify({'error': 'That picture could not be read.'}), 400
+    data, error = encode_profile_image(io.BytesIO(picture), 'server')
+    if error:
+        return jsonify({'error': error}), 400
+    new = file.with_name(f'{file.name}.{secrets.token_hex(4)}.tmp')
+    try:
+        new.write_bytes(data)
+        os.replace(new, file)
+    except OSError as ex:
+        new.unlink(missing_ok=True)
+        logger.error(f"Failed to save the server's picture: {ex}")
+        return jsonify({'error': 'The picture could not be saved on the server.'}), 500
+    logger.info(f"'{current_user.username}' changed the server's picture in the app")
+    return _no_store(jsonify({'picture': server_picture()}))
 
 
 # ---------------------------------------------------------------------------
