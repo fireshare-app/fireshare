@@ -173,6 +173,7 @@ Every setting on the Settings pages (the ones Fireshare keeps in `data/config.js
 | `LIVE_QUALITIES` | `live_streaming.qualities` | Live streaming → Offer lower qualities | true / false. [See Docs](./LiveStreaming.md#lower-qualities-for-slow-connections) | `false` | locks |
 | `LIVE_QUALITY_SIZES` | `live_streaming.quality_sizes` | Live streaming → Sizes | a comma-separated list of `720p`, `480p` | `720p, 480p` | locks |
 | `LIVE_QUALITY_MAX` | `live_streaming.quality_max` | Live streaming → At the same time | a whole number, 1 or more: how many sizes may be made at once, in every room together | `2` | locks |
+| `APP_SERVER_NAME` | `desktop_app.server_name` | The desktop app → Settings → This server | text, up to 48 characters: what the desktop app calls this server. The website doesn't show it | `SHARE_SITE_NAME` | locks |
 | `ROOMS_MAX_PEOPLE` | `rooms.max_people` | The desktop app → Settings → Rooms on this server → People in a voice room | `2` to `25`. Needs `ENABLE_ROOMS=true` | `10` | locks |
 | `ROOMS_SHARE_HEIGHT` | `rooms.share_height` | The desktop app → Settings → Rooms on this server | `720`, `1080`, `1440` | `1080` | locks |
 | `ROOMS_SHARE_FPS` | `rooms.share_fps` | The desktop app → Settings → Rooms on this server | `30`, `60` | `60` | locks |

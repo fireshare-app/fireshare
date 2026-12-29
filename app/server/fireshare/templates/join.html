@@ -5,52 +5,159 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Join {{ name }}</title>
+<link rel="icon" href="favicon-32x32.png">
 <style nonce="{{ nonce }}">
+  @font-face { font-family: Inter; font-weight: 400; font-display: swap; src: url(join-page/inter-400.woff2) format("woff2"); }
+  @font-face { font-family: Inter; font-weight: 600; font-display: swap; src: url(join-page/inter-600.woff2) format("woff2"); }
+  @font-face { font-family: Inter; font-weight: 700; font-display: swap; src: url(join-page/inter-700.woff2) format("woff2"); }
+  @font-face { font-family: Inter; font-weight: 800; font-display: swap; src: url(join-page/inter-800.woff2) format("woff2"); }
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px;
-         background: #001E3C; color: #fff; font: 16px/1.5 Inter, "Segoe UI", system-ui, sans-serif; }
-  main { width: 100%; max-width: 440px; background: #0A2744; border: 1px solid #1E3A5A; border-radius: 14px; padding: 32px; }
-  h1 { margin: 0 0 8px; font-size: 24px; line-height: 1.25; }
-  p { margin: 0 0 20px; color: #B8C7D9; }
-  a.button { display: block; text-align: center; text-decoration: none; padding: 12px 16px; border-radius: 8px;
-             font-weight: 600; margin-bottom: 12px; }
-  .primary { background: #3399FF; color: #00182F; }
-  .secondary { border: 1px solid #3A5878; color: #fff; }
-  a:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
-  ol { margin: 20px 0 0; padding-left: 20px; color: #B8C7D9; font-size: 14px; }
+  body { margin: 0; background: #001E3C; color: #fff; font: 14px/1.5 Inter, "Segoe UI", system-ui, sans-serif; }
+  main { min-height: 100vh; display: flex; flex-wrap: wrap; align-items: stretch; }
+  .about { flex: 1 1 520px; min-width: 0; padding: 56px clamp(24px, 6vw, 96px); display: flex; flex-direction: column;
+           align-items: flex-start; justify-content: center; gap: 26px; transition: opacity .15s; }
+  .wait .about { opacity: 0; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; }
+  .brand img { width: 30px; height: 30px; }
+  h1 { margin: 0; font-size: clamp(32px, 9vw, 46px); line-height: 1.1; font-weight: 800; letter-spacing: -.02em;
+       max-width: 14em; text-wrap: balance; overflow-wrap: anywhere; }
+  .what { display: flex; align-items: center; gap: 12px; margin: 0; color: #CDD2D7; font-size: 17px; }
+  .face { flex: none; width: 40px; height: 40px; border-radius: 50%; object-fit: cover; }
+  span.face { display: grid; place-items: center; background: #0068D6; color: #fff; font-weight: 700; }
+  .actions { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin-top: 6px; }
+  .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 52px; padding: 0 24px;
+            border: 1px solid rgba(194, 224, 255, .2); border-radius: 12px; color: #fff; font-size: 16px; font-weight: 600;
+            text-decoration: none; white-space: nowrap; }
+  .button:hover, .copy:hover { background: rgba(194, 224, 255, .07); }
+  .main { padding: 0 26px; border-color: transparent; background: #0068D6; }
+  .main:hover { background: #1F7CEA; }
+  .hint { max-width: 440px; margin: 0; color: #CDD2D7; }
+  .copy { display: inline-flex; align-items: center; gap: 10px; max-width: 100%; height: 44px; padding: 0 16px;
+          border: 1px solid rgba(194, 224, 255, .2); border-radius: 10px; background: transparent; color: #CDD2D7;
+          font: 500 13px "JetBrains Mono", "Cascadia Mono", Consolas, monospace; cursor: pointer; }
+  .copy span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .until { display: flex; align-items: center; gap: 8px; margin: 0; color: #A0AAB4; font-size: 13px; }
+  svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  a:focus-visible, button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  .pictures { flex: 1 1 480px; min-height: 420px; max-height: 100vh; display: grid; gap: 10px; padding: 10px;
+              grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); }
+  .pictures img { width: 100%; height: 100%; min-height: 0; object-fit: cover; border-radius: 14px; background: #0A2744; }
+  .pictures .wide { grid-column: 1 / 3; }
+  /* Without pictures, what there is goes in the middle. */
+  .alone .about { flex: 0 1 720px; margin: 0 auto; }
+  #said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
-<main>
-  <div id="good">
-    <h1>You're invited to {{ name }}</h1>
-    <p>Fireshare for Windows opens this server: its videos, text rooms and voice.</p>
-    <a class="button primary" id="open" href="#">Open in Fireshare</a>
-    <a class="button secondary" href="https://github.com/fireshare-app/fireshare-desktop/releases/latest" rel="noreferrer">Get the app</a>
-    <ol>
-      <li>Get the app and install it.</li>
-      <li>Come back here and choose Open in Fireshare.</li>
-      <li>Pick a username and password.</li>
-    </ol>
-  </div>
-  <div id="bad" hidden>
-    <h1>This link is missing its code</h1>
-    <p>Part of the invite was cut off. Ask for it again, and copy the whole link.</p>
-  </div>
+<main id="page" class="alone">
+  <section class="about">
+    <div class="brand"><img src="android-chrome-192x192.png" alt="">Fireshare</div>
+    <h1 id="title">You're invited to {{ name }}</h1>
+    <p class="what" id="what"><span class="face" id="face" aria-hidden="true" hidden></span><span id="words">Clips, chat and voice with your friends, on their own server.</span></p>
+    <div class="actions" id="actions">
+      <a class="button main" id="open" href="#">Open in Fireshare</a>
+      <a class="button" href="https://github.com/fireshare-app/fireshare-desktop/releases/latest" rel="noreferrer"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg>Get the app for Windows</a>
+    </div>
+    <p class="hint" id="hint">New here? Install the app, then come back and press Open. Or copy this invite and paste it in.</p>
+    <button type="button" class="copy" id="copy" title="Copy this invite"><span id="link"></span><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24"><path id="copy-icon" d="M10.500 8.500h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM15.500 8.500V6A2.500 2.500 0 0 0 13 3.500H6A2.500 2.500 0 0 0 3.500 6v7A2.500 2.500 0 0 0 6 15.500h2.500"/></svg></button>
+    <p class="until" id="until" hidden><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.500 2"/></svg><span id="until-text"></span></p>
+    <span id="said" role="status"></span>
+  </section>
 </main>
 <script nonce="{{ nonce }}">
-  // The code stays in the address after the #, which is never sent to the server.
+  // A browser never sends what is after the # with the address, so no access log has the
+  // code. It goes to the server only in the body of the question below, as from the app.
+  var $ = function (id) { return document.getElementById(id); };
+  var page = $('page');
   var code = location.hash.slice(1);
-  if (/^[A-Za-z0-9_-]{22}$/.test(code)) {
-    var base = location.origin + location.pathname.replace(/\/join\/?$/, '');
-    document.getElementById('open').href =
-      'fireshare://join?server=' + encodeURIComponent(base) + '#' + code;
-  } else {
-    document.getElementById('good').hidden = true;
-    document.getElementById('bad').hidden = false;
+  var base = location.origin + location.pathname.replace(/\/join\/?$/, '');
+
+  function broken(title, words) {
+    $('title').textContent = title;
+    $('words').textContent = words;
+    ['actions', 'hint', 'copy'].forEach(function (id) { $(id).hidden = true; });
   }
+
+  function pictures(paths) {
+    if (!paths.length) return;
+    var box = document.createElement('section');
+    box.className = 'pictures';
+    box.setAttribute('aria-hidden', 'true');
+    // Of an odd number, one takes a whole row: the middle one of five.
+    function lay() {
+      var all = box.children, odd = all.length % 2 ? (all.length === 5 ? 2 : 0) : -1;
+      for (var i = 0; i < all.length; i++) all[i].className = i === odd ? 'wide' : '';
+      if (!all.length) { box.remove(); page.classList.add('alone'); }
+    }
+    paths.slice(0, 5).forEach(function (path) {
+      var img = document.createElement('img');
+      img.alt = '';
+      img.onerror = function () { img.remove(); lay(); };
+      img.src = base + path;
+      box.appendChild(img);
+    });
+    page.classList.remove('alone');
+    page.appendChild(box);
+    lay();
+  }
+
+  function show(invite) {
+    $('title').textContent = invite.from + ' invited you to ' + invite.server;
+    document.title = 'Join ' + invite.server;
+    var face = $('face');
+    face.textContent = (Array.from(invite.from)[0] || '').toUpperCase();
+    face.hidden = false;
+    if (invite.from_avatar) {
+      var img = document.createElement('img');
+      img.className = 'face';
+      img.alt = '';
+      img.onerror = function () { img.replaceWith(face); };
+      img.src = base + invite.from_avatar;
+      face.replaceWith(img);
+    }
+    var left = invite.uses_left, day = new Date(invite.expires_at).toLocaleDateString('en', { month: 'long', day: 'numeric' });
+    $('until-text').textContent = 'This invite works until ' + day + ' and has ' + left + (left === 1 ? ' use' : ' uses') + ' left.';
+    $('until').hidden = false;
+    pictures(invite.pictures || []);
+  }
+
+  function copied() {
+    $('copy-icon').setAttribute('d', 'M5 12.500l4.500 4.500L19 7.500');
+    $('said').textContent = 'Copied';
+    $('copy').title = 'Copied';
+  }
+
+  if (!/^[A-Za-z0-9_-]{22}$/.test(code)) {
+    broken('This link is missing its code', 'Part of the invite was cut off. Ask for it again, and copy the whole link.');
+  } else {
+    var link = base + '/join#' + code;
+    $('open').href = 'fireshare://join?server=' + encodeURIComponent(base) + '#' + code;
+    $('link').textContent = link.replace(/^https?:\/\//, '');
+    $('copy').onclick = function () {
+      // A browser only has a clipboard for pages on https.
+      if (navigator.clipboard) return navigator.clipboard.writeText(link).then(copied, function () {});
+      var text = document.createElement('textarea');
+      text.value = link;
+      document.body.appendChild(text);
+      text.select();
+      if (document.execCommand('copy')) copied();
+      text.remove();
+    };
+    // What it says until then is right as well, so it doesn't wait for long.
+    page.classList.add('wait');
+    var ready = function () { page.classList.remove('wait'); };
+    setTimeout(ready, 1500);
+    fetch(base + '/api/app/invite/look', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: code })
+    }).then(function (r) {
+      if (r.status === 404) return broken('This invite doesn\'t work', 'It may have expired or been used up. Ask for a new one.');
+      if (r.ok) return r.json().then(show);
+    }).catch(function () {}).then(ready);
+  }
+  // Another invite put in the address bar of this page.
+  addEventListener('hashchange', function () { location.reload(); });
 </script>
 </body>
 </html>

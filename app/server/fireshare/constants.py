@@ -131,6 +131,10 @@ DEFAULT_CONFIG = {
     # "bucket" (segments played from the S3 bucket; needs S3_BUCKET).
     "delivery": "direct",
   },
+  "desktop_app": {
+    # What the desktop app calls this server. Blank: SHARE_SITE_NAME. The website never shows it.
+    "server_name": "",
+  },
   # The desktop app's rooms (ENABLE_ROOMS, see rooms.py).
   "rooms": {
     # The most people in a voice room at once.

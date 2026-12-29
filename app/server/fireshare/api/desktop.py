@@ -4,6 +4,7 @@ and invites.
 Everything else the app uses is the API the website uses, opened to a device's token by
 device_tokens.ALLOWED.
 """
+import json
 import re
 import secrets
 from datetime import datetime, timedelta
@@ -14,14 +15,15 @@ from itsdangerous import BadSignature, URLSafeTimedSerializer
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from .. import chunked_upload, db, device_tokens, logger, login_throttle, moderation, rooms, server_invites
+from .. import chunked_upload, db, device_tokens, env_settings, logger, login_throttle, moderation, rooms, server_invites
 from .. import permissions as perms
 from ..ip_whitelist import get_client_ip, login_ip_required
-from ..models import AppSession, ServerInvite, ServerInviteUse, User
+from ..jsonfile import write_json_atomic
+from ..models import AppSession, ServerInvite, ServerInviteUse, User, Video, VideoInfo
 from ..quick_share import address
 from . import account_requests, api
-from .decorators import json_body, require_perm
-from .helpers import load_config, resolve_upload_directory, sanitize_upload_folder
+from .decorators import admin_required, browse_requires_login, json_body, require_perm
+from .helpers import config_file_path, load_config, resolve_upload_directory, sanitize_upload_folder
 
 # Raised when the app could no longer work with this server as it was.
 API_VERSION = 1
@@ -59,23 +61,63 @@ def me_json(user):
     }
 
 
+def _config():
+    try:
+        return load_config()
+    except (OSError, ValueError):
+        return {}
+
+
+def _own_name(config):
+    section = config.get('desktop_app') if isinstance(config, dict) else None
+    name = section.get('server_name') if isinstance(section, dict) else None
+    return env_settings.clean_server_name(name)[:env_settings.SERVER_NAME_MAX] if isinstance(name, str) else ''
+
+
+def server_name(config):
+    """What the app calls this server. The website and the previews of shared links go by
+    SHARE_SITE_NAME whatever this is."""
+    return _own_name(config) or current_app.config['SHARE_SITE_NAME']
+
+
 @api.route('/api/app/info', methods=['GET'])
 def app_info():
     """What the app shows before anyone signs in. Open to all, so nothing here says who
     or how much is here, nor which version runs."""
-    try:
-        config = load_config()
-    except (OSError, ValueError):
-        config = {}
+    config = _config()
     on = rooms.enabled()
     return _no_store(jsonify({
         'fireshare': True,
         'api': API_VERSION,
-        'name': current_app.config['SHARE_SITE_NAME'],
+        'name': server_name(config),
         'rooms': on,
         'voice': on and rooms.key() is not None,
         'account_requests': account_requests.enabled(config),
     }))
+
+
+@api.route('/api/app/server-name', methods=['GET', 'PUT'])
+@admin_required
+@json_body
+def app_server_name():
+    """What the app calls this server, for an administrator to change. Blank goes back to
+    the name it has without one."""
+    locked = 'desktop_app.server_name' in env_settings.locks()
+    if request.method == 'PUT':
+        name, most = request.json_body.get('name'), env_settings.SERVER_NAME_MAX
+        if locked:
+            return jsonify({'error': 'The name is set in the server\'s own configuration.'}), 409
+        name = env_settings.clean_server_name(name) if isinstance(name, str) else None
+        if name is None or len(name) > most:
+            return jsonify({'error': f'Use a name of up to {most} characters.'}), 400
+        with open(config_file_path()) as f:
+            config = json.load(f)
+        section = config.get('desktop_app') if isinstance(config.get('desktop_app'), dict) else {}
+        write_json_atomic(config_file_path(), config | {'desktop_app': section | {'server_name': name}}, indent=2)
+        logger.info(f"'{current_user.username}' changed the server's name in the app to '{name}'")
+    config = _config()
+    return _no_store(jsonify({'name': _own_name(config), 'shown': server_name(config),
+                              'default': current_app.config['SHARE_SITE_NAME'], 'locked': locked}))
 
 
 # ---------------------------------------------------------------------------
@@ -196,13 +238,15 @@ def app_end_session(session_id):
 @api.route('/join', methods=['GET'])
 def join_page():
     """What an invite's link opens. The code is after the #, which this never sees: the
-    page only hands the whole link on to the app. Its own page, without the website's
+    page hands the whole link on to the app, and asks look_at_invite what to say about it,
+    with the code in the body as the app does. Its own page, without the website's
     scripts, so nothing an operator adds there (analytics) runs beside a code."""
     nonce = secrets.token_urlsafe(16)
     response = Response(render_template('join.html', name=current_app.config['SHARE_SITE_NAME'], nonce=nonce),
                         mimetype='text/html')
     response.headers['Content-Security-Policy'] = (
         f"default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; "
+        "img-src 'self'; font-src 'self'; connect-src 'self'; "
         "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
     response.headers['Referrer-Policy'] = 'no-referrer'
     response.headers['X-Content-Type-Options'] = 'nosniff'
@@ -213,6 +257,18 @@ def _throttled(ip):
     wait = login_throttle.retry_after(ip, None)
     return (jsonify({'error': f'Too many attempts. Try again in {wait} seconds.'}), 429,
             {'Retry-After': str(wait)}) if wait else None
+
+
+def _some_pictures():
+    """Thumbnails of the newest clips, for the page an invite opens. Only what a visitor
+    who isn't signed in finds in the library as well."""
+    if browse_requires_login():
+        return []
+    found = (db.session.query(Video.video_id).join(VideoInfo, VideoInfo.video_id == Video.video_id)
+             .filter(VideoInfo.private.is_(False), VideoInfo.password_hash.is_(None), Video.available.is_(True),
+                     Video.deleted_at.is_(None))
+             .order_by(Video.created_at.desc(), Video.id.desc()).limit(5).all())
+    return [f'/_content/derived/{video_id}/thumbnail' for video_id, in found]
 
 
 @api.route('/api/app/invite/look', methods=['POST'])
@@ -227,8 +283,9 @@ def look_at_invite():
     if invite is None:
         login_throttle.record_failure(ip, None)
         return jsonify({'error': BAD_INVITE}), 404
-    return _no_store(jsonify({'server': current_app.config['SHARE_SITE_NAME'], 'from': maker.name,
-                              'expires_at': invite.expires_at.isoformat() + 'Z'}))
+    return _no_store(jsonify({'server': server_name(_config()), 'from': maker.name,
+                              'from_avatar': maker.avatar_url(), 'expires_at': invite.expires_at.isoformat() + 'Z',
+                              'uses_left': invite.max_uses - invite.uses, 'pictures': _some_pictures()}))
 
 
 @api.route('/api/app/invite/accept', methods=['POST'])

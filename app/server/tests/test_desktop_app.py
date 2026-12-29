@@ -5,6 +5,7 @@ Run from app/server, with the server's requirements installed:
 
     python -m unittest discover -s tests
 """
+import json
 import re
 import threading
 from datetime import datetime, timedelta
@@ -209,6 +210,50 @@ class SignInTest(DesktopTestCase):
         self.assertFalse(r.json['rooms'])
 
 
+class ServerNameTest(DesktopTestCase):
+    def put(self, device, name):
+        return self.api('PUT', '/api/app/server-name', device, json={'name': name})
+
+    def shown(self):
+        return self.api('GET', '/api/app/info').json['name']
+
+    def test_an_administrator_names_the_server_in_the_app_only(self):
+        owner = self.device('owner')
+        before = self.shown()
+        self.assertEqual(self.api('GET', '/api/app/server-name', owner).json,
+                         {'name': '', 'shown': before, 'default': before, 'locked': False})
+        r = self.put(owner, '  Frag\n House\u200b ')
+        self.assertEqual((r.status_code, r.json['name'], self.shown()), (200, 'Frag House', 'Frag House'))
+        # The website's own pages keep theirs.
+        self.assertNotIn('Frag House', self.api('GET', '/join').get_data(as_text=True))
+        self.assertEqual(self.app.config['SHARE_SITE_NAME'], before)
+        self.assertEqual(self.put(owner, '').json['shown'], before)
+
+    def test_the_other_settings_stay(self):
+        path = self.data / 'config.json'
+        before = json.loads(path.read_text())
+        self.put(self.device('owner'), 'Frag House')
+        after = json.loads(path.read_text())
+        self.assertEqual(after.pop('desktop_app'), {'server_name': 'Frag House'})
+        before.pop('desktop_app', None)
+        self.assertEqual(after, before)
+
+    def test_what_is_refused(self):
+        owner = self.device('owner')
+        for name in (None, 5, 'x' * 49):
+            self.assertEqual(self.put(owner, name).status_code, 400, name)
+        self.add_user('sam', ['manage_rooms', 'invite_people'])
+        self.assertEqual(self.put(self.device('sam'), 'Mine').status_code, 403)
+        self.assertEqual(self.put(None, 'Mine').status_code, 401)
+
+    def test_a_variable_holds_it(self):
+        owner = self.device('owner')
+        with mock.patch.dict('os.environ', {'APP_SERVER_NAME': 'Held'}):
+            self.assertEqual(self.shown(), 'Held')
+            self.assertTrue(self.api('GET', '/api/app/server-name', owner).json['locked'])
+            self.assertEqual(self.put(owner, 'Mine').status_code, 409)
+
+
 class InviteTest(DesktopTestCase):
     def setUp(self):
         super().setUp()
@@ -330,6 +375,24 @@ class InviteTest(DesktopTestCase):
         self.add_user('sam', ['upload'])
         self.assertEqual(self.api('GET', '/api/app/invites', self.device('sam')).status_code, 403)
         self.assertEqual(self.api('POST', '/api/app/invites', json={}).status_code, 401)
+
+    def test_what_the_join_page_shows_of_an_invite(self):
+        shown = self.add_video(b'one', 'clips/one.mp4')
+        self.add_video(b'two', 'clips/two.mp4', private=True)
+        locked = self.add_video(b'three', 'clips/three.mp4')
+        from fireshare import db
+        from fireshare.models import VideoInfo
+        with self.app.app_context():
+            VideoInfo.query.filter_by(video_id=locked).one().password_hash = 'x'
+            db.session.commit()
+        code = self.invite(max_uses=3)['code']
+        look = lambda: self.api('POST', '/api/app/invite/look', json={'code': code}).json
+        self.assertEqual((look()['uses_left'], look()['from_avatar']), (3, None))
+        self.assertEqual(look()['pictures'], [f'/_content/derived/{shown}/thumbnail'])
+        self.accept(code, 'newbie')
+        self.assertEqual(look()['uses_left'], 2)
+        with mock.patch('fireshare.api.desktop.browse_requires_login', lambda: True):
+            self.assertEqual(look()['pictures'], [])
 
     def test_the_join_page(self):
         r = self.api('GET', '/join')

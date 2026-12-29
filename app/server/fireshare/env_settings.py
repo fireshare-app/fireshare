@@ -40,6 +40,8 @@ SIDEBAR_PAGES = (
     ('quick', 'show_quick'),
 )
 
+SERVER_NAME_MAX = 48
+
 _TRUE = ('true', '1', 'yes', 'on')
 _FALSE = ('false', '0', 'no', 'off')
 
@@ -56,6 +58,18 @@ def parse_bool(raw):
 
 def _parse_text(raw):
     return raw.strip()
+
+
+def clean_server_name(text):
+    """A server's name for the desktop app: one line, without characters that don't show."""
+    return ' '.join(''.join(c for c in text if c.isspace() or c.isprintable()).split())
+
+
+def _parse_server_name(raw):
+    name = clean_server_name(raw)
+    if not name or len(name) > SERVER_NAME_MAX:
+        raise ValueError(f"'{raw.strip()}' is not a name of 1 to {SERVER_NAME_MAX} characters")
+    return name
 
 
 def _parse_folder_name(raw):
@@ -325,6 +339,8 @@ SETTINGS = (
     Setting(('community', 'comments'), 'COMMENTS_ENABLED', parse_bool),
     Setting(('community', 'guests_can_comment'), 'GUESTS_CAN_COMMENT', parse_bool),
     Setting(('community', 'blocked_words'), 'BLOCKED_WORDS', _parse_name_list),
+    # The desktop app
+    Setting(('desktop_app', 'server_name'), 'APP_SERVER_NAME', _parse_server_name),
     # Rooms, for the desktop app (ENABLE_ROOMS)
     Setting(('rooms', 'max_people'), 'ROOMS_MAX_PEOPLE', _number(2, 25)),
     Setting(('rooms', 'share_height'), 'ROOMS_SHARE_HEIGHT', _whole_choice(720, 1080, 1440)),
