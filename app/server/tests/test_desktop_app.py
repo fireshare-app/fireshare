@@ -11,6 +11,7 @@ import json
 import re
 import threading
 from datetime import datetime, timedelta
+from pathlib import Path
 from unittest import mock
 
 import pyotp
@@ -306,6 +307,63 @@ class OwnPictureTest(DesktopTestCase):
             # Another address each time, or the old one would stay on people's screens.
             self.assertNotEqual(self.api('PUT', f'/api/app/{what}', sam, json={'picture': self.png()}).json[url], first)
             self.assertEqual(self.api('DELETE', f'/api/account/{off}', sam).json, {url: None})
+
+    def moving(self, kind='GIF', frames=6, ms=100, size=(300, 200)):
+        from PIL import Image
+        out = io.BytesIO()
+        made = [Image.new('RGB', size, (40 * i % 256, 30, 200)) for i in range(frames)]
+        made[0].save(out, kind, save_all=True, append_images=made[1:], duration=ms, loop=0)
+        return base64.b64encode(out.getvalue()).decode()
+
+    def shown(self, url):
+        from PIL import Image
+        r = self.app.test_client().get(url)
+        self.assertEqual((r.status_code, r.mimetype), (200, 'image/webp'))
+        picture = Image.open(io.BytesIO(r.data))
+        self.assertEqual(picture.size, (256, 256))
+        return getattr(picture, 'n_frames', 1)
+
+    def test_one_that_moves(self):
+        self.add_user('sam', [])
+        sam = self.device('sam')
+        self.assertIn('animated_pictures', self.api('GET', '/api/app/me', sam).json['features'])
+        put = lambda picture: self.api('PUT', '/api/app/my-picture', sam, json={'picture': picture}).json['avatar_url']
+        for kind in ('GIF', 'PNG', 'WEBP'):
+            with self.subTest(kind=kind):
+                url = put(self.moving(kind))
+                self.assertIn('&animated=1', url)
+                # Still, unless it is asked to move.
+                self.assertEqual((self.shown(url), self.shown(url + '&play=1')), (1, 6))
+        # 50 frames a second are more than an avatar needs, and it takes as long as before.
+        url = put(self.moving(frames=10, ms=20))
+        self.assertEqual(self.shown(url + '&play=1'), 5)
+        # A still one after it: nothing of the old one is left to play.
+        url = put(self.png())
+        self.assertNotIn('animated', url)
+        self.assertEqual(self.shown(url + '&play=1'), 1)
+        put(self.moving())
+        self.api('DELETE', '/api/account/avatar', sam)
+        self.assertEqual(list(Path(self.tmp).rglob('avatars/*')), [])
+        self.assertNotIn('animated', put(self.png()))
+
+    def test_one_that_moves_too_much_stands_still(self):
+        from fireshare.api import profile
+        self.add_user('sam', [])
+        sam = self.device('sam')
+        for limit, value in (('ANIMATION_MAX_READ', 5), ('ANIMATION_MAX_FRAMES', 5), ('ANIMATION_MAX_PIXELS', 300 * 200 * 5)):
+            with self.subTest(limit=limit), mock.patch.object(profile, limit, value):
+                url = self.api('PUT', '/api/app/my-picture', sam, json={'picture': self.moving()}).json['avatar_url']
+                self.assertNotIn('animated', url)
+                self.assertEqual(self.shown(url), 1)
+
+    def test_a_large_one_fits(self):
+        self.add_user('sam', [])
+        sam = self.device('sam')
+        # What comes after a GIF's end isn't kept, but it does count towards its size.
+        gif = base64.b64decode(self.moving())
+        for size, status in ((5 * 1024 * 1024, 200), (5 * 1024 * 1024 + 1500, 400)):
+            sent = base64.b64encode(gif.ljust(size, b'\0')).decode()
+            self.assertEqual(self.api('PUT', '/api/app/my-picture', sam, json={'picture': sent}).status_code, status, size)
 
     def test_what_is_refused(self):
         self.add_user('sam', [])

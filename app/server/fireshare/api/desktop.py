@@ -29,14 +29,15 @@ from ..quick_share import address
 from . import account_requests, api
 from .decorators import admin_required, browse_requires_login, json_body, require_perm
 from .helpers import config_file_path, in_library, load_config, put_in_library, resolve_upload_directory, sanitize_upload_folder
-from .profile import _store_profile_image, admit_profile_image, encode_profile_image
+from .profile import AVATAR_MAX_UPLOAD_BYTES, _store_profile_image, admit_profile_image, encode_profile_image
 
 # Raised when the app could no longer work with this server as it was.
 API_VERSION = 1
 MFA_SECONDS = 300
 WRONG = 'That username or password isn\'t right.'
 BAD_INVITE = 'This invite doesn\'t work. It may have expired or been used up. Ask for a new one.'
-# The app sends one it has already made small.
+# The app sends one it has already made small. Someone's own can be an animation, which it
+# sends as it is (AVATAR_MAX_UPLOAD_BYTES).
 PICTURE_MOST = 2 * 1024 * 1024
 FILE_HASH_RE = re.compile(r'^[0-9a-f]{32}\Z')
 UPLOAD_ID_RE = re.compile(r'^[A-Za-z0-9_-]{16,128}$')
@@ -72,7 +73,7 @@ def me_json(user, conf=None):
         'restriction': restriction,
         'status': user.presence or 'online',
         # What this server can do that ones before it couldn't, for the app to offer.
-        'features': ['chat_only', 'known_files', 'reactions', 'pins', *hearth.features(conf)],
+        'features': ['chat_only', 'known_files', 'reactions', 'pins', 'animated_pictures', *hearth.features(conf)],
     }
 
 
@@ -150,13 +151,13 @@ def app_server_name():
                               'picture': server_picture()}))
 
 
-def _sent_picture():
+def _sent_picture(limit=PICTURE_MOST):
     """The picture in a request's body, and what is wrong with it: one of them is None."""
-    most = PICTURE_MOST * 4 // 3 + 1024
+    most = limit * 4 // 3 + 1024
     # Read one byte past the most, as a body may not say how long it is.
     raw = b'' if (request.content_length or 0) > most else request.stream.read(most + 1)
     if not raw or len(raw) > most:
-        return None, f'Use a picture of up to {PICTURE_MOST // (1024 * 1024)} MB.'
+        return None, f'Use a picture of up to {limit // (1024 * 1024)} MB.'
     try:
         return base64.b64decode(json.loads(raw)['picture'], validate=True), None
     except (binascii.Error, KeyError, TypeError, ValueError):
@@ -169,8 +170,8 @@ def _sent_picture():
 def app_own_picture(kind):
     """Someone's own profile picture or banner. The website sends these as a form, which
     the app's calls don't do. They are taken off the way the website does it."""
-    admit_profile_image()
-    picture, error = _sent_picture()
+    admit_profile_image(AVATAR_MAX_UPLOAD_BYTES * 4 // 3)
+    picture, error = _sent_picture(AVATAR_MAX_UPLOAD_BYTES)
     error = error or _store_profile_image(current_user, io.BytesIO(picture), kind)
     if error:
         return jsonify({'error': error}), 400

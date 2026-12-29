@@ -145,6 +145,8 @@ Administrators, and accounts given the **Invite people** permission, make invite
 
 People change their display name, picture and banner in the app, with **Edit profile** on their own profile. They show on the website too.
 
+A profile picture can be an animated GIF, PNG or WebP of up to 5 MB. It moves on that person's profile, and elsewhere in the app while the mouse is on their message or their name. One with very many or very large frames is kept as a still picture.
+
 Clicking your own name at the bottom left sets your status: online, away, or appear offline. Someone who appears offline can still read and write, and is still shown in a voice room they join. The app also shows someone as away by itself once they haven't touched their PC for 10 minutes, or as long as they choose in the app's settings, and as online again when they're back. With the app open on several PCs, that takes all of them.
 
 ## Files sent to a room

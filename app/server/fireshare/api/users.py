@@ -26,7 +26,7 @@ from .. import permissions as perms
 from ..models import User
 from . import api
 from .decorators import admin_required, json_body
-from .profile import _avatar_path, _banner_path
+from .profile import _banner_path, remove_avatar_files
 
 INVITE_TTL = timedelta(days=7)
 
@@ -304,12 +304,12 @@ def delete_account(user):
     # live room (account_rows has the list).
     cleared = account_rows.forget(user.id)
 
-    for artefact in (_avatar_path(user.id), _banner_path(user.id)):
-        if artefact.is_file():
-            try:
-                artefact.unlink()
-            except OSError as ex:
-                logger.warning(f'Could not remove {artefact}: {ex}')
+    remove_avatar_files(user.id)
+    banner = _banner_path(user.id)
+    try:
+        banner.unlink(missing_ok=True)
+    except OSError as ex:
+        logger.warning(f'Could not remove {banner}: {ex}')
 
     db.session.delete(user)
     db.session.commit()

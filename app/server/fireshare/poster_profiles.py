@@ -107,7 +107,7 @@ def set_picture(user_id, url):
     """Give a profile its person's picture from this address (media_import.clean_url), or
     take it off when they have none. The address is fetched once, and never stored or
     logged. Going without one is no reason to fail, so nothing is raised."""
-    from .api.profile import AVATAR_MAX_UPLOAD_BYTES, _avatar_path, _store_profile_image
+    from .api.profile import AVATAR_MAX_UPLOAD_BYTES, _store_profile_image, remove_avatar_files
     user = db.session.get(User, user_id)
     # An account someone signs in to has a picture of their own choosing.
     if user is None or not user.profile_only:
@@ -130,8 +130,9 @@ def set_picture(user_id, url):
                 raise ValueError(error)
             user.avatar_version = (user.avatar_version or 0) + 1
         else:
-            _avatar_path(user.id).unlink(missing_ok=True)
+            remove_avatar_files(user.id)
             user.avatar_version = 0
+            user.avatar_animated = False
         user.poster_avatar = mark
         db.session.commit()
     except Exception as e:

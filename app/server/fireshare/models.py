@@ -53,6 +53,8 @@ class User(UserMixin, db.Model):
     # 0 = no avatar uploaded. Bumped on each upload so clients can cache the file
     # forever and still pick up a change.
     avatar_version = db.Column(db.Integer, nullable=False, default=0, server_default='0')
+    # Whether that picture moves: there is an animation of it beside the still one.
+    avatar_animated = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
     # 0 = no uploaded banner, so the profile falls back to the most-uploaded
     # game's art and then to a generated gradient.
     banner_version = db.Column(db.Integer, nullable=False, default=0, server_default='0')
@@ -126,9 +128,11 @@ class User(UserMixin, db.Model):
         return self.display_name or self.username
 
     def avatar_url(self):
+        """Where the picture is, standing still. One that has "animated=1" in its address
+        moves at that address with "&play=1" added."""
         if not self.has_avatar:
             return None
-        return f"/api/users/{self.username}/avatar?v={self.avatar_version}"
+        return f"/api/users/{self.username}/avatar?v={self.avatar_version}{'&animated=1' if self.avatar_animated else ''}"
 
     def banner_url(self):
         if not self.has_banner:
