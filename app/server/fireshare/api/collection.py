@@ -20,7 +20,6 @@ longer listed in a public collection to visitors who can't see private media.
 import hashlib
 import re
 import shutil
-import threading
 import time
 import unicodedata
 from datetime import datetime
@@ -34,6 +33,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from .. import access, db, logger, trash, upload_body
 from .. import permissions as P
+from ..failure_throttle import FailureThrottle
 from ..models import (
     COLLECTION_ACCESS_MODES,
     COLLECTION_AUDIENCES,
@@ -93,54 +93,23 @@ class SettingsError(ValueError):
 # a few tries per collection and a ceiling across all of them.
 # ---------------------------------------------------------------------------
 
-_THROTTLE_WINDOW_SECONDS = 300
 _THROTTLE_MAX_PER_COLLECTION = 10
 _THROTTLE_MAX_PER_ADDRESS = 30
-_THROTTLE_MAX_TRACKED_KEYS = 4096
 
-_throttle_lock = threading.Lock()
-_throttle_failures = {}
+_throttle = FailureThrottle('collection_password')
 
 
-def _throttle_keys(ip, uuid):
+def _throttle_limits(ip, uuid):
     return ((f'ip:{ip}', _THROTTLE_MAX_PER_ADDRESS), (f'collection:{ip}|{uuid}', _THROTTLE_MAX_PER_COLLECTION))
-
-
-def _throttle_recent(key, now):
-    stamps = [t for t in _throttle_failures.get(key, ()) if t > now - _THROTTLE_WINDOW_SECONDS]
-    if stamps:
-        _throttle_failures[key] = stamps
-    else:
-        _throttle_failures.pop(key, None)
-    return stamps
 
 
 def _throttle_retry_after(ip, uuid):
     """Seconds this address must wait before another password is checked, or 0."""
-    now = time.time()
-    with _throttle_lock:
-        wait = 0
-        for key, limit in _throttle_keys(ip, uuid):
-            stamps = _throttle_recent(key, now)
-            if len(stamps) >= limit:
-                wait = max(wait, int(stamps[0] + _THROTTLE_WINDOW_SECONDS - now) + 1)
-        return wait
+    return _throttle.retry_after(_throttle_limits(ip, uuid))
 
 
 def _throttle_record_failure(ip, uuid):
-    now = time.time()
-    with _throttle_lock:
-        for key, limit in _throttle_keys(ip, uuid):
-            stamps = _throttle_recent(key, now)
-            stamps.append(now)
-            del stamps[: max(0, len(stamps) - limit)]
-            _throttle_failures[key] = stamps
-        if len(_throttle_failures) > _THROTTLE_MAX_TRACKED_KEYS:
-            for key in [k for k in _throttle_failures if not _throttle_recent(k, now)]:
-                _throttle_failures.pop(key, None)
-            stale = sorted(_throttle_failures, key=lambda k: _throttle_failures[k][-1])
-            for key in stale[: max(0, len(_throttle_failures) - _THROTTLE_MAX_TRACKED_KEYS)]:
-                del _throttle_failures[key]
+    _throttle.record_failure(_throttle_limits(ip, uuid))
 
 
 # ---------------------------------------------------------------------------

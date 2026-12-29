@@ -26,8 +26,6 @@ import hashlib
 import os
 import re
 import secrets
-import threading
-import time
 from datetime import datetime, timezone
 from functools import wraps
 from pathlib import Path
@@ -37,6 +35,7 @@ from flask_login import current_user
 
 from .. import chunked_upload, db, logger, remote_storage, storage_usage, trash, upload_body, upload_claims, upload_limits, video_hashes
 from .. import permissions as P
+from ..failure_throttle import FailureThrottle
 from ..constants import SUPPORTED_FILE_TYPES
 from ..ip_whitelist import get_client_ip
 from ..models import (Collection, CustomTag, FolderRule, GameMetadata, Image, ImageFolderRule, ImageInfo,
@@ -84,56 +83,16 @@ LAST_USED_WRITE_INTERVAL = 60
 #
 # Kept separate from login_throttle on purpose: sharing its per-IP bucket would
 # let a tool looping on a stale token lock real people out of signing in from the
-# same address. Counters live in process memory, exactly like the login ones, and
-# an attacker cannot force the reset that restarting would give them.
+# same address.
 # ---------------------------------------------------------------------------
 
-_THROTTLE_WINDOW_SECONDS = 300
 _THROTTLE_MAX_FAILURES = 30
-_THROTTLE_MAX_TRACKED_IPS = 4096
 
-_throttle_lock = threading.Lock()
-_throttle_failures = {}
+_throttle = FailureThrottle('upload_token')
 
 
-def _throttle_recent(ip, now):
-    stamps = [t for t in _throttle_failures.get(ip, ()) if t > now - _THROTTLE_WINDOW_SECONDS]
-    if stamps:
-        _throttle_failures[ip] = stamps
-    else:
-        _throttle_failures.pop(ip, None)
-    return stamps
-
-
-def _throttle_retry_after(ip):
-    """Seconds this address must wait before another token will be checked."""
-    now = time.time()
-    with _throttle_lock:
-        stamps = _throttle_recent(ip, now)
-        if len(stamps) >= _THROTTLE_MAX_FAILURES:
-            return int(stamps[0] + _THROTTLE_WINDOW_SECONDS - now) + 1
-        return 0
-
-
-def _throttle_record_failure(ip):
-    now = time.time()
-    with _throttle_lock:
-        stamps = _throttle_recent(ip, now)
-        stamps.append(now)
-        del stamps[: max(0, len(stamps) - _THROTTLE_MAX_FAILURES)]
-        _throttle_failures[ip] = stamps
-        for key in [k for k in _throttle_failures
-                    if not any(t > now - _THROTTLE_WINDOW_SECONDS for t in _throttle_failures[k])]:
-            del _throttle_failures[key]
-        if len(_throttle_failures) > _THROTTLE_MAX_TRACKED_IPS:
-            stale = sorted(_throttle_failures, key=lambda k: _throttle_failures[k][-1])
-            for key in stale[: len(_throttle_failures) - _THROTTLE_MAX_TRACKED_IPS]:
-                del _throttle_failures[key]
-
-
-def _throttle_clear(ip):
-    with _throttle_lock:
-        _throttle_failures.pop(ip, None)
+def _throttle_limits(ip):
+    return ((f'ip:{ip}', _THROTTLE_MAX_FAILURES),)
 
 
 # ---------------------------------------------------------------------------
@@ -218,7 +177,7 @@ def upload_token_required(f):
     @wraps(f)
     def decorated(*args, **kwargs):
         client_ip = get_client_ip()
-        wait = _throttle_retry_after(client_ip)
+        wait = _throttle.retry_after(_throttle_limits(client_ip))
         if wait:
             return Response(
                 status=429,
@@ -239,11 +198,11 @@ def upload_token_required(f):
             # One message for an unknown token, a revoked permission, and a
             # disabled account alike: the difference is not the caller's business
             # and telling them would confirm which tokens exist.
-            _throttle_record_failure(client_ip)
+            _throttle.record_failure(_throttle_limits(client_ip))
             logger.warning(f"Rejected an upload token presented from {client_ip}")
             return Response(status=401, response='Invalid upload token.')
 
-        _throttle_clear(client_ip)
+        _throttle.clear(_throttle_limits(client_ip))
         _note_token_use(token)
         kwargs['token_user'] = user
         # Whose storage limit the upload counts against (user_storage.uploader).
