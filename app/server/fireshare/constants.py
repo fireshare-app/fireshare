@@ -131,6 +131,17 @@ DEFAULT_CONFIG = {
     # "bucket" (segments played from the S3 bucket; needs S3_BUCKET).
     "delivery": "direct",
   },
+  # The desktop app's rooms (ENABLE_ROOMS, see rooms.py).
+  "rooms": {
+    # The most people in a voice room at once.
+    "max_people": 10,
+    # The most a shared screen may send, which the app keeps to.
+    "share_height": 1080,
+    "share_fps": 60,
+    "share_mbps": 8,
+    # Messages older than this many days are deleted. 0 keeps them.
+    "keep_messages_days": 0,
+  },
   # Uploads from people without an account, each with a short link (quick_share.py). They
   # are not library videos and never appear in Videos, search or folders.
   "quick_share": {

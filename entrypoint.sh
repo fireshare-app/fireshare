@@ -239,6 +239,39 @@ else
     ) &
 fi
 
+# ── Rooms ─────────────────────────────────────────────────────────────
+# Text and voice rooms for the desktop app. Off unless ENABLE_ROOMS turns it on, with the
+# same values Flask takes (rooms.enabled): true, 1, yes or on, any case.
+# LiveKit carries voice and shared screens: :7882/udp, and :7881/tcp for whoever can't use
+# UDP. It listens for joining on loopback only, behind nginx's /_voice/. The rooms service
+# carries messages on 127.0.0.1:5006, behind /_rooms/, and keeps LiveKit to who may be there.
+ROOMS_FLAG=$(printf '%s' "${ENABLE_ROOMS:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
+if [ "$ROOMS_FLAG" = "true" ] || [ "$ROOMS_FLAG" = "1" ] || [ "$ROOMS_FLAG" = "yes" ] || [ "$ROOMS_FLAG" = "on" ]; then
+    section "Rooms"
+    # Has LiveKit's secret in it: in a directory of the app's own, out of the data directory.
+    install -d -m 0700 -o appuser -g appuser /run/livekit
+    if gosu appuser env PATH="$PATH" LD_LIBRARY_PATH="$LD_LIBRARY_PATH" fireshare livekit-config /run/livekit/livekit.yaml; then
+        log "Starting LiveKit (UDP :7882, TCP :7881)"
+        (
+            while true; do
+                gosu appuser /usr/local/bin/livekit-server --config /run/livekit/livekit.yaml || true
+                warn "LiveKit stopped; restarting in 5s"
+                sleep 5
+            done
+        ) &
+    else
+        warn "Voice is off: LiveKit could not be set up. Check ROOMS_PUBLIC_IP"
+    fi
+    log "Starting the rooms service (messages, who is in voice)"
+    (
+        while true; do
+            gosu appuser env PATH="$PATH" LD_LIBRARY_PATH="$LD_LIBRARY_PATH" fireshare rooms-service || true
+            warn "The rooms service stopped; restarting in 5s"
+            sleep 5
+        done
+    ) &
+fi
+
 # ── Application ───────────────────────────────────────────────────────────────
 section "Application"
 log "Starting gunicorn  (UID=$PUID  GID=$PGID)"

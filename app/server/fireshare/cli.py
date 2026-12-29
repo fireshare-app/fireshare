@@ -1839,6 +1839,31 @@ def live_service_command():
     live_service.run(app)
 
 
+@cli.command("rooms-service")
+def rooms_service_command():
+    """Run the desktop app's rooms: messages, who is online, and who may stay in voice.
+    entrypoint.sh starts it with LiveKit when ENABLE_ROOMS is on."""
+    from . import rooms, rooms_service
+    if not rooms.enabled():
+        logger.info("Rooms are off (ENABLE_ROOMS); nothing to run.")
+        return
+    rooms_service.run(create_app(cli=True))
+
+
+@cli.command("livekit-config")
+@click.argument("path")
+def livekit_config_command(path):
+    """Write the configuration LiveKit runs with, making its key at the first start. The
+    file holds the key, so only its owner may read it."""
+    from . import rooms
+    with _app_context():
+        text = rooms.livekit_config(current_app)
+    fd = os.open(path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'w') as f:
+        os.fchmod(f.fileno(), 0o600)
+        f.write(text)
+
+
 @cli.command()
 @click.pass_context
 @click.option("--root", "-r", help="root video path to scan", required=False)

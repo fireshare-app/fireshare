@@ -1,0 +1,386 @@
+"""The desktop app's own routes: what this server offers, signing a device in and out,
+and invites.
+
+Everything else the app uses is the API the website uses, opened to a device's token by
+device_tokens.ALLOWED.
+"""
+import re
+import secrets
+from datetime import datetime, timedelta
+
+from flask import Response, current_app, g, jsonify, render_template, request
+from flask_login import current_user, login_required
+from itsdangerous import BadSignature, URLSafeTimedSerializer
+from sqlalchemy.exc import IntegrityError
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from .. import chunked_upload, db, device_tokens, logger, login_throttle, moderation, rooms, server_invites
+from .. import permissions as perms
+from ..ip_whitelist import get_client_ip, login_ip_required
+from ..models import AppSession, ServerInvite, ServerInviteUse, User
+from ..quick_share import address
+from . import account_requests, api
+from .decorators import json_body, require_perm
+from .helpers import load_config, resolve_upload_directory, sanitize_upload_folder
+
+# Raised when the app could no longer work with this server as it was.
+API_VERSION = 1
+MFA_SECONDS = 300
+WRONG = 'That username or password isn\'t right.'
+BAD_INVITE = 'This invite doesn\'t work. It may have expired or been used up. Ask for a new one.'
+UPLOAD_ID_RE = re.compile(r'^[A-Za-z0-9_-]{16,128}$')
+
+
+def _no_store(response):
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+def _signed_in(user, status=200):
+    """A new device's token, for the app to keep. Commits."""
+    session, token = device_tokens.issue(user, request.json_body.get('device'), get_client_ip())
+    user.last_login_at = datetime.utcnow()
+    db.session.commit()
+    logger.info(f"'{user.username}' signed in with the desktop app on '{session.name}'")
+    return _no_store(jsonify({'token': token, 'me': me_json(user)})), status
+
+
+def me_json(user):
+    restriction = moderation.restriction_for(user.id, None)
+    return {
+        'id': user.id,
+        **user.mention_json(),
+        'admin': bool(user.admin),
+        'permissions': (list(perms.GRANTABLE_PERMISSIONS) if user.admin else sorted(user.granted_permissions)),
+        'must_change_password': bool(user.must_change_password),
+        'may_invite_with': server_invites.may_give(user) if user.can(perms.INVITE_PEOPLE) else [],
+        'moderator': moderation.is_moderator(user, perms.MODERATE_LIVE_CHAT),
+        'restriction': restriction,
+    }
+
+
+@api.route('/api/app/info', methods=['GET'])
+def app_info():
+    """What the app shows before anyone signs in. Open to all, so nothing here says who
+    or how much is here, nor which version runs."""
+    try:
+        config = load_config()
+    except (OSError, ValueError):
+        config = {}
+    on = rooms.enabled()
+    return _no_store(jsonify({
+        'fireshare': True,
+        'api': API_VERSION,
+        'name': current_app.config['SHARE_SITE_NAME'],
+        'rooms': on,
+        'voice': on and rooms.key() is not None,
+        'account_requests': account_requests.enabled(config),
+    }))
+
+
+# ---------------------------------------------------------------------------
+# Signing in
+# ---------------------------------------------------------------------------
+
+def _mfa_step():
+    return URLSafeTimedSerializer(current_app.config['SECRET_KEY'], salt='app-login-mfa')
+
+
+def _password_mark(user):
+    # Changes with the password, so a step begun before that can't be finished after it.
+    return user.password[-16:]
+
+
+@api.route('/api/app/login', methods=['POST'])
+@login_ip_required
+@json_body
+def app_login():
+    body = request.json_body
+    username, password = body.get('username'), body.get('password')
+    if (not isinstance(username, str) or not isinstance(password, str) or len(username) > 256
+            or len(password) > perms.PASSWORD_MAX_LENGTH):
+        return jsonify({'error': WRONG}), 401
+    ip = get_client_ip()
+    wait = login_throttle.retry_after(ip, username)
+    if wait:
+        return jsonify({'error': f'Too many failed attempts. Try again in {wait} seconds.'}), 429, {'Retry-After': str(wait)}
+
+    user = User.query.filter_by(username=username).first()
+    # As on the website, an account that is disabled or not set up yet answers like a
+    # wrong password.
+    if not (user and user.password and not user.disabled and check_password_hash(user.password, password)):
+        if not user and account_requests.is_waiting(username, password):
+            return jsonify({'error': 'Your account is waiting for an administrator to approve it.'}), 403
+        login_throttle.record_failure(ip, username)
+        return jsonify({'error': WRONG}), 401
+    if user.mfa_enabled and user.totp_secret:
+        # Asked for only now: whether an account has it on is its owner's to know.
+        step = _mfa_step().dumps({'u': user.id, 'p': _password_mark(user)})
+        return _no_store(jsonify({'mfa_required': True, 'step': step}))
+    login_throttle.clear(ip, username)
+    return _signed_in(user)
+
+
+@api.route('/api/app/login/mfa', methods=['POST'])
+@login_ip_required
+@json_body
+def app_login_mfa():
+    from ..auth import _verify_totp  # auth imports this package
+    over = jsonify({'error': 'That took too long. Sign in again.', 'restart': True}), 401
+    step = request.json_body.get('step')
+    try:
+        data = _mfa_step().loads(step if isinstance(step, str) and len(step) < 512 else '', max_age=MFA_SECONDS)
+        user = db.session.get(User, int(data['u']))
+    except (BadSignature, KeyError, TypeError, ValueError):
+        return over
+    if (user is None or user.disabled or not user.password or not user.mfa_enabled or not user.totp_secret
+            or data.get('p') != _password_mark(user)):
+        return over
+    ip = get_client_ip()
+    wait = login_throttle.retry_after(ip, user.username)
+    if wait:
+        return jsonify({'error': f'Too many failed attempts. Try again in {wait} seconds.'}), 429, {'Retry-After': str(wait)}
+    matched = _verify_totp(user, request.json_body.get('code'))
+    if matched is None:
+        login_throttle.record_failure(ip, user.username)
+        return jsonify({'error': 'That code isn\'t right.'}), 401
+    # Each code is taken once, also by two requests at the same moment.
+    taken = User.query.filter(User.id == user.id, db.or_(User.totp_last_used.is_(None), User.totp_last_used < matched)).update(
+        {User.totp_last_used: matched}, synchronize_session=False)
+    if taken != 1:
+        db.session.rollback()
+        return jsonify({'error': 'That code isn\'t right.'}), 401
+    login_throttle.clear(ip, user.username)
+    return _signed_in(user)
+
+
+@api.route('/api/app/me', methods=['GET'])
+@login_required
+def app_me():
+    return _no_store(jsonify(me_json(current_user)))
+
+
+@api.route('/api/app/logout', methods=['POST'])
+@login_required
+def app_logout():
+    if g.app_session is not None:
+        db.session.delete(g.app_session)
+        db.session.commit()
+    return jsonify({'signed_out': True})
+
+
+@api.route('/api/app/sessions', methods=['GET'])
+@login_required
+def app_sessions():
+    here = g.app_session.id if g.app_session is not None else None
+    found = AppSession.query.filter_by(user_id=current_user.id).order_by(AppSession.last_used_at.desc()).all()
+    return _no_store(jsonify({'devices': [s.json() | {'this': s.id == here}
+                                          for s in found if device_tokens.is_current(s)]}))
+
+
+@api.route('/api/app/sessions/<int:session_id>', methods=['DELETE'])
+@login_required
+def app_end_session(session_id):
+    session = AppSession.query.filter_by(id=session_id, user_id=current_user.id).first()
+    if session is None:
+        return jsonify({'error': 'That device is already signed out.'}), 404
+    db.session.delete(session)
+    db.session.commit()
+    return jsonify({'signed_out': True})
+
+
+# ---------------------------------------------------------------------------
+# Invites
+# ---------------------------------------------------------------------------
+
+@api.route('/join', methods=['GET'])
+def join_page():
+    """What an invite's link opens. The code is after the #, which this never sees: the
+    page only hands the whole link on to the app. Its own page, without the website's
+    scripts, so nothing an operator adds there (analytics) runs beside a code."""
+    nonce = secrets.token_urlsafe(16)
+    response = Response(render_template('join.html', name=current_app.config['SHARE_SITE_NAME'], nonce=nonce),
+                        mimetype='text/html')
+    response.headers['Content-Security-Policy'] = (
+        f"default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; "
+        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+    response.headers['Referrer-Policy'] = 'no-referrer'
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    return _no_store(response)
+
+
+def _throttled(ip):
+    wait = login_throttle.retry_after(ip, None)
+    return (jsonify({'error': f'Too many attempts. Try again in {wait} seconds.'}), 429,
+            {'Retry-After': str(wait)}) if wait else None
+
+
+@api.route('/api/app/invite/look', methods=['POST'])
+@login_ip_required
+@json_body
+def look_at_invite():
+    ip = get_client_ip()
+    throttled = _throttled(ip)
+    if throttled:
+        return throttled
+    invite, maker = server_invites.find(request.json_body.get('code'))
+    if invite is None:
+        login_throttle.record_failure(ip, None)
+        return jsonify({'error': BAD_INVITE}), 404
+    return _no_store(jsonify({'server': current_app.config['SHARE_SITE_NAME'], 'from': maker.name,
+                              'expires_at': invite.expires_at.isoformat() + 'Z'}))
+
+
+@api.route('/api/app/invite/accept', methods=['POST'])
+@login_ip_required
+@json_body
+def accept_invite():
+    """Make the account and sign its first device in."""
+    body = request.json_body
+    throttled = _throttled(get_client_ip())
+    if throttled:
+        return throttled
+    invite, maker = server_invites.find(body.get('code'))
+    if invite is None:
+        login_throttle.record_failure(get_client_ip(), None)
+        return jsonify({'error': BAD_INVITE}), 404
+    # By address, an IPv6 network counting as one.
+    ip = address()
+    if server_invites.too_many_accounts(ip):
+        return jsonify({'error': 'Several accounts were just made from this network. Try again in an hour.'}), 429
+    for field, error in (('username', perms.username_error(body.get('username'))),
+                         ('password', perms.password_error(body.get('password')))):
+        if error:
+            return jsonify({'error': error, 'field': field}), 400
+    username = perms.normalize_username(body['username'])
+    taken = jsonify({'error': 'That username is taken.', 'field': 'username'}), 409
+    if account_requests._taken(username):
+        return taken
+    password = generate_password_hash(body['password'], method='pbkdf2:sha256')
+
+    granted = server_invites.permissions_of(invite, maker)
+    invite_id = invite.id
+    if not server_invites.take_use(invite):
+        db.session.rollback()
+        return jsonify({'error': BAD_INVITE}), 404
+    user = User(username=username, password=password, admin=False, permissions=perms.serialize_permissions(granted),
+                display_name=perms.clean_display_name(body.get('display_name')), profile_public=True,
+                created_at=datetime.utcnow(), avatar_version=0, disabled=False)
+    db.session.add(user)
+    try:
+        db.session.flush()
+        db.session.add(ServerInviteUse(invite_id=invite_id, user_id=user.id, ip=ip, created_at=datetime.utcnow()))
+        logger.info(f"'{username}' made an account with invite {invite_id} from '{maker.username}'")
+        return _signed_in(user, 201)
+    except IntegrityError:
+        # Someone took the name in the same moment. The use goes back with the rest.
+        db.session.rollback()
+        return taken
+
+
+def _invite_json(invite, accounts=(), maker=None):
+    return {
+        'id': invite.id, 'note': invite.note, 'uses': invite.uses, 'max_uses': invite.max_uses,
+        'created_at': invite.created_at.isoformat() + 'Z', 'expires_at': invite.expires_at.isoformat() + 'Z',
+        'permissions': sorted(perms.parse_permissions(invite.permissions)),
+        'from': maker.name if maker else None, 'mine': invite.created_by == current_user.id,
+        'accounts': list(accounts),
+    }
+
+
+@require_perm(perms.INVITE_PEOPLE)
+@json_body
+def server_invites_route():
+    if request.method == 'GET':
+        I = ServerInvite
+        q = I.query.filter(I.revoked_at.is_(None), I.expires_at > datetime.utcnow())
+        if not current_user.admin:
+            q = q.filter(I.created_by == current_user.id)
+        found = q.order_by(I.id.desc()).all()
+        used = {}
+        if found:
+            rows = (db.session.query(ServerInviteUse.invite_id, User.username)
+                    .join(User, User.id == ServerInviteUse.user_id)
+                    .filter(ServerInviteUse.invite_id.in_([i.id for i in found])).all())
+            for invite_id, username in rows:
+                used.setdefault(invite_id, []).append(username)
+        makers = {u.id: u for u in User.query.filter(User.id.in_({i.created_by for i in found})).all()} if found else {}
+        return _no_store(jsonify({
+            'invites': [_invite_json(i, used.get(i.id, ()), makers.get(i.created_by)) for i in found],
+            'may_give': [{'key': p, 'label': perms.PERMISSION_LABELS[p], 'default': p in server_invites.DEFAULT_PERMISSIONS}
+                         for p in server_invites.may_give(current_user)],
+        }))
+
+    body = request.json_body
+    limits = {}
+    for name, default, most in (('max_uses', server_invites.DEFAULT_USES, server_invites.MAX_USES),
+                                ('days', server_invites.DEFAULT_DAYS, server_invites.MAX_DAYS)):
+        value = body.get(name, default)
+        if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= most:
+            return jsonify({'error': f'{name} must be 1 to {most}.'}), 400
+        limits[name] = value
+    allowed = server_invites.may_give(current_user)
+    wanted = body.get('permissions', [p for p in server_invites.DEFAULT_PERMISSIONS if p in allowed])
+    if not isinstance(wanted, list) or not all(isinstance(p, str) for p in wanted):
+        return jsonify({'error': 'permissions must be a list.'}), 400
+    if set(wanted) - set(allowed):
+        # Said, not dropped: the link would otherwise do less than its maker thinks.
+        return jsonify({'error': 'You can\'t give some of those permissions with an invite.'}), 403
+    if server_invites.active_count(current_user) >= server_invites.MAX_ACTIVE:
+        return jsonify({'error': f'You already have {server_invites.MAX_ACTIVE} active invites. Revoke one first.'}), 409
+    code = server_invites.new_code()
+    now = datetime.utcnow()
+    invite = ServerInvite(code_hash=server_invites.hash_code(code), created_by=current_user.id,
+                          permissions=perms.serialize_permissions(wanted), uses=0,
+                          note=perms.clean_text_field(body.get('note'), 64), max_uses=limits['max_uses'],
+                          created_at=now, expires_at=now + timedelta(days=limits['days']))
+    db.session.add(invite)
+    db.session.commit()
+    logger.info(f"'{current_user.username}' made invite {invite.id} for {invite.max_uses} account(s)")
+    # The app adds the server's address: it knows the one that works from where it is.
+    return _no_store(jsonify({'invite': _invite_json(invite, maker=current_user), 'code': code})), 201
+
+
+# The name the routes list uses; the function's own would hide the module above.
+api.add_url_rule('/api/app/invites', 'server_invites', server_invites_route, methods=['GET', 'POST'])
+
+
+@api.route('/api/app/invites/<int:invite_id>', methods=['DELETE'])
+@require_perm(perms.INVITE_PEOPLE)
+def revoke_server_invite(invite_id):
+    """Stop an invite. With ?accounts=disable, an administrator also disables every
+    account it made: for a link that got out."""
+    invite = db.session.get(ServerInvite, invite_id)
+    if invite is None or (invite.created_by != current_user.id and not current_user.admin):
+        return jsonify({'error': 'That invite is gone.'}), 404
+    invite.revoked_at = invite.revoked_at or datetime.utcnow()
+    disabled = 0
+    if request.args.get('accounts') == 'disable':
+        if not current_user.admin:
+            return jsonify({'error': 'Only an administrator can disable accounts.'}), 403
+        made = User.query.join(ServerInviteUse, ServerInviteUse.user_id == User.id).filter(
+            ServerInviteUse.invite_id == invite.id, User.admin.isnot(True)).all()
+        for user in made:
+            disabled += not user.disabled
+            user.disabled = True
+    db.session.commit()
+    logger.info(f"'{current_user.username}' revoked invite {invite.id}" + (f' and disabled {disabled} account(s)' if disabled else ''))
+    return jsonify({'revoked': True, 'disabled': disabled})
+
+
+# ---------------------------------------------------------------------------
+# Uploading
+# ---------------------------------------------------------------------------
+
+@api.route('/api/app/upload-parts', methods=['GET'])
+@require_perm(perms.UPLOAD)
+def app_upload_parts():
+    """Which parts of an upload are here, so one that was interrupted carries on. The id is
+    a random one the app made for that file; without it there is nothing to find."""
+    upload_id = request.args.get('id') or ''
+    if not UPLOAD_ID_RE.match(upload_id):
+        return jsonify({'error': 'Bad upload id.'}), 400
+    root = current_app.config['PATHS']['video']
+    folder = sanitize_upload_folder(request.args.get('folder')) or load_config()['app_config']['admin_upload_folder_name']
+    directory = resolve_upload_directory(root, folder)
+    return _no_store(jsonify({'parts': chunked_upload.parts_here(directory, upload_id) if directory else []}))

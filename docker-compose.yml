@@ -8,6 +8,9 @@ services:
       # RTMP ingest for live streaming: where OBS sends streams. Not needed with
       # ENABLE_LIVE_STREAMING=false below.
       - "1935:1935"
+      # Voice and screen sharing for the desktop app, with ENABLE_ROOMS=true below.
+      # - "7882:7882/udp"
+      # - "7881:7881"
     volumes:
       - ./dev_root/fireshare/data:/data
       - ./dev_root/fireshare/processed:/processed
@@ -69,6 +72,9 @@ services:
       # Live streaming is on by default: stream from OBS to the Server and Stream Key shown
       # in Settings > Live streaming, through port 1935 above. Uncomment to turn it off.
       # - ENABLE_LIVE_STREAMING=false
+      # Optional: text rooms, voice and screen sharing in the desktop app. Needs the two ports
+      # above open too. See docs/DesktopApp.md.
+      # - ENABLE_ROOMS=true
       # Optional: inject an analytics tracking script into the frontend. Paste the full <script> tag from your analytics provider (e.g. Umami, Plausible, GoatCounter).
       # - ANALYTICS_TRACKING_SCRIPT=<script defer src="https://your-analytics-instance/script.js" data-website-id="your-id"></script>
 

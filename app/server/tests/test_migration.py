@@ -77,3 +77,28 @@ class MigrationTest(AppTestCase):
         self.assertEqual(self.schema(), before)
         with self.db.engine.connect() as connection:
             self.assertEqual(connection.execute(text('SELECT title FROM video_info')).scalar(), 'Kept')
+
+    def test_the_desktop_apps_tables(self):
+        """Its migration makes exactly what the models say, over a database that has them
+        or not, and leaves nothing when it is undone."""
+        names = {'app_session', 'server_invite', 'server_invite_use', 'room', 'room_message', 'room_read'}
+        self.migrate('upgrade', 'm4h5i6j7k8l9')
+        before = self.schema()
+        self.migrate('upgrade', 'n5i6j7k8l9m0')
+        columns, indexes = self.schema()
+        self.assertEqual(set(columns) - set(before[0]), names)
+        for name in names:
+            table = self.db.metadata.tables[name]
+            self.assertEqual(columns[name], {c.name: c.nullable for c in table.c}, name)
+            self.assertEqual(indexes[name], {i.name for i in table.indexes}, name)
+            inspector = self.db.inspect(self.db.engine)
+            self.assertEqual({(k['constrained_columns'][0], k['referred_table'], k['options'].get('ondelete'))
+                              for k in inspector.get_foreign_keys(name)},
+                             {(k.parent.name, k.column.table.name, k.ondelete) for k in table.foreign_keys}, name)
+            self.assertEqual({i['name'] for i in inspector.get_indexes(name) if i['unique']},
+                             {i.name for i in table.indexes if i.unique}, name)
+        self.migrate('stamp', 'm4h5i6j7k8l9')
+        self.migrate('upgrade', 'n5i6j7k8l9m0')
+        self.assertEqual(self.schema(), (columns, indexes))
+        self.migrate('downgrade', 'm4h5i6j7k8l9')
+        self.assertEqual(self.schema(), before)

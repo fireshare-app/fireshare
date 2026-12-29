@@ -24,15 +24,19 @@ class AccountRowsTest(AppTestCase):
     def add_rows(self, uid, tag):
         """One row in every table that names an account, naming `uid`."""
         from fireshare import db
-        from fireshare.models import (Collection, CollectionMember, CollectionVideo, EditRender, Image,
+        from fireshare.models import (AppSession, Collection, CollectionMember, CollectionVideo, EditRender, Image,
                                       LiveBroadcast, LiveChannel, LiveChatMessage, LiveChatRestriction,
-                                      LiveMarker, LivePoll, LivePollVote, ShareLink, UploadToken, Video,
+                                      LiveMarker, LivePoll, LivePollVote, Room, RoomMessage, RoomRead,
+                                      ServerInvite, ServerInviteUse, ShareLink, UploadToken, Video,
                                       VideoComment, VideoReaction, VideoWatch)
         now = datetime.utcnow()
         collection = Collection(title=f'Collection {tag}', created_by=uid)
         db.session.add(collection)
         poll = LivePoll(broadcast_id=f'ready-{tag}', offset_ms=0, question='?', options='[]', created_by=uid, ends_at=now)
         db.session.add(poll)
+        room = Room(kind='text', name=f'Room {tag}', position=1, created_at=now)
+        invite = ServerInvite(code_hash=tag * 64, created_by=uid, uses=1, max_uses=5, created_at=now, expires_at=now)
+        db.session.add_all([room, invite])
         db.session.flush()
         db.session.add_all([
             Video(video_id=f'video-{tag}', extension='.mp4', path=f'{tag}.mp4', available=True, uploaded_by=uid),
@@ -56,6 +60,10 @@ class AccountRowsTest(AppTestCase):
             ShareLink(video_id=f'video-{tag}', token=f'share-{tag}', created_by=uid, expires_at=now),
             LiveMarker(broadcast_id=f'ready-{tag}', offset_ms=0, user_id=uid),
             LivePollVote(poll_id=poll.id, user_id=uid, choice=0),
+            AppSession(user_id=uid, name='PC', token_hash=tag * 64, created_at=now, last_used_at=now, expires_at=now),
+            ServerInviteUse(invite_id=invite.id, user_id=uid, ip='10.0.0.1', created_at=now),
+            RoomMessage(room_id=room.id, user_id=uid, name=tag, text='hi', created_at=now, deleted=False),
+            RoomRead(user_id=uid, room_id=room.id, message_id=1),
         ])
         db.session.commit()
 
@@ -95,8 +103,8 @@ class AccountRowsTest(AppTestCase):
 
         with self.assertLogs('fireshare', level='INFO') as log:
             cleared = account_rows.sweep()
-        self.assertEqual(cleared, 21)
-        self.assertIn('Cleared 21 row(s) that named deleted accounts', '\n'.join(log.output))
+        self.assertEqual(cleared, 26)
+        self.assertIn('Cleared 26 row(s) that named deleted accounts', '\n'.join(log.output))
         self.assertIn('upload_token.user_id (1)', '\n'.join(log.output))
 
         # All that still names it is the two streams not finished yet: the live
@@ -111,7 +119,8 @@ class AccountRowsTest(AppTestCase):
         gone = {name: before[name] - after[name] for name in before if before[name] != after[name]}
         self.assertEqual(gone, {'collection_member': 1, 'video_watch': 1, 'upload_token': 1,
                                 'live_channel': 1, 'live_chat_restriction': 1, 'video_reaction': 1,
-                                'share_link': 1})
+                                'share_link': 1, 'app_session': 1, 'server_invite': 1,
+                                'server_invite_use': 1, 'room_read': 1})
         self.assertIsNone(db.session.get(LiveBroadcast, 'ready-b').user_id)
         self.assertEqual([(r.ip, r.created_by) for r in LiveChatRestriction.query.filter_by(ip='10.0.0.98')],
                          [('10.0.0.98', None)])

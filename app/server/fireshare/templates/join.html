@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Join {{ name }}</title>
+<style nonce="{{ nonce }}">
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px;
+         background: #001E3C; color: #fff; font: 16px/1.5 Inter, "Segoe UI", system-ui, sans-serif; }
+  main { width: 100%; max-width: 440px; background: #0A2744; border: 1px solid #1E3A5A; border-radius: 14px; padding: 32px; }
+  h1 { margin: 0 0 8px; font-size: 24px; line-height: 1.25; }
+  p { margin: 0 0 20px; color: #B8C7D9; }
+  a.button { display: block; text-align: center; text-decoration: none; padding: 12px 16px; border-radius: 8px;
+             font-weight: 600; margin-bottom: 12px; }
+  .primary { background: #3399FF; color: #00182F; }
+  .secondary { border: 1px solid #3A5878; color: #fff; }
+  a:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  ol { margin: 20px 0 0; padding-left: 20px; color: #B8C7D9; font-size: 14px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div id="good">
+    <h1>You're invited to {{ name }}</h1>
+    <p>Fireshare for Windows opens this server: its videos, text rooms and voice.</p>
+    <a class="button primary" id="open" href="#">Open in Fireshare</a>
+    <a class="button secondary" href="https://github.com/fireshare-app/fireshare-desktop/releases/latest" rel="noreferrer">Get the app</a>
+    <ol>
+      <li>Get the app and install it.</li>
+      <li>Come back here and choose Open in Fireshare.</li>
+      <li>Pick a username and password.</li>
+    </ol>
+  </div>
+  <div id="bad" hidden>
+    <h1>This link is missing its code</h1>
+    <p>Part of the invite was cut off. Ask for it again, and copy the whole link.</p>
+  </div>
+</main>
+<script nonce="{{ nonce }}">
+  // The code stays in the address after the #, which is never sent to the server.
+  var code = location.hash.slice(1);
+  if (/^[A-Za-z0-9_-]{22}$/.test(code)) {
+    var base = location.origin + location.pathname.replace(/\/join\/?$/, '');
+    document.getElementById('open').href =
+      'fireshare://join?server=' + encodeURIComponent(base) + '#' + code;
+  } else {
+    document.getElementById('good').hidden = true;
+    document.getElementById('bad').hidden = false;
+  }
+</script>
+</body>
+</html>

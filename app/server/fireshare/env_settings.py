@@ -130,6 +130,21 @@ def _choice(*choices):
     return parse
 
 
+def _number(low, high):
+    """A whole number from `low` to `high`."""
+    def parse(raw):
+        value = _parse_whole(raw)
+        if not low <= value <= high:
+            raise ValueError(f"'{raw.strip()}' is not {low} to {high}")
+        return value
+    return parse
+
+
+def _whole_choice(*choices):
+    parse_choice = _choice(*map(str, choices))
+    return lambda raw: int(parse_choice(raw))
+
+
 def _parse_days(raw):
     """A whole number of days, 0 or more."""
     try:
@@ -310,6 +325,12 @@ SETTINGS = (
     Setting(('community', 'comments'), 'COMMENTS_ENABLED', parse_bool),
     Setting(('community', 'guests_can_comment'), 'GUESTS_CAN_COMMENT', parse_bool),
     Setting(('community', 'blocked_words'), 'BLOCKED_WORDS', _parse_name_list),
+    # Rooms, for the desktop app (ENABLE_ROOMS)
+    Setting(('rooms', 'max_people'), 'ROOMS_MAX_PEOPLE', _number(2, 25)),
+    Setting(('rooms', 'share_height'), 'ROOMS_SHARE_HEIGHT', _whole_choice(720, 1080, 1440)),
+    Setting(('rooms', 'share_fps'), 'ROOMS_SHARE_FPS', _whole_choice(30, 60)),
+    Setting(('rooms', 'share_mbps'), 'ROOMS_SHARE_MBPS', _number(1, 50)),
+    Setting(('rooms', 'keep_messages_days'), 'ROOMS_KEEP_MESSAGES_DAYS', _number(0, 3650)),
     # Live streaming (ENABLE_LIVE_STREAMING). Each streamer sets their own room's
     # title, game and privacy from the room; these are what every room shares.
     Setting(('live_streaming', 'save_vods'), 'LIVE_SAVE_VODS', parse_bool),

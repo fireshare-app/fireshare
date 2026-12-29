@@ -230,6 +230,7 @@ Most settings are managed from **Settings** in the app. Deployment-level options
 | [Live transcoding](./docs/LiveTranscoding.md)             | Streaming lower qualities on demand instead of storing them   |
 | [Live streaming](./docs/LiveStreaming.md)                 | Streaming from OBS, rooms, chat moderation and saved streams  |
 | [Quick Share](./docs/QuickShare.md)                       | Uploads without an account, with short links that expire      |
+| [Desktop app](./docs/DesktopApp.md)                       | Invites, text rooms, voice and screen sharing in the Windows app |
 | [Users and permissions](./docs/Users.md)                  | Accounts, permission presets, profiles and media ownership    |
 | [Security](./docs/Security.md)                            | Two-factor authentication, IP whitelist and login cookies     |
 | [Upload tokens](./docs/UploadTokens.md)                   | Uploading from scripts and other tools                        |

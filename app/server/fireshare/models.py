@@ -1507,6 +1507,141 @@ class QuickShareTraffic(db.Model):
 
 
 # ---------------------------------------------------------------------------
+# The desktop app and its rooms
+# ---------------------------------------------------------------------------
+
+class AppSession(db.Model):
+    """One device signed in with the desktop app (device_tokens.py).
+
+    Only the sha256 of its token is stored. The token carries no permissions: every
+    request reads the account again, and changing the password, turning on two-factor or
+    disabling the account deletes the row (_end_app_sessions below)."""
+    __tablename__ = "app_session"
+
+    id           = db.Column(db.Integer, primary_key=True)
+    user_id      = db.Column(db.Integer, db.ForeignKey("user.id", ondelete='CASCADE'), nullable=False, index=True)
+    name         = db.Column(db.String(64), nullable=False)
+    token_hash   = db.Column(db.String(64), unique=True, index=True, nullable=False)
+    created_at   = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+    last_used_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+    last_ip      = db.Column(db.String(64), nullable=True)
+    expires_at   = db.Column(db.DateTime(), nullable=False)
+
+    def json(self):
+        return {
+            'id': self.id,
+            'name': self.name,
+            'created_at': self.created_at.isoformat() + 'Z',
+            'last_used_at': self.last_used_at.isoformat() + 'Z',
+            'last_ip': self.last_ip,
+        }
+
+    def __repr__(self):
+        return "<AppSession {} user:{}>".format(self.id, self.user_id)
+
+
+class ServerInvite(db.Model):
+    """A link that makes accounts here (server_invites.py). Only the sha256 of its code
+    is stored, so the link is shown once, when it is made."""
+    __tablename__ = "server_invite"
+
+    id          = db.Column(db.Integer, primary_key=True)
+    code_hash   = db.Column(db.String(64), unique=True, index=True, nullable=False)
+    created_by  = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
+    # The permissions its accounts get, as User.permissions keeps them.
+    permissions = db.Column(db.Text, nullable=True)
+    note        = db.Column(db.String(64), nullable=True)
+    uses        = db.Column(db.Integer, nullable=False, default=0)
+    max_uses    = db.Column(db.Integer, nullable=False)
+    created_at  = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+    expires_at  = db.Column(db.DateTime(), nullable=False)
+    revoked_at  = db.Column(db.DateTime(), nullable=True)
+
+    def __repr__(self):
+        return "<ServerInvite {} {}/{}>".format(self.id, self.uses, self.max_uses)
+
+
+class ServerInviteUse(db.Model):
+    """An account an invite made, and the address it was made from."""
+    __tablename__ = "server_invite_use"
+
+    id         = db.Column(db.Integer, primary_key=True)
+    invite_id  = db.Column(db.Integer, db.ForeignKey('server_invite.id', ondelete='SET NULL'), nullable=True, index=True)
+    user_id    = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
+    ip         = db.Column(db.String(64), nullable=False, index=True)
+    created_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+
+
+class Room(db.Model):
+    """A text or voice room in the desktop app."""
+    __tablename__ = "room"
+
+    id           = db.Column(db.Integer, primary_key=True)
+    kind         = db.Column(db.String(8), nullable=False)  # text or voice
+    name         = db.Column(db.String(48), nullable=False)
+    topic        = db.Column(db.String(200), nullable=True)
+    position     = db.Column(db.Integer, nullable=False, default=0)
+    # How many may be in a voice room at once. None: the server's own limit.
+    people_limit = db.Column(db.Integer, nullable=True)
+    created_at   = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+
+    def json(self):
+        return {'id': self.id, 'kind': self.kind, 'name': self.name, 'topic': self.topic,
+                'position': self.position, 'people_limit': self.people_limit}
+
+    def __repr__(self):
+        return "<Room {} {} {}>".format(self.id, self.kind, self.name)
+
+
+class RoomMessage(db.Model):
+    """A message in a text room. Deleting one empties its text for good, and keeps the
+    row, so replies to it still have something to point at."""
+    __tablename__ = "room_message"
+    __table_args__ = (db.Index('ix_room_message_room_id_id', 'room_id', 'id'),)
+
+    id         = db.Column(db.Integer, primary_key=True)
+    room_id    = db.Column(db.Integer, db.ForeignKey('room.id', ondelete='CASCADE'), nullable=False)
+    user_id    = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True, index=True)
+    # Who sent it, as they were called then: it stays when the account goes.
+    name       = db.Column(db.String(100), nullable=False)
+    text       = db.Column(db.String(2000), nullable=False, default='')
+    reply_to   = db.Column(db.Integer, nullable=True)
+    # A video or image of the library. Only its id: whoever sees the message asks for it
+    # under their own account, so posting a private clip shows it to nobody new.
+    media_type = db.Column(db.String(8), nullable=True)
+    media_id   = db.Column(db.String(32), nullable=True)
+    created_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow, index=True)
+    edited_at  = db.Column(db.DateTime(), nullable=True)
+    deleted    = db.Column(db.Boolean, nullable=False, default=False)
+
+    def __repr__(self):
+        return "<RoomMessage {} room:{}>".format(self.id, self.room_id)
+
+
+class RoomRead(db.Model):
+    """The last message an account has read in a room."""
+    __tablename__ = "room_read"
+
+    user_id    = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
+    room_id    = db.Column(db.Integer, db.ForeignKey('room.id', ondelete='CASCADE'), primary_key=True)
+    message_id = db.Column(db.Integer, nullable=False, default=0)
+
+
+@event.listens_for(User, 'after_update')
+def _end_app_sessions(_mapper, connection, user):
+    """Sign every device out when what proves who the account is changes: its password, or
+    two-factor being turned on. Disabling it does too. Here and not in the routes, so no
+    way of changing them, a command or one added later, can leave a device signed in."""
+    state = db.inspect(user).attrs
+    changed = state.password.history.has_changes()
+    mfa_on = state.mfa_enabled.history.has_changes() and user.mfa_enabled
+    disabled = state.disabled.history.has_changes() and user.disabled
+    if changed or mfa_on or disabled:
+        table = AppSession.__table__
+        connection.execute(table.delete().where(table.c.user_id == user.id))
+
+
+# ---------------------------------------------------------------------------
 # The trash
 # ---------------------------------------------------------------------------
 

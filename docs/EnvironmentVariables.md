@@ -69,6 +69,9 @@
 | `ENABLE_AUDIO_TRACKS`         | `false` turns off letting viewers pick a video's [audio track](./Sharing.md#audio-tracks): the player shows no Audio menu, the editor hides the track choice, and the track files aren't served. The tracks an owner already ticked are kept for if it's turned back on. | `true`                        |
 | `ENABLE_SHARE_LINKS`          | `false` turns off [share links](./Sharing.md): no new expiring links can be made, and a video can't be switched to "Only links I create". Links already made keep working until they expire, and a video already set to links-only can still be switched back to anyone. | `true`                        |
 | `LIVE_INGEST_URL`             | The Server shown to streamers for OBS, when it isn't `rtmp://<this address>:1935/live`: a TLS proxy in front of the RTMP port (`rtmps://clips.example.com:1936/live`), another port or another host. Doesn't change where MediaMTX listens. | *(unset: `rtmp://<address>:1935/live`)* |
+| `ENABLE_ROOMS` | `true`, `1`, `yes` or `on` turns on text rooms, voice and screen sharing in the desktop app. Needs port `7882` (UDP) open, and `7881` (TCP) for people whose network blocks UDP. [See Docs](./DesktopApp.md) | `false` |
+| `ROOMS_PUBLIC_IP` | With `ENABLE_ROOMS`, the IP address voice reaches this server on. Found by itself when unset. Set it when voice doesn't connect, or to this machine's address on your network when only people there use it. | *(found)* |
+| `ROOMS_STUN_SERVERS` | With `ENABLE_ROOMS`, the STUN servers that find public addresses, comma-separated. | `stun.cloudflare.com:3478` |
 | `LIVE_STREAM_ACCESS`          | `private` makes each new room start private, reached only with its link; its streamer can still change it under Stream setup. A server whose single room was private before rooms per streamer starts its new rooms private without it. | *(unset: public)* |
 | **Integrations**              |                                                                                                                                                                                                                          |                               |
 | `DISCORD_WEBHOOK_URL`         | Discord Server/Channel webhook URL used to send a notification on new uploads. Locks the setting in Settings → Integrations. [See Docs](./Notifications.md#discord)                                                      |                               |
@@ -170,6 +173,11 @@ Every setting on the Settings pages (the ones Fireshare keeps in `data/config.js
 | `LIVE_QUALITIES` | `live_streaming.qualities` | Live streaming → Offer lower qualities | true / false. [See Docs](./LiveStreaming.md#lower-qualities-for-slow-connections) | `false` | locks |
 | `LIVE_QUALITY_SIZES` | `live_streaming.quality_sizes` | Live streaming → Sizes | a comma-separated list of `720p`, `480p` | `720p, 480p` | locks |
 | `LIVE_QUALITY_MAX` | `live_streaming.quality_max` | Live streaming → At the same time | a whole number, 1 or more: how many sizes may be made at once, in every room together | `2` | locks |
+| `ROOMS_MAX_PEOPLE` | `rooms.max_people` | The desktop app → Settings → Rooms on this server → People in a voice room | `2` to `25`. Needs `ENABLE_ROOMS=true` | `10` | locks |
+| `ROOMS_SHARE_HEIGHT` | `rooms.share_height` | The desktop app → Settings → Rooms on this server | `720`, `1080`, `1440` | `1080` | locks |
+| `ROOMS_SHARE_FPS` | `rooms.share_fps` | The desktop app → Settings → Rooms on this server | `30`, `60` | `60` | locks |
+| `ROOMS_SHARE_MBPS` | `rooms.share_mbps` | The desktop app → Settings → Rooms on this server | `1` to `50`: the most one shared screen sends, and what each person watching it takes from the server's upload | `8` | locks |
+| `ROOMS_KEEP_MESSAGES_DAYS` | `rooms.keep_messages_days` | The desktop app → Settings → Rooms on this server → Keep messages for | days, `0` keeps them | `0` | locks |
 | `COMMENTS_ENABLED` | `community.comments` | Comments & chat → Comments on videos | true / false. [See Docs](./Comments.md) | `true` | locks |
 | `GUESTS_CAN_COMMENT` | `community.guests_can_comment` | Comments & chat → Guests can comment | true / false | `false` | locks |
 | `BLOCKED_WORDS` | `community.blocked_words` | Comments & chat → Blocked words | words or phrases, comma-separated, for comments and live chat | *(empty)* | locks |

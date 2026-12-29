@@ -23,6 +23,12 @@ MANAGE_COLLECTIONS = 'manage_collections'
 MODERATE_LIVE_CHAT = 'moderate_live_chat'
 LIVE_STREAM = 'live_stream'
 MODERATE_COMMENTS = 'moderate_comments'
+# The desktop app's rooms (rooms.py).
+USE_ROOMS = 'use_rooms'
+SHARE_SCREEN = 'share_screen'
+MANAGE_ROOMS = 'manage_rooms'
+# Making links that create accounts (server_invites.py).
+INVITE_PEOPLE = 'invite_people'
 
 GRANTABLE_PERMISSIONS = (
     VIEW_PRIVATE,
@@ -39,6 +45,10 @@ GRANTABLE_PERMISSIONS = (
     MODERATE_LIVE_CHAT,
     LIVE_STREAM,
     MODERATE_COMMENTS,
+    USE_ROOMS,
+    SHARE_SCREEN,
+    MANAGE_ROOMS,
+    INVITE_PEOPLE,
 )
 
 # Everything an admin can do that cannot be handed out individually. Kept as
@@ -82,6 +92,10 @@ PERMISSION_LABELS = {
     MODERATE_LIVE_CHAT: 'Moderate live chat',
     LIVE_STREAM: 'Go live',
     MODERATE_COMMENTS: 'Moderate comments',
+    USE_ROOMS: 'Use rooms',
+    SHARE_SCREEN: 'Share their screen',
+    MANAGE_ROOMS: 'Manage rooms',
+    INVITE_PEOPLE: 'Invite people',
 }
 
 
