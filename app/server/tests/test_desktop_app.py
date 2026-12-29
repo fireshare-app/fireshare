@@ -295,6 +295,34 @@ class ServerPictureTest(DesktopTestCase):
         self.assertIsNone(self.shown())
 
 
+class OwnPictureTest(DesktopTestCase):
+    def png(self, size=(1200, 700)):
+        from PIL import Image
+        out = io.BytesIO()
+        Image.new('RGB', size, (200, 30, 40)).save(out, 'PNG')
+        return base64.b64encode(out.getvalue()).decode()
+
+    def test_a_picture_and_a_banner(self):
+        self.add_user('sam', [])
+        sam = self.device('sam')
+        for what, url, off in (('my-picture', 'avatar_url', 'avatar'), ('my-banner', 'banner_url', 'banner')):
+            r = self.api('PUT', f'/api/app/{what}', sam, json={'picture': self.png()})
+            self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+            first = r.json[url]
+            self.assertTrue(first)
+            # Another address each time, or the old one would stay on people's screens.
+            self.assertNotEqual(self.api('PUT', f'/api/app/{what}', sam, json={'picture': self.png()}).json[url], first)
+            self.assertEqual(self.api('DELETE', f'/api/account/{off}', sam).json, {url: None})
+
+    def test_what_is_refused(self):
+        self.add_user('sam', [])
+        sam = self.device('sam')
+        for what in ('my-picture', 'my-banner'):
+            for picture in (None, 5, 'not base64!', base64.b64encode(b'<svg/>').decode(), 'A' * (3 * 1024 * 1024)):
+                self.assertEqual(self.api('PUT', f'/api/app/{what}', sam, json={'picture': picture}).status_code, 400, str(picture)[:20])
+            self.assertEqual(self.api('PUT', f'/api/app/{what}', None, json={'picture': self.png()}).status_code, 401)
+
+
 class InviteTest(DesktopTestCase):
     def setUp(self):
         super().setUp()

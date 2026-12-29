@@ -383,6 +383,31 @@ class AdmitTest(ServiceTestCase):
                         people = (await self.get(sam, 'people'))['people']
         self.serve(scenario)
 
+    def test_how_someone_chose_to_be_shown(self):
+        async def scenario():
+            async with self.connect('sam') as sam, self.connect('ana') as ana:
+                hello = await self.get(sam, 'hello')
+                self.assertEqual(hello['me']['status'], 'online')
+
+                async def choose(status):
+                    await self.say(ana, type='status', status=status)
+                    while (await self.get(ana, 'me'))['me']['status'] != status:
+                        pass
+
+                async def seen(want):
+                    while True:
+                        person = next(p for p in (await self.get(sam, 'people'))['people'] if p['username'] == 'ana')
+                        if (person['online'], person['away']) == want:
+                            return
+                await choose('away')
+                await seen((True, True))
+                await choose('invisible')
+                await seen((False, False))
+                await self.say(ana, type='status', status='elsewhere')
+                await choose('online')
+                await seen((True, False))
+        self.serve(scenario)
+
     def test_someone_connecting_hides_no_change_from_the_others(self):
         async def scenario():
             async with self.connect('sam') as sam:

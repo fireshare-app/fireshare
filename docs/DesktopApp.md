@@ -60,6 +60,12 @@ People on the same network as the server connect through your router's public ad
 
 Each shared screen goes to your server once and from there to everyone watching: at 8 Mbps with four people watching, the server sends 32 Mbps. Lower **Highest screen share quality** under **Settings → Rooms on this server** if your upload can't keep up. Voice is about 0.05 Mbps for each person speaking, for each person listening.
 
+## Profiles and status
+
+People change their display name, picture and banner in the app, with **Edit profile** on their own profile. They show on the website too.
+
+Clicking your own name at the bottom left sets your status: online, away, or appear offline. Someone who appears offline can still read and write, and is still shown in a voice room they join.
+
 ## Moderation
 
 **Moderate live chat** covers rooms too. Moderators can delete messages, take someone out of voice, and time out or ban them, which also applies to live chat and comments. Blocked words apply to rooms.

@@ -22,13 +22,14 @@ Messages from the app are JSON objects with a "type":
   delete {id}
   read   {room, id}
   typing {room}
+  status {status}                      online, away, or invisible: shown as offline
   mod    {action: timeout, user, seconds} / {action: ban, user} / {action: lift, user}
 To the app:
   hello    {rooms, people, voice, me}  on connect
   message  {message, nonce?}           nonce: only to who sent it
   edited   {message} / deleted {id, room}
   rooms    {rooms}                     made, renamed, moved or deleted
-  people   {people}                    everyone who may use rooms, and who is online
+  people   {people}                    everyone who may use rooms, and who is online or away
   voice    {voice}                     who is in each voice room
   me       {me}                        this account's own permissions or restriction
   typing   {room, user}
@@ -54,6 +55,7 @@ MAX_CONNECTIONS = 500
 BURST_ALL = (60, 10.0)
 BURST_SEND = (5, 5.0)
 TIMEOUTS = (60, 300, 600, 3600, 86400)
+STATUSES = ('online', 'away', 'invisible')
 SWEEP_SECONDS = 3600
 SEND_TIMEOUT = 10
 
@@ -114,11 +116,16 @@ class RoomsService:
                 for r in Room.query.order_by(Room.position, Room.id).all()]
 
     def _people(self):
-        """Everyone who may use the rooms, with whether they are connected."""
+        """Everyone who may use the rooms, with whether they are connected. Who chose to
+        look offline does, to the others and in their own list alike."""
         from .models import User
-        online = {c.uid for c in self.conns}
+        connected = {c.uid for c in self.conns}
+
+        def shown(u):
+            online = u.id in connected and u.presence != 'invisible'
+            return {'online': online, 'away': online and u.presence == 'away'}
         return [{'id': u.id, 'username': u.username, 'name': u.name, 'avatar_url': u.avatar_url(),
-                 'role': moderation.badge(u), 'online': u.id in online}
+                 'role': moderation.badge(u), **shown(u)}
                 for u in User.query.filter(User.disabled.isnot(True)).order_by(db.func.lower(User.username)).all()
                 if u.can(perms.USE_ROOMS)]
 
@@ -439,6 +446,16 @@ class RoomsService:
                 self.tell({'type': 'typing', 'room': msg['room'], 'user': conn.uid}, only=lambda c: c.uid != conn.uid)
         return None
 
+    def on_status(self, conn, msg):
+        from .models import User
+        user = db.session.get(User, conn.uid)
+        if user is None or msg.get('status') not in STATUSES:
+            return None
+        user.presence = None if msg['status'] == 'online' else msg['status']
+        db.session.commit()
+        # The next look tells everyone, and this account's other devices.
+        return None
+
     def on_mod(self, conn, msg):
         """Time out, ban, or let back: the same restriction live chat and comments keep to."""
         from .models import LiveChatRestriction, RoomMessage, User
@@ -470,7 +487,8 @@ class RoomsService:
         logger.info(f"Rooms: '{user.username}' used {action} on '{target.username}'")
         return None
 
-    HANDLERS = {'send': on_send, 'edit': on_edit, 'delete': on_delete, 'read': on_read, 'typing': on_typing, 'mod': on_mod}
+    HANDLERS = {'send': on_send, 'edit': on_edit, 'delete': on_delete, 'read': on_read, 'typing': on_typing, 'status': on_status,
+                'mod': on_mod}
 
     # -- connections --------------------------------------------------------
 

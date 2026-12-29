@@ -29,7 +29,7 @@ from ..quick_share import address
 from . import account_requests, api
 from .decorators import admin_required, browse_requires_login, json_body, require_perm
 from .helpers import config_file_path, load_config, resolve_upload_directory, sanitize_upload_folder
-from .profile import encode_profile_image
+from .profile import _store_profile_image, admit_profile_image, encode_profile_image
 
 # Raised when the app could no longer work with this server as it was.
 API_VERSION = 1
@@ -66,6 +66,7 @@ def me_json(user):
         'may_invite_with': server_invites.may_give(user) if user.can(perms.INVITE_PEOPLE) else [],
         'moderator': moderation.is_moderator(user, perms.MODERATE_LIVE_CHAT),
         'restriction': restriction,
+        'status': user.presence or 'online',
     }
 
 
@@ -143,6 +144,39 @@ def app_server_name():
                               'picture': server_picture()}))
 
 
+def _sent_picture():
+    """The picture in a request's body, and what is wrong with it: one of them is None."""
+    most = PICTURE_MOST * 4 // 3 + 1024
+    # Read one byte past the most, as a body may not say how long it is.
+    raw = b'' if (request.content_length or 0) > most else request.stream.read(most + 1)
+    if not raw or len(raw) > most:
+        return None, f'Use a picture of up to {PICTURE_MOST // (1024 * 1024)} MB.'
+    try:
+        return base64.b64decode(json.loads(raw)['picture'], validate=True), None
+    except (binascii.Error, KeyError, TypeError, ValueError):
+        return None, 'That picture could not be read.'
+
+
+@api.route('/api/app/my-picture', methods=['PUT'], defaults={'kind': 'avatar'})
+@api.route('/api/app/my-banner', methods=['PUT'], defaults={'kind': 'banner'})
+@login_required
+def app_own_picture(kind):
+    """Someone's own profile picture or banner. The website sends these as a form, which
+    the app's calls don't do. They are taken off the way the website does it."""
+    admit_profile_image()
+    picture, error = _sent_picture()
+    error = error or _store_profile_image(current_user, io.BytesIO(picture), kind)
+    if error:
+        return jsonify({'error': error}), 400
+    if kind == 'avatar':
+        current_user.avatar_version = (current_user.avatar_version or 0) + 1
+    else:
+        current_user.banner_version = (current_user.banner_version or 0) + 1
+    db.session.commit()
+    logger.info(f"'{current_user.username}' changed their {kind} in the app")
+    return _no_store(jsonify({'avatar_url': current_user.avatar_url(), 'banner_url': current_user.banner_url()}))
+
+
 @api.route('/api/app/server-picture', methods=['PUT', 'DELETE'])
 @admin_required
 def app_server_picture():
@@ -153,16 +187,8 @@ def app_server_picture():
         file.unlink(missing_ok=True)
         logger.info(f"'{current_user.username}' took off the server's picture in the app")
         return _no_store(jsonify({'picture': None}))
-    most = PICTURE_MOST * 4 // 3 + 1024
-    # Read one byte past the most, as a body may not say how long it is.
-    raw = b'' if (request.content_length or 0) > most else request.stream.read(most + 1)
-    if not raw or len(raw) > most:
-        return jsonify({'error': f'Use a picture of up to {PICTURE_MOST // (1024 * 1024)} MB.'}), 400
-    try:
-        picture = base64.b64decode(json.loads(raw)['picture'], validate=True)
-    except (binascii.Error, KeyError, TypeError, ValueError):
-        return jsonify({'error': 'That picture could not be read.'}), 400
-    data, error = encode_profile_image(io.BytesIO(picture), 'server')
+    picture, error = _sent_picture()
+    data, error = (None, error) if error else encode_profile_image(io.BytesIO(picture), 'server')
     if error:
         return jsonify({'error': error}), 400
     new = file.with_name(f'{file.name}.{secrets.token_hex(4)}.tmp')

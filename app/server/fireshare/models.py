@@ -56,6 +56,9 @@ class User(UserMixin, db.Model):
     # 0 = no uploaded banner, so the profile falls back to the most-uploaded
     # game's art and then to a generated gradient.
     banner_version = db.Column(db.Integer, nullable=False, default=0, server_default='0')
+    # How they chose to be shown in the desktop app while it is open: 'away', or
+    # 'invisible' to look offline. None: online.
+    presence = db.Column(db.String(16), nullable=True)
 
     # Set for someone whose posts another service saves here: its key for them
     # (poster_profiles.py).
