@@ -9,7 +9,7 @@ import { getSetting, setSetting, uploadErrorReason } from './utils'
  * the server keeps no trash it asks first. The message, the question and Undo are shown
  * by <TrashHost />, mounted once in App, so they outlive the card or page that asked.
  *
- * One that was sent to a room in the desktop app only is asked about either way: it goes
+ * One that was sent to a room in Hearth only is asked about either way: it goes
  * from the room too, where others see it, and nothing on the website shows that.
  *
  * items: [{ type: 'video' | 'image', id, title, chatOnly }]
@@ -83,8 +83,8 @@ export const sizeLabel = (bytes) => {
 export const alsoDeleteVideos = (count) => {
   const whose = count === 1 ? 'its' : 'their'
   const label = trashDays() === 0 ? `Also delete ${whose} videos for good` : `Also move ${whose} videos to the trash`
-  if (!getSetting('ui_config')?.rooms_enabled) return label
-  return `${label}. That includes any shared in the desktop app, which disappear from there too.`
+  if (getSetting('ui_config')?.hearth !== 'on') return label
+  return `${label}. That includes any shared in Hearth, which disappear from there too.`
 }
 
 const RESTORED = 'media_restored'
@@ -106,13 +106,13 @@ const pick = (items, answered) => {
   return items.filter((i) => keys.has(`${i.type}:${i.id}`))
 }
 
-/** What deleting does in the desktop app, for the items that were shared there only. '' for none. */
+/** What deleting does in Hearth, for the items that were shared there only. '' for none. */
 export const goneFromDesktop = (items) => {
   const shared = items.filter((i) => i.chatOnly).length
   if (shared === 0) return ''
   if (shared === items.length)
-    return `${shared === 1 ? 'This was' : 'These were'} shared in the desktop app, so ${shared === 1 ? 'it' : 'they'} will disappear from there too, including from the chats ${shared === 1 ? 'it was' : 'they were'} posted in.`
-  return `${shared.toLocaleString()} of them ${shared === 1 ? 'was' : 'were'} shared in the desktop app and will disappear from there too, including from the chats ${shared === 1 ? 'it was' : 'they were'} posted in.`
+    return `${shared === 1 ? 'This was' : 'These were'} shared in Hearth, so ${shared === 1 ? 'it' : 'they'} will disappear from there too, including from the chats ${shared === 1 ? 'it was' : 'they were'} posted in.`
+  return `${shared.toLocaleString()} of them ${shared === 1 ? 'was' : 'were'} shared in Hearth and will disappear from there too, including from the chats ${shared === 1 ? 'it was' : 'they were'} posted in.`
 }
 
 const askShared = (items, warning) => {

@@ -1,4 +1,4 @@
-"""Tests for what the desktop app sends to a room only (VideoInfo.chat_only and
+"""Tests for what Hearth sends to a room only (VideoInfo.chat_only and
 ImageInfo.chat_only): the website's lists leave it out, the app's don't, and an
 administrator can put it in the library.
 
@@ -194,7 +194,7 @@ class KnownFileTest(ChatOnlyTestCase):
     def known(self, kind, file_hash, device=None, status=200, **more):
         r = self.api('POST', '/api/app/known-file', device or self.dev, json={'kind': kind, 'hash': file_hash, **more})
         self.assertEqual(r.status_code, status, r.get_data(as_text=True))
-        return r.get_json().get('id')
+        return r.get_json()['id'] if status == 200 else None
 
     def test_one_that_is_here_is_found_by_its_hash(self):
         from fireshare import db, video_hashes

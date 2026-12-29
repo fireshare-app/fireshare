@@ -1,4 +1,4 @@
-"""Signing in from the desktop app, and what a signed-in device may do.
+"""Signing in from Hearth, and what a signed-in device may do.
 
 The app holds a bearer token, "fsd_" and 256 random bits, one for each device
 (models.AppSession). It isn't a cookie, so no website can have a browser send it.
@@ -44,7 +44,7 @@ def issue(user, name, ip):
     from .models import AppSession
     token = PREFIX + secrets.token_urlsafe(32)
     now = _now()
-    session = AppSession(user_id=user.id, name=perms.clean_text_field(name, DEVICE_NAME_MAX) or 'Desktop app',
+    session = AppSession(user_id=user.id, name=perms.clean_text_field(name, DEVICE_NAME_MAX) or 'Hearth',
                          token_hash=hash_token(token), created_at=now, last_used_at=now,
                          last_ip=(ip or '')[:64], expires_at=now + LIFETIME)
     db.session.add(session)
@@ -103,7 +103,7 @@ ALLOWED = {
     'api.look_at_invite': None, 'api.accept_invite': None,
     'api.server_invites': None, 'api.revoke_server_invite': None,
     'api.list_rooms': None, 'api.create_room': None, 'api.change_room': None, 'api.order_rooms': None,
-    'api.rooms_settings': None,
+    'api.hearth_settings': None,
     'api.room_messages': None, 'api.room_pins': None, 'api.join_voice': None, 'api.share_to_room': None, 'api.watch_room': None,
     'api.remove_from_voice': None, 'api.check_voice': None,
     # Browsing
@@ -192,23 +192,32 @@ def allows(endpoint, method):
     return methods is None or method in methods or (method == 'HEAD' and 'GET' in methods)
 
 
+# What the app asks before it has a token. With ENABLE_HEARTH=false these are refused too.
+SIGNING_IN = frozenset({'api.app_login', 'api.app_login_mfa', 'api.look_at_invite', 'api.accept_invite'})
+
+
 def init_app(app, login_manager):
     """Have a device token say who a request is from. A request that carries one is only
     ever from that device: a login cookie sent with it counts for nothing, and a token
     that is no longer good is refused and not treated as a visitor's."""
+    from . import hearth
     from .ip_whitelist import get_client_ip
 
     @app.before_request
     def _device_token():
         token = bearer(request.headers.get('Authorization'))
         g.app_session = None
+        # Not a 401, which has the app forget its sign-in: it works again once Hearth does.
+        if (token is not None or request.endpoint in SIGNING_IN) and hearth.state() == 'off':
+            # 404 for signing in, which the page an invite opens takes for one that doesn't work.
+            return jsonify({'error': 'Hearth is turned off on this server.'}), 403 if token is not None else 404
         if token is None:
             return None
         session, user = session_for(token)
         if session is None:
             return jsonify({'error': 'This device is signed out. Sign in again.', 'signed_out': True}), 401
         if not allows(request.endpoint, request.method):
-            return jsonify({'error': 'The desktop app can\'t do that. Use the website.'}), 403
+            return jsonify({'error': 'Hearth can\'t do that. Use the website.'}), 403
         g.app_session = session
         # Flask-Login keeps who the request is from here; set, it reads no cookie.
         g._login_user = user

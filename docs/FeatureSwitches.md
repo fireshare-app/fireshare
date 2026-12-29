@@ -32,6 +32,15 @@ page, is the boundary. **What was already made while it was on is kept:**
   new link or newly restrict a video.
 - **VODs** saved before stay until deleted.
 
+## Hearth
+
+`ENABLE_HEARTH=false` turns off [Hearth](./Hearth.md), Fireshare's app for Windows, for the
+whole server. It works differently from the switches above: unset isn't on, and isn't off
+either. Unset, Hearth can sign in and browse, there are no rooms, and the setup wizard and
+Settings say how to turn it on. Its parts can be turned off one by one with
+`HEARTH_VOICE`, `HEARTH_SCREEN_SHARE` and `HEARTH_INVITES`, which lock the controls in
+Settings → Hearth.
+
 ## Settings vs. the environment
 
 These are the features with no Settings control. Features that *do* have a Settings
@@ -41,7 +50,9 @@ shown disabled and can't be changed. See
 Those include live lower qualities (`LIVE_QUALITIES`, `LIVE_QUALITY_SIZES`,
 `LIVE_QUALITY_MAX` — worth setting to cap the CPU a stream's extra sizes use), comments
 (`COMMENTS_ENABLED`, `GUESTS_CAN_COMMENT`, `BLOCKED_WORDS`), the trash
-(`TRASH_RETENTION_DAYS`), and the audio-track cache size (`AUDIO_TRACK_CACHE_GB`).
+(`TRASH_RETENTION_DAYS`), the audio-track cache size (`AUDIO_TRACK_CACHE_GB`), and what
+[Hearth](./Hearth.md#settings-and-limits) allows, such as how large a shared screen may be
+(`HEARTH_SHARE_MAX_SIZE`).
 
 > The video editor's tools (trim, speed, text, montage, save-as-new) have no switch of
 > their own; editing is gated by the per-account **edit** permission.

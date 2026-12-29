@@ -42,7 +42,7 @@ const byDay = (media) => {
   return [...days]
 }
 
-/** What was shared in the desktop app's chats only, which the other pages leave out, for an
+/** What was shared in Hearth's chats only, which the other pages leave out, for an
     administrator to look through, add to the library or delete. */
 function Shares({ can, searchText }) {
   const [videos, setVideos] = React.useState(null)
@@ -114,7 +114,7 @@ function Shares({ can, searchText }) {
       <EmptyState
         framed={false}
         icon={ForumOutlinedIcon}
-        title="Couldn’t open Desktop Shares"
+        title="Couldn’t open Hearth Shares"
         description={error}
         primaryAction={{ label: 'Try again', onClick: load }}
       />
@@ -141,10 +141,10 @@ function Shares({ can, searchText }) {
       <Box sx={{ display: 'flex', alignItems: { xs: 'flex-start', md: 'center' }, flexDirection: { xs: 'column', md: 'row' }, gap: '14px', mb: '22px' }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Box component="h1" sx={{ m: 0, fontSize: 22, fontWeight: 800, letterSpacing: '-0.02em', lineHeight: 1.25 }}>
-            Desktop Shares
+            Hearth Shares
           </Box>
           <Box sx={{ fontSize: 13.5, color: C.faint, mt: '3px', lineHeight: 1.5 }}>
-            Posted in the desktop app’s chats, and kept out of Home, Videos and Images.
+            Posted in Hearth’s chats, and kept out of Home, Videos and Images.
           </Box>
         </Box>
         {total > 0 && (
@@ -212,7 +212,7 @@ function Shares({ can, searchText }) {
             framed={false}
             icon={ForumOutlinedIcon}
             title={total === 0 ? 'Nothing shared yet' : `No ${kind}s here`}
-            description="What people post in the desktop app’s chats shows up here, unless they chose to put it on the website too."
+            description="What people post in Hearth’s chats shows up here, unless they chose to put it on the website too."
           />
         </Box>
       )}
@@ -220,19 +220,19 @@ function Shares({ can, searchText }) {
   )
 }
 
-/** For administrators, on a server with the desktop app's rooms on. To anyone else, and
+/** For administrators, on a server with Hearth's rooms on. To anyone else, and
     without rooms, there is no such page. */
-export default function DesktopShares({ authenticated, isAdmin, ...props }) {
-  const [rooms, setRooms] = React.useState(null)
+export default function HearthShares({ authenticated, isAdmin, ...props }) {
+  const [on, setOn] = React.useState(null)
   React.useEffect(() => {
     let active = true
     loadUiConfig()
       .catch(() => getSetting('ui_config'))
-      .then((config) => active && setRooms(config?.rooms_enabled === true))
+      .then((config) => active && setOn(config?.hearth === 'on'))
     return () => {
       active = false
     }
   }, [])
-  if (!authenticated || !isAdmin || rooms === false) return <NotFound />
-  return rooms ? <Shares {...props} /> : <LoadingSpinner />
+  if (!authenticated || !isAdmin || on === false) return <NotFound />
+  return on ? <Shares {...props} /> : <LoadingSpinner />
 }

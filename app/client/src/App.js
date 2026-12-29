@@ -20,7 +20,7 @@ import TagVideos from './views/TagVideos'
 import Collections from './views/Collections'
 import CollectionView from './views/CollectionView'
 import FileManager from './views/FileManager'
-import DesktopShares from './views/DesktopShares'
+import HearthShares from './views/HearthShares'
 import Trash from './views/Trash'
 import Profile from './views/Profile'
 import SetupPassword from './views/SetupPassword'
@@ -322,11 +322,11 @@ export default function App() {
               }
             />
             <Route
-              path="/desktop-shares"
+              path="/hearth-shares"
               element={
                 <AuthWrapper redirect={'/login'}>
-                  <MainNavbar page="/desktop-shares" collapsed={!drawerOpen} searchable searchPlaceholder="Search title or person...">
-                    <DesktopShares />
+                  <MainNavbar page="/hearth-shares" collapsed={!drawerOpen} searchable searchPlaceholder="Search title or person...">
+                    <HearthShares />
                   </MainNavbar>
                 </AuthWrapper>
               }

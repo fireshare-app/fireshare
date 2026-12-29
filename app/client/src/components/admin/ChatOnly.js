@@ -1,4 +1,4 @@
-// What the File Managers show of files sent to a room in the desktop app only: the
+// What the File Managers show of files sent to a room in Hearth only: the
 // website's lists leave those out until someone puts them in the library.
 import React from 'react'
 import { Button, Chip, IconButton, Tooltip } from '@mui/material'
@@ -9,7 +9,7 @@ const PUT_IN = 'Show the selected chat only files in Home, Videos and Images'
 
 export function ChatOnlyMark() {
   return (
-    <Tooltip title="Sent to a room in the desktop app. It isn't in Home, Videos or Images.">
+    <Tooltip title="Sent to a room in Hearth. It isn't in Home, Videos or Images.">
       <Chip
         label="Chat only"
         size="small"
@@ -30,7 +30,7 @@ export function ChatOnlyMark() {
 export function ChatOnlyFilter({ count, active, onToggle }) {
   if (!count && !active) return null
   return (
-    <Tooltip title={active ? 'Show every file again' : 'Show only files that were sent to a room in the desktop app'}>
+    <Tooltip title={active ? 'Show every file again' : 'Show only files that were sent to a room in Hearth'}>
       <Chip
         size="small"
         icon={<ForumOutlinedIcon sx={{ fontSize: 14, color: 'inherit !important' }} />}

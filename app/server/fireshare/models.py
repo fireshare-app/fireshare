@@ -56,7 +56,7 @@ class User(UserMixin, db.Model):
     # 0 = no uploaded banner, so the profile falls back to the most-uploaded
     # game's art and then to a generated gradient.
     banner_version = db.Column(db.Integer, nullable=False, default=0, server_default='0')
-    # How they chose to be shown in the desktop app while it is open: 'away', or
+    # How they chose to be shown in Hearth while it is open: 'away', or
     # 'invisible' to look offline. None: online.
     presence = db.Column(db.String(16), nullable=True)
 
@@ -300,7 +300,7 @@ class VideoInfo(db.Model):
     # edit it or see private media: 'links' when it was on the feed before, 'links-p'
     # when it was private already. Counts only with `private` (links_only).
     link_access   = db.Column(db.String(8), nullable=True)
-    # Sent to a room in the desktop app, and only meant to be seen there: the website's
+    # Sent to a room in Hearth, and only meant to be seen there: the website's
     # lists leave it out (helpers.in_library). Its link, and the room, open it as ever.
     chat_only     = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
 
@@ -1517,11 +1517,11 @@ class QuickShareTraffic(db.Model):
 
 
 # ---------------------------------------------------------------------------
-# The desktop app and its rooms
+# Hearth and its rooms
 # ---------------------------------------------------------------------------
 
 class AppSession(db.Model):
-    """One device signed in with the desktop app (device_tokens.py).
+    """One device signed in with Hearth (device_tokens.py).
 
     Only the sha256 of its token is stored. The token carries no permissions: every
     request reads the account again, and changing the password, turning on two-factor or
@@ -1583,7 +1583,7 @@ class ServerInviteUse(db.Model):
 
 
 class Room(db.Model):
-    """A text or voice room in the desktop app."""
+    """A text or voice room in Hearth."""
     __tablename__ = "room"
 
     id           = db.Column(db.Integer, primary_key=True)

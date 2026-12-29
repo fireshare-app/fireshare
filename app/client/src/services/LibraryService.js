@@ -15,7 +15,7 @@ const service = {
   applyRelink(items) {
     return Api().post('/api/manual/relink/apply', { items }, { timeout: 120000 })
   },
-  // What was sent to a room in the desktop app only: { videos, images } as the feeds have them.
+  // What was sent to a room in Hearth only: { videos, images } as the feeds have them.
   desktopShares() {
     return Api().get('/api/admin/chat-only')
   },

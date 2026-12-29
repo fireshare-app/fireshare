@@ -557,7 +557,7 @@ export default function ImageFileManager({ setAlert }) {
   )
 
   // Files go to the trash without a question, as Undo brings them back, unless they were
-  // shared in the desktop app. Empty folders
+  // shared in Hearth. Empty folders
   // are deleted for good, so a selection with one in it asks.
   const selectedMedia = () =>
     files

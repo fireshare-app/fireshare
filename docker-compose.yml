@@ -8,7 +8,7 @@ services:
       # RTMP ingest for live streaming: where OBS sends streams. Not needed with
       # ENABLE_LIVE_STREAMING=false below.
       - "1935:1935"
-      # Voice and screen sharing for the desktop app, with ENABLE_ROOMS=true below.
+      # Voice and screen sharing for Hearth, the desktop app, with ENABLE_HEARTH=true below.
       # - "7882:7882/udp"
       # - "7881:7881"
     volumes:
@@ -72,9 +72,16 @@ services:
       # Live streaming is on by default: stream from OBS to the Server and Stream Key shown
       # in Settings > Live streaming, through port 1935 above. Uncomment to turn it off.
       # - ENABLE_LIVE_STREAMING=false
-      # Optional: text rooms, voice and screen sharing in the desktop app. Needs the two ports
-      # above open too. See docs/DesktopApp.md.
-      # - ENABLE_ROOMS=true
+      # Optional: text rooms, voice and screen sharing in Hearth, the desktop app. Needs the two
+      # ports above open too. false takes Hearth out altogether: the setup wizard and Settings
+      # stop mentioning it, and the app can't sign in. See docs/Hearth.md.
+      # - ENABLE_HEARTH=true
+      # Optional: what Hearth allows here. Each one set is locked in Settings > Hearth.
+      # - HEARTH_VOICE=false
+      # - HEARTH_SCREEN_SHARE=false
+      # - HEARTH_SHARE_MAX_SIZE=1080p
+      # - HEARTH_SHARE_MAX_FPS=60
+      # - HEARTH_SHARE_MAX_MBPS=8
       # Optional: inject an analytics tracking script into the frontend. Paste the full <script> tag from your analytics provider (e.g. Umami, Plausible, GoatCounter).
       # - ANALYTICS_TRACKING_SCRIPT=<script defer src="https://your-analytics-instance/script.js" data-website-id="your-id"></script>
 

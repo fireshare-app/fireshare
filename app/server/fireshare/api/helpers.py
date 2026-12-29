@@ -656,8 +656,8 @@ def viewer_sees_private():
 
 
 def lists_chat_only():
-    """Whether this request's lists hold what was sent to a room only (chat_only): the
-    desktop app's do, and the website's don't, whoever asks."""
+    """Whether this request's lists hold what was sent to a room only (chat_only):
+    Hearth's do, and the website's don't, whoever asks."""
     return g.get('app_session') is not None
 
 

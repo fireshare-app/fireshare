@@ -912,8 +912,8 @@ def bulk_set_privacy():
 @api.route('/api/admin/chat-only')
 @admin_required
 def list_chat_only():
-    """What was sent to a room in the desktop app only, which the website's other lists leave
-    out: the Desktop Shares page (admin only)"""
+    """What was sent to a room in Hearth only, which the website's other lists leave
+    out: the Hearth Shares page (admin only)"""
     from .image import _image_list_json
     from .video import _video_list_json
     videos = Video.query.join(VideoInfo).filter(VideoInfo.chat_only.is_(True), Video.available.is_(True)).all()

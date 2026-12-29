@@ -131,20 +131,27 @@ DEFAULT_CONFIG = {
     # "bucket" (segments played from the S3 bucket; needs S3_BUCKET).
     "delivery": "direct",
   },
-  "desktop_app": {
-    # What the desktop app calls this server. Blank: SHARE_SITE_NAME. The website never shows it.
+  # Hearth, the desktop app (ENABLE_HEARTH, see hearth.py).
+  "hearth": {
+    # What Hearth calls this server. Blank: SHARE_SITE_NAME. The website never shows it.
     "server_name": "",
-  },
-  # The desktop app's rooms (ENABLE_ROOMS, see rooms.py).
-  "rooms": {
+    # What it has. Without voice there is no screen sharing either.
+    "voice": True,
+    "screen_share": True,
+    "invites": True,
     # The most people in a voice room at once.
     "max_people": 10,
-    # The most a shared screen may send, which the app keeps to.
-    "share_height": 1080,
+    # Screens shared at once, in every room together. 0: no limit.
+    "max_shares": 0,
+    # The most a shared screen may send, which the app keeps to: 720p, 1080p, 1440p, 2160p
+    # or source.
+    "share_size": "1080p",
     "share_fps": 60,
     "share_mbps": 8,
     # Messages older than this many days are deleted. 0 keeps them.
     "keep_messages_days": 0,
+    # The address voice reaches this server on. Blank: found at the start.
+    "public_ip": "",
   },
   # Uploads from people without an account, each with a short link (quick_share.py). They
   # are not library videos and never appear in Videos, search or folders.

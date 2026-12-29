@@ -286,7 +286,7 @@ def _notify_new_video(video_id, config):
     A private video is held until it is made public: the webhooks would hand its
     link to everyone they reach. "Announce private videos" turns that off for
     instances that share link-only videos through their webhooks. One sent to a room
-    in the desktop app only is held until it is put in the library. With the wait
+    in Hearth only is held until it is put in the library. With the wait
     for transcodes on, a video is also held until the transcode run is done with
     it. Whichever comes last posts it.
     """
@@ -985,7 +985,7 @@ def scan_videos(root):
 @click.option("--copy-from", help="id of a video whose privacy, password, game and tags the new one starts with", required=False, default=None)
 @click.option("--private/--public", "set_private", default=None, help="whether the video starts private, whatever the default is or the video it copies says")
 @click.option("--tonemap", help="tone map operator for its SDR version, or off; the server's default when left out", required=False, default=None)
-@click.option("--chat-only", is_flag=True, help="sent to a room in the desktop app: keep it out of the website's lists")
+@click.option("--chat-only", is_flag=True, help="sent to a room in Hearth: keep it out of the website's lists")
 def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, collection_id,
                credited_to, source_kind, source_id, source_start, copy_from, set_private, tonemap, chat_only):
     with _app_context():
@@ -1852,15 +1852,15 @@ def live_service_command():
     live_service.run(app)
 
 
-@cli.command("rooms-service")
-def rooms_service_command():
-    """Run the desktop app's rooms: messages, who is online, and who may stay in voice.
-    entrypoint.sh starts it with LiveKit when ENABLE_ROOMS is on."""
-    from . import rooms, rooms_service
-    if not rooms.enabled():
-        logger.info("Rooms are off (ENABLE_ROOMS); nothing to run.")
+@cli.command("hearth-service")
+def hearth_service_command():
+    """Run Hearth's rooms: messages, who is online, and who may stay in voice.
+    entrypoint.sh starts it with LiveKit when ENABLE_HEARTH is on."""
+    from . import hearth, hearth_service
+    if not hearth.enabled():
+        logger.info("Hearth is off (ENABLE_HEARTH); nothing to run.")
         return
-    rooms_service.run(create_app(cli=True))
+    hearth_service.run(create_app(cli=True))
 
 
 @cli.command("livekit-config")
@@ -1868,9 +1868,9 @@ def rooms_service_command():
 def livekit_config_command(path):
     """Write the configuration LiveKit runs with, making its key at the first start. The
     file holds the key, so only its owner may read it."""
-    from . import rooms
+    from . import hearth
     with _app_context():
-        text = rooms.livekit_config(current_app)
+        text = hearth.livekit_config(current_app)
     fd = os.open(path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
     with os.fdopen(fd, 'w') as f:
         os.fchmod(f.fileno(), 0o600)
@@ -2209,7 +2209,7 @@ def scan_images(root):
 @click.option("--client-mtime", type=float, help="the file's modified time on the uploader's machine, in seconds since the epoch; the image's date when it carries none of its own", required=False, default=None)
 @click.option("--source-kind", help="import for an image another service saved here", required=False, default=None)
 @click.option("--credited-to", help="who posted the image where it was imported from", required=False, default=None)
-@click.option("--chat-only", is_flag=True, help="sent to a room in the desktop app: keep it out of the website's lists")
+@click.option("--chat-only", is_flag=True, help="sent to a room in Hearth: keep it out of the website's lists")
 def scan_image(ctx, path, game_id, tag_ids, title, uploaded_by, client_mtime, source_kind, credited_to, chat_only):
     """Scan a single image file and index it."""
     with _app_context():

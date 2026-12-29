@@ -26,7 +26,7 @@ RUN case "${TARGETARCH:-$(uname -m)}" in \
     echo "$sum  $file" | sha256sum -c - && \
     tar -xzf "$file" mediamtx && install -m 0755 mediamtx /usr/local/bin/mediamtx
 
-# LiveKit, the media server behind the desktop app's voice rooms and screen sharing. Its
+# LiveKit, the media server behind Hearth's voice rooms and screen sharing. Its
 # release binary, checked against the checksums written here, so a changed release fails.
 FROM alpine:3.20 AS livekit
 ARG LIVEKIT_VERSION=1.14.1
@@ -307,7 +307,7 @@ ENV PATH=/opt/python3.14/bin:/usr/local/bin:$PATH
 EXPOSE 80
 # RTMP ingest for live streaming (not listening when ENABLE_LIVE_STREAMING=false)
 EXPOSE 1935
-# Voice and screen sharing for the desktop app (listening only with ENABLE_ROOMS=true)
+# Voice and screen sharing for Hearth, the desktop app (listening only with ENABLE_HEARTH=true)
 EXPOSE 7881
 EXPOSE 7882/udp
 CMD ["bash", "/entrypoint.sh"]

@@ -1,5 +1,5 @@
-"""Tests for the desktop app's rooms: the API (api/rooms.py), the service that carries
-messages (rooms_service.py) over real WebSockets, and voice, against a stand-in for
+"""Tests for Hearth's rooms: the API (api/rooms.py), the service that carries
+messages (hearth_service.py) over real WebSockets, and voice, against a stand-in for
 LiveKit, and against LiveKit itself where `livekit-server` is installed or
 LIVEKIT_SERVER names it.
 
@@ -26,16 +26,16 @@ LIVEKIT = os.environ.get('LIVEKIT_SERVER') or shutil.which('livekit-server')
 
 
 class FakeLiveKit:
-    """The calls rooms.livekit makes, answered from memory."""
+    """The calls hearth.livekit makes, answered from memory."""
     def __init__(self):
         self.rooms = {}
         self.down = False
         self.removed = []
 
     def __call__(self, method, body, app=None, timeout=3):
-        from fireshare import rooms
+        from fireshare import hearth
         if self.down:
-            raise rooms.LiveKitError('down')
+            raise hearth.LiveKitError('down')
         if method == 'CreateRoom':
             self.rooms.setdefault(body['name'], [])
         elif method == 'ListRooms':
@@ -64,14 +64,14 @@ def claims(token):
 
 
 class RoomsTestCase(DesktopTestCase):
-    env = {'ENABLE_ROOMS': 'true'}
+    env = {'ENABLE_HEARTH': 'true'}
 
     def setUp(self):
         super().setUp()
-        from fireshare import rooms
+        from fireshare import hearth
         self.lk = FakeLiveKit()
-        self._patch(mock.patch.object(rooms, 'livekit', self.lk))
-        rooms.make_key(self.app)
+        self._patch(mock.patch.object(hearth, 'livekit', self.lk))
+        hearth.make_key(self.app)
         self.uid = {'owner': 1}
         for name, permissions in (('sam', ['use_rooms', 'share_screen']), ('ana', ['use_rooms']),
                                   ('mod', ['use_rooms', 'moderate_live_chat']), ('out', ['upload'])):
@@ -84,6 +84,13 @@ class RoomsTestCase(DesktopTestCase):
         r = self.api('POST', '/api/rooms', self.dev['owner'], json={'name': name, 'kind': kind, **fields})
         self.assertEqual(r.status_code, 201, r.get_data(as_text=True))
         return r.json['rooms'][-1]['id']
+
+    def save(self, **fields):
+        """As an administrator saves them on the website."""
+        with open(self.data / 'config.json') as f:
+            config = json.load(f)
+        config['hearth'].update(fields)
+        (self.data / 'config.json').write_text(json.dumps(config))
 
     def session_id(self, name):
         return next(d['id'] for d in self.api('GET', '/api/app/sessions', self.dev[name]).json['devices'] if d['this'])
@@ -101,8 +108,8 @@ class RoomsApiTest(RoomsTestCase):
         use = [('GET', '/api/rooms'), ('GET', f'/api/rooms/{t}/messages'), ('GET', f'/api/rooms/{t}/pins'), ('POST', f'/api/rooms/{v}/voice'),
                ('POST', f'/api/rooms/{v}/share'), ('POST', f'/api/rooms/{v}/watch'), ('DELETE', f'/api/rooms/{v}/voice/1')]
         manage = [('POST', '/api/rooms'), ('PUT', f'/api/rooms/{t}'), ('DELETE', f'/api/rooms/{t}'),
-                  ('PUT', '/api/rooms/order'), ('GET', '/api/rooms/settings'), ('PUT', '/api/rooms/settings'),
-                  ('GET', '/api/rooms/check')]
+                  ('PUT', '/api/rooms/order'), ('GET', '/api/hearth/settings'), ('PUT', '/api/hearth/settings'),
+                  ('GET', '/api/hearth/check')]
         for method, path in use + manage:
             self.assertEqual(self.api(method, path, json={} if method != 'GET' else None).status_code, 401, path)
             self.assertEqual(self.api(method, path, self.dev['out'], json={} if method != 'GET' else None).status_code, 403, path)
@@ -112,10 +119,10 @@ class RoomsApiTest(RoomsTestCase):
         self.lk.join(v, f"u{self.uid['ana']}", self.session_id('ana'))
         self.assertEqual(self.api('POST', f'/api/rooms/{v}/share', self.dev['ana']).status_code, 403)
 
-    def test_all_of_it_is_gone_with_rooms_off(self):
-        with mock.patch.dict(os.environ, {'ENABLE_ROOMS': 'false'}):
+    def test_all_of_it_is_gone_while_hearth_is_unset(self):
+        with mock.patch.dict(os.environ, {'ENABLE_HEARTH': ''}):
             for rule in self.app.url_map.iter_rules():
-                if rule.rule.startswith('/api/rooms'):
+                if rule.rule.startswith(('/api/rooms', '/api/hearth')):
                     path = rule.rule.replace('<int:room_id>', '1').replace('<int:user_id>', '1')
                     for method in rule.methods - {'HEAD', 'OPTIONS'}:
                         self.assertEqual(self.api(method, path, self.dev['owner'], json={} if method != 'GET' else None).status_code,
@@ -150,18 +157,27 @@ class RoomsApiTest(RoomsTestCase):
         self.assertEqual(self.rows('RoomRead'), [])
 
     def test_settings_stay_in_range(self):
-        r = self.api('PUT', '/api/rooms/settings', self.dev['owner'],
-                     json={'max_people': 900, 'share_height': 99, 'share_mbps': 'x', 'keep_messages_days': -4, 'other': 1})
-        self.assertEqual(r.json['settings'], {'max_people': 25, 'share_height': 1080, 'share_fps': 60,
+        r = self.api('PUT', '/api/hearth/settings', self.dev['owner'],
+                     json={'max_people': 900, 'max_shares': -1, 'share_size': '99p', 'share_fps': 61, 'share_mbps': 'x',
+                           'keep_messages_days': -4, 'other': 1})
+        self.assertEqual(r.json['settings'], {'max_people': 25, 'max_shares': 0, 'share_size': '1080p', 'share_fps': 60,
                                               'share_mbps': 8, 'keep_messages_days': 0})
         with open(self.data / 'config.json') as f:
-            self.assertNotIn('other', json.load(f)['rooms'])
+            self.assertNotIn('other', json.load(f)['hearth'])
+
+    def test_the_app_changes_limits_and_not_what_there_is(self):
+        self.api('PUT', '/api/hearth/settings', self.dev['owner'],
+                 json={'voice': False, 'screen_share': False, 'invites': False, 'server_name': 'x', 'public_ip': '1.2.3.4', 'max_shares': 3})
+        with open(self.data / 'config.json') as f:
+            kept = json.load(f)['hearth']
+        self.assertEqual((kept['voice'], kept['screen_share'], kept['invites'], kept['server_name'], kept['public_ip'], kept['max_shares']),
+                         (True, True, True, '', '', 3))
 
     def test_a_setting_a_variable_holds(self):
-        with mock.patch.dict(os.environ, {'ROOMS_MAX_PEOPLE': '5'}):
-            r = self.api('PUT', '/api/rooms/settings', self.dev['owner'], json={'max_people': 20, 'share_mbps': 12}).json
+        with mock.patch.dict(os.environ, {'HEARTH_MAX_PEOPLE': '5'}):
+            r = self.api('PUT', '/api/hearth/settings', self.dev['owner'], json={'max_people': 20, 'share_mbps': 12}).json
             self.assertEqual((r['settings']['max_people'], r['settings']['share_mbps'], r['locked']), (5, 12, ['max_people']))
-        self.assertEqual(self.api('GET', '/api/rooms/settings', self.dev['owner']).json['settings']['max_people'], 10)
+        self.assertEqual(self.api('GET', '/api/hearth/settings', self.dev['owner']).json['settings']['max_people'], 10)
 
     def test_paging_back(self):
         from fireshare import db
@@ -250,37 +266,173 @@ class VoiceTokenTest(RoomsTestCase):
     def test_livekit_not_answering(self):
         self.lk.down = True
         self.assertEqual(self.api('POST', f'/api/rooms/{self.voice}/voice', self.dev['sam']).status_code, 503)
-        self.assertFalse(self.api('GET', '/api/rooms/check', self.dev['owner']).json['running'])
+        self.assertFalse(self.api('GET', '/api/hearth/check', self.dev['owner']).json['running'])
 
 
 class LiveKitConfigTest(RoomsTestCase):
     def test_the_key_is_the_apps_alone(self):
-        from fireshare import rooms
+        from fireshare import hearth
         path = self.data / '.livekit_key'
         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
-        first = rooms.key(self.app)
-        self.assertEqual(rooms.make_key(self.app), first)
+        first = hearth.key(self.app)
+        self.assertEqual(hearth.make_key(self.app), first)
         self.assertGreaterEqual(len(first[1]), 32)
 
     def test_what_livekit_is_told(self):
-        from fireshare import rooms
-        conf = json.loads(rooms.livekit_config(self.app, {}))
+        from fireshare import hearth
+
+        def told(**env):
+            with mock.patch.dict(os.environ, env), self.app.app_context():
+                return json.loads(hearth.livekit_config(self.app))
+        conf = told()
         self.assertEqual((conf['bind_addresses'], conf['room']['auto_create'], conf['turn']['enabled']), (['127.0.0.1'], False, False))
         self.assertEqual(conf['rtc']['stun_servers'], ['stun.cloudflare.com:3478'])
-        conf = json.loads(rooms.livekit_config(self.app, {'ROOMS_PUBLIC_IP': '203.0.113.9'}))
+        self.assertTrue(conf['rtc']['use_external_ip'])
+        conf = told(HEARTH_PUBLIC_IP='203.0.113.9', HEARTH_STUN_SERVERS='a:1, b:2')
         self.assertEqual((conf['rtc']['node_ip'], conf['rtc']['use_external_ip']), ('203.0.113.9', False))
-        with self.assertRaises(ValueError):
-            rooms.livekit_config(self.app, {'ROOMS_PUBLIC_IP': 'example.com'})
+        self.assertEqual(conf['rtc']['stun_servers'], ['a:1', 'b:2'])
+        # Chosen in Settings, and before there is a config.json at all.
+        self.save(public_ip='198.51.100.4')
+        self.assertEqual(told()['rtc']['node_ip'], '198.51.100.4')
+        self.save(public_ip='example.com')
+        self.assertNotIn('node_ip', told()['rtc'])
+        (self.data / 'config.json').unlink()
+        self.assertEqual(told(HEARTH_PUBLIC_IP='203.0.113.9')['rtc']['node_ip'], '203.0.113.9')
+
+
+class SwitchesTest(RoomsTestCase):
+    """What a variable or an administrator turns off, and the limits on sharing."""
+
+    def me(self, name='owner'):
+        return self.api('GET', '/api/app/me', self.dev[name]).json
+
+    def test_without_voice(self):
+        owner, v = self.dev['owner'], self.voice
+        self.lk.join(v, f"u{self.uid['sam']}", self.session_id('sam'))
+        self.save(voice=False)
+        self.assertEqual([r['kind'] for r in self.api('GET', '/api/rooms', owner).json['rooms']], ['text'])
+        self.assertEqual(self.api('POST', '/api/rooms', owner, json={'name': 'x', 'kind': 'voice'}).status_code, 403)
+        for path in ('voice', 'watch'):
+            self.assertEqual(self.api('POST', f'/api/rooms/{v}/{path}', self.dev['sam']).status_code, 404)
+        self.assertEqual(self.api('POST', f'/api/rooms/{v}/share', self.dev['sam']).status_code, 403)
+        self.assertEqual(self.api('GET', f'/api/rooms/{v}/messages', owner).status_code, 404)
+        self.assertNotIn('voice', self.me()['features'])
+        self.assertIn('rooms', self.me()['features'])
+        self.assertNotIn('share_screen', self.me()['permissions'])
+        self.assertFalse(self.api('GET', '/api/app/info').json['voice'])
+        self.assertEqual(self.api('GET', '/api/hearth/check', owner).json['voice'], False)
+        from fireshare.hearth_service import HearthService
+        service = HearthService(self.app)
+        self.assertEqual(service._look_at_voice(), {})
+        self.assertEqual(self.lk.rooms, {})
+        self.lk.down = True
+        self.assertEqual(service._look_at_voice(), {})
+        self.assertFalse(service.livekit_down)
+        # Kept for when it is turned on again.
+        self.save(voice=True)
+        self.assertEqual([r['kind'] for r in self.api('GET', '/api/rooms', owner).json['rooms']], ['text', 'voice'])
+        self.assertIn('voice', self.me()['features'])
+
+    def test_without_screen_sharing(self):
+        sam, d = f"u{self.uid['sam']}", self.session_id('sam')
+        self.lk.join(self.voice, sam, d)
+        self.lk.join(self.voice, f'{sam}-share', d)
+        with mock.patch.dict(os.environ, {'HEARTH_SCREEN_SHARE': 'false'}):
+            r = self.api('POST', f'/api/rooms/{self.voice}/share', self.dev['sam'])
+            self.assertEqual((r.status_code, r.json['error']), (403, 'Screen sharing is turned off on this server.'))
+            self.assertNotIn('share_screen', self.me('sam')['permissions'])
+            self.assertIn('use_rooms', self.me('sam')['permissions'])
+            from fireshare.hearth_service import HearthService
+            HearthService(self.app)._look_at_voice()
+        self.assertEqual(self.lk.who(self.voice), [sam])
+        self.assertIn('share_screen', self.me('sam')['permissions'])
+
+    def test_without_invites(self):
+        code = self.api('POST', '/api/app/invites', self.dev['owner'], json={}).json['code']
+        with mock.patch.dict(os.environ, {'HEARTH_INVITES': 'false'}):
+            self.assertEqual(self.api('POST', '/api/app/invites', self.dev['owner'], json={}).status_code, 403)
+            self.assertEqual(self.api('POST', '/api/app/invite/look', json={'code': code}).status_code, 404)
+            self.assertEqual(self.api('POST', '/api/app/invite/accept', json={
+                'code': code, 'username': 'newbie', 'password': 'correct horse battery'}).status_code, 404)
+            self.assertEqual((self.me()['may_invite_with'], 'invite_people' in self.me()['permissions']), ([], False))
+        self.assertEqual(self.api('POST', '/api/app/invite/look', json={'code': code}).status_code, 200)
+
+    def test_so_many_screens_at_once(self):
+        den = self.make_room('Den', 'voice')
+        self.save(max_shares=1)
+        for name, room in (('sam', self.voice), ('owner', den)):
+            self.lk.join(room, f'u{self.uid[name]}', self.session_id(name))
+        self.assertEqual(self.api('POST', f'/api/rooms/{self.voice}/share', self.dev['sam']).status_code, 200)
+        self.lk.join(self.voice, f"u{self.uid['sam']}-share", self.session_id('sam'))
+        self.assertEqual(self.api('POST', f'/api/rooms/{den}/share', self.dev['owner']).status_code, 409)
+        self.save(max_shares=0)
+        self.assertEqual(self.api('POST', f'/api/rooms/{den}/share', self.dev['owner']).status_code, 200)
+
+    def test_what_a_share_may_be(self):
+        self.lk.join(self.voice, f"u{self.uid['sam']}", self.session_id('sam'))
+
+        def limits():
+            told = self.api('GET', '/api/rooms', self.dev['sam']).json['share']
+            self.assertEqual(self.api('POST', f'/api/rooms/{self.voice}/share', self.dev['sam']).json['limits'], told)
+            return told['height'], told['fps'], told['mbps']
+        self.assertEqual(limits(), (1080, 60, 8))
+        for size, height in (('720p', 720), ('1440', 1440), ('4K', 2160), ('2160p', 2160), ('source', None)):
+            with mock.patch.dict(os.environ, {'HEARTH_SHARE_MAX_SIZE': size, 'HEARTH_SHARE_MAX_FPS': '15', 'HEARTH_SHARE_MAX_MBPS': '3'}):
+                self.assertEqual(limits(), (height, 15, 3))
+
+
+class StatesTest(DesktopTestCase):
+    """ENABLE_HEARTH: on, unset, which isn't off, and off."""
+
+    def states(self):
+        self.login()
+        setup = self.client.put('/api/admin/setup', json={'status': 'in_progress', 'step': 'hearth'})
+        self.assertEqual((setup.status_code, setup.json['step']), (200, 'hearth'))
+        return (self.client.get('/api/config').json['hearth'], setup.json['hearth'],
+                self.api('GET', '/api/app/info').json['hearth'])
+
+    def test_what_each_value_means(self):
+        for value, state in (('true', 'on'), (' ON ', 'on'), ('1', 'on'), ('', 'unset'), ('  ', 'unset'),
+                             ('false', 'off'), ('0', 'off'), ('No', 'off'), ('off', 'off')):
+            with mock.patch.dict(os.environ, {'ENABLE_HEARTH': value}):
+                self.assertEqual(self.states(), (state,) * 3, value)
+
+    def test_unset_still_lets_the_app_in(self):
+        device = self.device('owner')
+        me = self.api('GET', '/api/app/me', device)
+        self.assertEqual((me.status_code, {'rooms', 'voice'} & set(me.json['features'])), (200, set()))
+        self.assertEqual(self.api('GET', '/api/videos?sort=updated_at desc', device).status_code, 200)
+        self.assertEqual(self.api('GET', '/api/rooms', device).status_code, 404)
+
+    def test_off_keeps_the_app_out_and_the_website_as_it_was(self):
+        device = self.device('owner')
+        with mock.patch.dict(os.environ, {'ENABLE_HEARTH': 'false'}):
+            # 403, not 401: the app would throw its sign-in away.
+            for path in ('/api/app/me', '/api/videos', '/api/rooms'):
+                self.assertEqual(self.api('GET', path, device).status_code, 403, path)
+            for path in ('login', 'login/mfa', 'invite/look', 'invite/accept'):
+                self.assertEqual(self.api('POST', f'/api/app/{path}', json={}).status_code, 404, path)
+            self.login()
+            self.assertEqual(self.client.get('/api/videos?sort=updated_at desc').status_code, 200)
+        self.assertEqual(self.api('GET', '/api/app/me', device).status_code, 200)
+
+    def test_a_typo_stops_the_start(self):
+        from fireshare import env_settings
+        self.assertEqual(env_settings.validate({'ENABLE_HEARTH': 'ture'}), ["ENABLE_HEARTH: 'ture' is not true or false"])
+        self.assertEqual(env_settings.validate({'ENABLE_HEARTH': ' '}), [])
+        for name, value in (('HEARTH_SHARE_MAX_SIZE', '900p'), ('HEARTH_SHARE_MAX_FPS', '61'), ('HEARTH_SHARE_MAX_MBPS', '0'),
+                            ('HEARTH_PUBLIC_IP', 'example.com'), ('HEARTH_VOICE', 'maybe'), ('HEARTH_MAX_SHARES', '-1')):
+            self.assertEqual(len(env_settings.validate({name: value})), 1, name)
 
 
 class ServiceTestCase(RoomsTestCase):
     """Runs the service for real, on a port of its own, looking around often."""
 
     def serve(self, scenario):
-        from fireshare import rooms_service
+        from fireshare import hearth_service
 
         async def go():
-            self.service = rooms_service.RoomsService(self.app)
+            self.service = hearth_service.HearthService(self.app)
             task = asyncio.ensure_future(self.service.run(port=0))
             while not hasattr(self.service, 'port'):
                 await asyncio.sleep(0.01)
@@ -291,7 +443,7 @@ class ServiceTestCase(RoomsTestCase):
             finally:
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
-        with mock.patch.object(rooms_service, 'LOOK_SECONDS', 0.1):
+        with mock.patch.object(hearth_service, 'LOOK_SECONDS', 0.1):
             asyncio.run(go())
 
     def connect(self, name=None, headers=None):
@@ -406,6 +558,53 @@ class AdmitTest(ServiceTestCase):
                 await self.say(ana, type='status', status='elsewhere')
                 await choose('online')
                 await seen((True, False))
+        self.serve(scenario)
+
+    def test_away_once_every_device_was_left(self):
+        async def scenario():
+            async with self.connect('sam') as sam:
+                await self.get(sam, 'hello')
+
+                async def seen(*want):
+                    while True:
+                        person = next(p for p in (await self.get(sam, 'people'))['people'] if p['username'] == 'ana')
+                        if (person['online'], person['away']) == want:
+                            return
+
+                def shown():
+                    with self.app.app_context():
+                        person = next(p for p in self.service._people() if p['username'] == 'ana')
+                        return person['online'], person['away']
+
+                async def left(ws, conn, idle):
+                    await self.say(ws, type='idle', idle=idle)
+                    while conn.idle is not idle:
+                        await asyncio.sleep(0.01)
+
+                def newest(before):
+                    return next(c for c in self.service.conns if c.uid == self.uid['ana'] and c not in before)
+                async with self.connect('ana') as pc:
+                    await self.get(pc, 'hello')
+                    first = newest(())
+                    async with self.connect('ana') as laptop:
+                        self.assertEqual((await self.get(laptop, 'hello'))['me']['status'], 'online')
+                        second = newest((first,))
+                        await left(pc, first, True)
+                        self.assertEqual(await self.off(shown), (True, False))
+                        await left(laptop, second, True)
+                        await seen(True, True)
+                        await left(laptop, second, False)
+                        await seen(True, False)
+                    # The one still in use was closed.
+                    await seen(True, True)
+                    await left(pc, first, False)
+                    await seen(True, False)
+                    # What was chosen is no matter of whether someone is there.
+                    await self.say(pc, type='status', status='invisible')
+                    await seen(False, False)
+                    await left(pc, first, True)
+                    self.assertEqual(await self.off(shown), (False, False))
+                    self.assertEqual(self.rows('User', id=self.uid['ana'])[0]['presence'], 'invisible')
         self.serve(scenario)
 
     def test_someone_connecting_hides_no_change_from_the_others(self):
@@ -597,14 +796,14 @@ class MessagesTest(ServiceTestCase):
     def test_old_messages_go(self):
         from fireshare import db
         from fireshare.models import RoomMessage
-        from fireshare.rooms_service import RoomsService
-        self.api('PUT', '/api/rooms/settings', self.dev['owner'], json={'keep_messages_days': 30})
+        from fireshare.hearth_service import HearthService
+        self.api('PUT', '/api/hearth/settings', self.dev['owner'], json={'keep_messages_days': 30})
         with self.app.app_context():
             for days in (31, 29):
                 db.session.add(RoomMessage(room_id=self.text, user_id=1, name='o', text=str(days), deleted=False,
                                            created_at=datetime.utcnow() - timedelta(days=days)))
             db.session.commit()
-            RoomsService(self.app).sweep()
+            HearthService(self.app).sweep()
         self.assertEqual([m['text'] for m in self.rows('RoomMessage')], ['29'])
 
 
@@ -612,8 +811,8 @@ class VoiceWatchTest(RoomsTestCase):
     """What the service does each second about who is in voice."""
 
     def look(self):
-        from fireshare.rooms_service import RoomsService
-        return RoomsService(self.app)._look_at_voice()
+        from fireshare.hearth_service import HearthService
+        return HearthService(self.app)._look_at_voice()
 
     def test_who_is_told_to_be_in_voice(self):
         sam = self.uid['sam']
@@ -693,10 +892,11 @@ class VoiceWatchTest(RoomsTestCase):
 class RealLiveKitTest(ServiceTestCase):
     def setUp(self):
         super().setUp()
-        from fireshare import rooms
-        self._patch(mock.patch.object(rooms, 'livekit', REAL_LIVEKIT))
+        from fireshare import hearth
+        self._patch(mock.patch.object(hearth, 'livekit', REAL_LIVEKIT))
         # No address to look up from a test: this machine's own.
-        conf = rooms.livekit_config(self.app, {'ROOMS_PUBLIC_IP': '127.0.0.1'})
+        with mock.patch.dict(os.environ, {'HEARTH_PUBLIC_IP': '127.0.0.1'}), self.app.app_context():
+            conf = hearth.livekit_config(self.app)
         path = self.data / 'livekit.yaml'
         path.write_text(conf)
         self.log = open(self.data / 'livekit.log', 'w+')
@@ -706,7 +906,7 @@ class RealLiveKitTest(ServiceTestCase):
         self.addCleanup(proc.terminate)
         for _ in range(100):
             try:
-                if requests.get(rooms.LIVEKIT_API, timeout=1).ok:
+                if requests.get(hearth.LIVEKIT_API, timeout=1).ok:
                     return
             except requests.RequestException:
                 time.sleep(0.1)
@@ -717,7 +917,7 @@ class RealLiveKitTest(ServiceTestCase):
         return connect(f'ws://127.0.0.1:7880/rtc?access_token={token}&protocol=15&auto_subscribe=1')
 
     def test_in_and_out(self):
-        from fireshare import rooms
+        from fireshare import hearth
         from websockets.exceptions import ConnectionClosed, InvalidStatus
 
         async def scenario():
@@ -746,10 +946,10 @@ class RealLiveKitTest(ServiceTestCase):
             with self.app.app_context():
                 from fireshare import db
                 from fireshare.models import AppSession, Room, User
-                unopened = rooms.voice_token(db.session.get(User, 1), AppSession.query.first(), db.session.get(Room, other))
+                unopened = hearth.voice_token(db.session.get(User, 1), AppSession.query.first(), db.session.get(Room, other))
             with self.assertRaises(InvalidStatus):
                 await self.signal(unopened)
         self.serve(scenario)
 
 
-from fireshare.rooms import livekit as REAL_LIVEKIT  # noqa: E402  before any test replaces it
+from fireshare.hearth import livekit as REAL_LIVEKIT  # noqa: E402  before any test replaces it

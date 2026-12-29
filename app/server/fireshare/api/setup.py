@@ -12,14 +12,15 @@ from flask_login import current_user
 
 from . import api
 from .decorators import json_body, admin_required
-from .. import env_settings
+from .. import env_settings, hearth
 from ..default_credentials import uses_default_password
 from ..jsonfile import write_json_atomic
 
 # The wizard's steps, in order. The account step is left out by the client when the
 # signed-in administrator has nothing left to do there, and the proxies step when
-# TRUSTED_PROXIES holds that setting.
-STEPS = ('account', 'sharing', 'proxies', 'artwork', 'discord', 'clips')
+# TRUSTED_PROXIES holds that setting. The Hearth step is left out when ENABLE_HEARTH is
+# false: unset, it says how to turn Hearth on.
+STEPS = ('account', 'sharing', 'proxies', 'artwork', 'discord', 'hearth', 'clips')
 # Where the wizard reopens: before the first step, at a step, or on the summary.
 POSITIONS = ('welcome',) + STEPS + ('finish',)
 # pending: opens by itself the next time an administrator loads a page.
@@ -64,10 +65,12 @@ def _with_facts(state):
         state['default_password'] = uses_default_password(current_user)
         state['mfa_enabled'] = bool(current_user.mfa_enabled)
         state['proxies_locked'] = 'app_config.trusted_proxies' in env_settings.locks()
+        state['hearth'] = hearth.state()
     else:
         state['default_password'] = None
         state['mfa_enabled'] = None
         state['proxies_locked'] = None
+        state['hearth'] = None
     return state
 
 

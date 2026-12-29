@@ -69,9 +69,8 @@
 | `ENABLE_AUDIO_TRACKS`         | `false` turns off letting viewers pick a video's [audio track](./Sharing.md#audio-tracks): the player shows no Audio menu, the editor hides the track choice, and the track files aren't served. The tracks an owner already ticked are kept for if it's turned back on. | `true`                        |
 | `ENABLE_SHARE_LINKS`          | `false` turns off [share links](./Sharing.md): no new expiring links can be made, and a video can't be switched to "Only links I create". Links already made keep working until they expire, and a video already set to links-only can still be switched back to anyone. | `true`                        |
 | `LIVE_INGEST_URL`             | The Server shown to streamers for OBS, when it isn't `rtmp://<this address>:1935/live`: a TLS proxy in front of the RTMP port (`rtmps://clips.example.com:1936/live`), another port or another host. Doesn't change where MediaMTX listens. | *(unset: `rtmp://<address>:1935/live`)* |
-| `ENABLE_ROOMS` | `true`, `1`, `yes` or `on` turns on text rooms, voice and screen sharing in the desktop app. Needs port `7882` (UDP) open, and `7881` (TCP) for people whose network blocks UDP. [See Docs](./DesktopApp.md) | `false` |
-| `ROOMS_PUBLIC_IP` | With `ENABLE_ROOMS`, the IP address voice reaches this server on. Found by itself when unset. Set it when voice doesn't connect, or to this machine's address on your network when only people there use it. | *(found)* |
-| `ROOMS_STUN_SERVERS` | With `ENABLE_ROOMS`, the STUN servers that find public addresses, comma-separated. | `stun.cloudflare.com:3478` |
+| `ENABLE_HEARTH` | `true` turns on text rooms, voice and screen sharing in [Hearth](./Hearth.md), Fireshare's app for Windows. Needs port `7882` (UDP) open, and `7881` (TCP) for people whose network blocks UDP. Unset, Hearth can sign in and browse, and the setup wizard and Settings → Hearth say how to turn it on. `false` turns it off altogether: Hearth can't sign in, and the wizard and Settings don't mention it. [See Docs](./Hearth.md#on-unset-or-off) | *(unset)* |
+| `HEARTH_STUN_SERVERS` | With `ENABLE_HEARTH=true`, the STUN servers that find public addresses, comma-separated. | `stun.cloudflare.com:3478` |
 | `LIVE_STREAM_ACCESS`          | `private` makes each new room start private, reached only with its link; its streamer can still change it under Stream setup. A server whose single room was private before rooms per streamer starts its new rooms private without it. | *(unset: public)* |
 | **Integrations**              |                                                                                                                                                                                                                          |                               |
 | `DISCORD_WEBHOOK_URL`         | Discord Server/Channel webhook URL used to send a notification on new uploads. Locks the setting in Settings → Integrations. [See Docs](./Notifications.md#discord)                                                      |                               |
@@ -173,12 +172,17 @@ Every setting on the Settings pages (the ones Fireshare keeps in `data/config.js
 | `LIVE_QUALITIES` | `live_streaming.qualities` | Live streaming → Offer lower qualities | true / false. [See Docs](./LiveStreaming.md#lower-qualities-for-slow-connections) | `false` | locks |
 | `LIVE_QUALITY_SIZES` | `live_streaming.quality_sizes` | Live streaming → Sizes | a comma-separated list of `720p`, `480p` | `720p, 480p` | locks |
 | `LIVE_QUALITY_MAX` | `live_streaming.quality_max` | Live streaming → At the same time | a whole number, 1 or more: how many sizes may be made at once, in every room together | `2` | locks |
-| `APP_SERVER_NAME` | `desktop_app.server_name` | The desktop app → Settings → This server | text, up to 48 characters: what the desktop app calls this server. The website doesn't show it | `SHARE_SITE_NAME` | locks |
-| `ROOMS_MAX_PEOPLE` | `rooms.max_people` | The desktop app → Settings → Rooms on this server → People in a voice room | `2` to `25`. Needs `ENABLE_ROOMS=true` | `10` | locks |
-| `ROOMS_SHARE_HEIGHT` | `rooms.share_height` | The desktop app → Settings → Rooms on this server | `720`, `1080`, `1440` | `1080` | locks |
-| `ROOMS_SHARE_FPS` | `rooms.share_fps` | The desktop app → Settings → Rooms on this server | `30`, `60` | `60` | locks |
-| `ROOMS_SHARE_MBPS` | `rooms.share_mbps` | The desktop app → Settings → Rooms on this server | `1` to `50`: the most one shared screen sends, and what each person watching it takes from the server's upload | `8` | locks |
-| `ROOMS_KEEP_MESSAGES_DAYS` | `rooms.keep_messages_days` | The desktop app → Settings → Rooms on this server → Keep messages for | days, `0` keeps them | `0` | locks |
+| `HEARTH_SERVER_NAME` | `hearth.server_name` | Hearth → Server name | text, up to 48 characters: what Hearth calls this server. The website doesn't show it | `SHARE_SITE_NAME` | locks |
+| `HEARTH_VOICE` | `hearth.voice` | Hearth → Voice rooms | true / false. Off, there is no screen sharing either. These and the rest of Hearth's need `ENABLE_HEARTH=true`. [See Docs](./Hearth.md#settings-and-limits) | `true` | locks |
+| `HEARTH_SCREEN_SHARE` | `hearth.screen_share` | Hearth → Screen sharing | true / false | `true` | locks |
+| `HEARTH_INVITES` | `hearth.invites` | Hearth → Invite links | true / false. Off, links already sent don't work either | `true` | locks |
+| `HEARTH_SHARE_MAX_SIZE` | `hearth.share_size` | Hearth → Size | `720p`, `1080p`, `1440p`, `2160p` (or `4k`) or `source`: the largest picture a shared screen may have. `source` is as large as the screen itself | `1080p` | locks |
+| `HEARTH_SHARE_MAX_FPS` | `hearth.share_fps` | Hearth → Frame rate | `15`, `30`, `60` | `60` | locks |
+| `HEARTH_SHARE_MAX_MBPS` | `hearth.share_mbps` | Hearth → Bitrate | `1` to `50`: the most one shared screen sends, and what each person watching it takes from the server's upload | `8` | locks |
+| `HEARTH_MAX_SHARES` | `hearth.max_shares` | Hearth → Screens shared at once | `0` to `100`, in every room together. `0` is no limit | `0` | locks |
+| `HEARTH_MAX_PEOPLE` | `hearth.max_people` | Hearth → People in a voice room | `2` to `25` | `10` | locks |
+| `HEARTH_KEEP_MESSAGES_DAYS` | `hearth.keep_messages_days` | Hearth → Keep messages for | days, up to `3650`. `0` keeps them | `0` | locks |
+| `HEARTH_PUBLIC_IP` | `hearth.public_ip` | Hearth → Public IP address | the IP address voice reaches this server on. Set it when voice doesn't connect, or to this machine's address on your network when only people there use it. Read when Fireshare starts | *(found)* | locks |
 | `COMMENTS_ENABLED` | `community.comments` | Comments & chat → Comments on videos | true / false. [See Docs](./Comments.md) | `true` | locks |
 | `GUESTS_CAN_COMMENT` | `community.guests_can_comment` | Comments & chat → Guests can comment | true / false | `false` | locks |
 | `BLOCKED_WORDS` | `community.blocked_words` | Comments & chat → Blocked words | words or phrases, comma-separated, for comments and live chat | *(empty)* | locks |

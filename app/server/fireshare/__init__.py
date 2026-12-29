@@ -606,7 +606,7 @@ def create_app(init_schedule=False, cli=False):
             return None
         return user
 
-    # The desktop app signs its requests with a device's token instead of a cookie.
+    # Hearth signs its requests with a device's token instead of a cookie.
     from . import device_tokens
     device_tokens.init_app(app, login_manager)
 

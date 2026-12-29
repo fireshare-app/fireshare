@@ -25,7 +25,7 @@ individual permissions.
 | `live_stream` | **Go live**: a [live streaming](./LiveStreaming.md) room and stream key of their own (unless `ENABLE_LIVE_STREAMING=false`) |
 | `moderate_live_chat` | **Moderate live chat** in every room: delete messages, time out and ban |
 | `moderate_comments` | **Moderate comments** on every video: delete comments, time out and ban. An uploader does this on their own videos without it |
-| `use_rooms` | **Use rooms** in the [desktop app](./DesktopApp.md): read and write in text rooms, and join voice (with `ENABLE_ROOMS=true`) |
+| `use_rooms` | **Use rooms** in [Hearth](./Hearth.md): read and write in text rooms, and join voice (with `ENABLE_HEARTH=true`) |
 | `share_screen` | **Share their screen** in a voice room |
 | `manage_rooms` | Make, change and delete rooms, and change their settings |
 | `invite_people` | **Invite people**: make links that create accounts, with no more than their own permissions |

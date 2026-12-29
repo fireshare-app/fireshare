@@ -1,34 +1,22 @@
-"""The desktop app's rooms: listing and managing them, their messages, and getting into
-voice. Messages are sent through the rooms service (rooms_service.py).
+"""Hearth's rooms: listing and managing them, their messages, and getting into voice.
+Messages are sent through the Hearth service (hearth_service.py).
 
-For the desktop app: these take a device's token, or the website's login for managing.
+For Hearth: these take a device's token, or the website's login for managing.
 Getting into voice needs a device, since the tokens it hands out end with that device.
 """
-import json
 from datetime import datetime
-from functools import wraps
 
 from flask import g, jsonify, request
 from flask_login import current_user
 
-from .. import db, env_settings, logger, moderation, rooms
+from .. import db, hearth, logger, moderation
 from .. import permissions as perms
-from ..jsonfile import write_json_atomic
 from ..models import Room, RoomMessage, RoomReaction, RoomRead, User
 from . import api
 from .decorators import json_body, require_perm
-from .helpers import config_file_path
+from .hearth import hearth_on
 
 VOICE_OFF = 'Voice isn\'t answering on this server. Ask its owner to check it.'
-
-
-def rooms_on(f):
-    @wraps(f)
-    def decorated(*args, **kwargs):
-        if not rooms.enabled():
-            return jsonify({'error': 'Rooms are turned off on this server.'}), 404
-        return f(*args, **kwargs)
-    return decorated
 
 
 def _changed(status=200):
@@ -37,62 +25,66 @@ def _changed(status=200):
     return jsonify({'rooms': [r.json() for r in _all_rooms()]}), status
 
 
-def _all_rooms():
-    return Room.query.order_by(Room.position, Room.id).all()
+def _all_rooms(conf=None):
+    return hearth.visible_rooms(conf or hearth.settings())
 
 
 def _room(room_id, kind=None):
     room = db.session.get(Room, room_id)
-    return room if room is not None and kind in (None, room.kind) else None
+    if room is None or kind not in (None, room.kind) or (room.kind == 'voice' and not hearth.settings()['voice']):
+        return None
+    return room
 
 
 GONE = 'That room is gone.'
 
 
 @api.route('/api/rooms', methods=['GET'])
-@rooms_on
+@hearth_on
 @require_perm(perms.USE_ROOMS)
 def list_rooms():
-    conf = rooms.settings()
+    conf = hearth.settings()
     newest = dict(db.session.query(RoomMessage.room_id, db.func.max(RoomMessage.id)).group_by(RoomMessage.room_id).all())
     read = {r.room_id: r.message_id for r in RoomRead.query.filter_by(user_id=current_user.id).all()}
     return jsonify({
         'rooms': [r.json() | {'newest': newest.get(r.id, 0), 'read': read.get(r.id, 0),
-                              'people_limit': rooms.people_limit(r, conf) if r.kind == 'voice' else None}
-                  for r in _all_rooms()],
-        'share': {k: conf[f'share_{k}'] for k in ('height', 'fps', 'mbps')},
-        'max_text': rooms.MAX_TEXT,
+                              'people_limit': hearth.people_limit(r, conf) if r.kind == 'voice' else None}
+                  for r in _all_rooms(conf)],
+        'share': hearth.share_limits(conf),
+        'max_text': hearth.MAX_TEXT,
     })
 
 
 def _room_fields(body, room):
     """Put what the body says about a room on it. A message when it can't be."""
     if 'name' in body or room.name is None:
-        name = perms.clean_text_field(body.get('name'), rooms.NAME_MAX)
+        name = perms.clean_text_field(body.get('name'), hearth.NAME_MAX)
         if not name:
             return 'Give the room a name.'
         room.name = ' '.join(name.split())
     if 'topic' in body:
-        topic = perms.clean_text_field(body.get('topic'), rooms.TOPIC_MAX)
+        topic = perms.clean_text_field(body.get('topic'), hearth.TOPIC_MAX)
         room.topic = ' '.join(topic.split()) if topic else None
     if 'people_limit' in body:
         limit = body['people_limit']
-        if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or not 2 <= limit <= rooms.MAX_PEOPLE):
-            return f'The people limit must be 2 to {rooms.MAX_PEOPLE}.'
+        if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or not 2 <= limit <= hearth.MAX_PEOPLE):
+            return f'The people limit must be 2 to {hearth.MAX_PEOPLE}.'
         room.people_limit = limit
     return None
 
 
 @api.route('/api/rooms', methods=['POST'])
-@rooms_on
+@hearth_on
 @require_perm(perms.MANAGE_ROOMS)
 @json_body
 def create_room():
     body = request.json_body
     if body.get('kind') not in ('text', 'voice'):
         return jsonify({'error': 'A room is text or voice.'}), 400
-    if Room.query.count() >= rooms.MAX_ROOMS:
-        return jsonify({'error': f'A server has {rooms.MAX_ROOMS} rooms at most.'}), 409
+    if body['kind'] == 'voice' and not hearth.settings()['voice']:
+        return jsonify({'error': 'Voice is turned off on this server.'}), 403
+    if Room.query.count() >= hearth.MAX_ROOMS:
+        return jsonify({'error': f'A server has {hearth.MAX_ROOMS} rooms at most.'}), 409
     last = db.session.query(db.func.max(Room.position)).scalar()
     room = Room(kind=body['kind'], position=(last or 0) + 1, created_at=datetime.utcnow())
     error = _room_fields(body, room)
@@ -105,7 +97,7 @@ def create_room():
 
 
 @api.route('/api/rooms/<int:room_id>', methods=['PUT', 'DELETE'])
-@rooms_on
+@hearth_on
 @require_perm(perms.MANAGE_ROOMS)
 @json_body
 def change_room(room_id):
@@ -128,15 +120,15 @@ def change_room(room_id):
     db.session.commit()
     if kind == 'voice':
         try:
-            rooms.close_voice(room_id)
-        except (rooms.LiveKitError, RuntimeError) as e:
-            logger.warning(f"Rooms: could not close voice in '{name}': {e}")  # the service will
+            hearth.close_voice(room_id)
+        except (hearth.LiveKitError, RuntimeError) as e:
+            logger.warning(f"Hearth: could not close voice in '{name}': {e}")  # the service will
     logger.info(f"'{current_user.username}' deleted the {kind} room '{name}'")
     return _changed()
 
 
 @api.route('/api/rooms/order', methods=['PUT'])
-@rooms_on
+@hearth_on
 @require_perm(perms.MANAGE_ROOMS)
 @json_body
 def order_rooms():
@@ -148,26 +140,6 @@ def order_rooms():
         found[room_id].position = position
     db.session.commit()
     return _changed()
-
-
-@api.route('/api/rooms/settings', methods=['GET', 'PUT'])
-@rooms_on
-@require_perm(perms.MANAGE_ROOMS)
-@json_body
-def rooms_settings():
-    if request.method == 'PUT':
-        body = request.json_body
-        with open(config_file_path()) as f:
-            config = json.load(f)
-        section = config.get(rooms.SECTION) if isinstance(config.get(rooms.SECTION), dict) else {}
-        section = section | {k: body[k] for k in rooms.DEFAULTS if k in body}
-        # What is stored is what will be used, never the odd value that was sent, and a
-        # setting a variable holds stays as it was.
-        saved = env_settings.keep_locked(config | {rooms.SECTION: rooms.settings({rooms.SECTION: section})}, config)
-        write_json_atomic(config_file_path(), saved, indent=2)
-    return jsonify({'settings': rooms.settings(), 'heights': rooms.SHARE_HEIGHTS, 'fps': rooms.SHARE_FPS,
-                    'max_people': rooms.MAX_PEOPLE,
-                    'locked': sorted(k for k in rooms.DEFAULTS if f'{rooms.SECTION}.{k}' in env_settings.locks())})
 
 
 # ---------------------------------------------------------------------------
@@ -219,7 +191,7 @@ def users_of(messages):
 
 
 @api.route('/api/rooms/<int:room_id>/messages', methods=['GET'])
-@rooms_on
+@hearth_on
 @require_perm(perms.USE_ROOMS)
 def room_messages(room_id):
     if _room(room_id) is None:
@@ -228,8 +200,8 @@ def room_messages(room_id):
     q = RoomMessage.query.filter_by(room_id=room_id)
     if before is not None:
         q = q.filter(RoomMessage.id < before)
-    found = q.order_by(RoomMessage.id.desc()).limit(rooms.PAGE + 1).all()
-    more, found = len(found) > rooms.PAGE, found[:rooms.PAGE][::-1]
+    found = q.order_by(RoomMessage.id.desc()).limit(hearth.PAGE + 1).all()
+    more, found = len(found) > hearth.PAGE, found[:hearth.PAGE][::-1]
     # What the replies among them answer, which may be further back.
     here = {m.id for m in found}
     answered = {m.reply_to for m in found if m.reply_to and not m.deleted} - here
@@ -240,7 +212,7 @@ def room_messages(room_id):
 
 
 @api.route('/api/rooms/<int:room_id>/pins', methods=['GET'])
-@rooms_on
+@hearth_on
 @require_perm(perms.USE_ROOMS)
 def room_pins(room_id):
     """What is pinned in a room, the last pinned first."""
@@ -260,7 +232,7 @@ def room_pins(room_id):
 def _voice_room(room_id):
     """(room, None), or (None, a response) when this device may not go in."""
     if getattr(g, 'app_session', None) is None:
-        return None, (jsonify({'error': 'Voice works in the desktop app.'}), 403)
+        return None, (jsonify({'error': 'Voice works in Hearth.'}), 403)
     room = _room(room_id, 'voice')
     if room is None:
         return None, (jsonify({'error': GONE}), 404)
@@ -272,9 +244,9 @@ def _voice_room(room_id):
 
 def _in_voice():
     try:
-        return rooms.in_voice(), None
-    except (rooms.LiveKitError, RuntimeError) as e:
-        logger.error(f'Rooms: LiveKit is not answering: {e}')
+        return hearth.in_voice(), None
+    except (hearth.LiveKitError, RuntimeError) as e:
+        logger.error(f'Hearth: LiveKit is not answering: {e}')
         return None, (jsonify({'error': VOICE_OFF}), 503)
 
 
@@ -283,7 +255,7 @@ def _is_in(present, room_id, kind='voice'):
 
 
 @api.route('/api/rooms/<int:room_id>/voice', methods=['POST'])
-@rooms_on
+@hearth_on
 @require_perm(perms.USE_ROOMS)
 def join_voice(room_id):
     room, refused = _voice_room(room_id)
@@ -292,28 +264,31 @@ def join_voice(room_id):
     present, refused = _in_voice()
     if refused:
         return refused
-    conf = rooms.settings()
+    conf = hearth.settings()
     others = {p['uid'] for p in present.get(room.id, ()) if p['kind'] == 'voice'} - {current_user.id}
-    if len(others) >= rooms.people_limit(room, conf):
+    if len(others) >= hearth.people_limit(room, conf):
         return jsonify({'error': f'{room.name} is full.'}), 409
     try:
-        rooms.open_voice(room, conf)
+        hearth.open_voice(room, conf)
         # One voice room per account: leaving the last one is part of joining this.
         for other_id, people in present.items():
             for p in people:
                 if p['uid'] == current_user.id and other_id != room.id:
-                    rooms.remove(other_id, p['identity'])
-    except rooms.LiveKitError as e:
-        logger.error(f'Rooms: could not open voice: {e}')
+                    hearth.remove(other_id, p['identity'])
+    except hearth.LiveKitError as e:
+        logger.error(f'Hearth: could not open voice: {e}')
         return jsonify({'error': VOICE_OFF}), 503
-    return jsonify({'token': rooms.voice_token(current_user, g.app_session, room), 'path': '/_voice',
+    return jsonify({'token': hearth.voice_token(current_user, g.app_session, room), 'path': '/_voice',
                     'room': room.id, 'identity': f'u{current_user.id}'})
 
 
 @api.route('/api/rooms/<int:room_id>/share', methods=['POST'])
-@rooms_on
+@hearth_on
 @require_perm(perms.USE_ROOMS)
 def share_to_room(room_id):
+    conf = hearth.settings()
+    if not hearth.may_share(conf):
+        return jsonify({'error': 'Screen sharing is turned off on this server.'}), 403
     if not current_user.can(perms.SHARE_SCREEN):
         return jsonify({'error': 'You don\'t have permission to share your screen here.'}), 403
     room, refused = _voice_room(room_id)
@@ -326,13 +301,15 @@ def share_to_room(room_id):
         return jsonify({'error': 'Join the room before sharing to it.'}), 409
     if any(_is_in(present, other, 'share') for other in present):
         return jsonify({'error': 'You\'re already sharing.'}), 409
-    conf = rooms.settings()
-    return jsonify({'token': rooms.share_token(current_user, g.app_session, room), 'path': '/_voice/whip/v1',
-                    'limits': {k: conf[f'share_{k}'] for k in ('height', 'fps', 'mbps')}})
+    sharing = sum(p['kind'] == 'share' for people in present.values() for p in people)
+    if conf['max_shares'] and sharing >= conf['max_shares']:
+        return jsonify({'error': 'As many screens are being shared as this server allows. Try again when someone stops.'}), 409
+    return jsonify({'token': hearth.share_token(current_user, g.app_session, room), 'path': '/_voice/whip/v1',
+                    'limits': hearth.share_limits(conf)})
 
 
 @api.route('/api/rooms/<int:room_id>/watch', methods=['POST'])
-@rooms_on
+@hearth_on
 @require_perm(perms.USE_ROOMS)
 def watch_room(room_id):
     room, refused = _voice_room(room_id)
@@ -343,11 +320,11 @@ def watch_room(room_id):
         return refused
     if not _is_in(present, room.id):
         return jsonify({'error': 'Join the room to watch.'}), 409
-    return jsonify({'token': rooms.watch_token(current_user, g.app_session, room), 'path': '/_voice'})
+    return jsonify({'token': hearth.watch_token(current_user, g.app_session, room), 'path': '/_voice'})
 
 
 @api.route('/api/rooms/<int:room_id>/voice/<int:user_id>', methods=['DELETE'])
-@rooms_on
+@hearth_on
 @require_perm(perms.USE_ROOMS)
 def remove_from_voice(room_id, user_id):
     """End someone's voice and sharing here: a moderator's to do to those below them, and
@@ -360,27 +337,11 @@ def remove_from_voice(room_id, user_id):
             return jsonify({'error': 'You can\'t moderate that person.'}), 403
     only_share = user_id == current_user.id and request.args.get('only') == 'share'
     try:
-        for p in rooms.in_voice().get(room_id, ()):
+        for p in hearth.in_voice().get(room_id, ()):
             if p['uid'] == user_id and (not only_share or p['kind'] == 'share'):
-                rooms.remove(room_id, p['identity'])
-    except (rooms.LiveKitError, RuntimeError):
+                hearth.remove(room_id, p['identity'])
+    except (hearth.LiveKitError, RuntimeError):
         return jsonify({'error': VOICE_OFF}), 503
     if user_id != current_user.id:
         logger.info(f"'{current_user.username}' removed account {user_id} from voice in room {room_id}")
     return jsonify({'removed': True})
-
-
-@api.route('/api/rooms/check', methods=['GET'])
-@rooms_on
-@require_perm(perms.MANAGE_ROOMS)
-def check_voice():
-    """For the connection check in the app's settings, which then tries the ports itself:
-    a server can't tell whether it is reached from outside."""
-    try:
-        rooms.livekit('ListRooms', {})
-        running, error = True, None
-    except (rooms.LiveKitError, RuntimeError) as e:
-        running, error = False, 'LiveKit is not running.' if rooms.key() else 'LiveKit was never set up.'
-        logger.warning(f'Rooms: {e}')
-    return jsonify({'running': running, 'error': error,
-                    'udp_port': rooms.LIVEKIT_UDP_PORT, 'tcp_port': rooms.LIVEKIT_TCP_PORT})

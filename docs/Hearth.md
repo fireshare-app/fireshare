@@ -1,0 +1,170 @@
+# Hearth
+
+Hearth is Fireshare's app for Windows. It opens your server in an app of its own: videos, images, profiles and uploads, and, with Hearth turned on for the server, text rooms, voice and screen sharing with the people on it.
+
+[Download Hearth](https://github.com/fireshare-app/fireshare-desktop/releases/latest), type your server's address, and sign in with your Fireshare account.
+
+The server decides what Hearth may do there: whether it is on at all, which features it has, and how large and how heavy a shared screen may be. Set those in **Settings → Hearth** on the website, or with [environment variables](#settings-and-limits).
+
+## On, unset or off
+
+`ENABLE_HEARTH` has three states:
+
+| `ENABLE_HEARTH` | What it means |
+| --- | --- |
+| `true` | On. Hearth has text rooms, voice and screen sharing, and **Settings → Hearth** has its settings. |
+| *(unset)* | Not decided yet. Signing in, browsing and uploading work in Hearth, but there are no rooms. The setup wizard and **Settings → Hearth** say how to turn it on. |
+| `false` | Off. Hearth can't sign in to this server, invite links stop working, and the setup wizard and Settings don't mention it. Rooms, messages and signed-in devices are kept for when it's turned on again. |
+
+`1`, `yes` and `on` work as `true`, and `0`, `no` and `off` as `false`. Fireshare refuses to start with anything else.
+
+## Turning it on
+
+1. Add the ports and the variable to `docker-compose.yml`:
+
+   ```yaml
+   services:
+     fireshare:
+       ports:
+         - "8080:80"
+         - "7882:7882/udp"
+         - "7881:7881"
+       environment:
+         - ENABLE_HEARTH=true
+   ```
+
+2. [Forward the same two ports](#ports-to-forward) in your router, if people join from outside your network.
+3. Restart with `docker compose up -d`.
+4. Open Hearth as an administrator, and add your rooms with the **+** beside **Rooms** and **Voice**.
+
+**Settings → Rooms on this server** in Hearth checks the connection, best while you're in a voice room. **Settings → Hearth** on the website shows whether the voice server is running.
+
+Accounts need the **Use rooms** permission, and **Share their screen** to share. Existing accounts don't have either until you give it to them.
+
+### Ports to forward
+
+| Port | For |
+| --- | --- |
+| `7882` UDP | Voice and shared screens |
+| `7881` TCP | The same, for people whose network blocks UDP |
+| Fireshare's own port | Everything else, including messages. Voice joins through it, under `/_voice/` |
+
+Each has to be open twice: published on the container, under `ports:`, and forwarded in your router to the computer running Fireshare. Text rooms need neither `7882` nor `7881`, so a server with `HEARTH_VOICE=false` can leave both closed.
+
+### Use HTTPS
+
+Put Fireshare behind HTTPS before inviting anyone from outside your network: passwords, messages and the keys to voice travel through that address. The app refuses to sign in over plain HTTP except to an address on your own network, and says so there. Voice and shared screens themselves are always encrypted between each person and your server.
+
+### Behind a reverse proxy
+
+Messages use a WebSocket at `/_hearth/`, and joining voice uses one at `/_voice/`. Most proxies pass WebSockets through already. If rooms say they can't connect, make sure yours forwards the `Upgrade` and `Connection` headers.
+
+Ports `7882` and `7881` aren't HTTP and don't go through a web proxy: they have to reach the container directly.
+
+**Cloudflare Tunnel and similar tunnels only carry web traffic, so voice and screen sharing aren't expected to work through them.** The rest of the app does.
+
+### If voice doesn't connect
+
+The server finds its public address by itself when it starts. Set **Settings → Hearth → Public IP address**, or `HEARTH_PUBLIC_IP`, when that goes wrong, for example with several public addresses. If only people on your own network use it, set it to this machine's address there (such as `192.168.1.20`).
+
+People on the same network as the server connect through your router's public address, which some routers don't allow from inside. Running the container with `network_mode: host` lets Hearth use the local address as well.
+
+## Settings and limits
+
+An administrator changes these in **Settings → Hearth** on the website. Anyone with the **Manage rooms** permission can also change the limits in Hearth, under **Settings → Rooms on this server**. A setting whose variable is set is locked in both places, and says so.
+
+**Features**
+
+| Variable | Setting | Values | Default |
+| --- | --- | --- | --- |
+| `HEARTH_VOICE` | **Voice rooms.** Off, voice rooms are hidden, anyone in one leaves, and there is no screen sharing. They come back when it's turned on again. | true / false | `true` |
+| `HEARTH_SCREEN_SHARE` | **Screen sharing** | true / false | `true` |
+| `HEARTH_INVITES` | **Invite links.** Off, none can be made, and the ones already sent don't work until it's on again. | true / false | `true` |
+
+**Limits**
+
+| Variable | Setting | Values | Default |
+| --- | --- | --- | --- |
+| `HEARTH_SHARE_MAX_SIZE` | **Size**: the largest picture a shared screen may have. `source` is as large as the screen itself. | `720p`, `1080p`, `1440p`, `2160p` (or `4k`), `source` | `1080p` |
+| `HEARTH_SHARE_MAX_FPS` | **Frame rate**: the most frames a second | `15`, `30`, `60` | `60` |
+| `HEARTH_SHARE_MAX_MBPS` | **Bitrate**: the most a shared screen sends, in Mbps | `1` to `50` | `8` |
+| `HEARTH_MAX_SHARES` | **Screens shared at once**, in every room together | `0` to `100`, `0` for no limit | `0` |
+| `HEARTH_MAX_PEOPLE` | **People in a voice room.** A room can have a lower limit of its own. | `2` to `25` | `10` |
+| `HEARTH_KEEP_MESSAGES_DAYS` | **Keep messages for** this many days. Older ones are deleted for good. | `0` to `3650`, `0` keeps them | `0` |
+
+**Server**
+
+| Variable | Setting | Values | Default |
+| --- | --- | --- | --- |
+| `HEARTH_SERVER_NAME` | **Server name**: what Hearth calls this server | text, up to 48 characters | `SHARE_SITE_NAME` |
+| `HEARTH_PUBLIC_IP` | **Public IP address** voice reaches this server on. Read when Fireshare starts. | an IP address | *(found)* |
+| `HEARTH_STUN_SERVERS` | *(no control)* The STUN servers that find public addresses | comma-separated | `stun.cloudflare.com:3478` |
+
+For example, a server on a slow connection that has voice but keeps shared screens small:
+
+```yaml
+environment:
+  - ENABLE_HEARTH=true
+  - HEARTH_SHARE_MAX_SIZE=720p
+  - HEARTH_SHARE_MAX_FPS=30
+  - HEARTH_SHARE_MAX_MBPS=3
+  - HEARTH_MAX_SHARES=2
+```
+
+People pick a size and frame rate when they start sharing, from the ones the server allows. A new limit applies to the next share, not one that is already going.
+
+**Size, frame rate and bitrate are kept to by Hearth itself**, on the PC that shares: the server tells it the limits, but doesn't measure what arrives. Someone with a changed copy of the app could send more. The server does enforce everything else here: who may share, how many screens and people there are, and which features are on.
+
+### How much upload it takes
+
+Each shared screen goes to your server once and from there to everyone watching: at 8 Mbps with four people watching, the server sends 32 Mbps. Lower the bitrate if your upload can't keep up. Voice is about 0.05 Mbps for each person speaking, for each person listening.
+
+How much a screen sends at most, before the bitrate limit:
+
+| Size | 30 fps or less | 60 fps |
+| --- | --- | --- |
+| 720p | 3 Mbps | 4.5 Mbps |
+| 1080p | 6 Mbps | 9 Mbps |
+| 1440p | 10 Mbps | 15 Mbps |
+| 4K | 16 Mbps | 24 Mbps |
+
+The built-in limit of 8 Mbps is low for 1440p and 4K, so raise the bitrate along with the size. `source` goes by the size of what is shared, and is never wider than 4096 pixels.
+
+## Inviting people
+
+Administrators, and accounts given the **Invite people** permission, make invite links in Hearth under **Invite people**. Whoever opens one picks a username and password and is in: there is nothing for you to approve.
+
+- A link works for 7 days and one account unless you choose otherwise, up to 30 days and 25 accounts.
+- You pick what the new accounts may do. An invite can't give a permission its maker doesn't have, and never administrator, managing rooms, moderating, inviting, or editing or deleting other people's media.
+- Revoke a link in the same place. Administrators can disable the accounts it made at the same time.
+- Anyone with the link can use it, so send it only to the people it is for. The code comes after a `#` in the address, which browsers don't send to servers, so it stays out of logs.
+
+`LOGIN_IP_WHITELIST` applies to invites and to signing in from the app.
+
+## Profiles and status
+
+People change their display name, picture and banner in the app, with **Edit profile** on their own profile. They show on the website too.
+
+Clicking your own name at the bottom left sets your status: online, away, or appear offline. Someone who appears offline can still read and write, and is still shown in a voice room they join. The app also shows someone as away by itself once they haven't touched their PC for 10 minutes, or as long as they choose in the app's settings, and as online again when they're back. With the app open on several PCs, that takes all of them.
+
+## Files sent to a room
+
+A clip or picture dropped, pasted or uploaded in a room is posted there and marked **chat only**. It's seen in the app, and the website leaves it out of Home, Videos, Images, games, tags, folders, feeds and profiles, whoever is signed in. A link to it still opens, and new-video webhooks wait. Whoever uploads can turn this off for a file with **Keep it out of the website** before sending it, or on for a file sent from the Upload page, where it's off to begin with.
+
+A file the server has already isn't sent again: the one that's there is posted, with the title it has.
+
+Administrators find them on the website under **Hearth Shares** in the sidebar, which is there while rooms are on. **Show in Library**, in a card's menu or for several at once, adds them to Home, Videos and Images. The File Manager marks them **Chat only** and does the same. Uploading the same file to the library does it too, for whoever may edit it.
+
+Deleting one takes it out of Hearth too, including the chats it was posted in, so the website asks first.
+
+## Moderation
+
+**Moderate live chat** covers rooms too. Moderators can delete messages, take someone out of voice, and time out or ban them, which also applies to live chat and comments. Blocked words apply to rooms. Moderators, and anyone who may manage rooms, can pin up to 50 messages in each room. Anyone in a room can react to messages.
+
+Messages are kept until someone deletes them, or for as many days as **Keep messages for** says. Pinned ones go then too. They are stored on your server and are not end-to-end encrypted: whoever runs the server can read them.
+
+## Signed-in devices
+
+Each PC signs in once and stays signed in until it goes 60 days unused, or a year passes. The app lists an account's devices under **Settings**, where each can be signed out. Changing the password, turning on two-factor authentication, or disabling the account signs out every device at once, and takes them out of voice.
+
+A device can do what its account can do in the app and nothing more: it can't change server settings, manage users or passwords, or make upload tokens, even for an administrator.

@@ -61,7 +61,7 @@ def _parse_text(raw):
 
 
 def clean_server_name(text):
-    """A server's name for the desktop app: one line, without characters that don't show."""
+    """A server's name in Hearth: one line, without characters that don't show."""
     return ' '.join(''.join(c for c in text if c.isspace() or c.isprintable()).split())
 
 
@@ -132,6 +132,23 @@ def _parse_json_object(raw):
     if not isinstance(value, dict):
         raise ValueError('must be a JSON object')
     return value
+
+
+def _parse_share_size(raw):
+    """The largest picture a screen shared in Hearth may have: 1080p, 4k, source."""
+    from .hearth import SHARE_SIZES
+    size = raw.strip().lower()
+    size = {'4k': '2160p'}.get(size, f'{size}p' if size.isdigit() else size)
+    if size not in SHARE_SIZES:
+        raise ValueError(f"'{raw.strip()}' is not one of {', '.join(SHARE_SIZES)}")
+    return size
+
+
+def _parse_ip(raw):
+    from .hearth import clean_ip
+    if clean_ip(raw) is None:
+        raise ValueError(f"'{raw.strip()}' is not an IP address")
+    return clean_ip(raw)
 
 
 def _choice(*choices):
@@ -339,14 +356,18 @@ SETTINGS = (
     Setting(('community', 'comments'), 'COMMENTS_ENABLED', parse_bool),
     Setting(('community', 'guests_can_comment'), 'GUESTS_CAN_COMMENT', parse_bool),
     Setting(('community', 'blocked_words'), 'BLOCKED_WORDS', _parse_name_list),
-    # The desktop app
-    Setting(('desktop_app', 'server_name'), 'APP_SERVER_NAME', _parse_server_name),
-    # Rooms, for the desktop app (ENABLE_ROOMS)
-    Setting(('rooms', 'max_people'), 'ROOMS_MAX_PEOPLE', _number(2, 25)),
-    Setting(('rooms', 'share_height'), 'ROOMS_SHARE_HEIGHT', _whole_choice(720, 1080, 1440)),
-    Setting(('rooms', 'share_fps'), 'ROOMS_SHARE_FPS', _whole_choice(30, 60)),
-    Setting(('rooms', 'share_mbps'), 'ROOMS_SHARE_MBPS', _number(1, 50)),
-    Setting(('rooms', 'keep_messages_days'), 'ROOMS_KEEP_MESSAGES_DAYS', _number(0, 3650)),
+    # Hearth, the desktop app (ENABLE_HEARTH, see hearth.py)
+    Setting(('hearth', 'server_name'), 'HEARTH_SERVER_NAME', _parse_server_name),
+    Setting(('hearth', 'voice'), 'HEARTH_VOICE', parse_bool),
+    Setting(('hearth', 'screen_share'), 'HEARTH_SCREEN_SHARE', parse_bool),
+    Setting(('hearth', 'invites'), 'HEARTH_INVITES', parse_bool),
+    Setting(('hearth', 'max_people'), 'HEARTH_MAX_PEOPLE', _number(2, 25)),
+    Setting(('hearth', 'max_shares'), 'HEARTH_MAX_SHARES', _number(0, 100)),
+    Setting(('hearth', 'share_size'), 'HEARTH_SHARE_MAX_SIZE', _parse_share_size),
+    Setting(('hearth', 'share_fps'), 'HEARTH_SHARE_MAX_FPS', _whole_choice(15, 30, 60)),
+    Setting(('hearth', 'share_mbps'), 'HEARTH_SHARE_MAX_MBPS', _number(1, 50)),
+    Setting(('hearth', 'keep_messages_days'), 'HEARTH_KEEP_MESSAGES_DAYS', _number(0, 3650)),
+    Setting(('hearth', 'public_ip'), 'HEARTH_PUBLIC_IP', _parse_ip),
     # Live streaming (ENABLE_LIVE_STREAMING). Each streamer sets their own room's
     # title, game and privacy from the room; these are what every room shares.
     Setting(('live_streaming', 'save_vods'), 'LIVE_SAVE_VODS', parse_bool),
@@ -393,6 +414,13 @@ def validate(environ=None):
             setting.read(environ)
         except ValueError as e:
             errors.append(f'{setting.set_by(environ)}: {e}')
+    # Not a setting, but a typo here would quietly leave Hearth neither on nor off.
+    switch = (os.environ if environ is None else environ).get('ENABLE_HEARTH') or ''
+    if switch.strip():
+        try:
+            parse_bool(switch)
+        except ValueError as e:
+            errors.append(f'ENABLE_HEARTH: {e}')
     return errors
 
 

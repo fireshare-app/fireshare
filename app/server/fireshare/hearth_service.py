@@ -1,8 +1,8 @@
-"""The rooms service: `fireshare rooms-service`, started by entrypoint.sh beside LiveKit
-when ENABLE_ROOMS is on.
+"""The Hearth service: `fireshare hearth-service`, started by entrypoint.sh beside LiveKit
+when ENABLE_HEARTH is on.
 
-One asyncio process with the desktop app's WebSocket, on 127.0.0.1:5006, which nginx
-exposes as /_rooms/. A device connects with its token in the Authorization header, checked
+One asyncio process with Hearth's WebSocket, on 127.0.0.1:5006, which nginx
+exposes as /_hearth/. A device connects with its token in the Authorization header, checked
 before the connection is accepted. A request with an Origin header is refused: that is a
 web page, and none has business here.
 
@@ -25,6 +25,7 @@ Messages from the app are JSON objects with a "type":
   read   {room, id}
   typing {room}
   status {status}                      online, away, or invisible: shown as offline
+  idle   {idle}                        whether nobody is at this device now
   mod    {action: timeout, user, seconds} / {action: ban, user} / {action: lift, user}
 To the app:
   hello    {rooms, people, voice, me}  on connect
@@ -49,7 +50,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from http import HTTPStatus
 
-from . import db, device_tokens, logger, moderation, rooms
+from . import db, device_tokens, hearth, logger, moderation
 from . import permissions as perms
 
 LOOK_SECONDS = 1.0
@@ -66,7 +67,7 @@ SEND_TIMEOUT = 10
 
 
 class Conn:
-    __slots__ = ('ws', 'uid', 'device', 'all', 'sent', 'typing')
+    __slots__ = ('ws', 'uid', 'device', 'all', 'sent', 'typing', 'idle')
 
     def __init__(self, ws, uid, device):
         self.ws = ws
@@ -75,6 +76,7 @@ class Conn:
         self.all = []
         self.sent = []
         self.typing = 0.0
+        self.idle = False
 
 
 def too_fast(stamps, limit):
@@ -90,7 +92,7 @@ def too_fast(stamps, limit):
 def clean_text(value):
     """A message as it is kept: line breaks stay, other control characters and the marks
     that reorder text go."""
-    if not isinstance(value, str) or len(value) > rooms.MAX_TEXT * 2:
+    if not isinstance(value, str) or len(value) > hearth.MAX_TEXT * 2:
         return None
     lines = value.replace('\r\n', '\n').replace('\r', '\n').split('\n')
     text = '\n'.join(perms._CONTROL_CHARS.sub('', line.replace('\t', ' ')).rstrip() for line in lines).strip()
@@ -118,11 +120,11 @@ def is_emoji(value):
     return picture
 
 
-class RoomsService:
+class HearthService:
     def __init__(self, app):
         self.app = app
         self.conns = set()
-        self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix='rooms')
+        self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix='hearth')
         # What everyone was last told, to tell them only of changes.
         self.rooms = None
         self.people = None
@@ -134,29 +136,30 @@ class RoomsService:
     # -- what there is ----------------------------------------------------
 
     def _rooms(self):
-        from .models import Room
-        conf = rooms.settings()
-        return [r.json() | {'people_limit': rooms.people_limit(r, conf) if r.kind == 'voice' else None}
-                for r in Room.query.order_by(Room.position, Room.id).all()]
+        conf = hearth.settings()
+        return [r.json() | {'people_limit': hearth.people_limit(r, conf) if r.kind == 'voice' else None}
+                for r in hearth.visible_rooms(conf)]
 
     def _people(self):
         """Everyone who may use the rooms, with whether they are connected. Who chose to
-        look offline does, to the others and in their own list alike."""
+        look offline does, to the others and in their own list alike. Who left every device
+        they are connected with is away, whatever they chose."""
         from .models import User
         connected = {c.uid for c in self.conns}
+        here = {c.uid for c in self.conns if not c.idle}
 
         def shown(u):
             online = u.id in connected and u.presence != 'invisible'
-            return {'online': online, 'away': online and u.presence == 'away'}
+            return {'online': online, 'away': online and (u.presence == 'away' or u.id not in here)}
         return [{'id': u.id, 'username': u.username, 'name': u.name, 'avatar_url': u.avatar_url(),
                  'role': moderation.badge(u), **shown(u)}
                 for u in User.query.filter(User.disabled.isnot(True)).order_by(db.func.lower(User.username)).all()
                 if u.can(perms.USE_ROOMS)]
 
     @staticmethod
-    def _me(user):
+    def _me(user, conf=None):
         from .api.desktop import me_json
-        return me_json(user)
+        return me_json(user, conf)
 
     # -- sending ------------------------------------------------------------
 
@@ -198,8 +201,9 @@ class RoomsService:
             elif not user.can(perms.USE_ROOMS):
                 self.conns.discard(c)
                 asyncio.ensure_future(self._close(c, 4403, 'no rooms'))
+        conf = hearth.settings()
         for uid in {c.uid for c in self.conns}:
-            me = self._me(users[uid])
+            me = self._me(users[uid], conf)
             if self.me.get(uid) != me:
                 known = uid in self.me
                 self.me[uid] = me
@@ -223,10 +227,17 @@ class RoomsService:
     def _look_at_voice(self):
         """In a thread: who is in voice, once whoever may not be is removed. None when
         LiveKit can't be asked."""
-        from .models import AppSession, Room, User
+        from .models import AppSession, User
         with self.app.app_context():
             try:
-                present = rooms.in_voice(self.app)
+                conf = hearth.settings()
+                try:
+                    present = hearth.in_voice(self.app)
+                except (hearth.LiveKitError, RuntimeError):
+                    # Not started at all with HEARTH_VOICE=false.
+                    if conf['voice']:
+                        raise
+                    return {}
                 if not present:
                     return {}
                 everyone = [p for people in present.values() for p in people]
@@ -236,7 +247,9 @@ class RoomsService:
                     if device_tokens.is_current(s, now)}
                 users = {u.id: u for u in User.query.filter(User.id.in_({p['uid'] for p in everyone if p['uid']})).all()}
                 held = {r.user_id for r in moderation.active_restrictions()}
-                voice_rooms = {r.id for r in Room.query.filter_by(kind='voice').all()}
+                # None with voice turned off, which closes the ones people are in.
+                voice_rooms = {r.id for r in hearth.visible_rooms(conf) if r.kind == 'voice'}
+                may_share = hearth.may_share(conf)
                 last = {}  # the room each account joined last, which is the one it is in
                 for room_id, people in present.items():
                     for p in people:
@@ -245,14 +258,15 @@ class RoomsService:
                 out = {}
                 for room_id, people in present.items():
                     if room_id not in voice_rooms:
-                        rooms.close_voice(room_id, self.app)
+                        hearth.close_voice(room_id, self.app)
                         continue
                     stay = [p for p in people
-                            if self._may_stay(p, room_id, users.get(p['uid']), devices, held, last)]
+                            if self._may_stay(p, room_id, users.get(p['uid']), devices, held, last)
+                            and (may_share or p['kind'] != 'share')]
                     for p in people:
                         if p not in stay:
-                            logger.info(f"Rooms: {p['identity']} may not be in voice room {room_id}; removing")
-                            rooms.remove(room_id, p['identity'], self.app)
+                            logger.info(f"Hearth: {p['identity']} may not be in voice room {room_id}; removing")
+                            hearth.remove(room_id, p['identity'], self.app)
                     sharing = {p['uid'] for p in stay if p['kind'] == 'share' and p['sending']}
                     watching = {p['uid'] for p in stay if p['kind'] == 'watch'}
                     who = [{'user': p['uid'], 'muted': p['muted'], 'sharing': p['uid'] in sharing,
@@ -261,9 +275,9 @@ class RoomsService:
                     if who:
                         out[room_id] = sorted(who, key=lambda w: (w['since'], w['user']))
                 return out
-            except (rooms.LiveKitError, RuntimeError) as e:
+            except (hearth.LiveKitError, RuntimeError) as e:
                 if not self.livekit_down:
-                    logger.warning(f'Rooms: LiveKit is not answering: {e}')
+                    logger.warning(f'Hearth: LiveKit is not answering: {e}')
                 self.livekit_down = True
                 return None
             finally:
@@ -283,7 +297,7 @@ class RoomsService:
     def sweep(self):
         """Delete the messages past the time they are kept."""
         from .models import RoomMessage as M
-        days = rooms.settings()['keep_messages_days']
+        days = hearth.settings()['keep_messages_days']
         if days:
             from .api.rooms import forget_reactions
             old = M.created_at < datetime.utcnow() - timedelta(days=days)
@@ -291,7 +305,7 @@ class RoomsService:
             gone = M.query.filter(old).delete(synchronize_session=False)
             db.session.commit()
             if gone:
-                logger.info(f'Rooms: deleted {gone} message(s) older than {days} day(s)')
+                logger.info(f'Hearth: deleted {gone} message(s) older than {days} day(s)')
 
     async def watch(self):
         while True:
@@ -304,13 +318,13 @@ class RoomsService:
                         self.sweep()
                 except Exception as e:
                     db.session.rollback()
-                    logger.error(f'Rooms: the look around failed: {e}')
+                    logger.error(f'Hearth: the look around failed: {e}')
                 finally:
                     db.session.remove()
             try:
                 voice = await asyncio.get_running_loop().run_in_executor(self.pool, self._look_at_voice)
             except Exception as e:
-                logger.error(f'Rooms: looking at voice failed: {e}')
+                logger.error(f'Hearth: looking at voice failed: {e}')
                 voice = None
             if voice is not None:
                 self.livekit_down = False
@@ -364,11 +378,11 @@ class RoomsService:
         if refusal:
             return refusal
         room = db.session.get(Room, msg['room']) if type(msg.get('room')) is int else None
-        if room is None:
+        if room is None or (room.kind == 'voice' and not hearth.settings()['voice']):
             return self._no('room', 'That room is gone.', nonce)
         text = clean_text(msg.get('text') or '')
-        if text is None or len(text) > rooms.MAX_TEXT:
-            return self._no('long', f'Messages can be {rooms.MAX_TEXT} characters at most.', nonce)
+        if text is None or len(text) > hearth.MAX_TEXT:
+            return self._no('long', f'Messages can be {hearth.MAX_TEXT} characters at most.', nonce)
         media = self._media(msg.get('media'))
         if media is False:
             return self._no('media', 'That clip is no longer in the library.', nonce)
@@ -404,8 +418,8 @@ class RoomsService:
         if m is None or m.user_id != user.id:
             return self._no('target', 'That message is gone.')
         text = clean_text(msg.get('text') or '')
-        if text is None or len(text) > rooms.MAX_TEXT:
-            return self._no('long', f'Messages can be {rooms.MAX_TEXT} characters at most.')
+        if text is None or len(text) > hearth.MAX_TEXT:
+            return self._no('long', f'Messages can be {hearth.MAX_TEXT} characters at most.')
         if not text and not m.media_id:
             return self._no('empty', 'Delete the message to remove it.')
         if too_fast(conn.sent, BURST_SEND):
@@ -462,8 +476,8 @@ class RoomsService:
             db.session.delete(row)
         else:
             used = {e for (e,) in db.session.query(RoomReaction.emoji).filter_by(message_id=m.id).distinct()}
-            if emoji not in used and len(used) >= rooms.MAX_REACTIONS:
-                return self._no('many', f'A message takes {rooms.MAX_REACTIONS} different emoji at most.')
+            if emoji not in used and len(used) >= hearth.MAX_REACTIONS:
+                return self._no('many', f'A message takes {hearth.MAX_REACTIONS} different emoji at most.')
             db.session.add(RoomReaction(message_id=m.id, user_id=user.id, emoji=emoji, created_at=datetime.utcnow()))
         db.session.commit()
         self.tell({'type': 'reactions', 'id': m.id, 'room': m.room_id, 'reactions': reactions_of([m]).get(m.id, [])})
@@ -482,8 +496,8 @@ class RoomsService:
         if on == (m.pinned_at is not None):
             return None
         if on and RoomMessage.query.filter(RoomMessage.room_id == m.room_id,
-                                           RoomMessage.pinned_at.isnot(None)).count() >= rooms.MAX_PINS:
-            return self._no('many', f'A room has {rooms.MAX_PINS} pinned messages at most. Unpin one first.')
+                                           RoomMessage.pinned_at.isnot(None)).count() >= hearth.MAX_PINS:
+            return self._no('many', f'A room has {hearth.MAX_PINS} pinned messages at most. Unpin one first.')
         m.pinned_at = datetime.utcnow() if on else None
         db.session.commit()
         self.tell({'type': 'pinned', 'id': m.id, 'room': m.room_id, 'pinned': on})
@@ -532,6 +546,11 @@ class RoomsService:
         # The next look tells everyone, and this account's other devices.
         return None
 
+    def on_idle(self, conn, msg):
+        # Of this connection alone, and gone with it. The next look tells everyone.
+        conn.idle = msg.get('idle') is True
+        return None
+
     def on_mod(self, conn, msg):
         """Time out, ban, or let back: the same restriction live chat and comments keep to."""
         from .models import LiveChatRestriction, RoomMessage, User
@@ -560,10 +579,11 @@ class RoomsService:
                 self.tell({'type': 'deleted', 'id': m.id, 'room': m.room_id})
         else:
             return self._no('action', 'That isn\'t something to do.')
-        logger.info(f"Rooms: '{user.username}' used {action} on '{target.username}'")
+        logger.info(f"Hearth: '{user.username}' used {action} on '{target.username}'")
         return None
 
     HANDLERS = {'send': on_send, 'edit': on_edit, 'delete': on_delete, 'read': on_read, 'typing': on_typing, 'status': on_status,
+                'idle': on_idle,
                 'mod': on_mod, 'react': on_react, 'pin': on_pin}
 
     # -- connections --------------------------------------------------------
@@ -629,7 +649,7 @@ class RoomsService:
             # A dropped connection is ordinary; anything else is worth knowing of.
             from websockets.exceptions import ConnectionClosed
             if not isinstance(e, ConnectionClosed):
-                logger.error(f'Rooms: a connection failed: {type(e).__name__}: {e}')
+                logger.error(f'Hearth: a connection failed: {type(e).__name__}: {e}')
         finally:
             self.conns.discard(conn)
 
@@ -648,21 +668,21 @@ class RoomsService:
                 return handler(self, conn, msg)
             except Exception as e:
                 db.session.rollback()
-                logger.error(f"Rooms: {msg.get('type')} failed: {type(e).__name__}: {e}")
+                logger.error(f"Hearth: {msg.get('type')} failed: {type(e).__name__}: {e}")
                 return self._no('server', 'Something went wrong. Try again.')
             finally:
                 db.session.remove()
 
-    async def run(self, host='127.0.0.1', port=rooms.SERVICE_PORT):
+    async def run(self, host='127.0.0.1', port=hearth.SERVICE_PORT):
         from websockets.asyncio.server import serve
-        quiet = logging.getLogger('fireshare.rooms.ws')
+        quiet = logging.getLogger('fireshare.hearth.ws')
         quiet.setLevel(logging.CRITICAL)
         async with serve(self.handle, host, port, process_request=self.admit, logger=quiet, compression=None,
                          max_size=MAX_MESSAGE, ping_interval=20, ping_timeout=20, close_timeout=2) as server:
             self.port = server.sockets[0].getsockname()[1]
-            logger.info(f'Rooms: listening on {host}:{self.port}')
+            logger.info(f'Hearth: listening on {host}:{self.port}')
             await self.watch()
 
 
 def run(app):
-    asyncio.run(RoomsService(app).run())
+    asyncio.run(HearthService(app).run())

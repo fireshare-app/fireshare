@@ -44,7 +44,7 @@ AVATAR_QUALITY = 82
 BANNER_WIDTH = 1920
 BANNER_HEIGHT = 620
 BANNER_QUALITY = 82
-# The desktop app's icon for the server. It goes with the server's name, so it is small.
+# Hearth's icon for the server. It goes with the server's name, so it is small.
 SERVER_PICTURE_SIZE = 160
 SERVER_PICTURE_QUALITY = 85
 # Generous for a 256px square, tight enough that a worker never buffers anything

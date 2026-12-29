@@ -1,9 +1,14 @@
-"""Text and voice rooms for the desktop app (ENABLE_ROOMS=true).
+"""Hearth, the desktop app: whether this server has it on, and what it allows there.
 
-The rooms service (rooms_service.py) carries the messages. LiveKit, a media server that
+ENABLE_HEARTH has three states. true: on, with text rooms, voice and screen sharing. Unset:
+those are off, as they need ports opened, but the app can sign in and browse, and the
+setup wizard and Settings say how to turn them on. false: this server has no Hearth. The app is
+refused, and the website doesn't mention it.
+
+The Hearth service (hearth_service.py) carries the messages. LiveKit, a media server that
 entrypoint.sh starts beside it, carries voice and screen sharing. This module is what the
-two, and Flask, share: whether rooms are on, their settings, LiveKit's key, and the tokens
-that let someone into a voice room.
+two, and Flask, share: the settings, LiveKit's key, and the tokens that let someone into a
+voice room.
 
 A LiveKit token is a JWT naming one account and one room, and what it may send there. It
 gets a person in; what keeps them in is the service, which looks every second at who is
@@ -12,6 +17,7 @@ connected and removes whoever may no longer be there.
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import re
@@ -31,7 +37,7 @@ LIVEKIT_TCP_PORT = 7881
 LIVEKIT_UDP_PORT = 7882
 LIVEKIT_API = f'http://127.0.0.1:{LIVEKIT_PORT}'
 
-SECTION = 'rooms'
+SECTION = 'hearth'
 MAX_ROOMS = 100
 MAX_PEOPLE = 25
 NAME_MAX, TOPIC_MAX = 48, 200
@@ -43,24 +49,48 @@ MAX_REACTIONS = 20
 # How long a token lets someone in for. LiveKit gives those inside new ones.
 TOKEN_SECONDS = 120
 
-SHARE_HEIGHTS = (720, 1080, 1440)
-SHARE_FPS = (30, 60)
+# The largest picture a shared screen may have, and its lines. source: as large as it is.
+SHARE_SIZES = {'720p': 720, '1080p': 1080, '1440p': 1440, '2160p': 2160, 'source': None}
+SHARE_FPS = (15, 30, 60)
+SHARE_MBPS_MAX = 50
+MAX_SHARES = 100
 
 DEFAULTS = {
+    # What there is. Without voice there is no screen sharing either.
+    'voice': True,
+    'screen_share': True,
+    'invites': True,
     'max_people': 10,
+    # Screens shared at once, in every room together. 0: no limit.
+    'max_shares': 0,
     # The most a shared screen may send, which the app keeps to.
-    'share_height': 1080,
+    'share_size': '1080p',
     'share_fps': 60,
     'share_mbps': 8,
     # Messages older than this many days are deleted. 0 keeps them.
     'keep_messages_days': 0,
+    # The address voice reaches this server on. Blank: LiveKit finds it. Read as LiveKit starts.
+    'public_ip': '',
 }
+# What someone who may manage rooms can change from the app. The rest is an administrator's,
+# on the website.
+LIMITS = ('max_people', 'max_shares', 'share_size', 'share_fps', 'share_mbps', 'keep_messages_days')
+
+
+def state(environ=None):
+    """'on', 'off', or 'unset' while nobody has decided. env_settings.validate stops a
+    server whose ENABLE_HEARTH is neither true nor false."""
+    from .env_settings import parse_bool
+    env = os.environ if environ is None else environ
+    try:
+        return 'on' if parse_bool(env.get('ENABLE_HEARTH') or '') else 'off'
+    except ValueError:
+        return 'unset'
 
 
 def enabled(environ=None):
-    """Off unless ENABLE_ROOMS turns it on: voice needs ports opened, so it is asked for."""
-    env = os.environ if environ is None else environ
-    return str(env.get('ENABLE_ROOMS') or '').strip().lower() in ('true', '1', 'yes', 'on')
+    """Whether there are rooms. Not the same as the app being let in: that is state() != 'off'."""
+    return state(environ) == 'on'
 
 
 def _whole(value, low, high, default):
@@ -72,23 +102,68 @@ def _whole(value, low, high, default):
 
 
 def settings(config=None):
-    """The `rooms` section of config.json, with defaults, and everything in range."""
+    """The `hearth` section of config.json, with defaults, and everything in range."""
     if config is None:
+        from . import env_settings
         from .api.helpers import load_config
         try:
             config = load_config()
         except (OSError, ValueError):
-            config = {}
+            config = env_settings.apply({})
     raw = config.get(SECTION) if isinstance(config, dict) else None
     raw = raw if isinstance(raw, dict) else {}
-    height, fps = raw.get('share_height'), raw.get('share_fps')
+    size, fps = raw.get('share_size'), raw.get('share_fps')
     return {
+        **{k: raw[k] if isinstance(raw.get(k), bool) else DEFAULTS[k] for k in ('voice', 'screen_share', 'invites')},
         'max_people': _whole(raw.get('max_people'), 2, MAX_PEOPLE, DEFAULTS['max_people']),
-        'share_height': height if height in SHARE_HEIGHTS else DEFAULTS['share_height'],
+        'max_shares': _whole(raw.get('max_shares'), 0, MAX_SHARES, DEFAULTS['max_shares']),
+        'share_size': size if isinstance(size, str) and size in SHARE_SIZES else DEFAULTS['share_size'],
         'share_fps': fps if fps in SHARE_FPS else DEFAULTS['share_fps'],
-        'share_mbps': _whole(raw.get('share_mbps'), 1, 50, DEFAULTS['share_mbps']),
+        'share_mbps': _whole(raw.get('share_mbps'), 1, SHARE_MBPS_MAX, DEFAULTS['share_mbps']),
         'keep_messages_days': _whole(raw.get('keep_messages_days'), 0, 3650, DEFAULTS['keep_messages_days']),
+        'public_ip': clean_ip(raw.get('public_ip')) or '',
     }
+
+
+def clean_ip(value):
+    """An IP address as it is written, or None for anything else."""
+    try:
+        return str(ipaddress.ip_address(value.strip())) if isinstance(value, str) else None
+    except ValueError:
+        return None
+
+
+def share_limits(conf):
+    """The most a shared screen may be, as the app gets it. height None: as large as it is."""
+    return {'height': SHARE_SIZES[conf['share_size']], 'fps': conf['share_fps'], 'mbps': conf['share_mbps']}
+
+
+def may_share(conf):
+    return conf['voice'] and conf['screen_share']
+
+
+def features(conf):
+    """What the app shows only where the server has it on."""
+    if not enabled():
+        return []
+    return ['rooms', 'voice'] if conf['voice'] else ['rooms']
+
+
+def permissions_in(permissions, conf):
+    """An account's permissions without the ones for what is turned off, so the app doesn't
+    offer it."""
+    off = {perms.SHARE_SCREEN} if not may_share(conf) else set()
+    if not conf['invites']:
+        off.add(perms.INVITE_PEOPLE)
+    return [p for p in permissions if p not in off]
+
+
+def visible_rooms(conf):
+    """The rooms there are, in order: without voice, only the text ones. The others and
+    their messages are kept for when it is turned on again."""
+    from .models import Room
+    q = Room.query.order_by(Room.position, Room.id)
+    return (q if conf['voice'] else q.filter_by(kind='text')).all()
 
 
 def people_limit(room, conf=None):
@@ -105,7 +180,7 @@ def _key_path(app=None):
 
 
 def make_key(app=None):
-    """LiveKit's API key and secret, made at the first start with rooms on and kept in the
+    """LiveKit's API key and secret, made at the first start with Hearth on and kept in the
     data directory, readable by the app's user only, as the secret key is."""
     path = _key_path(app)
     if not path.is_file():
@@ -288,15 +363,13 @@ def livekit_config(app=None, environ=None):
         # that is only useful with host networking.
         'advertise_internal_ip': True,
     }
-    public = (env.get('ROOMS_PUBLIC_IP') or '').strip()
+    public = settings()['public_ip']
     if public:
-        import ipaddress
-        ipaddress.ip_address(public)  # ValueError stops the start with what was wrong
         rtc['node_ip'] = public
         rtc['use_external_ip'] = False
     # Asked at the start to learn this server's public address, and handed to the apps,
     # which learn theirs from it. Always named: without, LiveKit has them ask Google.
-    rtc['stun_servers'] = [s.strip() for s in (env.get('ROOMS_STUN_SERVERS') or 'stun.cloudflare.com:3478').split(',')
+    rtc['stun_servers'] = [s.strip() for s in (env.get('HEARTH_STUN_SERVERS') or 'stun.cloudflare.com:3478').split(',')
                            if s.strip()]
     return json.dumps({
         'port': LIVEKIT_PORT,

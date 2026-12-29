@@ -23,7 +23,7 @@ MANAGE_COLLECTIONS = 'manage_collections'
 MODERATE_LIVE_CHAT = 'moderate_live_chat'
 LIVE_STREAM = 'live_stream'
 MODERATE_COMMENTS = 'moderate_comments'
-# The desktop app's rooms (rooms.py).
+# Hearth, the desktop app (hearth.py).
 USE_ROOMS = 'use_rooms'
 SHARE_SCREEN = 'share_screen'
 MANAGE_ROOMS = 'manage_rooms'
@@ -92,10 +92,10 @@ PERMISSION_LABELS = {
     MODERATE_LIVE_CHAT: 'Moderate live chat',
     LIVE_STREAM: 'Go live',
     MODERATE_COMMENTS: 'Moderate comments',
-    USE_ROOMS: 'Use rooms',
-    SHARE_SCREEN: 'Share their screen',
-    MANAGE_ROOMS: 'Manage rooms',
-    INVITE_PEOPLE: 'Invite people',
+    USE_ROOMS: 'Use rooms in Hearth',
+    SHARE_SCREEN: 'Share their screen in Hearth',
+    MANAGE_ROOMS: 'Manage rooms in Hearth',
+    INVITE_PEOPLE: 'Invite people to Hearth',
 }
 
 

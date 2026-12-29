@@ -1,4 +1,4 @@
-"""The desktop app's own routes: what this server offers, signing a device in and out,
+"""Hearth's own routes: what this server offers, signing a device in and out,
 and invites.
 
 Everything else the app uses is the API the website uses, opened to a device's token by
@@ -20,7 +20,7 @@ from itsdangerous import BadSignature, URLSafeTimedSerializer
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from .. import chunked_upload, db, device_tokens, env_settings, logger, login_throttle, moderation, rooms, server_invites
+from .. import chunked_upload, db, device_tokens, env_settings, hearth, logger, login_throttle, moderation, server_invites
 from .. import permissions as perms
 from ..ip_whitelist import get_client_ip, login_ip_required
 from ..jsonfile import write_json_atomic
@@ -52,24 +52,27 @@ def _signed_in(user, status=200):
     session, token = device_tokens.issue(user, request.json_body.get('device'), get_client_ip())
     user.last_login_at = datetime.utcnow()
     db.session.commit()
-    logger.info(f"'{user.username}' signed in with the desktop app on '{session.name}'")
+    logger.info(f"'{user.username}' signed in with Hearth on '{session.name}'")
     return _no_store(jsonify({'token': token, 'me': me_json(user)})), status
 
 
-def me_json(user):
+def me_json(user, conf=None):
+    conf = conf or hearth.settings()
     restriction = moderation.restriction_for(user.id, None)
     return {
         'id': user.id,
         **user.mention_json(),
         'admin': bool(user.admin),
-        'permissions': (list(perms.GRANTABLE_PERMISSIONS) if user.admin else sorted(user.granted_permissions)),
+        # Not the ones for what this server has turned off.
+        'permissions': hearth.permissions_in(
+            perms.GRANTABLE_PERMISSIONS if user.admin else sorted(user.granted_permissions), conf),
         'must_change_password': bool(user.must_change_password),
-        'may_invite_with': server_invites.may_give(user) if user.can(perms.INVITE_PEOPLE) else [],
+        'may_invite_with': server_invites.may_give(user) if conf['invites'] and user.can(perms.INVITE_PEOPLE) else [],
         'moderator': moderation.is_moderator(user, perms.MODERATE_LIVE_CHAT),
         'restriction': restriction,
         'status': user.presence or 'online',
         # What this server can do that ones before it couldn't, for the app to offer.
-        'features': ['chat_only', 'known_files', 'reactions', 'pins'],
+        'features': ['chat_only', 'known_files', 'reactions', 'pins', *hearth.features(conf)],
     }
 
 
@@ -81,7 +84,7 @@ def _config():
 
 
 def _own_name(config):
-    section = config.get('desktop_app') if isinstance(config, dict) else None
+    section = config.get('hearth') if isinstance(config, dict) else None
     name = section.get('server_name') if isinstance(section, dict) else None
     return env_settings.clean_server_name(name)[:env_settings.SERVER_NAME_MAX] if isinstance(name, str) else ''
 
@@ -110,14 +113,14 @@ def app_info():
     """What the app shows before anyone signs in. Open to all, so nothing here says who
     or how much is here, nor which version runs."""
     config = _config()
-    on = rooms.enabled()
     return _no_store(jsonify({
         'fireshare': True,
         'api': API_VERSION,
         'name': server_name(config),
         'picture': server_picture(),
-        'rooms': on,
-        'voice': on and rooms.key() is not None,
+        # on: there are rooms. unset: the library only. off: the app may not sign in.
+        'hearth': hearth.state(),
+        'voice': hearth.enabled() and hearth.settings(config)['voice'] and hearth.key() is not None,
         'account_requests': account_requests.enabled(config),
     }))
 
@@ -128,7 +131,7 @@ def app_info():
 def app_server_name():
     """What the app calls this server, for an administrator to change. Blank goes back to
     the name it has without one."""
-    locked = 'desktop_app.server_name' in env_settings.locks()
+    locked = 'hearth.server_name' in env_settings.locks()
     if request.method == 'PUT':
         name, most = request.json_body.get('name'), env_settings.SERVER_NAME_MAX
         if locked:
@@ -138,8 +141,8 @@ def app_server_name():
             return jsonify({'error': f'Use a name of up to {most} characters.'}), 400
         with open(config_file_path()) as f:
             config = json.load(f)
-        section = config.get('desktop_app') if isinstance(config.get('desktop_app'), dict) else {}
-        write_json_atomic(config_file_path(), config | {'desktop_app': section | {'server_name': name}}, indent=2)
+        section = config.get('hearth') if isinstance(config.get('hearth'), dict) else {}
+        write_json_atomic(config_file_path(), config | {'hearth': section | {'server_name': name}}, indent=2)
         logger.info(f"'{current_user.username}' changed the server's name in the app to '{name}'")
     config = _config()
     return _no_store(jsonify({'name': _own_name(config), 'shown': server_name(config),
@@ -339,6 +342,9 @@ def join_page():
     return _no_store(response)
 
 
+INVITES_OFF = {'error': 'Invites are turned off on this server.'}
+
+
 def _throttled(ip):
     wait = login_throttle.retry_after(ip, None)
     return (jsonify({'error': f'Too many attempts. Try again in {wait} seconds.'}), 429,
@@ -361,6 +367,8 @@ def _some_pictures():
 @login_ip_required
 @json_body
 def look_at_invite():
+    if not hearth.settings()['invites']:
+        return jsonify(INVITES_OFF), 404
     ip = get_client_ip()
     throttled = _throttled(ip)
     if throttled:
@@ -379,6 +387,8 @@ def look_at_invite():
 @json_body
 def accept_invite():
     """Make the account and sign its first device in."""
+    if not hearth.settings()['invites']:
+        return jsonify(INVITES_OFF), 404
     body = request.json_body
     throttled = _throttled(get_client_ip())
     if throttled:
@@ -454,6 +464,8 @@ def server_invites_route():
                          for p in server_invites.may_give(current_user)],
         }))
 
+    if not hearth.settings()['invites']:
+        return jsonify(INVITES_OFF), 403
     body = request.json_body
     limits = {}
     for name, default, most in (('max_uses', server_invites.DEFAULT_USES, server_invites.MAX_USES),

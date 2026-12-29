@@ -1,4 +1,4 @@
-"""Tests for the desktop app's sign-in, devices and invites (device_tokens.py,
+"""Tests for Hearth's sign-in, devices and invites (device_tokens.py,
 server_invites.py, api/desktop.py).
 
 Run from app/server, with the server's requirements installed:
@@ -20,12 +20,6 @@ GOOD_PASSWORD = 'correct horse battery'
 
 
 class DesktopTestCase(AppTestCase):
-    def setUp(self):
-        super().setUp()
-        from fireshare import login_throttle
-        login_throttle.reset()
-        self.addCleanup(login_throttle.reset)
-
     def device(self, name, client=None):
         """Sign in as the app does; returns request arguments that carry the token."""
         r = (client or self.app.test_client()).post(
@@ -208,8 +202,8 @@ class SignInTest(DesktopTestCase):
 
     def test_what_a_server_says_to_anyone(self):
         r = self.api('GET', '/api/app/info')
-        self.assertEqual(set(r.json), {'fireshare', 'api', 'name', 'picture', 'rooms', 'voice', 'account_requests'})
-        self.assertFalse(r.json['rooms'])
+        self.assertEqual(set(r.json), {'fireshare', 'api', 'name', 'picture', 'hearth', 'voice', 'account_requests'})
+        self.assertEqual((r.json['hearth'], r.json['voice']), ('unset', False))
 
 
 class ServerNameTest(DesktopTestCase):
@@ -236,8 +230,7 @@ class ServerNameTest(DesktopTestCase):
         before = json.loads(path.read_text())
         self.put(self.device('owner'), 'Frag House')
         after = json.loads(path.read_text())
-        self.assertEqual(after.pop('desktop_app'), {'server_name': 'Frag House'})
-        before.pop('desktop_app', None)
+        self.assertEqual(after.pop('hearth'), before.pop('hearth') | {'server_name': 'Frag House'})
         self.assertEqual(after, before)
 
     def test_what_is_refused(self):
@@ -250,7 +243,7 @@ class ServerNameTest(DesktopTestCase):
 
     def test_a_variable_holds_it(self):
         owner = self.device('owner')
-        with mock.patch.dict('os.environ', {'APP_SERVER_NAME': 'Held'}):
+        with mock.patch.dict('os.environ', {'HEARTH_SERVER_NAME': 'Held'}):
             self.assertEqual(self.shown(), 'Held')
             self.assertTrue(self.api('GET', '/api/app/server-name', owner).json['locked'])
             self.assertEqual(self.put(owner, 'Mine').status_code, 409)
