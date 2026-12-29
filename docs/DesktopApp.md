@@ -72,7 +72,9 @@ A clip or picture dropped, pasted or uploaded in a room is posted there and mark
 
 A file the server has already isn't sent again: the one that's there is posted, with the title it has.
 
-An administrator puts one in the library on the website: **File Manager**, the **chat only** button to see them all, tick the ones to keep, then **Show in Library**. Uploading the same file to the library does it too, for whoever may edit it.
+Administrators find them on the website under **Desktop Shares** in the sidebar, which is there while rooms are on. **Show in Library**, in a card's menu or for several at once, adds them to Home, Videos and Images. The File Manager marks them **Chat only** and does the same. Uploading the same file to the library does it too, for whoever may edit it.
+
+Deleting one takes it out of the desktop app too, including the chats it was posted in, so the website asks first.
 
 ## Moderation
 

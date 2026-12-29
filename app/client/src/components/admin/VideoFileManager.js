@@ -49,7 +49,7 @@ import { ChatOnlyFilter, ChatOnlyMark, PutInLibrary } from './ChatOnly'
 import FolderLinkActions from './FolderLinkActions'
 import { dialogPaperSx, inputSx, labelSx } from '../../common/modalStyles'
 import Api from '../../services/Api'
-import { deleteMedia, trashDays, useRestoredTick } from '../../common/trash'
+import { deleteMedia, goneFromDesktop, trashDays, useRestoredTick } from '../../common/trash'
 import {
   formatSize,
   formatTableDate,
@@ -731,16 +731,20 @@ export default function VideoFileManager({ setAlert }) {
     [fetchFiles, setAlert],
   )
 
-  // Files go to the trash without a question, as Undo brings them back. Empty folders
+  // Files go to the trash without a question, as Undo brings them back, unless they were
+  // shared in the desktop app. Empty folders
   // are deleted for good, so a selection with one in it asks.
+  const selectedMedia = () =>
+    files
+      .filter((f) => selected.has(f.video_id))
+      .map((f) => ({ type: 'video', id: f.video_id, title: f.title || f.filename, chatOnly: f.chat_only }))
+
   const handleDeleteClick = async () => {
     if (selectedFolders.size > 0) {
       setDeleteDialogOpen(true)
       return
     }
-    const gone = await deleteMedia(
-      files.filter((f) => selected.has(f.video_id)).map((f) => ({ type: 'video', id: f.video_id, title: f.title || f.filename })),
-    )
+    const gone = await deleteMedia(selectedMedia())
     if (gone.length === 0) return
     setSelected(new Set())
     fetchFiles()
@@ -1997,6 +2001,7 @@ export default function VideoFileManager({ setAlert }) {
           (trashDays() !== 0
             ? `${countOf(selected.size, 'file')} will go to the trash. `
             : `This will permanently delete ${countOf(selected.size, 'file')} and all related data. `)}
+        {deleteDialogOpen && `${goneFromDesktop(selectedMedia())} `}
         {selectedFolders.size > 0 &&
           `This will permanently delete ${countOf(selectedFolders.size, 'empty folder')}, which cannot be undone.`}
       </ConfirmDialog>

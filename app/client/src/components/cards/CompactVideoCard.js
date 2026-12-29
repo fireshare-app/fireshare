@@ -1089,7 +1089,9 @@ const CompactVideoCard = ({
               danger: true,
               requiresAuth: true,
               onClick: async () => {
-                const gone = await deleteMedia([{ type: 'video', id: video.video_id, title }])
+                const gone = await deleteMedia([
+                  { type: 'video', id: video.video_id, title, chatOnly: video.info?.chat_only },
+                ])
                 if (gone.length > 0) onRemoveFromView?.(video.video_id)
               },
             },

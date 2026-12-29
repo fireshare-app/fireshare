@@ -921,7 +921,9 @@ const Editor = ({ authenticated, isAdmin }) => {
   }
 
   const deleteVideo = async () => {
-    const gone = await deleteMedia([{ type: 'video', id, title: details.title || info.title }])
+    const gone = await deleteMedia([
+      { type: 'video', id, title: details.title || info.title, chatOnly: info.chat_only },
+    ])
     if (gone.length === 0) return
     store.set(draftKey(id), null)
     navigate('/videos')

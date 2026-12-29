@@ -772,9 +772,20 @@ def get_videos():
     else:
         videos = query.order_by(text(sort)).all()
 
+    videos_json = _video_list_json(videos)
+    if sort == "views asc":
+        videos_json = sorted(videos_json, key=lambda d: d['view_count'])
+    if sort == 'views desc':
+        videos_json = sorted(videos_json, key=lambda d: d['view_count'], reverse=True)
+
+    return jsonify({"videos": videos_json, "own_uploads_only": own_uploads_only})
+
+
+def _video_list_json(videos):
+    """Each video's json with its view count, tags and game, fetched for the list at once."""
     ids = [v.video_id for v in videos]
     views, tags, games = video_view_counts(ids), video_tags(ids), video_games(ids)
-    videos_json = []
+    result = []
     for v in videos:
         vjson = v.json()
         vjson["view_count"] = views.get(v.video_id, 0)
@@ -782,14 +793,8 @@ def get_videos():
         vjson.update(games[v.video_id])
         if vjson.get("info", {}).get("has_password"):
             vjson["info"]["session_unlocked"] = access.session_unlocked(v.video_id)
-        videos_json.append(vjson)
-
-    if sort == "views asc":
-        videos_json = sorted(videos_json, key=lambda d: d['view_count'])
-    if sort == 'views desc':
-        videos_json = sorted(videos_json, key=lambda d: d['view_count'], reverse=True)
-
-    return jsonify({"videos": videos_json, "own_uploads_only": own_uploads_only})
+        result.append(vjson)
+    return result
 
 
 @api.route('/api/video/random')

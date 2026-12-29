@@ -123,6 +123,16 @@ class ListsTest(ChatOnlyTestCase):
             self.assertEqual((r['updated'], len(r['errors'])), ([one], 1))
             self.assertEqual(self.ids(kind, self.LISTS[kind][0]), [one])
 
+    def test_an_administrator_has_a_list_of_them_alone(self):
+        ids = lambda: [[x[f'{kind}_id'] for x in self.client.get('/api/admin/chat-only').get_json()[f'{kind}s']]
+                       for kind in ('video', 'image')]
+        self.assertEqual(ids(), [[], []])
+        self.mark('VideoInfo', video_id=self.video)
+        self.mark('ImageInfo', image_id=self.image)
+        self.assertEqual(ids(), [[self.video], [self.image]])
+        self.client.post('/api/media/delete', json={'items': [{'type': 'video', 'id': self.video}]})
+        self.assertEqual(ids(), [[], [self.image]])
+
     def test_only_an_administrator_changes_many(self):
         self.add_user('sam', ['upload', 'edit_own'])
         for route in ('files', 'image-files'):

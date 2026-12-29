@@ -20,6 +20,7 @@ import TagVideos from './views/TagVideos'
 import Collections from './views/Collections'
 import CollectionView from './views/CollectionView'
 import FileManager from './views/FileManager'
+import DesktopShares from './views/DesktopShares'
 import Trash from './views/Trash'
 import Profile from './views/Profile'
 import SetupPassword from './views/SetupPassword'
@@ -316,6 +317,16 @@ export default function App() {
                 <AuthWrapper redirect={'/login'}>
                   <MainNavbar page="/files" collapsed={!drawerOpen}>
                     <FileManager />
+                  </MainNavbar>
+                </AuthWrapper>
+              }
+            />
+            <Route
+              path="/desktop-shares"
+              element={
+                <AuthWrapper redirect={'/login'}>
+                  <MainNavbar page="/desktop-shares" collapsed={!drawerOpen} searchable searchPlaceholder="Search title or person...">
+                    <DesktopShares />
                   </MainNavbar>
                 </AuthWrapper>
               }

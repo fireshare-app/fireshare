@@ -909,6 +909,18 @@ def bulk_set_privacy():
     return jsonify(results)
 
 
+@api.route('/api/admin/chat-only')
+@admin_required
+def list_chat_only():
+    """What was sent to a room in the desktop app only, which the website's other lists leave
+    out: the Desktop Shares page (admin only)"""
+    from .image import _image_list_json
+    from .video import _video_list_json
+    videos = Video.query.join(VideoInfo).filter(VideoInfo.chat_only.is_(True), Video.available.is_(True)).all()
+    images = Image.query.join(ImageInfo).filter(ImageInfo.chat_only.is_(True), Image.available.is_(True)).all()
+    return jsonify({'videos': _video_list_json(videos), 'images': _image_list_json(images)})
+
+
 @api.route('/api/admin/files/bulk-set-chat-only', methods=['POST'])
 @admin_required
 def bulk_set_chat_only():
