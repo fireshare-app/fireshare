@@ -20,6 +20,8 @@ Messages from the app are JSON objects with a "type":
   send   {room, text, reply_to?, media?: {type, id}, nonce?}
   edit   {id, text}
   delete {id}
+  react  {id, emoji, on}
+  pin    {id, on}                      moderators, and who may manage rooms
   read   {room, id}
   typing {room}
   status {status}                      online, away, or invisible: shown as offline
@@ -28,6 +30,8 @@ To the app:
   hello    {rooms, people, voice, me}  on connect
   message  {message, nonce?}           nonce: only to who sent it
   edited   {message} / deleted {id, room}
+  reactions {id, room, reactions}      all of them, after a change
+  pinned   {id, room, pinned}
   rooms    {rooms}                     made, renamed, moved or deleted
   people   {people}                    everyone who may use rooms, and who is online or away
   voice    {voice}                     who is in each voice room
@@ -40,6 +44,7 @@ import asyncio
 import json
 import logging
 import time
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from http import HTTPStatus
@@ -92,6 +97,25 @@ def clean_text(value):
     while '\n\n\n' in text:
         text = text.replace('\n\n\n', '\n\n')
     return text
+
+
+def is_emoji(value):
+    """Whether it is one emoji, or a sequence that makes one, and no words. Newer emoji than
+    this Python knows are taken by their place in Unicode."""
+    if not isinstance(value, str) or not 1 <= len(value) <= 16:
+        return False
+    picture = False
+    for i, c in enumerate(value):
+        code = ord(c)
+        if unicodedata.category(c) == 'So' or 0x1F000 <= code <= 0x1FAFF or c in '\u203c\u2049\u20e3':
+            picture = True
+        elif c in '0123456789#*':
+            # Only as a keycap: the digit, then the marks that make it one.
+            if i or value[1:] not in ('\ufe0f\u20e3', '\u20e3'):
+                return False
+        elif not (c in '\u200d\ufe0f' or 0xE0020 <= code <= 0xE007F):
+            return False
+    return picture
 
 
 class RoomsService:
@@ -261,7 +285,10 @@ class RoomsService:
         from .models import RoomMessage as M
         days = rooms.settings()['keep_messages_days']
         if days:
-            gone = M.query.filter(M.created_at < datetime.utcnow() - timedelta(days=days)).delete(synchronize_session=False)
+            from .api.rooms import forget_reactions
+            old = M.created_at < datetime.utcnow() - timedelta(days=days)
+            forget_reactions(old)
+            gone = M.query.filter(old).delete(synchronize_session=False)
             db.session.commit()
             if gone:
                 logger.info(f'Rooms: deleted {gone} message(s) older than {days} day(s)')
@@ -359,7 +386,7 @@ class RoomsService:
         db.session.add(m)
         db.session.commit()
         self._mark_read(conn.uid, room.id, m.id)
-        payload = {'type': 'message', 'message': message_json(m, {user.id: user})}
+        payload = {'type': 'message', 'message': message_json(m, {user.id: user}, {})}
         self.tell(payload, only=lambda c: c is not conn)
         return payload | ({'nonce': nonce} if nonce else {})
 
@@ -410,8 +437,57 @@ class RoomsService:
 
     @staticmethod
     def _erase(messages):
+        from .api.rooms import forget_reactions
+        from .models import RoomMessage
+        if messages:
+            forget_reactions(RoomMessage.id.in_([m.id for m in messages]))
         for m in messages:
-            m.deleted, m.text, m.media_type, m.media_id, m.reply_to = True, '', None, None, None
+            m.deleted, m.text, m.media_type, m.media_id, m.reply_to, m.pinned_at = True, '', None, None, None, None
+
+    def on_react(self, conn, msg):
+        from .api.rooms import reactions_of
+        from .models import RoomReaction
+        user, refusal = self._speaker(conn)
+        if refusal:
+            return refusal
+        m, emoji = self._message(msg.get('id')), msg.get('emoji')
+        if m is None:
+            return self._no('target', 'That message is gone.')
+        if not is_emoji(emoji):
+            return self._no('emoji', 'That isn\'t an emoji this server takes.')
+        row = db.session.get(RoomReaction, (m.id, user.id, emoji))
+        if bool(msg.get('on')) == (row is not None):
+            return None
+        if row is not None:
+            db.session.delete(row)
+        else:
+            used = {e for (e,) in db.session.query(RoomReaction.emoji).filter_by(message_id=m.id).distinct()}
+            if emoji not in used and len(used) >= rooms.MAX_REACTIONS:
+                return self._no('many', f'A message takes {rooms.MAX_REACTIONS} different emoji at most.')
+            db.session.add(RoomReaction(message_id=m.id, user_id=user.id, emoji=emoji, created_at=datetime.utcnow()))
+        db.session.commit()
+        self.tell({'type': 'reactions', 'id': m.id, 'room': m.room_id, 'reactions': reactions_of([m]).get(m.id, [])})
+        return None
+
+    def on_pin(self, conn, msg):
+        from .models import RoomMessage
+        user, refusal = self._speaker(conn)
+        if refusal:
+            return refusal
+        if not (moderation.is_moderator(user, perms.MODERATE_LIVE_CHAT) or user.can(perms.MANAGE_ROOMS)):
+            return self._no('forbidden', 'Only moderators can pin messages.')
+        m, on = self._message(msg.get('id')), bool(msg.get('on'))
+        if m is None:
+            return self._no('target', 'That message is gone.')
+        if on == (m.pinned_at is not None):
+            return None
+        if on and RoomMessage.query.filter(RoomMessage.room_id == m.room_id,
+                                           RoomMessage.pinned_at.isnot(None)).count() >= rooms.MAX_PINS:
+            return self._no('many', f'A room has {rooms.MAX_PINS} pinned messages at most. Unpin one first.')
+        m.pinned_at = datetime.utcnow() if on else None
+        db.session.commit()
+        self.tell({'type': 'pinned', 'id': m.id, 'room': m.room_id, 'pinned': on})
+        return None
 
     def _mark_read(self, uid, room_id, message_id):
         from .models import RoomRead
@@ -488,7 +564,7 @@ class RoomsService:
         return None
 
     HANDLERS = {'send': on_send, 'edit': on_edit, 'delete': on_delete, 'read': on_read, 'typing': on_typing, 'status': on_status,
-                'mod': on_mod}
+                'mod': on_mod, 'react': on_react, 'pin': on_pin}
 
     # -- connections --------------------------------------------------------
 

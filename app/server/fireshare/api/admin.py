@@ -532,6 +532,7 @@ def get_admin_files():
             'width': v.info.width if v.info else None,
             'height': v.info.height if v.info else None,
             'private': v.info.private if v.info else True,
+            'chat_only': bool(v.info and v.info.chat_only),
             'has_480p': v.info.has_480p if v.info else False,
             'has_720p': v.info.has_720p if v.info else False,
             'has_1080p': v.info.has_1080p if v.info else False,
@@ -908,6 +909,35 @@ def bulk_set_privacy():
     return jsonify(results)
 
 
+@api.route('/api/admin/files/bulk-set-chat-only', methods=['POST'])
+@admin_required
+def bulk_set_chat_only():
+    """Keep videos to the room they were sent to, or list them in the library (admin only)"""
+    data = request.json
+    ids = data.get('video_ids', [])
+    chat_only = data.get('chat_only')
+    if not ids:
+        return Response(status=400, response='No video IDs provided.')
+    if chat_only is None:
+        return Response(status=400, response='A value (chat_only: true/false) must be provided.')
+
+    results = {'updated': [], 'errors': []}
+    for item_id in ids:
+        info = VideoInfo.query.filter_by(video_id=item_id).first()
+        if not info:
+            results['errors'].append({'video_id': item_id, 'error': 'Not found'})
+            continue
+        info.chat_only = bool(chat_only)
+        results['updated'].append(item_id)
+    db.session.commit()
+
+    # In the library now: the webhooks held back until then can go out.
+    if not chat_only:
+        post_held_webhooks(results['updated'])
+
+    return jsonify(results)
+
+
 @api.route('/api/admin/files/bulk-set-password', methods=['POST'])
 @admin_required
 def bulk_set_password():
@@ -1134,6 +1164,7 @@ def get_admin_image_files():
             'width': img.info.width if img.info else None,
             'height': img.info.height if img.info else None,
             'private': img.info.private if img.info else True,
+            'chat_only': bool(img.info and img.info.chat_only),
             'has_webp': img.info.has_webp if img.info else False,
             'has_thumbnail': img.info.has_thumbnail if img.info else False,
             'available': img.available,
@@ -1232,6 +1263,31 @@ def bulk_set_image_privacy():
         except Exception as e:
             db.session.rollback()
             results['errors'].append({'image_id': img_id, 'error': str(e)})
+
+    return jsonify(results)
+
+
+@api.route('/api/admin/image-files/bulk-set-chat-only', methods=['POST'])
+@admin_required
+def bulk_set_image_chat_only():
+    """Keep images to the room they were sent to, or list them in the library (admin only)"""
+    data = request.json
+    ids = data.get('image_ids', [])
+    chat_only = data.get('chat_only')
+    if not ids:
+        return Response(status=400, response='No image IDs provided.')
+    if chat_only is None:
+        return Response(status=400, response='A value (chat_only: true/false) must be provided.')
+
+    results = {'updated': [], 'errors': []}
+    for item_id in ids:
+        info = ImageInfo.query.filter_by(image_id=item_id).first()
+        if not info:
+            results['errors'].append({'image_id': item_id, 'error': 'Not found'})
+            continue
+        info.chat_only = bool(chat_only)
+        results['updated'].append(item_id)
+    db.session.commit()
 
     return jsonify(results)
 

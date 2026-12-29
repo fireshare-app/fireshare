@@ -66,11 +66,19 @@ People change their display name, picture and banner in the app, with **Edit pro
 
 Clicking your own name at the bottom left sets your status: online, away, or appear offline. Someone who appears offline can still read and write, and is still shown in a voice room they join.
 
+## Files sent to a room
+
+A clip or picture dropped, pasted or uploaded in a room is posted there and marked **chat only**. It's seen in the app, and the website leaves it out of Home, Videos, Images, games, tags, folders, feeds and profiles, whoever is signed in. A link to it still opens, and new-video webhooks wait. Whoever uploads can turn this off for a file with **Keep it out of the website** before sending it, or on for a file sent from the Upload page, where it's off to begin with.
+
+A file the server has already isn't sent again: the one that's there is posted, with the title it has.
+
+An administrator puts one in the library on the website: **File Manager**, the **chat only** button to see them all, tick the ones to keep, then **Show in Library**. Uploading the same file to the library does it too, for whoever may edit it.
+
 ## Moderation
 
-**Moderate live chat** covers rooms too. Moderators can delete messages, take someone out of voice, and time out or ban them, which also applies to live chat and comments. Blocked words apply to rooms.
+**Moderate live chat** covers rooms too. Moderators can delete messages, take someone out of voice, and time out or ban them, which also applies to live chat and comments. Blocked words apply to rooms. Moderators, and anyone who may manage rooms, can pin up to 50 messages in each room. Anyone in a room can react to messages.
 
-Messages are kept until someone deletes them, or for as many days as **Keep messages for** says. They are stored on your server and are not end-to-end encrypted: whoever runs the server can read them.
+Messages are kept until someone deletes them, or for as many days as **Keep messages for** says. Pinned ones go then too. They are stored on your server and are not end-to-end encrypted: whoever runs the server can read them.
 
 ## Signed-in devices
 

@@ -28,7 +28,7 @@ from ..models import AppSession, ServerInvite, ServerInviteUse, User, Video, Vid
 from ..quick_share import address
 from . import account_requests, api
 from .decorators import admin_required, browse_requires_login, json_body, require_perm
-from .helpers import config_file_path, load_config, resolve_upload_directory, sanitize_upload_folder
+from .helpers import config_file_path, in_library, load_config, put_in_library, resolve_upload_directory, sanitize_upload_folder
 from .profile import _store_profile_image, admit_profile_image, encode_profile_image
 
 # Raised when the app could no longer work with this server as it was.
@@ -38,6 +38,7 @@ WRONG = 'That username or password isn\'t right.'
 BAD_INVITE = 'This invite doesn\'t work. It may have expired or been used up. Ask for a new one.'
 # The app sends one it has already made small.
 PICTURE_MOST = 2 * 1024 * 1024
+FILE_HASH_RE = re.compile(r'^[0-9a-f]{32}\Z')
 UPLOAD_ID_RE = re.compile(r'^[A-Za-z0-9_-]{16,128}$')
 
 
@@ -67,6 +68,8 @@ def me_json(user):
         'moderator': moderation.is_moderator(user, perms.MODERATE_LIVE_CHAT),
         'restriction': restriction,
         'status': user.presence or 'online',
+        # What this server can do that ones before it couldn't, for the app to offer.
+        'features': ['chat_only', 'known_files', 'reactions', 'pins'],
     }
 
 
@@ -349,7 +352,7 @@ def _some_pictures():
         return []
     found = (db.session.query(Video.video_id).join(VideoInfo, VideoInfo.video_id == Video.video_id)
              .filter(VideoInfo.private.is_(False), VideoInfo.password_hash.is_(None), Video.available.is_(True),
-                     Video.deleted_at.is_(None))
+                     Video.deleted_at.is_(None), *in_library(VideoInfo))
              .order_by(Video.created_at.desc(), Video.id.desc()).limit(5).all())
     return [f'/_content/derived/{video_id}/thumbnail' for video_id, in found]
 
@@ -511,6 +514,28 @@ def revoke_server_invite(invite_id):
 # ---------------------------------------------------------------------------
 # Uploading
 # ---------------------------------------------------------------------------
+
+@api.route('/api/app/known-file', methods=['POST'])
+@json_body
+@require_perm(perms.UPLOAD)
+def app_known_file():
+    """The id the library has a file under, for the app to post that one and not send the file
+    again. Asked by its hash (util.video_id, util.image_id). It says no more than uploading the
+    file would, and does what that would: for the library too (chat_only not set), one sent
+    to a room only joins it."""
+    from .image import known_image
+    from .upload import known_video, may_see_existing
+    body = request.json_body
+    find, file_hash = {'video': known_video, 'image': known_image}.get(str(body.get('kind'))), body.get('hash')
+    if find is None or not isinstance(file_hash, str) or not FILE_HASH_RE.match(file_hash):
+        return jsonify({'error': 'Bad file.'}), 400
+    item = find(file_hash)
+    if item is None or not may_see_existing(item, current_user):
+        return _no_store(jsonify({'id': None}))
+    if not body.get('chat_only'):
+        put_in_library(item, current_user)
+    return _no_store(jsonify({'id': item.video_id if body['kind'] == 'video' else item.image_id}))
+
 
 @api.route('/api/app/upload-parts', methods=['GET'])
 @require_perm(perms.UPLOAD)

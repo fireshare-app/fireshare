@@ -14,7 +14,7 @@ from flask_login import current_user
 from .. import db, env_settings, logger, moderation, rooms
 from .. import permissions as perms
 from ..jsonfile import write_json_atomic
-from ..models import Room, RoomMessage, RoomRead, User
+from ..models import Room, RoomMessage, RoomReaction, RoomRead, User
 from . import api
 from .decorators import json_body, require_perm
 from .helpers import config_file_path
@@ -121,6 +121,7 @@ def change_room(room_id):
         return _changed()
     name, kind = room.name, room.kind
     # SQLite gives the id to the next room made, so nothing may go on naming it.
+    forget_reactions(RoomMessage.room_id == room_id)
     RoomMessage.query.filter_by(room_id=room_id).delete(synchronize_session=False)
     RoomRead.query.filter_by(room_id=room_id).delete(synchronize_session=False)
     db.session.delete(room)
@@ -173,7 +174,25 @@ def rooms_settings():
 # Messages
 # ---------------------------------------------------------------------------
 
-def message_json(m, users=None):
+def reactions_of(messages):
+    """{message id: [{emoji, users: [ids]}]}, each message's in the order they came."""
+    ids = [m.id for m in messages if not m.deleted]
+    found = {}
+    if ids:
+        for r in (RoomReaction.query.filter(RoomReaction.message_id.in_(ids))
+                  .order_by(RoomReaction.created_at, RoomReaction.user_id).all()):
+            found.setdefault(r.message_id, {}).setdefault(r.emoji, []).append(r.user_id)
+    return {i: [{'emoji': e, 'users': users} for e, users in by.items()] for i, by in found.items()}
+
+
+def forget_reactions(which):
+    """Delete the reactions to the messages the condition `which` picks, before those go:
+    SQLite gives their ids to new ones."""
+    RoomReaction.query.filter(RoomReaction.message_id.in_(db.select(RoomMessage.id).where(which))).delete(
+        synchronize_session=False)
+
+
+def message_json(m, users=None, reactions=None):
     """A message as the app gets it. What was deleted keeps its place, without its words
     or who said them."""
     if m.deleted:
@@ -189,6 +208,8 @@ def message_json(m, users=None):
         'media': {'type': m.media_type, 'id': m.media_id} if m.media_id else None,
         'at': m.created_at.isoformat() + 'Z',
         'edited_at': m.edited_at.isoformat() + 'Z' if m.edited_at else None,
+        'pinned': m.pinned_at is not None,
+        'reactions': (reactions_of([m]) if reactions is None else reactions).get(m.id, []),
     }
 
 
@@ -213,9 +234,23 @@ def room_messages(room_id):
     here = {m.id for m in found}
     answered = {m.reply_to for m in found if m.reply_to and not m.deleted} - here
     quoted = RoomMessage.query.filter(RoomMessage.id.in_(answered), RoomMessage.room_id == room_id).all() if answered else []
-    users = users_of(found + quoted)
-    return jsonify({'messages': [message_json(m, users) for m in found], 'more': more,
-                    'quoted': [message_json(m, users) for m in quoted]})
+    users, reactions = users_of(found + quoted), reactions_of(found + quoted)
+    return jsonify({'messages': [message_json(m, users, reactions) for m in found], 'more': more,
+                    'quoted': [message_json(m, users, reactions) for m in quoted]})
+
+
+@api.route('/api/rooms/<int:room_id>/pins', methods=['GET'])
+@rooms_on
+@require_perm(perms.USE_ROOMS)
+def room_pins(room_id):
+    """What is pinned in a room, the last pinned first."""
+    if _room(room_id) is None:
+        return jsonify({'error': GONE}), 404
+    found = (RoomMessage.query.filter(RoomMessage.room_id == room_id, RoomMessage.pinned_at.isnot(None),
+                                      RoomMessage.deleted.is_(False))
+             .order_by(RoomMessage.pinned_at.desc(), RoomMessage.id.desc()).all())
+    users, reactions = users_of(found), reactions_of(found)
+    return jsonify({'messages': [message_json(m, users, reactions) for m in found]})
 
 
 # ---------------------------------------------------------------------------

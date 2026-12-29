@@ -78,6 +78,19 @@ class MigrationTest(AppTestCase):
         with self.db.engine.connect() as connection:
             self.assertEqual(connection.execute(text('SELECT title FROM video_info')).scalar(), 'Kept')
 
+    def test_reactions_pins_and_the_chat_only_mark(self):
+        self.migrate('upgrade', 'o6j7k8l9m0n1')
+        before = self.schema()
+        self.migrate('upgrade', 'q8l9m0n1o2p3')
+        columns, indexes = self.schema()
+        table = self.db.metadata.tables['room_reaction']
+        self.assertEqual(columns['room_reaction'], {c.name: c.nullable for c in table.c})
+        self.assertEqual(indexes['room_reaction'], {i.name for i in table.indexes})
+        self.assertTrue(columns['room_message']['pinned_at'])
+        self.assertEqual([columns[t]['chat_only'] for t in ('video_info', 'image_info')], [False, False])
+        self.migrate('downgrade', 'o6j7k8l9m0n1')
+        self.assertEqual(self.schema()[0], before[0])
+
     def test_the_desktop_apps_tables(self):
         """Its migration makes exactly what the models say, over a database that has them
         or not, and leaves nothing when it is undone."""
@@ -87,9 +100,10 @@ class MigrationTest(AppTestCase):
         self.migrate('upgrade', 'n5i6j7k8l9m0')
         columns, indexes = self.schema()
         self.assertEqual(set(columns) - set(before[0]), names)
+        later = {('room_message', 'pinned_at')}  # by a migration after it
         for name in names:
             table = self.db.metadata.tables[name]
-            self.assertEqual(columns[name], {c.name: c.nullable for c in table.c}, name)
+            self.assertEqual(columns[name], {c.name: c.nullable for c in table.c if (name, c.name) not in later}, name)
             self.assertEqual(indexes[name], {i.name for i in table.indexes}, name)
             inspector = self.db.inspect(self.db.engine)
             self.assertEqual({(k['constrained_columns'][0], k['referred_table'], k['options'].get('ondelete'))

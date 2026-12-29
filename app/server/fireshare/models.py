@@ -300,6 +300,9 @@ class VideoInfo(db.Model):
     # edit it or see private media: 'links' when it was on the feed before, 'links-p'
     # when it was private already. Counts only with `private` (links_only).
     link_access   = db.Column(db.String(8), nullable=True)
+    # Sent to a room in the desktop app, and only meant to be seen there: the website's
+    # lists leave it out (helpers.in_library). Its link, and the room, open it as ever.
+    chat_only     = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
 
     video       = db.relationship("Video", back_populates="info", uselist=False, lazy="joined")
 
@@ -426,6 +429,7 @@ class VideoInfo(db.Model):
             "has_password": bool(self.password_hash),
             "comments_off": bool(self.comments_off),
             "links_only": self.links_only,
+            "chat_only": bool(self.chat_only),
             # The tracks the player's Audio menu lists; none for most videos.
             "audio_tracks": self.offered_tracks,
         }
@@ -718,6 +722,8 @@ class ImageInfo(db.Model):
     private       = db.Column(db.Boolean, default=True)
     has_webp      = db.Column(db.Boolean, default=False)
     has_thumbnail = db.Column(db.Boolean, default=False)
+    # See VideoInfo.chat_only.
+    chat_only     = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
 
     image         = db.relationship("Image", back_populates="info", uselist=False, lazy="joined")
 
@@ -731,6 +737,7 @@ class ImageInfo(db.Model):
             "file_size": self.file_size,
             "has_webp": self.has_webp,
             "has_thumbnail": self.has_thumbnail,
+            "chat_only": bool(self.chat_only),
         }
 
     def __repr__(self):
@@ -1616,9 +1623,21 @@ class RoomMessage(db.Model):
     created_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow, index=True)
     edited_at  = db.Column(db.DateTime(), nullable=True)
     deleted    = db.Column(db.Boolean, nullable=False, default=False)
+    # When it was pinned to its room. None: it isn't.
+    pinned_at  = db.Column(db.DateTime(), nullable=True)
 
     def __repr__(self):
         return "<RoomMessage {} room:{}>".format(self.id, self.room_id)
+
+
+class RoomReaction(db.Model):
+    """An emoji someone put on a message in a room."""
+    __tablename__ = "room_reaction"
+
+    message_id = db.Column(db.Integer, db.ForeignKey('room_message.id', ondelete='CASCADE'), primary_key=True)
+    user_id    = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True, index=True)
+    emoji      = db.Column(db.String(64), primary_key=True)
+    created_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
 
 
 class RoomRead(db.Model):

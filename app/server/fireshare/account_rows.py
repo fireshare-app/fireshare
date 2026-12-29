@@ -25,7 +25,7 @@ def _references():
     from .models import (Video, Image, Collection, CollectionVideo, CollectionMember, VideoWatch,
                          UploadToken, LiveChannel, LiveBroadcast, LiveChatMessage, LiveChatRestriction,
                          EditRender, VideoComment, VideoReaction, ShareLink, LiveMarker, LivePoll,
-                         LivePollVote, AppSession, ServerInvite, ServerInviteUse, RoomMessage, RoomRead)
+                         LivePollVote, AppSession, ServerInvite, ServerInviteUse, RoomMessage, RoomReaction, RoomRead)
     return [
         # Media and collections outlive whoever added them, with nobody named.
         (Video.uploaded_by, CLEAR),
@@ -68,6 +68,7 @@ def _references():
         (ServerInvite.created_by, DELETE),
         (ServerInviteUse.user_id, DELETE),
         (RoomMessage.user_id, CLEAR),
+        (RoomReaction.user_id, DELETE),
         (RoomRead.user_id, DELETE),
     ]
 

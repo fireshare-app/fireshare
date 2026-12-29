@@ -98,7 +98,7 @@ class RoomsTestCase(DesktopTestCase):
 class RoomsApiTest(RoomsTestCase):
     def test_who_may_do_what(self):
         t, v = self.text, self.voice
-        use = [('GET', '/api/rooms'), ('GET', f'/api/rooms/{t}/messages'), ('POST', f'/api/rooms/{v}/voice'),
+        use = [('GET', '/api/rooms'), ('GET', f'/api/rooms/{t}/messages'), ('GET', f'/api/rooms/{t}/pins'), ('POST', f'/api/rooms/{v}/voice'),
                ('POST', f'/api/rooms/{v}/share'), ('POST', f'/api/rooms/{v}/watch'), ('DELETE', f'/api/rooms/{v}/voice/1')]
         manage = [('POST', '/api/rooms'), ('PUT', f'/api/rooms/{t}'), ('DELETE', f'/api/rooms/{t}'),
                   ('PUT', '/api/rooms/order'), ('GET', '/api/rooms/settings'), ('PUT', '/api/rooms/settings'),
@@ -531,6 +531,56 @@ class MessagesTest(ServiceTestCase):
                 await asyncio.sleep(0.2)
                 await self.say(sam, type='send', room=self.text, text='sorry')
                 self.assertEqual((await self.get(ana, 'message'))['message']['text'], 'sorry')
+        self.serve(scenario)
+
+    def test_reactions(self):
+        async def scenario():
+            async with self.connect('sam') as sam, self.connect('ana') as ana:
+                await self.say(sam, type='send', room=self.text, text='look')
+                first = (await self.get(ana, 'message'))['message']
+                self.assertEqual((first['reactions'], first['pinned']), ([], False))
+                await self.say(ana, type='react', id=first['id'], emoji='\U0001f44d', on=True)
+                self.assertEqual((await self.get(sam, 'reactions'))['reactions'],
+                                 [{'emoji': '\U0001f44d', 'users': [self.uid['ana']]}])
+                await self.say(sam, type='react', id=first['id'], emoji='\U0001f44d', on=True)
+                self.assertEqual(sorted((await self.get(sam, 'reactions'))['reactions'][0]['users']),
+                                 sorted([self.uid['ana'], self.uid['sam']]))
+                # An edit keeps them.
+                await self.say(sam, type='edit', id=first['id'], text='look here')
+                self.assertEqual(len((await self.get(sam, 'edited'))['message']['reactions'][0]['users']), 2)
+                await self.say(ana, type='react', id=first['id'], emoji='\U0001f44d', on=False)
+                self.assertEqual((await self.get(sam, 'reactions'))['reactions'][0]['users'], [self.uid['sam']])
+                got = await self.off(self.api, 'GET', f'/api/rooms/{self.text}/messages', self.dev['ana'])
+                self.assertEqual(got.json['messages'][0]['reactions'][0]['users'], [self.uid['sam']])
+                for bad in ('words', '', '1', None, '\U0001f44d' * 20):
+                    await self.say(sam, type='react', id=first['id'], emoji=bad, on=True)
+                    self.assertEqual((await self.get(sam, 'error'))['code'], 'emoji')
+                await self.say(sam, type='delete', id=first['id'])
+                await self.get(sam, 'deleted')
+                self.assertEqual(self.rows('RoomReaction'), [])
+                await self.say(sam, type='react', id=first['id'], emoji='\U0001f44d', on=True)
+                self.assertEqual((await self.get(sam, 'error'))['code'], 'target')
+        self.serve(scenario)
+
+    def test_pinning(self):
+        async def scenario():
+            async with self.connect('sam') as sam, self.connect('mod') as mod:
+                pins = lambda: self.off(self.api, 'GET', f'/api/rooms/{self.text}/pins', self.dev['sam'])
+                await self.say(sam, type='send', room=self.text, text='rules')
+                id_ = (await self.get(mod, 'message'))['message']['id']
+                await self.say(sam, type='pin', id=id_, on=True)
+                self.assertEqual((await self.get(sam, 'error'))['code'], 'forbidden')
+                await self.say(mod, type='pin', id=id_, on=True)
+                self.assertTrue((await self.get(sam, 'pinned'))['pinned'])
+                self.assertEqual([m['text'] for m in (await pins()).json['messages']], ['rules'])
+                await self.say(mod, type='pin', id=id_, on=False)
+                self.assertFalse((await self.get(sam, 'pinned'))['pinned'])
+                self.assertEqual((await pins()).json['messages'], [])
+                await self.say(mod, type='pin', id=id_, on=True)
+                await self.get(sam, 'pinned')
+                await self.say(sam, type='delete', id=id_)
+                await self.get(sam, 'deleted')
+                self.assertEqual((await pins()).json['messages'], [])
         self.serve(scenario)
 
     def test_reading_on_one_device_marks_it_on_the_other(self):

@@ -104,7 +104,7 @@ ALLOWED = {
     'api.server_invites': None, 'api.revoke_server_invite': None,
     'api.list_rooms': None, 'api.create_room': None, 'api.change_room': None, 'api.order_rooms': None,
     'api.rooms_settings': None,
-    'api.room_messages': None, 'api.join_voice': None, 'api.share_to_room': None, 'api.watch_room': None,
+    'api.room_messages': None, 'api.room_pins': None, 'api.join_voice': None, 'api.share_to_room': None, 'api.watch_room': None,
     'api.remove_from_voice': None, 'api.check_voice': None,
     # Browsing
     'api.config': ('GET',), 'api.health': None,
@@ -139,7 +139,7 @@ ALLOWED = {
     'api.add_image_tag': None, 'api.remove_image_tag': None, 'api.search_steamgrid': None,
     'api.get_steamgrid_assets': None, 'api.create_game': None, 'api.create_tag': None,
     # Uploading
-    'api.upload_video': None, 'api.upload_videoChunked': None, 'api.upload_image': None, 'api.app_upload_parts': None,
+    'api.upload_video': None, 'api.upload_videoChunked': None, 'api.upload_image': None, 'api.app_upload_parts': None, 'api.app_known_file': None,
     'api.get_upload_folders': None, 'api.get_image_upload_folders': None, 'api.upload_room': None,
     # Profiles
     'api.get_user_profile': None, 'api.get_user_videos': None, 'api.get_user_images': None,

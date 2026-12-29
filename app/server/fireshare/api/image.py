@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 from subprocess import Popen
 
-from flask import current_app, jsonify, request, Response, send_file, render_template, redirect
+from flask import current_app, g, jsonify, request, Response, send_file, render_template, redirect
 from flask_login import login_required, current_user
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.sql import text
@@ -24,19 +24,23 @@ from .helpers import (
     image_games,
     image_tags,
     image_view_counts,
+    in_library,
     load_config,
     media_folder_names,
     move_image_file,
     unique_media_path,
     parse_client_mtime,
+    put_in_library,
     requested_upload_folder,
     resolve_media_subfolder,
     resolve_upload_directory,
     secure_filename,
     viewer_sees_private,
+    wants_chat_only,
     with_default_folder,
 )
 from .decorators import require_perm, browse_login_required
+from .upload import may_see_existing
 
 
 # Without the dot, as a filename's extension is compared below.
@@ -44,10 +48,11 @@ SUPPORTED_IMAGE_TYPES = {ext.lstrip('.') for ext in util.SUPPORTED_IMAGE_EXTENSI
 
 
 def _launch_scan_image(save_path, config, game_id=None, tag_ids=None, title=None, uploaded_by=None,
-                       client_mtime=None, source_kind=None, credited_to=None):
+                       client_mtime=None, source_kind=None, credited_to=None, chat_only=False):
     """Launch scan-image in the background after an image upload. client_mtime is
     the uploader's original modified time (see helpers.parse_client_mtime). source_kind
-    and credited_to are for one that was imported (library_image.py)."""
+    and credited_to are for one that was imported (library_image.py). chat_only keeps it
+    out of the website's lists (ImageInfo.chat_only)."""
     image_directory = current_app.config.get('IMAGE_DIRECTORY')
     if not image_directory:
         return None
@@ -67,6 +72,8 @@ def _launch_scan_image(save_path, config, game_id=None, tag_ids=None, title=None
         cmd.append(f"--source-kind={source_kind}")
     if credited_to:
         cmd.append(f"--credited-to={credited_to}")
+    if chat_only:
+        cmd.append("--chat-only")
     proc = Popen(cmd, shell=False, start_new_session=True)
     # Counted against the uploader's limit as a file from here, until its row is made.
     user_storage.settle(uploaded_by, 'image', save_path)
@@ -88,6 +95,16 @@ def _client_mtimes(files):
 # ---------------------------------------------------------------------------
 # Upload endpoints
 # ---------------------------------------------------------------------------
+
+def known_image(image_hash):
+    """The image in the library with this hash, whose file is there. An original moved to the
+    S3 bucket is still in the library."""
+    image = Image.query.filter_by(image_id=image_hash).first()
+    root = current_app.config.get('IMAGE_DIRECTORY')
+    if image is None or not root or not ((Path(root) / image.path).is_file() or remote_storage.has_original('image', image_hash)):
+        return None
+    return image
+
 
 def _duplicate_of(save_path, image_directory):
     """The image already in the library with the same content as the upload just
@@ -176,6 +193,7 @@ def _receive_images(config, image_directory, upload_folder, title=None):
     tag_ids = [int(t) for t in tag_ids_raw.split(',') if t.strip().isdigit()] or None
     game_id_raw = request.form.get('game_id', '')
     game_id = int(game_id_raw) if game_id_raw.strip().isdigit() else None
+    chat_only = wants_chat_only()
 
     upload_dir = resolve_upload_directory(image_directory, upload_folder)
     if upload_dir is None:
@@ -211,13 +229,16 @@ def _receive_images(config, image_directory, upload_folder, title=None):
         if existing:
             _discard(save_path)
             logger.info(f"Rejected duplicate upload {save_path}: identical to image {existing.image_id} at {existing.path}")
+            if not chat_only:
+                put_in_library(existing, current_user)
             duplicates += 1
+            twin_id = existing.image_id if may_see_existing(existing, current_user) else None
             continue
         # Attributed to the caller when signed in; the public form may be used either way.
         _launch_scan_image(save_path, config, game_id=game_id, tag_ids=tag_ids,
                            title=title if len(files) == 1 else None,
                            uploaded_by=current_user.id if current_user.is_authenticated else None,
-                           client_mtime=last_modified)
+                           client_mtime=last_modified, chat_only=chat_only)
         saved += 1
 
     if duplicates or in_trash:
@@ -228,6 +249,9 @@ def _receive_images(config, image_directory, upload_folder, title=None):
         resp = jsonify({**trash.in_trash_json(in_trash, current_user), 'saved': saved, 'duplicates': duplicates})
         resp.status_code = 409 if saved == 0 else 201
         return resp
+    if saved == 0 and duplicates == 1 and g.get('app_session'):
+        # The app posts the one that is here instead.
+        return jsonify({'error': 'duplicate', 'message': 'This image is already in the library.', 'image_id': twin_id}), 409
     if saved == 0 and duplicates:
         return Response(status=409, response='This image is already in the library.' if duplicates == 1
                         else f'These {duplicates} images are already in the library.')
@@ -324,7 +348,7 @@ def get_images():
         return jsonify({"error": "Invalid sort parameter"}), 400
 
     own_uploads_only = home_feed_own_uploads_only(request.args.get('feed'))
-    query = Image.query.join(ImageInfo).filter(Image.available == True)
+    query = Image.query.join(ImageInfo).filter(Image.available == True, *in_library(ImageInfo))
     if own_uploads_only:
         # Everything left is the requester's own, and you always see your own
         # private uploads (as on your profile), view_private or not.
@@ -358,7 +382,7 @@ def get_public_images():
         return jsonify({"error": "Invalid sort parameter"}), 400
 
     images = (Image.query.join(ImageInfo)
-              .filter(Image.available == True, ImageInfo.private == False)
+              .filter(Image.available == True, ImageInfo.private == False, *in_library(ImageInfo))
               .order_by(text(sort)).all())
     return jsonify({"images": _image_list_json(images)})
 
@@ -398,6 +422,8 @@ def update_image_details(image_id):
         img.info.description = data['description']
     if 'private' in data:
         img.info.private = bool(data['private'])
+    if 'chat_only' in data:
+        img.info.chat_only = bool(data['chat_only'])
     if 'created_at' in data:
         created_at = data['created_at']
         if not created_at:

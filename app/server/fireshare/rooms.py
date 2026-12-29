@@ -37,6 +37,9 @@ MAX_PEOPLE = 25
 NAME_MAX, TOPIC_MAX = 48, 200
 MAX_TEXT = 2000
 PAGE = 50
+MAX_PINS = 50
+# Different emoji on one message.
+MAX_REACTIONS = 20
 # How long a token lets someone in for. LiveKit gives those inside new ones.
 TOKEN_SECONDS = 120
 

@@ -33,7 +33,7 @@ from ..models import (User, Video, VideoInfo, VideoView, VideoTagLink, VideoGame
                       GameMetadata)
 from . import api
 from .decorators import admin_required, json_body, browse_login_required, browse_requires_login
-from .helpers import public_base_url
+from .helpers import in_library, public_base_url
 
 # Re-encoded output is always WebP, so one extension covers every upload.
 AVATAR_EXTENSION = 'webp'
@@ -155,10 +155,10 @@ def get_user_profile(username):
     include_private = _can_view_private_media(user)
 
     video_q = Video.query.join(VideoInfo).filter(
-        Video.uploaded_by == user.id, Video.available == True
+        Video.uploaded_by == user.id, Video.available == True, *in_library(VideoInfo)
     )
     image_q = Image.query.join(ImageInfo).filter(
-        Image.uploaded_by == user.id, Image.available == True
+        Image.uploaded_by == user.id, Image.available == True, *in_library(ImageInfo)
     )
 
     public_videos = video_q.filter(VideoInfo.private == False).count()
@@ -262,7 +262,7 @@ def get_user_videos(username):
         return jsonify({'error': 'Invalid sort parameter'}), 400
 
     query = Video.query.join(VideoInfo).filter(
-        Video.uploaded_by == user.id, Video.available == True
+        Video.uploaded_by == user.id, Video.available == True, *in_library(VideoInfo)
     )
     if not _can_view_private_media(user):
         query = query.filter(VideoInfo.private == False)
@@ -302,7 +302,7 @@ def get_user_images(username):
         return jsonify({'error': 'Invalid sort parameter'}), 400
 
     query = Image.query.join(ImageInfo).filter(
-        Image.uploaded_by == user.id, Image.available == True
+        Image.uploaded_by == user.id, Image.available == True, *in_library(ImageInfo)
     )
     if not _can_view_private_media(user):
         query = query.filter(ImageInfo.private == False)
@@ -326,10 +326,10 @@ def get_user_games(username):
     include_private = _can_view_private_media(user)
 
     video_q = Video.query.join(VideoInfo).filter(
-        Video.uploaded_by == user.id, Video.available == True
+        Video.uploaded_by == user.id, Video.available == True, *in_library(VideoInfo)
     )
     image_q = Image.query.join(ImageInfo).filter(
-        Image.uploaded_by == user.id, Image.available == True
+        Image.uploaded_by == user.id, Image.available == True, *in_library(ImageInfo)
     )
     if not include_private:
         video_q = video_q.filter(VideoInfo.private == False)
@@ -680,12 +680,14 @@ def profile_metadata(username):
     public_videos = (Video.query.join(VideoInfo)
                      .filter(Video.uploaded_by == user.id,
                              Video.available == True,
-                             VideoInfo.private == False)
+                             VideoInfo.private == False,
+                             *in_library(VideoInfo))
                      .count())
     public_images = (Image.query.join(ImageInfo)
                      .filter(Image.uploaded_by == user.id,
                              Image.available == True,
-                             ImageInfo.private == False)
+                             ImageInfo.private == False,
+                             *in_library(ImageInfo))
                      .count())
 
     return render_template(

@@ -26,7 +26,7 @@ class AccountRowsTest(AppTestCase):
         from fireshare import db
         from fireshare.models import (AppSession, Collection, CollectionMember, CollectionVideo, EditRender, Image,
                                       LiveBroadcast, LiveChannel, LiveChatMessage, LiveChatRestriction,
-                                      LiveMarker, LivePoll, LivePollVote, Room, RoomMessage, RoomRead,
+                                      LiveMarker, LivePoll, LivePollVote, Room, RoomMessage, RoomReaction, RoomRead,
                                       ServerInvite, ServerInviteUse, ShareLink, UploadToken, Video,
                                       VideoComment, VideoReaction, VideoWatch)
         now = datetime.utcnow()
@@ -63,6 +63,7 @@ class AccountRowsTest(AppTestCase):
             AppSession(user_id=uid, name='PC', token_hash=tag * 64, created_at=now, last_used_at=now, expires_at=now),
             ServerInviteUse(invite_id=invite.id, user_id=uid, ip='10.0.0.1', created_at=now),
             RoomMessage(room_id=room.id, user_id=uid, name=tag, text='hi', created_at=now, deleted=False),
+            RoomReaction(message_id=1, user_id=uid, emoji='x', created_at=now),
             RoomRead(user_id=uid, room_id=room.id, message_id=1),
         ])
         db.session.commit()
@@ -103,8 +104,8 @@ class AccountRowsTest(AppTestCase):
 
         with self.assertLogs('fireshare', level='INFO') as log:
             cleared = account_rows.sweep()
-        self.assertEqual(cleared, 26)
-        self.assertIn('Cleared 26 row(s) that named deleted accounts', '\n'.join(log.output))
+        self.assertEqual(cleared, 27)
+        self.assertIn('Cleared 27 row(s) that named deleted accounts', '\n'.join(log.output))
         self.assertIn('upload_token.user_id (1)', '\n'.join(log.output))
 
         # All that still names it is the two streams not finished yet: the live
@@ -120,7 +121,7 @@ class AccountRowsTest(AppTestCase):
         self.assertEqual(gone, {'collection_member': 1, 'video_watch': 1, 'upload_token': 1,
                                 'live_channel': 1, 'live_chat_restriction': 1, 'video_reaction': 1,
                                 'share_link': 1, 'app_session': 1, 'server_invite': 1,
-                                'server_invite_use': 1, 'room_read': 1})
+                                'server_invite_use': 1, 'room_reaction': 1, 'room_read': 1})
         self.assertIsNone(db.session.get(LiveBroadcast, 'ready-b').user_id)
         self.assertEqual([(r.ip, r.created_by) for r in LiveChatRestriction.query.filter_by(ip='10.0.0.98')],
                          [('10.0.0.98', None)])

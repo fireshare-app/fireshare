@@ -35,6 +35,7 @@ from .helpers import (
     ensure_media_folder,
     get_video_path,
     home_feed_own_uploads_only,
+    in_library,
     media_path_taken,
     post_held_webhooks,
     withhold_collection_links,
@@ -758,7 +759,7 @@ def get_videos():
         return jsonify({"error": "Invalid sort parameter"}), 400
 
     own_uploads_only = home_feed_own_uploads_only(request.args.get('feed'))
-    query = Video.query.join(VideoInfo)
+    query = Video.query.join(VideoInfo).filter(*in_library(VideoInfo))
     if own_uploads_only:
         # Everything left is the requester's own, and you always see your own
         # private uploads (as on your profile), view_private or not.
@@ -795,7 +796,7 @@ def get_videos():
 @login_required
 def get_random_video():
     import random
-    query = Video.query.join(VideoInfo)
+    query = Video.query.join(VideoInfo).filter(*in_library(VideoInfo))
     if not viewer_sees_private():
         query = query.filter(VideoInfo.private.is_(False))
     row_count = query.count()
@@ -812,8 +813,12 @@ def get_random_video():
 @browse_login_required()
 def get_random_public_video():
     import random
-    row_count = Video.query.filter(Video.info.has(private=False)).filter_by(available=True).count()
-    random_video = Video.query.filter(Video.info.has(private=False)).filter_by(available=True).offset(int(row_count * random.random())).first()
+    query = Video.query.join(VideoInfo).filter(
+        VideoInfo.private.is_(False), Video.available.is_(True), *in_library(VideoInfo))
+    row_count = query.count()
+    if not row_count:
+        return Response(status=404, response='No videos available.')
+    random_video = query.offset(int(row_count * random.random())).first()
     current_app.logger.info(f"Fetched public random video {random_video.video_id}: {random_video.info.title}")
     vjson = random_video.json()
     vjson["view_count"] = VideoView.count(random_video.video_id)
@@ -844,6 +849,7 @@ def get_video_suggestions():
         query = Video.query.join(VideoInfo).filter(
             Video.video_id != video_id,
             Video.available == True,
+            *in_library(VideoInfo),
         )
         if not authenticated:
             query = query.filter(VideoInfo.private == False)
@@ -976,10 +982,11 @@ def get_public_videos():
     if sort not in allowed_sorts:
         return jsonify({"error": "Invalid sort parameter"}), 400
 
+    query = Video.query.join(VideoInfo).filter(VideoInfo.private.is_(False), *in_library(VideoInfo))
     if "views" in sort:
-        videos = Video.query.join(VideoInfo).filter_by(private=False).all()
+        videos = query.all()
     else:
-        videos = Video.query.join(VideoInfo).filter_by(private=False).order_by(text(sort)).all()
+        videos = query.order_by(text(sort)).all()
 
     ids = [v.video_id for v in videos if v.available]
     views, tags, games = video_view_counts(ids), video_tags(ids), video_games(ids)
@@ -1010,7 +1017,8 @@ def get_video_dates():
 
     query = db.session.query(func.date(Video.recorded_at)).join(VideoInfo).filter(
         Video.recorded_at.isnot(None),
-        Video.available.is_(True)
+        Video.available.is_(True),
+        *in_library(VideoInfo),
     )
 
     if not viewer_sees_private():
@@ -1032,7 +1040,8 @@ def get_videos_by_date(date):
 
     query = Video.query.join(VideoInfo).filter(
         func.date(Video.recorded_at) == target_date,
-        Video.available.is_(True)
+        Video.available.is_(True),
+        *in_library(VideoInfo),
     )
 
     if not viewer_sees_private():
@@ -1260,7 +1269,7 @@ def handle_video_details(id):
             # hashing directly below).
             editable = {
                 field: data[field]
-                for field in ('title', 'description', 'private', 'comments_off')
+                for field in ('title', 'description', 'private', 'comments_off', 'chat_only')
                 if field in data
             }
             if 'viewer_tracks' in data:
@@ -1270,6 +1279,8 @@ def handle_video_details(id):
                     return jsonify({'message': str(e)}), 400
             if 'comments_off' in editable:
                 editable['comments_off'] = bool(editable['comments_off'])
+            if 'chat_only' in editable:
+                editable['chat_only'] = bool(editable['chat_only'])
             if 'private' in editable:
                 editable['private'] = bool(editable['private'])
                 if not editable['private'] and video_info.private and live_clips.must_stay_private(current_user, video):
@@ -1316,8 +1327,8 @@ def handle_video_details(id):
             if 'link_access' in editable:
                 access.lock_poster(id, False)
 
-            # Made public: the webhooks held back while it was private can go out.
-            if editable.get('private') is False:
+            # Made public, or put in the library: the webhooks held back until then can go out.
+            if editable.get('private') is False or editable.get('chat_only') is False:
                 post_held_webhooks([id])
 
             crop = _UNSET

@@ -24,6 +24,8 @@ from .helpers import (
     load_config,
     login_required_unless_public_game_tag,
     image_view_counts,
+    in_library,
+    is_listed,
     refuse_unless_can_delete_all,
     video_game_link_access,
     video_view_counts,
@@ -210,10 +212,10 @@ def _listed_games_filter():
         # visible to link media to, and to edit or delete.
         has_video = exists().where(VideoGameLink.game_id == GameMetadata.id).where(
             VideoGameLink.video_id == Video.video_id
-        )
+        ).where(Video.video_id == VideoInfo.video_id, *in_library(VideoInfo))
         has_image = exists().where(ImageGameLink.game_id == GameMetadata.id).where(
             ImageGameLink.image_id == Image.image_id
-        )
+        ).where(Image.image_id == ImageInfo.image_id, *in_library(ImageInfo))
         return or_(has_video, has_image, GameMetadata.is_custom.is_(True))
     # For public users, only show games that have at least one public video OR image
     has_public_video = (
@@ -222,7 +224,7 @@ def _listed_games_filter():
         .where(VideoGameLink.video_id == Video.video_id)
         .where(Video.video_id == VideoInfo.video_id)
         .where(Video.available.is_(True))
-        .where(VideoInfo.private.is_(False))
+        .where(VideoInfo.private.is_(False), *in_library(VideoInfo))
     )
     has_public_image = (
         exists()
@@ -230,7 +232,7 @@ def _listed_games_filter():
         .where(ImageGameLink.image_id == Image.image_id)
         .where(Image.image_id == ImageInfo.image_id)
         .where(Image.available.is_(True))
-        .where(ImageInfo.private.is_(False))
+        .where(ImageInfo.private.is_(False), *in_library(ImageInfo))
     )
     return or_(has_public_video, has_public_image)
 
@@ -544,7 +546,7 @@ def get_game_videos(steamgriddb_id):
     sees_private = viewer_sees_private()
     shown = []
     for link in links:
-        if not link.video:
+        if not link.video or not is_listed(link.video.info):
             continue
 
         if not sees_private:
@@ -580,7 +582,7 @@ def get_game_images(steamgriddb_id):
     sees_private = viewer_sees_private()
     shown = []
     for link in links:
-        if not link.image:
+        if not link.image or not is_listed(link.image.info):
             continue
         if not sees_private:
             if not link.image.available:
