@@ -17,9 +17,6 @@ def picture():
 class AccountRequestTest(AppTestCase):
     def setUp(self):
         super().setUp()
-        from fireshare import login_throttle
-        login_throttle.reset()
-        self.addCleanup(login_throttle.reset)
         self.allow(True)
         self.visitor = self.app.test_client()
 
