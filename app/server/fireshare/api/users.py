@@ -21,7 +21,7 @@ from flask import current_app, jsonify, request, Response
 from flask_login import login_required, current_user
 from werkzeug.security import generate_password_hash, check_password_hash
 
-from .. import db, logger, live_streaming, account_rows, user_storage
+from .. import db, logger, live_streaming, account_rows, private_messages, user_storage
 from .. import permissions as perms
 from ..models import User
 from . import api
@@ -302,6 +302,7 @@ def delete_account(user):
     # deleting someone's whole upload history; collections they made, the same way.
     # What was the account's own goes: access granted to it, its upload tokens, its
     # live room (account_rows has the list).
+    private_messages.forget_account(user.id)
     cleared = account_rows.forget(user.id)
 
     remove_avatar_files(user.id)

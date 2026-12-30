@@ -8,7 +8,7 @@ from functools import wraps
 
 from flask import jsonify, request
 
-from .. import env_settings, hearth, logger
+from .. import env_settings, hearth, logger, private_messages
 from .. import permissions as perms
 from ..jsonfile import write_json_atomic
 from . import api
@@ -44,7 +44,8 @@ def hearth_settings():
     return jsonify({'settings': {k: conf[k] for k in hearth.LIMITS},
                     'sizes': list(hearth.SHARE_SIZES), 'fps': hearth.SHARE_FPS,
                     'max_people': hearth.MAX_PEOPLE, 'max_mbps': hearth.SHARE_MBPS_MAX,
-                    'voice': conf['voice'], 'screen_share': hearth.may_share(conf),
+                    'voice': conf['voice'], 'screen_share': hearth.may_share(conf), 'private_messages': conf['private_messages'],
+                    'private_waiting_now': private_messages.waiting_bytes(),
                     'locked': sorted(k for k in hearth.LIMITS if f'{hearth.SECTION}.{k}' in locks)})
 
 

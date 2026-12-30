@@ -25,7 +25,8 @@ def _references():
     from .models import (Video, Image, Collection, CollectionVideo, CollectionMember, VideoWatch,
                          UploadToken, LiveChannel, LiveBroadcast, LiveChatMessage, LiveChatRestriction,
                          EditRender, VideoComment, VideoReaction, ShareLink, LiveMarker, LivePoll,
-                         LivePollVote, AppSession, ServerInvite, ServerInviteUse, RoomMessage, RoomReaction, RoomRead)
+                         LivePollVote, AppSession, ServerInvite, ServerInviteUse, RoomMessage, RoomReaction, RoomRead,
+                         PrivateDevice, PrivateMail, PrivatePerson)
     return [
         # Media and collections outlive whoever added them, with nobody named.
         (Video.uploaded_by, CLEAR),
@@ -70,6 +71,13 @@ def _references():
         (RoomMessage.user_id, CLEAR),
         (RoomReaction.user_id, DELETE),
         (RoomRead.user_id, DELETE),
+        # The keys of its PCs, and the private messages to and from it that wait. Its PCs'
+        # one-time keys go before (private_messages.forget_account).
+        (PrivateDevice.user_id, DELETE),
+        (PrivateMail.to_user, DELETE),
+        (PrivateMail.from_user, DELETE),
+        (PrivatePerson.user_id, DELETE),
+        (PrivatePerson.other_id, DELETE),
     ]
 
 

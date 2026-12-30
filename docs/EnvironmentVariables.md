@@ -184,6 +184,9 @@ Every setting on the Settings pages (the ones Fireshare keeps in `data/config.js
 | `HEARTH_MAX_SHARES` | `hearth.max_shares` | Hearth → Screens shared at once | `0` to `100`, in every room together. `0` is no limit | `0` | locks |
 | `HEARTH_MAX_PEOPLE` | `hearth.max_people` | Hearth → People in a voice room | `2` to `25` | `10` | locks |
 | `HEARTH_KEEP_MESSAGES_DAYS` | `hearth.keep_messages_days` | Hearth → Keep messages for | days, up to `3650`. `0` keeps them | `0` | locks |
+| `HEARTH_PRIVATE_MESSAGES` | `hearth.private_messages` | Hearth → Private messages | true / false: messages between two people, which the server can't read. [See Docs](./Hearth.md#private-messages) | `true` | locks |
+| `HEARTH_MAX_PRIVATE_WAITING_MB` | `hearth.private_waiting_mb` | Hearth → Waiting for each person | `1` to `100000`: how much of what one person sent may wait on the server to be picked up | `500` | locks |
+| `HEARTH_PRIVATE_KEEP_DAYS` | `hearth.private_keep_days` | Hearth → Keep what isn't picked up | days, `1` to `90` | `14` | locks |
 | `HEARTH_PUBLIC_IP` | `hearth.public_ip` | Hearth → Public IP address | the IP address voice reaches this server on. Set it when voice doesn't connect, or to this machine's address on your network when only people there use it. Read when Fireshare starts | *(found)* | locks |
 | `COMMENTS_ENABLED` | `community.comments` | Comments & chat → Comments on videos | true / false. [See Docs](./Comments.md) | `true` | locks |
 | `GUESTS_CAN_COMMENT` | `community.guests_can_comment` | Comments & chat → Guests can comment | true / false | `false` | locks |

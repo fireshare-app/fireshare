@@ -91,6 +91,31 @@ class MigrationTest(AppTestCase):
         self.migrate('downgrade', 'o6j7k8l9m0n1')
         self.assertEqual(self.schema()[0], before[0])
 
+    def test_private_messages(self):
+        names = {'private_device', 'private_key', 'private_mail', 'private_person'}
+        self.migrate('upgrade', 'r9m0n1o2p3q4')
+        before = self.schema()
+        self.migrate('upgrade', 's0n1o2p3q4r5')
+        columns, indexes = self.schema()
+        self.assertEqual(set(columns) - set(before[0]), names)
+        self.assertTrue(columns['user']['private_from'])
+        for name in names:
+            table = self.db.metadata.tables[name]
+            self.assertEqual(columns[name], {c.name: c.nullable for c in table.c}, name)
+            self.assertEqual(indexes[name], {i.name for i in table.indexes}, name)
+            inspector = self.db.inspect(self.db.engine)
+            self.assertEqual({(k['constrained_columns'][0], k['referred_table'], k['options'].get('ondelete'))
+                              for k in inspector.get_foreign_keys(name)},
+                             {(k.parent.name, k.column.table.name, k.ondelete) for k in table.foreign_keys}, name)
+            self.assertEqual({(u['name'], tuple(u['column_names'])) for u in inspector.get_unique_constraints(name)},
+                             {(u.name, tuple(c.name for c in u.columns)) for u in table.constraints
+                              if isinstance(u, self.db.UniqueConstraint)}, name)
+        self.migrate('stamp', 'r9m0n1o2p3q4')
+        self.migrate('upgrade', 's0n1o2p3q4r5')
+        self.assertEqual(self.schema(), (columns, indexes))
+        self.migrate('downgrade', 'r9m0n1o2p3q4')
+        self.assertEqual(self.schema(), before)
+
     def test_the_desktop_apps_tables(self):
         """Its migration makes exactly what the models say, over a database that has them
         or not, and leaves nothing when it is undone."""

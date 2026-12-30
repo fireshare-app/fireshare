@@ -1,0 +1,143 @@
+"""The keys private messages are encrypted with, and who may send someone any
+(private_messages.py). The messages themselves come over the Hearth service.
+
+For Hearth alone: a PC's keys belong to the device that is signed in.
+"""
+from functools import wraps
+
+from flask import g, jsonify, request
+from flask_login import current_user
+
+from .. import db, hearth, logger, private_messages
+from .. import permissions as perms
+from ..models import AppSession, PrivateDevice, PrivatePerson, User
+from . import api
+from .decorators import json_body, require_perm
+from .hearth import hearth_on
+
+MOST = 200
+
+
+def private_on(f):
+    @wraps(f)
+    @hearth_on
+    @require_perm(perms.USE_ROOMS)
+    @json_body
+    def decorated(*args, **kwargs):
+        if not hearth.settings()['private_messages']:
+            return jsonify({'error': 'Private messages are turned off on this server.'}), 404
+        if g.app_session is None:
+            return jsonify({'error': 'Private messages are only in Hearth.'}), 403
+        response = f(*args, **kwargs)
+        return response
+    return decorated
+
+
+def _numbers(value, most=MOST):
+    good = isinstance(value, list) and len(value) <= most and all(type(i) is int for i in value)
+    return sorted(set(value)) if good else None
+
+
+def _about():
+    """What the app has to know to offer private messages at all."""
+    conf = hearth.settings()
+    device = private_messages.device_of(g.app_session)
+    able = {i for (i,) in db.session.query(PrivateDevice.user_id).distinct()}
+    return jsonify({
+        'device': device.id if device else None,
+        'keys': private_messages.keys_left(device) if device else 0,
+        'able': sorted(able),
+        'who': current_user.private_from or private_messages.EVERYONE,
+        'blocked': [o for (o,) in db.session.query(PrivatePerson.other_id).filter_by(
+            user_id=current_user.id, kind=private_messages.BLOCKED).order_by(PrivatePerson.other_id)],
+        'keep_days': conf['private_keep_days'],
+        'max_text': hearth.MAX_TEXT,
+    })
+
+
+@api.route('/api/private', methods=['GET'])
+@private_on
+def private_about():
+    return _about()
+
+
+@api.route('/api/private/device', methods=['PUT'])
+@private_on
+def private_register():
+    """This PC's public keys."""
+    was = private_messages.device_of(g.app_session)
+    device, error = private_messages.register(g.app_session, request.json_body)
+    if error:
+        return jsonify({'error': error}), 400
+    if was is None:
+        logger.info(f"'{current_user.username}' can get private messages on '{device.name}'")
+    return _about()
+
+
+@api.route('/api/private/device/<int:device_id>', methods=['DELETE'])
+@private_on
+def private_remove(device_id):
+    """Take one of someone's own PCs off, and sign it out."""
+    device = PrivateDevice.query.filter_by(id=device_id, user_id=current_user.id).first()
+    if device is None:
+        return jsonify({'error': 'That PC is already gone.'}), 404
+    if device.session_id == g.app_session.id:
+        return jsonify({'error': 'Sign out to take this PC off.'}), 400
+    if device.session_id is not None:
+        AppSession.query.filter_by(id=device.session_id, user_id=current_user.id).delete(synchronize_session=False)
+    private_messages.forget_devices(PrivateDevice.id == device_id)
+    db.session.commit()
+    return _about()
+
+
+@api.route('/api/private/devices', methods=['POST'])
+@private_on
+def private_devices():
+    """The PCs of some people, and their public keys."""
+    ids = _numbers(request.json_body.get('people'), 50)
+    if ids is None:
+        return jsonify({'error': 'Whose?'}), 400
+    return jsonify({'people': private_messages.devices_json(ids, own=current_user.id)})
+
+
+@api.route('/api/private/claim', methods=['POST'])
+@private_on
+def private_claim():
+    ids = _numbers(request.json_body.get('devices'), 60)
+    if ids is None:
+        return jsonify({'error': 'Which PCs?'}), 400
+    return jsonify({'keys': private_messages.claim(ids)})
+
+
+@api.route('/api/private/approve', methods=['POST'])
+@private_on
+def private_approve():
+    """One PC's signed word that another of the same account's is that too."""
+    body = request.json_body
+    device = db.session.get(PrivateDevice, body['device']) if type(body.get('device')) is int else None
+    if not private_messages.approve(private_messages.device_of(g.app_session), device, body.get('sig')):
+        return jsonify({'error': 'That PC is gone. Look again.'}), 409
+    return jsonify({'approved': True})
+
+
+@api.route('/api/private/who', methods=['PUT'])
+@private_on
+def private_who():
+    who, known = request.json_body.get('who'), _numbers(request.json_body.get('known', []), 5000)
+    if who not in (private_messages.EVERYONE, private_messages.KNOWN) or known is None:
+        return jsonify({'error': 'Who may write to you?'}), 400
+    private_messages.set_who(current_user, who, known)
+    return _about()
+
+
+@api.route('/api/private/block', methods=['PUT'])
+@private_on
+def private_block():
+    other, on = request.json_body.get('user'), request.json_body.get('on')
+    if type(other) is not int or type(on) is not bool or other == current_user.id or db.session.get(User, other) is None:
+        return jsonify({'error': 'Block who?'}), 400
+    # Let back, someone may write again also where only people who are known may.
+    private_messages.mark(current_user.id, other, private_messages.BLOCKED if on else
+                          private_messages.ALLOWED if current_user.private_from else None)
+    db.session.commit()
+    return _about()

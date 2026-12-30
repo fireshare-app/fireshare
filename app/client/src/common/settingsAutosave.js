@@ -46,6 +46,7 @@ const RULES = {
     days === '' ? 'invalid' : shorter(days, saved ?? 30, false) ? 'confirm' : null,
   'live_streaming.vod_retention_days': (days, saved) => (shorter(days, saved, true) ? 'confirm' : null),
   'hearth.keep_messages_days': (days, saved) => (shorter(days, saved, true) ? 'confirm' : null),
+  'hearth.private_keep_days': (days, saved) => (shorter(days, saved ?? 14, false) ? 'confirm' : null),
   'hearth.public_ip': (ip) => (ip && !isIpAddress(ip) ? 'invalid' : null),
 }
 

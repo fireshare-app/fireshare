@@ -20,7 +20,7 @@ from itsdangerous import BadSignature, URLSafeTimedSerializer
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from .. import chunked_upload, db, device_tokens, env_settings, hearth, logger, login_throttle, moderation, server_invites
+from .. import chunked_upload, db, device_tokens, env_settings, hearth, logger, login_throttle, moderation, private_messages, server_invites
 from .. import permissions as perms
 from ..ip_whitelist import get_client_ip, login_ip_required
 from ..jsonfile import write_json_atomic
@@ -297,6 +297,7 @@ def app_me():
 @login_required
 def app_logout():
     if g.app_session is not None:
+        private_messages.signed_out(g.app_session)
         db.session.delete(g.app_session)
         db.session.commit()
     return jsonify({'signed_out': True})
@@ -317,6 +318,7 @@ def app_end_session(session_id):
     session = AppSession.query.filter_by(id=session_id, user_id=current_user.id).first()
     if session is None:
         return jsonify({'error': 'That device is already signed out.'}), 404
+    private_messages.signed_out(session)
     db.session.delete(session)
     db.session.commit()
     return jsonify({'signed_out': True})

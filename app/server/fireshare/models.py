@@ -61,6 +61,8 @@ class User(UserMixin, db.Model):
     # How they chose to be shown in Hearth while it is open: 'away', or
     # 'invisible' to look offline. None: online.
     presence = db.Column(db.String(16), nullable=True)
+    # Who may write to them privately in Hearth: known, or None for everyone here.
+    private_from = db.Column(db.String(8), nullable=True)
 
     # Set for someone whose posts another service saves here: its key for them
     # (poster_profiles.py).
@@ -1651,6 +1653,82 @@ class RoomRead(db.Model):
     user_id    = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
     room_id    = db.Column(db.Integer, db.ForeignKey('room.id', ondelete='CASCADE'), primary_key=True)
     message_id = db.Column(db.Integer, nullable=False, default=0)
+
+
+class PrivateDevice(db.Model):
+    """A PC that private messages in Hearth are encrypted for (private_messages.py), and its
+    public keys. It outlives the sign-in it was made with, whose number SQLite gives away
+    again: its own is never reused, as other people's apps know it by that."""
+    __tablename__ = "private_device"
+    __table_args__ = {'sqlite_autoincrement': True}
+
+    id         = db.Column(db.Integer, primary_key=True)
+    user_id    = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
+    # The AppSession it is signed in with, while there is one.
+    session_id = db.Column(db.Integer, nullable=True, index=True)
+    name       = db.Column(db.String(64), nullable=False)
+    curve      = db.Column(db.String(43), nullable=False)
+    ed         = db.Column(db.String(43), nullable=False, unique=True, index=True)
+    sig        = db.Column(db.String(86), nullable=False)
+    # {id, key, sig}: for when the ones to use once have run out.
+    fallback   = db.Column(db.Text, nullable=False)
+    # [{by, sig}]: what other PCs of the account signed about this one.
+    approvals  = db.Column(db.Text, nullable=False, default='[]')
+    created_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+    seen_at    = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+
+    def json(self):
+        return {'id': self.id, 'curve': self.curve, 'ed': self.ed, 'sig': self.sig,
+                'approvals': json.loads(self.approvals), 'created_at': self.created_at.isoformat() + 'Z'}
+
+    def __repr__(self):
+        return "<PrivateDevice {} user:{}>".format(self.id, self.user_id)
+
+
+class PrivateKey(db.Model):
+    """A public key of a PC that one conversation is started with, and then deleted."""
+    __tablename__ = "private_key"
+    __table_args__ = (db.UniqueConstraint('device_id', 'key_id', name='uq_private_key_device_id_key_id'),)
+
+    id        = db.Column(db.Integer, primary_key=True)
+    device_id = db.Column(db.Integer, db.ForeignKey('private_device.id', ondelete='CASCADE'), nullable=False)
+    key_id    = db.Column(db.String(16), nullable=False)
+    key       = db.Column(db.String(43), nullable=False)
+    sig       = db.Column(db.String(86), nullable=False)
+
+
+class PrivateMail(db.Model):
+    """One copy of a private message, for one PC. Once that has it `body` is emptied, and the
+    row goes when the PC that sent it has heard."""
+    __tablename__ = "private_mail"
+    __table_args__ = (db.UniqueConstraint('to_device', 'from_device', 'uid', name='uq_private_mail_copy'),
+                      db.Index('ix_private_mail_from_device_state', 'from_device', 'state'),
+                      {'sqlite_autoincrement': True})
+
+    id          = db.Column(db.Integer, primary_key=True)
+    to_device   = db.Column(db.Integer, nullable=False)
+    to_user     = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
+    from_user   = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
+    from_device = db.Column(db.Integer, nullable=False)
+    # The message's own, the same on each of its copies. The app that sent it made it up.
+    uid         = db.Column(db.String(32), nullable=False)
+    kind        = db.Column(db.Integer, nullable=False)
+    body        = db.Column(db.Text, nullable=False)
+    size        = db.Column(db.Integer, nullable=False)
+    # waiting, held, taken or expired
+    state       = db.Column(db.String(8), nullable=False)
+    created_at  = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow, index=True)
+
+
+class PrivatePerson(db.Model):
+    """Whom someone blocked, or lets write to them where they take messages only from people
+    they know."""
+    __tablename__ = "private_person"
+
+    user_id  = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
+    other_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
+    # blocked or allowed
+    kind     = db.Column(db.String(8), nullable=False)
 
 
 @event.listens_for(User, 'after_update')

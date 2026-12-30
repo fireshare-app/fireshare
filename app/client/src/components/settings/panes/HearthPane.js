@@ -267,6 +267,7 @@ export default function HearthPane({ on, draft, saved, patch, onOpenUsers }) {
   const set = (key, value) => patch('hearth', key, value)
   const voice = hearth.voice !== false
   const sharing = voice && hearth.screen_share !== false
+  const personal = hearth.private_messages !== false
   const ip = hearth.public_ip || ''
   const badIp = Boolean(ip.trim()) && !isIpAddress(ip)
   const keep = Number(hearth.keep_messages_days) || 0
@@ -332,6 +333,14 @@ export default function HearthPane({ on, draft, saved, patch, onOpenUsers }) {
             description="Whoever may invite people can make links that create an account. Off, links already sent stop working too."
             checked={hearth.invites !== false}
             onChange={(v) => set('invites', v)}
+          />
+          <SwitchRow
+            id="hearth-private"
+            setting="hearth.private_messages"
+            title="Private messages"
+            description="Two people can write to each other, encrypted on their PCs. This server passes the messages on and can’t read them, and neither can you."
+            checked={personal}
+            onChange={(v) => set('private_messages', v)}
           />
         </SettingsCard>
       </SettingsSection>
@@ -445,6 +454,38 @@ export default function HearthPane({ on, draft, saved, patch, onOpenUsers }) {
                   </option>
                 ))}
             </SelectInput>
+          </SettingRow>
+          <SettingRow
+            title="Private messages waiting"
+            description="How much of what one person sent may wait on this server to be picked up, in MB."
+            stack
+            disabled={!personal}
+            setting="hearth.private_waiting_mb"
+          >
+            <NumberInput
+              label="Private messages waiting, in MB"
+              min={1}
+              max={100000}
+              value={hearth.private_waiting_mb || 500}
+              disabled={!personal}
+              onChange={(v) => set('private_waiting_mb', v)}
+            />
+          </SettingRow>
+          <SettingRow
+            title="Keep what isn’t picked up"
+            description="Private messages are deleted once they’re delivered. The ones nobody picked up go after this many days, and their sender is told."
+            stack
+            disabled={!personal}
+            setting="hearth.private_keep_days"
+          >
+            <NumberInput
+              label="Days to keep private messages nobody picked up"
+              min={1}
+              max={90}
+              value={hearth.private_keep_days || 14}
+              disabled={!personal}
+              onChange={(v) => set('private_keep_days', v)}
+            />
           </SettingRow>
         </SettingsCard>
       </SettingsSection>

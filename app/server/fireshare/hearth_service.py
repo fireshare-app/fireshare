@@ -13,6 +13,8 @@ at LiveKit, and
 - removes from voice whoever may no longer be there: LiveKit lets in anyone with a token
   and knows nothing of what happens to the account after.
 
+It passes on private messages between two people, which it can't read (private_messages.py).
+
 It also introduces the apps that connect to each other directly (hearth.routes()): it passes on
 what they need to find each other, between two people in the same voice room and nobody else.
 What they then send never comes here. Without LiveKit it is also this service that lets people
@@ -38,6 +40,10 @@ Messages from the app are JSON objects with a "type":
   share  {on, room}                    a screen that goes directly
   watch  {on, user}                    whose screen is watched directly
   signal {to, data}                    to the app someone in the same voice room is in it with
+  private_ready {ed}                   this device takes private messages, with these keys
+  private_send {id, to, seen, copies: [{device, kind, body}]}
+  private_got  {mail}                  has them, so they go from here
+  private_told {receipts}              knows what became of them
 To the app:
   hello    {rooms, people, voice, me, routes, stun}  on connect
   message  {message, nonce?}           nonce: only to who sent it
@@ -54,6 +60,10 @@ To the app:
   voice_end {why, text}                removed, elsewhere, or refused
   share_end {text}                     what is shared directly has to stop
   share_need {server}                  whether someone needs it to come over this server too
+  private  {mail: [{n, id, user, device, kind, body, at}]}   what waits for this device
+  private_sent {id}                    it waits here now for whom it is for
+  private_receipts {receipts: [{n, id, device, is}]}         taken, or expired
+  private_devices {}                   the PCs of this account changed
   error    {code, text, nonce?}
 """
 import asyncio
@@ -65,7 +75,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from http import HTTPStatus
 
-from . import db, device_tokens, hearth, logger, moderation
+from . import db, device_tokens, hearth, logger, moderation, private_messages
 from . import permissions as perms
 
 LOOK_SECONDS = 1.0
@@ -75,6 +85,7 @@ MAX_CONNECTIONS = 500
 # At most this many of anything in this many seconds, and of messages among them.
 BURST_ALL = (60, 10.0)
 BURST_SEND = (5, 5.0)
+BURST_PRIVATE = (12, 5.0)
 TIMEOUTS = (60, 300, 600, 3600, 86400)
 STATUSES = ('online', 'away', 'invisible')
 SWEEP_SECONDS = 3600
@@ -85,7 +96,7 @@ GRACE_SECONDS = 15
 
 
 class Conn:
-    __slots__ = ('ws', 'uid', 'device', 'all', 'sent', 'typing', 'idle')
+    __slots__ = ('ws', 'uid', 'device', 'all', 'sent', 'typing', 'idle', 'private', 'after', 'busy')
 
     def __init__(self, ws, uid, device):
         self.ws = ws
@@ -95,6 +106,11 @@ class Conn:
         self.sent = []
         self.typing = 0.0
         self.idle = False
+        # The PrivateDevice this is, once it said so; the last copy it was given, and whether it
+        # still has to say that it has those.
+        self.private = None
+        self.after = 0
+        self.busy = False
 
 
 def too_fast(stamps, limit):
@@ -158,6 +174,8 @@ class HearthService:
         # Whose direct screen someone watches over LiveKit, which it then has to be sent to.
         self.needs = set()
         self.soon = asyncio.Event()
+        # {uid: its PCs that take private messages, and what was said of them}, as last looked.
+        self.pcs = {}
 
     # -- what there is ----------------------------------------------------
 
@@ -249,6 +267,21 @@ class HearthService:
         if people != self.people:
             self.people = people
             self.tell({'type': 'people', 'people': people})
+        self._look_at_pcs()
+
+    def _look_at_pcs(self):
+        """Tell someone's own PCs when another is added, approved or gone."""
+        from .models import PrivateDevice
+        uids = {c.uid for c in self.conns if c.private is not None}
+        now = {uid: [] for uid in uids}
+        if uids:
+            for uid, *about in db.session.query(PrivateDevice.user_id, PrivateDevice.id, PrivateDevice.approvals).filter(
+                    PrivateDevice.user_id.in_(uids)).order_by(PrivateDevice.id).all():
+                now[uid].append(about)
+        for uid in uids:
+            if uid in self.pcs and self.pcs[uid] != now[uid]:
+                self.tell({'type': 'private_devices'}, only=lambda c, uid=uid: c.uid == uid and c.private is not None)
+        self.pcs = now
 
     def _direct_now(self):
         """What is direct, without what belongs to devices that have been gone a while."""
@@ -361,7 +394,13 @@ class HearthService:
     def sweep(self):
         """Delete the messages past the time they are kept."""
         from .models import RoomMessage as M
-        days = hearth.settings()['keep_messages_days']
+        conf = hearth.settings()
+        days, gone = conf['keep_messages_days'], private_messages.sweep(conf)
+        if gone:
+            logger.info(f'Hearth: {gone} private message(s) were not picked up in time')
+            for c in list(self.conns):
+                if c.private is not None:
+                    self._tell_receipts(c.private)
         if days:
             from .api.rooms import forget_reactions
             old = M.created_at < datetime.utcnow() - timedelta(days=days)
@@ -743,6 +782,76 @@ class HearthService:
                       only=lambda c: c.uid == to and c.device == their_device)
         return None
 
+    # -- private messages ------------------------------------------------------
+
+    def _private_device(self, conn):
+        """The PrivateDevice this connection is of, while private messages are on."""
+        from .models import PrivateDevice
+        if conn.private is None or not hearth.settings()['private_messages']:
+            return None
+        device = db.session.get(PrivateDevice, conn.private)
+        return device if device is not None and (device.user_id, device.session_id) == (conn.uid, conn.device) else None
+
+    def _give(self, conn):
+        """What waits for this device, some at a time and in order: more once it has those."""
+        if conn.busy:
+            return
+        mail = private_messages.waiting_for(conn.private, conn.after)
+        if mail:
+            conn.busy, conn.after = True, mail[-1].id
+            payload = {'type': 'private', 'mail': [
+                {'n': m.id, 'id': m.uid, 'user': m.from_user, 'device': m.from_device, 'kind': m.kind, 'body': m.body,
+                 'at': m.created_at.isoformat() + 'Z'} for m in mail]}
+            self.tell(payload, only=lambda c: c is conn)
+
+    def _tell_receipts(self, device_id):
+        receipts = private_messages.receipts_for(device_id) if any(c.private == device_id for c in self.conns) else None
+        if receipts:
+            self.tell({'type': 'private_receipts', 'receipts': receipts}, only=lambda c: c.private == device_id)
+
+    def on_private_ready(self, conn, msg):
+        from .models import PrivateDevice
+        device = PrivateDevice.query.filter_by(session_id=conn.device, user_id=conn.uid).first()
+        if device is None or device.ed != msg.get('ed') or not hearth.settings()['private_messages']:
+            return self._no('private_device', 'This PC isn\'t set up for private messages here.')
+        conn.private, conn.after, conn.busy = device.id, 0, False
+        self._give(conn)
+        self._tell_receipts(device.id)
+        return None
+
+    def on_private_send(self, conn, msg):
+        uid = msg['id'] if isinstance(msg.get('id'), str) and len(msg['id']) <= 40 else None
+        user, refusal = self._speaker(conn, uid)
+        if refusal:
+            return refusal
+        device = self._private_device(conn)
+        if device is None:
+            return self._no('private_device', 'This PC isn\'t set up for private messages here.', uid)
+        if too_fast(conn.sent, BURST_PRIVATE):
+            return self._no('fast', 'Slow down a little.', uid)
+        went, wrong = private_messages.put(user, device, msg, hearth.settings())
+        if wrong:
+            return self._no(*wrong, uid)
+        for c in list(self.conns):
+            if c.private in went:
+                self._give(c)
+        return {'type': 'private_sent', 'id': uid}
+
+    def on_private_got(self, conn, msg):
+        if self._private_device(conn) is None:
+            return None
+        senders = private_messages.take(conn.private, msg.get('mail'))
+        for device_id in senders:
+            self._tell_receipts(device_id)
+        conn.busy = False
+        self._give(conn)
+        return None
+
+    def on_private_told(self, conn, msg):
+        if self._private_device(conn) is not None:
+            private_messages.told(conn.private, msg.get('receipts'))
+        return None
+
     def on_mod(self, conn, msg):
         """Time out, ban, or let back: the same restriction live chat and comments keep to."""
         from .models import LiveChatRestriction, RoomMessage, User
@@ -769,6 +878,7 @@ class HearthService:
             recent = RoomMessage.query.filter(RoomMessage.user_id == target.id, RoomMessage.deleted.is_(False),
                                               RoomMessage.created_at > datetime.utcnow() - timedelta(days=1)).all()
             self._erase(recent)
+            private_messages.drop_from(target.id)
             db.session.commit()
             for m in recent:
                 self.tell({'type': 'deleted', 'id': m.id, 'room': m.room_id})
@@ -780,7 +890,8 @@ class HearthService:
     HANDLERS = {'send': on_send, 'edit': on_edit, 'delete': on_delete, 'read': on_read, 'typing': on_typing, 'status': on_status,
                 'idle': on_idle,
                 'mod': on_mod, 'react': on_react, 'pin': on_pin,
-                'voice': on_voice, 'share': on_share, 'watch': on_watch, 'signal': on_signal}
+                'private_ready': on_private_ready, 'private_send': on_private_send, 'private_got': on_private_got,
+                'private_told': on_private_told, 'voice': on_voice, 'share': on_share, 'watch': on_watch, 'signal': on_signal}
 
     # -- connections --------------------------------------------------------
 
@@ -839,6 +950,9 @@ class HearthService:
                 if too_fast(conn.all, BURST_ALL):
                     await ws.close(4429, 'too fast')
                     break
+                if len(raw) > MAX_MESSAGE and not self._may_be_long(raw):
+                    await ws.close(1009, 'too long')
+                    break
                 reply = self.on_message(conn, raw)
                 if reply:
                     await self.send(conn, reply)
@@ -849,6 +963,14 @@ class HearthService:
                 logger.error(f'Hearth: a connection failed: {type(e).__name__}: {e}')
         finally:
             self.conns.discard(conn)
+
+    @staticmethod
+    def _may_be_long(raw):
+        """Only an encrypted message is, with a copy for each PC it goes to."""
+        try:
+            return json.loads(raw).get('type') == 'private_send'
+        except (AttributeError, ValueError, RecursionError):
+            return False
 
     def on_message(self, conn, raw):
         if isinstance(raw, bytes):
@@ -875,7 +997,7 @@ class HearthService:
         quiet = logging.getLogger('fireshare.hearth.ws')
         quiet.setLevel(logging.CRITICAL)
         async with serve(self.handle, host, port, process_request=self.admit, logger=quiet, compression=None,
-                         max_size=MAX_MESSAGE, ping_interval=20, ping_timeout=20, close_timeout=2) as server:
+                         max_size=private_messages.MAX_FRAME, ping_interval=20, ping_timeout=20, close_timeout=2) as server:
             self.port = server.sockets[0].getsockname()[1]
             logger.info(f'Hearth: listening on {host}:{self.port}')
             await self.watch()

@@ -113,6 +113,7 @@ An administrator changes these in **Settings → Hearth** on the website. Anyone
 | `HEARTH_VOICE` | **Voice rooms.** Off, voice rooms are hidden, anyone in one leaves, and there is no screen sharing. They come back when it's turned on again. | true / false | `true` |
 | `HEARTH_SCREEN_SHARE` | **Screen sharing** | true / false | `true` |
 | `HEARTH_INVITES` | **Invite links.** Off, none can be made, and the ones already sent don't work until it's on again. | true / false | `true` |
+| `HEARTH_PRIVATE_MESSAGES` | **[Private messages](#private-messages)** | true / false | `true` |
 
 **Limits**
 
@@ -124,6 +125,8 @@ An administrator changes these in **Settings → Hearth** on the website. Anyone
 | `HEARTH_MAX_SHARES` | **Screens shared at once**, in every room together | `0` to `100`, `0` for no limit | `0` |
 | `HEARTH_MAX_PEOPLE` | **People in a voice room.** A room can have a lower limit of its own. | `2` to `25` | `10` |
 | `HEARTH_KEEP_MESSAGES_DAYS` | **Keep messages for** this many days. Older ones are deleted for good. | `0` to `3650`, `0` keeps them | `0` |
+| `HEARTH_MAX_PRIVATE_WAITING_MB` | **Waiting for each person**: how many MB of private messages one person sent may wait on the server | `1` to `100000` | `500` |
+| `HEARTH_PRIVATE_KEEP_DAYS` | **Keep what isn't picked up** for this many days. Private messages nobody picked up are deleted then, and their sender is told. | `1` to `90` | `14` |
 
 **Server**
 
@@ -164,6 +167,20 @@ How much a screen sends at most, before the bitrate limit:
 | 4K | 16 Mbps | 24 Mbps |
 
 The built-in limit of 8 Mbps is low for 1440p and 4K, so raise the bitrate along with the size. `source` goes by the size of what is shared, and is never wider than 4096 pixels.
+
+## Private messages
+
+Two people on the server can write to each other privately. The message is encrypted on the PC it is written on, once for each PC it goes to, and only those can open it. **Your server passes it on and can't read it**, and neither can you.
+
+A message waits on the server until the PC it is for picks it up, and what is in it is deleted then. What nobody picks up is deleted after `HEARTH_PRIVATE_KEEP_DAYS`. The conversation itself is only on people's own PCs, encrypted there as well: it isn't in your backups, and a new PC starts without the older messages.
+
+**What you can see.** Who writes to whom, when, and about how much. That is in the database, not on a page.
+
+**What still works.** Someone who is timed out or banned can't send any, and a ban deletes what they sent that is still waiting. Anyone can block someone else, who isn't told. The blocked words can't apply, since nothing on the server can read the words.
+
+**New PCs.** Each PC has keys of its own. Someone who signs in on a second one approves it from the first, and the people they write to go on without noticing. A PC that turns up without that gets nothing until whoever writes has checked it is really theirs, because it could also be somebody who got into the account. Two people can compare a code in Hearth to be sure that nobody is in between, and that includes the server.
+
+Messages are encrypted with [vodozemac](https://github.com/matrix-org/vodozemac), the Matrix project's implementation of Olm.
 
 ## Inviting people
 

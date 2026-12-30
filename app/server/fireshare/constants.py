@@ -150,6 +150,11 @@ DEFAULT_CONFIG = {
     "share_mbps": 8,
     # Messages older than this many days are deleted. 0 keeps them.
     "keep_messages_days": 0,
+    # Private messages between two people, which this server can't read. They wait here until
+    # they are picked up: at most this much of what one person sent, for this many days.
+    "private_messages": True,
+    "private_waiting_mb": 500,
+    "private_keep_days": 14,
     # The address voice reaches this server on. Blank: found at the start.
     "public_ip": "",
   },

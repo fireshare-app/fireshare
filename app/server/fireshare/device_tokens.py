@@ -106,6 +106,8 @@ ALLOWED = {
     'api.hearth_settings': None,
     'api.room_messages': None, 'api.room_pins': None, 'api.join_voice': None, 'api.share_to_room': None, 'api.watch_room': None,
     'api.remove_from_voice': None, 'api.check_voice': None,
+    'api.private_about': None, 'api.private_register': None, 'api.private_remove': None, 'api.private_devices': None,
+    'api.private_claim': None, 'api.private_approve': None, 'api.private_who': None, 'api.private_block': None,
     # Browsing
     'api.config': ('GET',), 'api.health': None,
     'api.get_videos': None, 'api.get_public_videos': None, 'api.get_video_dates': None,
