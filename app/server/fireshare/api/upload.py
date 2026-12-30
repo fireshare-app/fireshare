@@ -201,6 +201,19 @@ def _parse_upload_metadata():
     return tag_ids, game_id, title
 
 
+def _wants_private():
+    """Whether the video starts out private, for an upload that says so. None leaves it to
+    the server's own setting, as an upload that says nothing always did, and so does a
+    visitor's. Showing it to everyone takes the right to change one's videos, as it does
+    after the upload."""
+    if not current_user.is_authenticated:
+        return None
+    wanted = {'true': True, 'false': False}.get((request.form.get('private') or '').strip().lower())
+    if wanted is False and not (current_user.can(P.EDIT_OWN) or current_user.can(P.EDIT_ANY)):
+        return None
+    return wanted
+
+
 def _requested_collection():
     """(collection id, None) for the collection an upload is to join, (None, None)
     when it names none, or (None, an error Response).
@@ -536,7 +549,7 @@ def _receive_upload(config, upload_folder, collection_id=None):
     _launch_scan_video(save_path, config, *_parse_upload_metadata(),
                        uploaded_by=_current_uploader_id(),
                        client_mtime=parse_client_mtime(request.form.get('lastModified')),
-                       collection_id=collection_id, chat_only=chat_only)
+                       collection_id=collection_id, chat_only=chat_only, private=_wants_private())
     return Response(status=201)
 
 
@@ -608,7 +621,7 @@ def _receive_chunked_upload(config, upload_folder, collection_id=None, name_in_f
     _launch_scan_video(save_path, config, *_parse_upload_metadata(),
                        uploaded_by=_current_uploader_id(),
                        client_mtime=parse_client_mtime(request.form.get('lastModified')),
-                       collection_id=collection_id, chat_only=chat_only)
+                       collection_id=collection_id, chat_only=chat_only, private=_wants_private())
     return Response(status=201)
 
 

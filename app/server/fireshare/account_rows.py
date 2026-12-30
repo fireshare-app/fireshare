@@ -25,7 +25,7 @@ def _references():
     from .models import (Video, Image, Collection, CollectionVideo, CollectionMember, VideoWatch,
                          UploadToken, LiveChannel, LiveBroadcast, LiveChatMessage, LiveChatRestriction,
                          EditRender, VideoComment, VideoReaction, ShareLink, LiveMarker, LivePoll,
-                         LivePollVote, AppSession, ServerInvite, ServerInviteUse, RoomMessage, RoomReaction, RoomRead,
+                         LivePollVote, AppCapture, AppSession, ServerInvite, ServerInviteUse, RoomMessage, RoomReaction, RoomRead,
                          PrivateDevice, PrivateMail, PrivatePerson)
     return [
         # Media and collections outlive whoever added them, with nobody named.
@@ -66,6 +66,7 @@ def _references():
         # Its devices are signed out, and the invites it made stop working. Which invite
         # made it goes too. Room messages keep the name they were sent under.
         (AppSession.user_id, DELETE),
+        (AppCapture.user_id, DELETE),
         (ServerInvite.created_by, DELETE),
         (ServerInviteUse.user_id, DELETE),
         (RoomMessage.user_id, CLEAR),

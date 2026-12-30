@@ -102,6 +102,12 @@ environment:
   - HEARTH_VOICE_ROUTE=direct   # and with it, shared screens
 ```
 
+## Updating Fireshare and Hearth
+
+They don't have to be updated together. Hearth asks each server what it can do every time it connects, and leaves out what an older one doesn't have. **Settings → This server** in Hearth tells administrators when updating Fireshare would add something.
+
+Only when a version of one can't work with the other at all does Hearth say so, in place of that server, and who has to update: the person with the app, or whoever runs the server. Your other servers go on working. It looks again every minute, so an updated server comes back by itself.
+
 ## Settings and limits
 
 An administrator changes these in **Settings → Hearth** on the website. Anyone with the **Manage rooms** permission can also change the limits in Hearth, under **Settings → Rooms on this server**. A setting whose variable is set is locked in both places, and says so.
@@ -210,6 +216,12 @@ A file the server has already isn't sent again: the one that's there is posted, 
 Administrators find them on the website under **Hearth Shares** in the sidebar, which is there while rooms are on. **Show in Library**, in a card's menu or for several at once, adds them to Home, Videos and Images. The File Manager marks them **Chat only** and does the same. Uploading the same file to the library does it too, for whoever may edit it.
 
 Deleting one takes it out of Hearth too, including the chats it was posted in, so the website asks first.
+
+## Game capture
+
+The app can record games and the screen. Recordings stay on the PC until they're uploaded, and each person picks one of their servers as the home server for it. That one gives the app the names and covers of games, for which it needs a **SteamGridDB** key under **Settings**, and gets their clips. It also keeps each account's own capture settings (quality, rules for games, uploads), so another PC starts with the same. Folders, devices and hotkeys stay on the PC.
+
+Who can see what's uploaded follows the server's own setting for new videos, unless the person chose otherwise in the app. Making uploads public takes the permission to edit one's own videos.
 
 ## Moderation
 

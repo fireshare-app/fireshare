@@ -1526,6 +1526,16 @@ class QuickShareTraffic(db.Model):
 # Hearth and its rooms
 # ---------------------------------------------------------------------------
 
+class AppCapture(db.Model):
+    """How an account set up the desktop app's game capture, so its next PC starts with the
+    same. The app's own, as JSON: the server only keeps it."""
+    __tablename__ = "app_capture"
+
+    user_id    = db.Column(db.Integer, db.ForeignKey("user.id", ondelete='CASCADE'), primary_key=True)
+    settings   = db.Column(db.Text, nullable=False)
+    updated_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
 class AppSession(db.Model):
     """One device signed in with Hearth (device_tokens.py).
 

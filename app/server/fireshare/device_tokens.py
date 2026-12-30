@@ -99,7 +99,7 @@ ALLOWED = {
     # The app's own
     'api.app_info': None, 'api.app_login': None, 'api.app_login_mfa': None, 'api.app_me': None,
     'api.app_server_name': None, 'api.app_server_picture': None, 'api.app_own_picture': None,
-    'api.app_logout': None, 'api.app_sessions': None, 'api.app_end_session': None,
+    'api.app_capture': None, 'api.app_logout': None, 'api.app_sessions': None, 'api.app_end_session': None,
     'api.look_at_invite': None, 'api.accept_invite': None,
     'api.server_invites': None, 'api.revoke_server_invite': None,
     'api.list_rooms': None, 'api.create_room': None, 'api.change_room': None, 'api.order_rooms': None,

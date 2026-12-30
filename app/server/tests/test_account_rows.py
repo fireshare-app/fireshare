@@ -24,7 +24,7 @@ class AccountRowsTest(AppTestCase):
     def add_rows(self, uid, tag):
         """One row in every table that names an account, naming `uid`."""
         from fireshare import db
-        from fireshare.models import (AppSession, Collection, CollectionMember, CollectionVideo, EditRender, Image,
+        from fireshare.models import (AppCapture, AppSession, Collection, CollectionMember, CollectionVideo, EditRender, Image,
                                       LiveBroadcast, LiveChannel, LiveChatMessage, LiveChatRestriction,
                                       LiveMarker, LivePoll, LivePollVote, PrivateDevice, PrivateMail, PrivatePerson,
                                       Room, RoomMessage, RoomReaction, RoomRead,
@@ -61,6 +61,7 @@ class AccountRowsTest(AppTestCase):
             ShareLink(video_id=f'video-{tag}', token=f'share-{tag}', created_by=uid, expires_at=now),
             LiveMarker(broadcast_id=f'ready-{tag}', offset_ms=0, user_id=uid),
             LivePollVote(poll_id=poll.id, user_id=uid, choice=0),
+            AppCapture(user_id=uid, settings='{}', updated_at=now),
             AppSession(user_id=uid, name='PC', token_hash=tag * 64, created_at=now, last_used_at=now, expires_at=now),
             ServerInviteUse(invite_id=invite.id, user_id=uid, ip='10.0.0.1', created_at=now),
             RoomMessage(room_id=room.id, user_id=uid, name=tag, text='hi', created_at=now, deleted=False),
@@ -108,8 +109,8 @@ class AccountRowsTest(AppTestCase):
 
         with self.assertLogs('fireshare', level='INFO') as log:
             cleared = account_rows.sweep()
-        self.assertEqual(cleared, 30)
-        self.assertIn('Cleared 30 row(s) that named deleted accounts', '\n'.join(log.output))
+        self.assertEqual(cleared, 31)
+        self.assertIn('Cleared 31 row(s) that named deleted accounts', '\n'.join(log.output))
         self.assertIn('upload_token.user_id (1)', '\n'.join(log.output))
 
         # All that still names it is the two streams not finished yet: the live
@@ -124,7 +125,7 @@ class AccountRowsTest(AppTestCase):
         gone = {name: before[name] - after[name] for name in before if before[name] != after[name]}
         self.assertEqual(gone, {'collection_member': 1, 'video_watch': 1, 'upload_token': 1,
                                 'live_channel': 1, 'live_chat_restriction': 1, 'video_reaction': 1,
-                                'share_link': 1, 'app_session': 1, 'server_invite': 1,
+                                'share_link': 1, 'app_capture': 1, 'app_session': 1, 'server_invite': 1,
                                 'server_invite_use': 1, 'room_reaction': 1, 'room_read': 1,
                                 'private_device': 1, 'private_mail': 1, 'private_person': 1})
         self.assertIsNone(db.session.get(LiveBroadcast, 'ready-b').user_id)

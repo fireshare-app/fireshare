@@ -203,7 +203,8 @@ class SignInTest(DesktopTestCase):
 
     def test_what_a_server_says_to_anyone(self):
         r = self.api('GET', '/api/app/info')
-        self.assertEqual(set(r.json), {'fireshare', 'api', 'name', 'picture', 'hearth', 'voice', 'account_requests'})
+        self.assertEqual(set(r.json), {'fireshare', 'api', 'api_oldest', 'name', 'picture', 'hearth', 'voice', 'account_requests'})
+        self.assertTrue(1 <= r.json['api_oldest'] <= r.json['api'])
         self.assertEqual((r.json['hearth'], r.json['voice']), ('unset', False))
 
 
@@ -539,3 +540,50 @@ class UploadPartsTest(DesktopTestCase):
             self.assertEqual(self.api('GET', '/api/app/upload-parts', sam, query_string={'id': bad}).status_code, 400)
         self.add_user('viewer')
         self.assertEqual(self.api('GET', f"/api/app/upload-parts?id={'a' * 32}", self.device('viewer')).status_code, 403)
+
+
+class CaptureTest(DesktopTestCase):
+    """What the app keeps of game capture with the account, and uploads that start private."""
+
+    def test_an_account_keeps_its_own(self):
+        self.add_user('viewer')
+        owner, viewer = self.device('owner'), self.device('viewer')
+        self.assertIsNone(self.api('GET', '/api/app/capture', owner).json['settings'])
+        for height in (1440, 1080):
+            self.assertEqual(self.api('PUT', '/api/app/capture', owner, json={'settings': {'height': height}}).status_code, 204)
+        self.assertEqual(self.api('GET', '/api/app/capture', owner).json['settings'], {'height': 1080})
+        self.assertIsNone(self.api('GET', '/api/app/capture', viewer).json['settings'])
+        self.assertEqual(self.api('GET', '/api/app/capture').status_code, 401)
+
+    def test_what_isnt_kept(self):
+        owner = self.device('owner')
+        for body, status in (({}, 400), ({'settings': [1]}, 400), ({'settings': {'x': 'y' * 40000}}, 413)):
+            self.assertEqual(self.api('PUT', '/api/app/capture', owner, json=body).status_code, status)
+        self.assertIsNone(self.api('GET', '/api/app/capture', owner).json['settings'])
+
+    def test_what_the_server_offers(self):
+        owner = self.device('owner')
+        me = self.api('GET', '/api/app/me', owner).json
+        me = me.get('me', me)
+        self.assertLessEqual({'private_uploads', 'capture'}, set(me['features']))
+        self.assertIs(me['steamgriddb'], False)
+        with mock.patch('fireshare.api.desktop.get_steamgriddb_api_key', return_value='key'):
+            me = self.api('GET', '/api/app/me', owner).json
+            self.assertIs(me.get('me', me)['steamgriddb'], True)
+
+    def test_an_upload_says_whether_it_is_private(self):
+        from fireshare.api import upload
+        owner = self.device('owner')
+        with mock.patch.object(upload, '_launch_scan_video') as scan, mock.patch.object(upload, '_reject_unreadable', return_value=None), \
+                mock.patch.object(upload, '_faststart_upload', return_value=None), mock.patch.object(upload, '_reject_duplicate', return_value=None):
+            for said, private in ((None, None), ('true', True), ('false', False), ('maybe', None)):
+                form = {'file': (io.BytesIO(b'video'), 'a.mp4'), **({'private': said} if said else {})}
+                self.assertEqual(self.api('POST', '/api/upload', owner, data=form).status_code, 201)
+                self.assertIs(scan.call_args.kwargs['private'], private)
+            # Someone who can't change their own videos can't show one to everyone either.
+            self.add_user('sender', permissions=['upload'])
+            sender = self.device('sender')
+            for said, private in (('true', True), ('false', None)):
+                form = {'file': (io.BytesIO(b'video'), 'a.mp4'), 'private': said}
+                self.assertEqual(self.api('POST', '/api/upload', sender, data=form).status_code, 201)
+                self.assertIs(scan.call_args.kwargs['private'], private)

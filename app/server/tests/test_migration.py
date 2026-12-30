@@ -116,6 +116,15 @@ class MigrationTest(AppTestCase):
         self.migrate('downgrade', 'r9m0n1o2p3q4')
         self.assertEqual(self.schema(), before)
 
+    def test_the_settings_of_game_capture(self):
+        self.migrate('upgrade', 's0n1o2p3q4r5')
+        before = self.schema()
+        self.migrate('upgrade', 't1o2p3q4r5s6')
+        table = self.db.metadata.tables['app_capture']
+        self.assertEqual(self.schema()[0]['app_capture'], {c.name: c.nullable for c in table.c})
+        self.migrate('downgrade', 's0n1o2p3q4r5')
+        self.assertEqual(self.schema()[0], before[0])
+
     def test_the_desktop_apps_tables(self):
         """Its migration makes exactly what the models say, over a database that has them
         or not, and leaves nothing when it is undone."""

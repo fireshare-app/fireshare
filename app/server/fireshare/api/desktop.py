@@ -24,18 +24,24 @@ from .. import chunked_upload, db, device_tokens, env_settings, hearth, logger, 
 from .. import permissions as perms
 from ..ip_whitelist import get_client_ip, login_ip_required
 from ..jsonfile import write_json_atomic
-from ..models import AppSession, ServerInvite, ServerInviteUse, User, Video, VideoInfo
+from ..models import AppCapture, AppSession, ServerInvite, ServerInviteUse, User, Video, VideoInfo
 from ..quick_share import address
 from . import account_requests, api
 from .decorators import admin_required, browse_requires_login, json_body, require_perm
-from .helpers import config_file_path, in_library, load_config, put_in_library, resolve_upload_directory, sanitize_upload_folder
+from .helpers import config_file_path, get_steamgriddb_api_key, in_library, load_config, put_in_library, resolve_upload_directory, sanitize_upload_folder
 from .profile import AVATAR_MAX_UPLOAD_BYTES, _store_profile_image, admit_profile_image, encode_profile_image
 
-# Raised when the app could no longer work with this server as it was.
+# What the app and this server have to agree on. Something new only takes a name in me_json's
+# features, which an app that doesn't know it ignores. API_VERSION goes up by one when what an
+# app relies on changes or goes, and an app too old for API_OLDEST is told to update. Leave
+# API_OLDEST where it is for as long as the apps from before the change still work here.
 API_VERSION = 1
+API_OLDEST = 1
 MFA_SECONDS = 300
 WRONG = 'That username or password isn\'t right.'
 BAD_INVITE = 'This invite doesn\'t work. It may have expired or been used up. Ask for a new one.'
+# How much an account may keep of its game capture settings, as JSON.
+CAPTURE_MOST = 32 * 1024
 # The app sends one it has already made small. Someone's own can be an animation, which it
 # sends as it is (AVATAR_MAX_UPLOAD_BYTES).
 PICTURE_MOST = 2 * 1024 * 1024
@@ -73,7 +79,9 @@ def me_json(user, conf=None):
         'restriction': restriction,
         'status': user.presence or 'online',
         # What this server can do that ones before it couldn't, for the app to offer.
-        'features': ['chat_only', 'known_files', 'reactions', 'pins', 'animated_pictures', *hearth.features(conf)],
+        'features': ['chat_only', 'known_files', 'reactions', 'pins', 'animated_pictures', 'private_uploads', 'capture', *hearth.features(conf)],
+        # Whether games can be looked up here, for their names and covers.
+        'steamgriddb': bool(get_steamgriddb_api_key()),
     }
 
 
@@ -117,6 +125,7 @@ def app_info():
     return _no_store(jsonify({
         'fireshare': True,
         'api': API_VERSION,
+        'api_oldest': API_OLDEST,
         'name': server_name(config),
         'picture': server_picture(),
         # on: there are rooms. unset: the library only. off: the app may not sign in.
@@ -125,6 +134,31 @@ def app_info():
                  and (hearth.key() is not None or not hearth.uses_livekit()),
         'account_requests': account_requests.enabled(config),
     }))
+
+
+@api.route('/api/app/capture', methods=['GET', 'PUT'])
+@login_required
+@json_body
+def app_capture():
+    """How this account set up game capture in the app, for its other PCs. Only its own."""
+    kept = db.session.get(AppCapture, current_user.id)
+    if request.method == 'GET':
+        return _no_store(jsonify({'settings': json.loads(kept.settings) if kept else None}))
+    settings = request.json_body.get('settings')
+    if not isinstance(settings, dict):
+        return jsonify({'error': 'Send the settings.'}), 400
+    text = json.dumps(settings, separators=(',', ':'))
+    if len(text.encode()) > CAPTURE_MOST:
+        return jsonify({'error': 'That is more than can be kept.'}), 413
+    # Two of the account's PCs may be the first at once: the last one counts.
+    db.session.merge(AppCapture(user_id=current_user.id, settings=text, updated_at=datetime.utcnow()))
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        AppCapture.query.filter_by(user_id=current_user.id).update({'settings': text, 'updated_at': datetime.utcnow()})
+        db.session.commit()
+    return Response(status=204)
 
 
 @api.route('/api/app/server-name', methods=['GET', 'PUT'])
