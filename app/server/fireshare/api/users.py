@@ -143,7 +143,7 @@ def create_user():
     body = request.json_body
 
     username = body.get('username')
-    error = perms.username_error(username)
+    error = perms.username_error(username) or perms.display_name_error(body.get('display_name'))
     if error:
         return jsonify({'error': error}), 400
     username = perms.normalize_username(username)
@@ -214,6 +214,11 @@ def update_user(user_id):
 
     is_self = user.id == current_user.id
 
+    if 'display_name' in body:
+        error = perms.display_name_error(body.get('display_name'), user.display_name)
+        if error:
+            return jsonify({'error': error}), 400
+
     if 'admin' in body:
         make_admin = bool(body['admin'])
         if not make_admin:
@@ -247,7 +252,7 @@ def update_user(user_id):
         )
 
     if 'display_name' in body:
-        user.display_name = perms.clean_display_name(body.get('display_name'))
+        user.display_name = perms.changed_display_name(body.get('display_name'), user.display_name)
 
     if 'profile_public' in body:
         user.profile_public = bool(body['profile_public'])

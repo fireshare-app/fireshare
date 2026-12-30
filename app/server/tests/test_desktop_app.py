@@ -8,6 +8,7 @@ Run from app/server, with the server's requirements installed:
 import base64
 import io
 import json
+import os
 import re
 import threading
 from datetime import datetime, timedelta
@@ -390,6 +391,15 @@ class InviteTest(DesktopTestCase):
         return self.api('POST', '/api/app/invite/accept',
                         json={'code': code, 'username': username, 'password': password, **kwargs})
 
+    def test_names_of_new_accounts_have_limits(self):
+        code = self.invite(permissions=['upload'], uses=5)['code']
+        for username, shown, field in (('four', None, 'username'), ('a' * 21, None, 'username'),
+                                       ('fiver', 'ab', 'display_name'), ('fiver', 'x' * 33, 'display_name')):
+            r = self.accept(code, username, display_name=shown)
+            self.assertEqual((r.status_code, r.json['field']), (400, field), (username, shown))
+        for username, shown in (('fiver', 'abc'), ('b' * 20, 'x' * 32), ('third', '')):
+            self.assertEqual(self.accept(code, username, display_name=shown).status_code, 201, (username, shown))
+
     def test_an_invite_makes_an_account_and_signs_it_in(self):
         made = self.invite(permissions=['upload', 'use_rooms'])
         look = self.api('POST', '/api/app/invite/look', json={'code': made['code']})
@@ -413,10 +423,10 @@ class InviteTest(DesktopTestCase):
     def test_it_follows_what_its_maker_loses(self):
         code = self.invite(permissions=['upload', 'use_rooms'])['code']
         self.change_user('host', permissions='["invite_people", "use_rooms"]')
-        r = self.accept(code, 'one')
+        r = self.accept(code, 'first')
         self.assertEqual(r.json['me']['permissions'], ['use_rooms'])
         self.change_user('host', permissions='["use_rooms"]')
-        self.assertEqual(self.accept(code, 'two').status_code, 404)
+        self.assertEqual(self.accept(code, 'second').status_code, 404)
 
     def test_what_stops_an_invite(self):
         from fireshare import db
@@ -437,7 +447,7 @@ class InviteTest(DesktopTestCase):
     def test_a_disabled_makers_invites_stop(self):
         code = self.invite()['code']
         self.change_user('host', disabled=True)
-        self.assertEqual(self.accept(code, 'late').status_code, 404)
+        self.assertEqual(self.accept(code, 'latecomer').status_code, 404)
 
     def test_two_people_cant_share_the_last_use(self):
         code = self.invite(max_uses=1)['code']
@@ -456,11 +466,12 @@ class InviteTest(DesktopTestCase):
 
     def test_a_name_that_is_taken_costs_no_use(self):
         code = self.invite(max_uses=1)['code']
-        for name in ('host', 'HOST'):
+        self.add_user('taken')
+        for name in ('taken', 'TAKEN'):
             self.assertEqual(self.accept(code, name).status_code, 409)
         self.assertEqual(self.accept(code, 'admin').status_code, 400)
-        self.assertEqual(self.accept(code, 'ok', password='short').status_code, 400)
-        self.assertEqual(self.accept(code, 'fine').status_code, 201)
+        self.assertEqual(self.accept(code, 'newbie', password='short').status_code, 400)
+        self.assertEqual(self.accept(code, 'newbie').status_code, 201)
 
     def test_only_so_many_accounts_an_hour_from_one_address(self):
         code = self.invite(max_uses=20)['code']
@@ -477,6 +488,49 @@ class InviteTest(DesktopTestCase):
         for _ in range(20):
             self.invite()
         self.assertEqual(self.api('POST', '/api/app/invites', self.host, json={}).status_code, 409)
+
+    def test_a_permanent_one_works_until_it_is_turned_off(self):
+        made = self.invite(link=' Our-Crew ', permissions=['upload'])
+        one = made['invite']
+        self.assertEqual((made['code'], one['link'], one['on'], one['max_uses'], one['expires_at']), ('our-crew', 'our-crew', True, None, None))
+        look = lambda: self.api('POST', '/api/app/invite/look', json={'code': 'OUR-crew'})
+        self.assertEqual((look().status_code, look().json['uses_left'], look().json['expires_at']), (200, None, None))
+        self.assertEqual(self.accept('our-crew', 'first').status_code, 201)
+        path = f"/api/app/invites/{one['id']}"
+        listed = lambda: self.api('GET', '/api/app/invites', self.host).json['invites']
+        for on, status, name in ((False, 404, 'second'), (True, 201, 'third')):
+            self.assertEqual(self.api('PUT', path, self.host, json={'on': on}).json, {'on': on})
+            self.assertEqual([(i['link'], i['on']) for i in listed()], [('our-crew', on)])
+            self.assertEqual(self.accept('our-crew', name).status_code, status)
+        self.assertEqual(listed()[0]['accounts'], ['first', 'third'])
+        # Deleted, it is gone, and what it ended with can be chosen again.
+        self.assertEqual(self.api('DELETE', path, self.host).status_code, 200)
+        self.assertEqual((listed(), look().status_code), ([], 404))
+        self.assertEqual(self.api('PUT', path, self.host, json={'on': True}).status_code, 404)
+        self.assertEqual(self.invite(link='our-crew')['invite']['uses'], 0)
+
+    def test_what_a_permanent_one_may_end_with(self):
+        make = lambda link: self.api('POST', '/api/app/invites', self.host, json={'link': link})
+        for link in ('', 'ab', 'a' * 33, '-crew', 'crew_', 'our crew', 'cr/ew', 'cr\u00e8we', 7, ['crew']):
+            self.assertEqual((make(link).status_code, make(link).json['field']), (400, 'link'), link)
+        for link in ('abc', 'a' * 32, 'b' * 22):
+            self.assertEqual(make(link).status_code, 201, link)
+            self.assertEqual(self.api('POST', '/api/app/invite/look', json={'code': link}).status_code, 200, link)
+        self.assertEqual((make('ABC').status_code, make('abc').json['field']), (409, 'link'))
+
+    def test_who_turns_one_off(self):
+        self.add_user('other', ['invite_people'])
+        permanent, temporary = self.invite(link='crew')['invite']['id'], self.invite()['invite']['id']
+        put = lambda i, device, **body: self.api('PUT', f'/api/app/invites/{i}', device, json=body).status_code
+        self.assertEqual(put(permanent, self.device('other'), on=False), 404)
+        self.assertEqual(put(permanent, self.device('owner'), on=False), 200)
+        self.assertEqual((put(permanent, self.host), put(permanent, self.host, on='no')), (400, 400))
+        self.assertEqual(put(temporary, self.host, on=False), 404)
+
+    def test_a_permanent_one_follows_its_maker_too(self):
+        self.invite(link='crew')
+        self.change_user('host', permissions='["use_rooms"]')
+        self.assertEqual(self.accept('crew', 'first').status_code, 404)
 
     def test_others_invites_are_an_administrators_business(self):
         self.add_user('other', ['invite_people'])
@@ -570,6 +624,20 @@ class CaptureTest(DesktopTestCase):
         with mock.patch('fireshare.api.desktop.get_steamgriddb_api_key', return_value='key'):
             me = self.api('GET', '/api/app/me', owner).json
             self.assertIs(me.get('me', me)['steamgriddb'], True)
+
+    def test_an_image_says_whether_it_is_private(self):
+        from fireshare.api import image
+        owner = self.device('owner')
+        self.add_user('sender', permissions=['upload'])
+        sender = self.device('sender')
+        with mock.patch.object(image, 'Popen') as scan, mock.patch.object(image.remote_storage, 'wake_after'):
+            for who, said, flag in ((owner, None, None), (owner, 'true', '--private'), (owner, 'false', '--public'),
+                                    (sender, 'true', '--private'), (sender, 'false', None)):
+                form = {'file': (io.BytesIO(os.urandom(50)), 'a.png'), **({'private': said} if said else {})}
+                r = self.api('POST', '/api/upload/image', who, data=form)
+                self.assertEqual(r.status_code, 201, r.get_data(as_text=True))
+                command = scan.call_args.args[0]
+                self.assertEqual([x for x in command if x in ('--private', '--public')], [flag] if flag else [])
 
     def test_an_upload_says_whether_it_is_private(self):
         from fireshare.api import upload

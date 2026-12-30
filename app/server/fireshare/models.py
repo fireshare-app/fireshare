@@ -1568,7 +1568,7 @@ class AppSession(db.Model):
 
 class ServerInvite(db.Model):
     """A link that makes accounts here (server_invites.py). Only the sha256 of its code
-    is stored, so the link is shown once, when it is made."""
+    is stored, so the link is shown once, when it is made. One with a link is permanent."""
     __tablename__ = "server_invite"
 
     id          = db.Column(db.Integer, primary_key=True)
@@ -1576,6 +1576,8 @@ class ServerInvite(db.Model):
     created_by  = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
     # The permissions its accounts get, as User.permissions keeps them.
     permissions = db.Column(db.Text, nullable=True)
+    # The code its maker chose, for a permanent one.
+    link        = db.Column(db.String(32), unique=True, index=True, nullable=True)
     note        = db.Column(db.String(64), nullable=True)
     uses        = db.Column(db.Integer, nullable=False, default=0)
     max_uses    = db.Column(db.Integer, nullable=False)

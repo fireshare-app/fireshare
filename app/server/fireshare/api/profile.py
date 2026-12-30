@@ -405,7 +405,10 @@ def update_own_profile():
     body = request.json_body
 
     if 'display_name' in body:
-        current_user.display_name = perms.clean_display_name(body.get('display_name'))
+        error = perms.display_name_error(body.get('display_name'), current_user.display_name)
+        if error:
+            return jsonify({'error': error, 'field': 'display_name'}), 400
+        current_user.display_name = perms.changed_display_name(body.get('display_name'), current_user.display_name)
     if 'bio' in body:
         current_user.bio = perms.clean_bio(body.get('bio'))
     if 'profile_public' in body:

@@ -37,6 +37,7 @@ from .helpers import (
     secure_filename,
     viewer_sees_private,
     wants_chat_only,
+    wants_private,
     with_default_folder,
 )
 from .decorators import require_perm, browse_login_required
@@ -48,11 +49,12 @@ SUPPORTED_IMAGE_TYPES = {ext.lstrip('.') for ext in util.SUPPORTED_IMAGE_EXTENSI
 
 
 def _launch_scan_image(save_path, config, game_id=None, tag_ids=None, title=None, uploaded_by=None,
-                       client_mtime=None, source_kind=None, credited_to=None, chat_only=False):
+                       client_mtime=None, source_kind=None, credited_to=None, chat_only=False, private=None):
     """Launch scan-image in the background after an image upload. client_mtime is
     the uploader's original modified time (see helpers.parse_client_mtime). source_kind
     and credited_to are for one that was imported (library_image.py). chat_only keeps it
-    out of the website's lists (ImageInfo.chat_only)."""
+    out of the website's lists (ImageInfo.chat_only). private is whether it starts private
+    (None: as the server's default says)."""
     image_directory = current_app.config.get('IMAGE_DIRECTORY')
     if not image_directory:
         return None
@@ -74,6 +76,8 @@ def _launch_scan_image(save_path, config, game_id=None, tag_ids=None, title=None
         cmd.append(f"--credited-to={credited_to}")
     if chat_only:
         cmd.append("--chat-only")
+    if private is not None:
+        cmd.append("--private" if private else "--public")
     proc = Popen(cmd, shell=False, start_new_session=True)
     # Counted against the uploader's limit as a file from here, until its row is made.
     user_storage.settle(uploaded_by, 'image', save_path)
@@ -194,6 +198,7 @@ def _receive_images(config, image_directory, upload_folder, title=None):
     game_id_raw = request.form.get('game_id', '')
     game_id = int(game_id_raw) if game_id_raw.strip().isdigit() else None
     chat_only = wants_chat_only()
+    private = wants_private()
 
     upload_dir = resolve_upload_directory(image_directory, upload_folder)
     if upload_dir is None:
@@ -238,7 +243,7 @@ def _receive_images(config, image_directory, upload_folder, title=None):
         _launch_scan_image(save_path, config, game_id=game_id, tag_ids=tag_ids,
                            title=title if len(files) == 1 else None,
                            uploaded_by=current_user.id if current_user.is_authenticated else None,
-                           client_mtime=last_modified, chat_only=chat_only)
+                           client_mtime=last_modified, chat_only=chat_only, private=private)
         saved += 1
 
     if duplicates or in_trash:

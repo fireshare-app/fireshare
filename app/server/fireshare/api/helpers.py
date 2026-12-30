@@ -679,6 +679,22 @@ def wants_chat_only():
     return current_user.is_authenticated and request.form.get('chat_only', '').strip().lower() in ('1', 'true')
 
 
+def wants_private():
+    """Whether the video or image starts out private, for an upload that says so. None leaves
+    it to the server's own setting, as an upload that says nothing always did, and so does a
+    visitor's. Showing it to everyone takes the right to change one's uploads, as it does
+    after the upload."""
+    from flask_login import current_user
+    from .. import permissions as P
+
+    if not current_user.is_authenticated:
+        return None
+    wanted = {'true': True, 'false': False}.get((request.form.get('private') or '').strip().lower())
+    if wanted is False and not (current_user.can(P.EDIT_OWN) or current_user.can(P.EDIT_ANY)):
+        return None
+    return wanted
+
+
 def put_in_library(item, user):
     """Someone uploaded to the library what is there already, sent to a room only. If it is
     theirs to edit it joins the library, or they would be told it is there and not find it."""

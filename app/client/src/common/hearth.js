@@ -4,8 +4,8 @@
 // decided, when both say how to turn it on, or 'off', when neither mentions it.
 
 // GitHub sends these on to the newest release that is published, so nothing here changes with
-// a new one. The names are given by tools/release.ps1 in fireshare-desktop.
-const NEWEST = 'https://github.com/fireshare-app/fireshare-desktop/releases/latest/download'
+// a new one. The names are given by tools/release.ps1 in the hearth repository.
+const NEWEST = 'https://github.com/fireshare-app/hearth/releases/latest/download'
 export const HEARTH_DOWNLOADS = [
   { system: 'windows', name: 'Windows', url: `${NEWEST}/Hearth-Windows-x64.exe` },
   { system: 'linux', name: 'Linux', url: `${NEWEST}/Hearth-Linux-x64.tar.gz` },

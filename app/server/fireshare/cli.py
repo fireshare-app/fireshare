@@ -399,6 +399,13 @@ def _listed_just_now(row, path, st):
     of it elsewhere, was made from a file saved at another time."""
     return row.path == path and row.scan_mtime_ns == st.st_mtime_ns
 
+def _asked_of_upload(row, path, st, chat_only, private):
+    """What an upload asked for its video or image, that the scheduled scan which listed it
+    first couldn't know of. Nothing for one that was in the library before."""
+    if not _listed_just_now(row, path, st):
+        return {}
+    return {**({"chat_only": True} if chat_only else {}), **({"private": private} if private is not None else {})}
+
 def _record_scan_stats(model, row, st):
     """Remember the size and modified time of the file this row's id was hashed
     from, so the next scan can skip hashing it while it stays unchanged."""
@@ -1029,8 +1036,9 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, co
                 existing = _back_from_trash('video', trashed.video_id, path) if trashed else None
             if existing:
                 video_id = existing.video_id
-                if chat_only and _listed_just_now(existing, path, st):
-                    VideoInfo.query.filter_by(video_id=video_id).update({"chat_only": True})
+                asked = _asked_of_upload(existing, path, st, chat_only, set_private)
+                if asked:
+                    VideoInfo.query.filter_by(video_id=video_id).update(asked)
                 if path == existing.path:
                     _record_scan_stats(Video, existing, st)
                 if not existing.available:
@@ -1055,6 +1063,9 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, co
                     logger.debug(f"Updating Video {video_id}, recorded_at={recorded_at} from the uploader's file time")
                     db.session.query(Video).filter_by(video_id=existing.video_id).update({ "recorded_at": recorded_at })
                 db.session.commit()
+                if asked.get("private") is False:
+                    # That scan held them back, as for any video that is private.
+                    _post_pending_webhooks({video_id})
             else:
                 created_at = datetime.fromtimestamp(os.path.getmtime(f"{videos_path}/{path}"))
                 updated_at = datetime.fromtimestamp(os.path.getmtime(f"{videos_path}/{path}"))
@@ -2209,8 +2220,9 @@ def scan_images(root):
 @click.option("--client-mtime", type=float, help="the file's modified time on the uploader's machine, in seconds since the epoch; the image's date when it carries none of its own", required=False, default=None)
 @click.option("--source-kind", help="import for an image another service saved here", required=False, default=None)
 @click.option("--credited-to", help="who posted the image where it was imported from", required=False, default=None)
+@click.option("--private/--public", "set_private", default=None, help="whether the image starts private, whatever the default is")
 @click.option("--chat-only", is_flag=True, help="sent to a room in Hearth: keep it out of the website's lists")
-def scan_image(ctx, path, game_id, tag_ids, title, uploaded_by, client_mtime, source_kind, credited_to, chat_only):
+def scan_image(ctx, path, game_id, tag_ids, title, uploaded_by, client_mtime, source_kind, credited_to, set_private, chat_only):
     """Scan a single image file and index it."""
     with _app_context():
         image_directory = current_app.config.get('IMAGE_DIRECTORY')
@@ -2236,8 +2248,9 @@ def scan_image(ctx, path, game_id, tag_ids, title, uploaded_by, client_mtime, so
 
         existing = Image.query.filter_by(image_id=iid).first() or _back_from_trash('image', iid, rel_path)
         if existing:
-            if chat_only and _listed_just_now(existing, rel_path, st):
-                ImageInfo.query.filter_by(image_id=iid).update({"chat_only": True})
+            asked = _asked_of_upload(existing, rel_path, st, chat_only, set_private)
+            if asked:
+                ImageInfo.query.filter_by(image_id=iid).update(asked)
             if rel_path == existing.path:
                 _record_scan_stats(Image, existing, st)
                 db.session.commit()
@@ -2301,7 +2314,8 @@ def scan_image(ctx, path, game_id, tag_ids, title, uploaded_by, client_mtime, so
                     pass
 
             info = ImageInfo(image_id=iid, title=title or Path(rel_path).stem,
-                             private=image_config.get("private", True), chat_only=chat_only)
+                             private=image_config.get("private", True) if set_private is None else set_private,
+                             chat_only=chat_only)
             db.session.add(info)
             db.session.commit()
             if _lost_insert_race(Image, 'image_id', img):

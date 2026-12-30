@@ -2,7 +2,7 @@
 
 Hearth is Fireshare's app for Windows and Linux. It opens your server in an app of its own: videos, images, profiles and uploads, and, with Hearth turned on for the server, text rooms, voice and screen sharing with the people on it.
 
-Download Hearth for [Windows](https://github.com/fireshare-app/fireshare-desktop/releases/latest/download/Hearth-Windows-x64.exe) or [Linux](https://github.com/fireshare-app/fireshare-desktop/releases/latest/download/Hearth-Linux-x64.tar.gz), type your server's address, and sign in with your Fireshare account.
+Download Hearth for [Windows](https://github.com/fireshare-app/hearth/releases/latest/download/Hearth-Windows-x64.exe) or [Linux](https://github.com/fireshare-app/hearth/releases/latest/download/Hearth-Linux-x64.tar.gz), type your server's address, and sign in with your Fireshare account.
 
 The server decides what Hearth may do there: whether it is on at all, which features it has, and how large and how heavy a shared screen may be. Set those in **Settings → Hearth** on the website, or with [environment variables](#settings-and-limits).
 
@@ -190,11 +190,13 @@ Messages are encrypted with [vodozemac](https://github.com/matrix-org/vodozemac)
 
 ## Inviting people
 
-Administrators, and accounts given the **Invite people** permission, make invite links in Hearth under **Invite people**. Whoever opens one picks a username and password and is in: there is nothing for you to approve.
+Administrators, and accounts given the **Invite people** permission, make invite links in Hearth under **Invite people**. Whoever opens one picks a username of 5 to 20 characters and a password, and is in: there is nothing for you to approve.
 
-- A link works for 7 days and one account unless you choose otherwise, up to 30 days and 25 accounts.
+- A temporary link works for 7 days and one account unless you choose otherwise, up to 30 days and 25 accounts.
+- A permanent link ends with a text you choose, such as `https://clips.example.com/join#our-crew`. It works for any number of people until you turn it off, and you can turn it on again. Anyone who guesses the text can join, so pick one that isn't obvious, or turn the link off while you don't need it.
 - You pick what the new accounts may do. An invite can't give a permission its maker doesn't have, and never administrator, managing rooms, moderating, inviting, or editing or deleting other people's media.
 - Revoke a link in the same place. Administrators can disable the accounts it made at the same time.
+- At most 5 accounts an hour can be made from one network, with any kind of link.
 - Anyone with the link can use it, so send it only to the people it is for. The code comes after a `#` in the address, which browsers don't send to servers, so it stays out of logs.
 
 `LOGIN_IP_WHITELIST` applies to invites and to signing in from the app.
@@ -221,7 +223,7 @@ Deleting one takes it out of Hearth too, including the chats it was posted in, s
 
 The app can record games and the screen. Recordings stay on the PC until they're uploaded, and each person picks one of their servers as the home server for it. That one gives the app the names and covers of games, for which it needs a **SteamGridDB** key under **Settings**, and gets their clips. It also keeps each account's own capture settings (quality, rules for games, uploads), so another PC starts with the same. Folders, devices and hotkeys stay on the PC.
 
-Who can see what's uploaded follows the server's own setting for new videos, unless the person chose otherwise in the app. Making uploads public takes the permission to edit one's own videos.
+What people upload to a room in Hearth is public, unless they pick **Private** for it. What was on the server before keeps the privacy it has. Clips recorded with Hearth are public or private as the person chose, and other uploads follow the server's own setting for new videos and images unless they pick one. Making uploads public takes the permission to edit one's own uploads. Without it, they follow the server's setting.
 
 ## Moderation
 

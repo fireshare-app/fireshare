@@ -72,7 +72,10 @@ def unused(keys):
 def _free_username(name):
     """A username like the name, that no account has: bilbo, or bilbo-2."""
     plain = unicodedata.normalize('NFKD', name or '').encode('ascii', 'ignore').decode().lower()
-    base = re.sub(r'[^a-z0-9]+', '-', plain).strip('-')[:24].strip('-')
+    base = re.sub(r'[^a-z0-9]+', '-', plain).strip('-')[:15].strip('-')
+    # Someone may go by two letters where they post.
+    if base and len(base) < perms.USERNAME_MIN_LENGTH:
+        base = f'{base}-member'
     if perms.username_error(base):
         base = 'member'
     taken = {(username or '').lower() for username, in db.session.query(User.username)}

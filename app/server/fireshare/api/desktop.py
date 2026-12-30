@@ -385,6 +385,7 @@ def join_page():
     return _no_store(response)
 
 
+LINK_TAKEN = {'field': 'link', 'error': 'Another invite on this server ends like that already. Choose something else.'}
 INVITES_OFF = {'error': 'Invites are turned off on this server.'}
 
 
@@ -421,8 +422,8 @@ def look_at_invite():
         login_throttle.record_failure(ip, None)
         return jsonify({'error': BAD_INVITE}), 404
     return _no_store(jsonify({'server': server_name(_config()), 'from': maker.name,
-                              'from_avatar': maker.avatar_url(), 'expires_at': invite.expires_at.isoformat() + 'Z',
-                              'uses_left': invite.max_uses - invite.uses, 'pictures': _some_pictures()}))
+                              'from_avatar': maker.avatar_url(), **_limits_json(invite),
+                              'uses_left': None if invite.link else invite.max_uses - invite.uses, 'pictures': _some_pictures()}))
 
 
 @api.route('/api/app/invite/accept', methods=['POST'])
@@ -445,7 +446,8 @@ def accept_invite():
     if server_invites.too_many_accounts(ip):
         return jsonify({'error': 'Several accounts were just made from this network. Try again in an hour.'}), 429
     for field, error in (('username', perms.username_error(body.get('username'))),
-                         ('password', perms.password_error(body.get('password')))):
+                         ('password', perms.password_error(body.get('password'))),
+                         ('display_name', perms.display_name_error(body.get('display_name')))):
         if error:
             return jsonify({'error': error, 'field': field}), 400
     username = perms.normalize_username(body['username'])
@@ -474,10 +476,19 @@ def accept_invite():
         return taken
 
 
+def _limits_json(invite):
+    """Until when and how often it works. A permanent one has neither."""
+    if invite.link:
+        return {'expires_at': None, 'max_uses': None}
+    return {'expires_at': invite.expires_at.isoformat() + 'Z', 'max_uses': invite.max_uses}
+
+
 def _invite_json(invite, accounts=(), maker=None):
     return {
-        'id': invite.id, 'note': invite.note, 'uses': invite.uses, 'max_uses': invite.max_uses,
-        'created_at': invite.created_at.isoformat() + 'Z', 'expires_at': invite.expires_at.isoformat() + 'Z',
+        'id': invite.id, 'note': invite.note, 'uses': invite.uses, **_limits_json(invite),
+        # The end of a permanent one's address, and whether it is turned on.
+        'link': invite.link, 'on': invite.revoked_at is None,
+        'created_at': invite.created_at.isoformat() + 'Z',
         'permissions': sorted(perms.parse_permissions(invite.permissions)),
         'from': maker.name if maker else None, 'mine': invite.created_by == current_user.id,
         'accounts': list(accounts),
@@ -489,7 +500,7 @@ def _invite_json(invite, accounts=(), maker=None):
 def server_invites_route():
     if request.method == 'GET':
         I = ServerInvite
-        q = I.query.filter(I.revoked_at.is_(None), I.expires_at > datetime.utcnow())
+        q = I.query.filter(server_invites.listed())
         if not current_user.admin:
             q = q.filter(I.created_by == current_user.id)
         found = q.order_by(I.id.desc()).all()
@@ -510,6 +521,14 @@ def server_invites_route():
     if not hearth.settings()['invites']:
         return jsonify(INVITES_OFF), 403
     body = request.json_body
+    link = None
+    if body.get('link') is not None:
+        link = server_invites.clean_link(body['link'])
+        if link is None:
+            return jsonify({'field': 'link', 'error': f'The end of the link must be {server_invites.LINK_MIN}-{server_invites.LINK_MAX} letters, '
+                            'numbers, dashes or underscores, and start and end with a letter or number.'}), 400
+        if ServerInvite.query.filter_by(link=link).first():
+            return jsonify(LINK_TAKEN), 409
     limits = {}
     for name, default, most in (('max_uses', server_invites.DEFAULT_USES, server_invites.MAX_USES),
                                 ('days', server_invites.DEFAULT_DAYS, server_invites.MAX_DAYS)):
@@ -525,16 +544,23 @@ def server_invites_route():
         # Said, not dropped: the link would otherwise do less than its maker thinks.
         return jsonify({'error': 'You can\'t give some of those permissions with an invite.'}), 403
     if server_invites.active_count(current_user) >= server_invites.MAX_ACTIVE:
-        return jsonify({'error': f'You already have {server_invites.MAX_ACTIVE} active invites. Revoke one first.'}), 409
-    code = server_invites.new_code()
+        return jsonify({'error': f'You already have {server_invites.MAX_ACTIVE} invites. Revoke one first.'}), 409
+    code = link or server_invites.new_code()
     now = datetime.utcnow()
-    invite = ServerInvite(code_hash=server_invites.hash_code(code), created_by=current_user.id,
+    # A chosen code can be chosen again after its invite is deleted, so it is no hash that has to stay unique.
+    invite = ServerInvite(code_hash=server_invites.hash_code(server_invites.new_code() if link else code), created_by=current_user.id,
                           permissions=perms.serialize_permissions(wanted), uses=0,
-                          note=perms.clean_text_field(body.get('note'), 64), max_uses=limits['max_uses'],
-                          created_at=now, expires_at=now + timedelta(days=limits['days']))
+                          note=perms.clean_text_field(body.get('note'), 64), link=link,
+                          max_uses=server_invites.NO_LIMIT if link else limits['max_uses'], created_at=now,
+                          expires_at=server_invites.NO_END if link else now + timedelta(days=limits['days']))
     db.session.add(invite)
-    db.session.commit()
-    logger.info(f"'{current_user.username}' made invite {invite.id} for {invite.max_uses} account(s)")
+    try:
+        db.session.commit()
+    except IntegrityError:
+        # Someone else chose it in the same moment.
+        db.session.rollback()
+        return jsonify(LINK_TAKEN), 409
+    logger.info(f"'{current_user.username}' made " + (f"the permanent invite {invite.id}" if link else f"invite {invite.id} for {invite.max_uses} account(s)"))
     # The app adds the server's address: it knows the one that works from where it is.
     return _no_store(jsonify({'invite': _invite_json(invite, maker=current_user), 'code': code})), 201
 
@@ -543,15 +569,40 @@ def server_invites_route():
 api.add_url_rule('/api/app/invites', 'server_invites', server_invites_route, methods=['GET', 'POST'])
 
 
+def _listed_invite(invite_id):
+    """This invite, if it is this account's or an administrator asks, else None."""
+    invite = db.session.get(ServerInvite, invite_id)
+    return invite if invite is not None and (invite.created_by == current_user.id or current_user.admin) else None
+
+
+@api.route('/api/app/invites/<int:invite_id>', methods=['PUT'])
+@require_perm(perms.INVITE_PEOPLE)
+@json_body
+def switch_server_invite(invite_id):
+    """Turn a permanent invite off, or on again."""
+    on = request.json_body.get('on')
+    if not isinstance(on, bool):
+        return jsonify({'error': 'on must be true or false.'}), 400
+    invite = _listed_invite(invite_id)
+    if invite is None or not invite.link:
+        return jsonify({'error': 'That invite is gone.'}), 404
+    invite.revoked_at = None if on else invite.revoked_at or datetime.utcnow()
+    db.session.commit()
+    logger.info(f"'{current_user.username}' turned invite {invite.id} {'on' if on else 'off'}")
+    return jsonify({'on': on})
+
+
 @api.route('/api/app/invites/<int:invite_id>', methods=['DELETE'])
 @require_perm(perms.INVITE_PEOPLE)
 def revoke_server_invite(invite_id):
     """Stop an invite. With ?accounts=disable, an administrator also disables every
     account it made: for a link that got out."""
-    invite = db.session.get(ServerInvite, invite_id)
-    if invite is None or (invite.created_by != current_user.id and not current_user.admin):
+    invite = _listed_invite(invite_id)
+    if invite is None:
         return jsonify({'error': 'That invite is gone.'}), 404
     invite.revoked_at = invite.revoked_at or datetime.utcnow()
+    # A permanent one's end is free to be chosen again.
+    invite.link = None
     disabled = 0
     if request.args.get('accounts') == 'disable':
         if not current_user.admin:

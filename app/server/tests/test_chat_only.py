@@ -279,6 +279,29 @@ class ScanTest(ChatOnlyTestCase):
         self.scan('--path=shots/new.png', '--chat-only')
         self.assertFalse(self.info('ImageInfo', image_id=image_id)['chat_only'])
 
+    def private(self, path):
+        from fireshare import models, util
+        with self.app.app_context():
+            return models.ImageInfo.query.filter_by(image_id=util.image_id(path)).one().private
+
+    def test_a_scanned_image_is_as_private_as_was_asked(self):
+        for colour, said, private in (('red', [], True), ('green', ['--public'], False), ('blue', ['--private'], True)):
+            path = self.picture(colour)
+            self.scan('--path=shots/new.png', *said)
+            self.assertIs(self.private(path), private, colour)
+
+    def test_one_a_scheduled_scan_found_first_is_as_private_as_was_asked(self):
+        path = self.picture('blue')
+        self.scan('--path=shots/new.png')
+        self.assertTrue(self.private(path))
+        self.scan('--path=shots/new.png', '--public')
+        self.assertFalse(self.private(path))
+        self.scan('--path=shots/new.png')
+        self.assertFalse(self.private(path))
+        os.utime(path, (1, 1))  # another copy of it, saved at another time
+        self.scan('--path=shots/new.png', '--private')
+        self.assertFalse(self.private(path))
+
 
 class WebhookTest(ChatOnlyTestCase):
     def test_one_is_announced_once_it_is_in_the_library(self):

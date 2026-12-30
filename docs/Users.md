@@ -69,9 +69,10 @@ Fireshare has no mail server, so setup links are copied from the dialog rather
 than emailed.
 
 Usernames may contain letters, numbers, dots, dashes, and underscores, must be
-2–32 characters, and must start and end with a letter or number. A short list of
+5–20 characters, and must start and end with a letter or number. A short list of
 reserved names (`admin`, `api`, `settings`, and similar) is rejected because they
-would collide with a URL or read as a system account.
+would collide with a URL or read as a system account. Accounts made before these
+limits keep the username they have.
 
 ## Passwords
 
@@ -105,8 +106,8 @@ What a visitor sees:
 pages, and profiles. It does not change what a share link does: private media
 stays link-only, so anyone holding a link to one item can still open that item.
 
-Users can set a display name, a short bio, and a profile picture from **Edit
-profile** on their own page. Turning off **Share my profile page** makes the page
+Users can set a display name of 3–32 characters, a short bio, and a profile
+picture from **Edit profile** on their own page. Turning off **Share my profile page** makes the page
 return "not found" to visitors; individual video and image share links keep
 working.
 

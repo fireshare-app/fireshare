@@ -101,7 +101,7 @@ ALLOWED = {
     'api.app_server_name': None, 'api.app_server_picture': None, 'api.app_own_picture': None,
     'api.app_capture': None, 'api.app_logout': None, 'api.app_sessions': None, 'api.app_end_session': None,
     'api.look_at_invite': None, 'api.accept_invite': None,
-    'api.server_invites': None, 'api.revoke_server_invite': None,
+    'api.server_invites': None, 'api.revoke_server_invite': None, 'api.switch_server_invite': None,
     'api.list_rooms': None, 'api.create_room': None, 'api.change_room': None, 'api.order_rooms': None,
     'api.hearth_settings': None,
     'api.room_messages': None, 'api.room_pins': None, 'api.join_voice': None, 'api.share_to_room': None, 'api.watch_room': None,
