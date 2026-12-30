@@ -40,10 +40,11 @@ import { folderSelectTheme as selectFolderTheme } from '../../common/reactSelect
 import MarqueeSingleValue, { MarqueeOption } from '../ui/MarqueeSingleValue'
 import OutlinedIconButton from '../ui/OutlinedIconButton'
 import FolderPrivacyToggle from './FolderPrivacyToggle'
+import { ChatOnlyFilter, ChatOnlyMark, PutInLibrary } from './ChatOnly'
 import FolderLinkActions from './FolderLinkActions'
 import { inputSx } from '../../common/modalStyles'
 import Api from '../../services/Api'
-import { deleteMedia, trashDays, useRestoredTick } from '../../common/trash'
+import { deleteMedia, goneFromDesktop, trashDays, useRestoredTick } from '../../common/trash'
 import {
   formatSize,
   formatTableDate,
@@ -184,7 +185,7 @@ const ImageFileRow = React.memo(function ImageFileRow({ file, isSelected, onTogg
       {/* Privacy */}
       {!hiddenColumns.has('Privacy') && (
         <TableCell sx={{ ...bodyCellSx }}>
-          <Box sx={{ display: 'flex', alignItems: 'center' }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
             <Chip
               label={file.private ? 'Private' : 'Public'}
               size="small"
@@ -198,6 +199,7 @@ const ImageFileRow = React.memo(function ImageFileRow({ file, isSelected, onTogg
                 '& .MuiChip-label': { px: 0.75 },
               }}
             />
+            {file.chat_only && <ChatOnlyMark />}
           </Box>
         </TableCell>
       )}
@@ -241,6 +243,7 @@ export default function ImageFileManager({ setAlert }) {
   const [gameFilter, setGameFilter] = useState('__all__')
   // '__all__', '__none__' for unattributed, or a username.
   const [uploaderFilter, setUploaderFilter] = useState('__all__')
+  const [chatOnlyFilter, setChatOnlyFilter] = useState(false)
   const [sortColumn, setSortColumn] = useState('date')
   const [sortDir, setSortDir] = useState('desc')
 
@@ -357,8 +360,21 @@ export default function ImageFileManager({ setAlert }) {
       </Tooltip>
     ) : null
 
+  const chatOnlyCount = useMemo(() => files.filter((f) => f.chat_only).length, [files])
+  const chatOnlyChip = (
+    <ChatOnlyFilter count={chatOnlyCount} active={chatOnlyFilter} onToggle={() => setChatOnlyFilter((on) => !on)} />
+  )
+  const chatOnlySelected = useMemo(
+    () => files.filter((f) => f.chat_only && selected.has(f.image_id)).map((f) => f.image_id),
+    [files, selected],
+  )
+
   const filteredFiles = useMemo(() => {
     let result = files
+
+    if (chatOnlyFilter) {
+      result = result.filter((f) => f.chat_only)
+    }
 
     if (folderFilter !== '__all__') {
       result = result.filter((f) => f.folder === folderFilter)
@@ -386,7 +402,7 @@ export default function ImageFileManager({ setAlert }) {
     }
 
     return sortFiles(result, sortColumn, sortDir)
-  }, [files, folderFilter, gameFilter, uploaderFilter, search, sortColumn, sortDir])
+  }, [files, folderFilter, gameFilter, uploaderFilter, chatOnlyFilter, search, sortColumn, sortDir])
 
   // Group files by folder — always include every known folder, even empty ones
   const groupedFiles = useMemo(() => {
@@ -401,7 +417,8 @@ export default function ImageFileManager({ setAlert }) {
       return [[folderFilter, filesByFolder.get(folderFilter) || []]]
     }
 
-    const includeEmpty = !search.trim() && gameFilter === '__all__' && uploaderFilter === '__all__'
+    const includeEmpty =
+      !search.trim() && gameFilter === '__all__' && uploaderFilter === '__all__' && !chatOnlyFilter
     const allFolders = includeEmpty ? [...new Set([...folders, ...filesByFolder.keys()])] : [...filesByFolder.keys()]
 
     const pairs = allFolders.map((f) => [f, filesByFolder.get(f) || []])
@@ -431,7 +448,7 @@ export default function ImageFileManager({ setAlert }) {
       }
     })
     return pairs
-  }, [filteredFiles, folders, folderFilter, sortColumn, sortDir, search, gameFilter, uploaderFilter])
+  }, [filteredFiles, folders, folderFilter, sortColumn, sortDir, search, gameFilter, uploaderFilter, chatOnlyFilter])
 
   const filteredIds = useMemo(() => new Set(filteredFiles.map((f) => f.image_id)), [filteredFiles])
 
@@ -539,16 +556,20 @@ export default function ImageFileManager({ setAlert }) {
     [fetchFiles, setAlert],
   )
 
-  // Files go to the trash without a question, as Undo brings them back. Empty folders
+  // Files go to the trash without a question, as Undo brings them back, unless they were
+  // shared in Hearth. Empty folders
   // are deleted for good, so a selection with one in it asks.
+  const selectedMedia = () =>
+    files
+      .filter((f) => selected.has(f.image_id))
+      .map((f) => ({ type: 'image', id: f.image_id, title: f.title || f.filename, chatOnly: f.chat_only }))
+
   const handleDeleteClick = async () => {
     if (selectedFolders.size > 0) {
       setDeleteDialogOpen(true)
       return
     }
-    const gone = await deleteMedia(
-      files.filter((f) => selected.has(f.image_id)).map((f) => ({ type: 'image', id: f.image_id, title: f.title || f.filename })),
-    )
+    const gone = await deleteMedia(selectedMedia())
     if (gone.length === 0) return
     setSelected(new Set())
     fetchFiles()
@@ -641,6 +662,15 @@ export default function ImageFileManager({ setAlert }) {
       uploaderChoice ? `Attributed to ${uploaderChoice}` : 'Uploader cleared',
     )
     if (ok) setUploaderDialogOpen(false)
+  }
+
+  const handlePutInLibrary = async () => {
+    const ok = await runBulkAction(
+      '/api/admin/image-files/bulk-set-chat-only',
+      { image_ids: chatOnlySelected, chat_only: false },
+      'Added to the library',
+    )
+    if (ok) setChatOnlyFilter(false)
   }
 
   const handleSetPrivacy = async (isPrivate) => {
@@ -807,6 +837,9 @@ export default function ImageFileManager({ setAlert }) {
                   </IconButton>
                 </span>
               </Tooltip>
+              {chatOnlySelected.length > 0 && (
+                <PutInLibrary small onClick={handlePutInLibrary} disabled={actionLoading} />
+              )}
               <Tooltip title="Delete selected">
                 <IconButton
                   size="small"
@@ -933,6 +966,9 @@ export default function ImageFileManager({ setAlert }) {
                     </Button>
                   </span>
                 </Tooltip>
+                {chatOnlySelected.length > 0 && (
+                  <PutInLibrary onClick={handlePutInLibrary} disabled={actionLoading} />
+                )}
               </Box>
 
               <Box sx={{ width: '1px', height: '24px', bgcolor: '#FFFFFF22', flexShrink: 0 }} />
@@ -1026,7 +1062,12 @@ export default function ImageFileManager({ setAlert }) {
               </Box>
             )}
           </Box>
-          {unattributedChip && <Box sx={{ display: 'flex' }}>{unattributedChip}</Box>}
+          {(unattributedChip || chatOnlyCount > 0 || chatOnlyFilter) && (
+            <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+              {unattributedChip}
+              {chatOnlyChip}
+            </Box>
+          )}
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', maxWidth: '100%' }}>
             <Tooltip title="Create a new empty folder in /images">
               <OutlinedIconButton
@@ -1142,6 +1183,7 @@ export default function ImageFileManager({ setAlert }) {
           )}
 
           {unattributedChip}
+          {chatOnlyChip}
 
           <Tooltip title="Create a new empty folder in /images">
             <OutlinedIconButton
@@ -1443,7 +1485,7 @@ export default function ImageFileManager({ setAlert }) {
             every column, and sticky so it stays put if the header is scrolled. */}
         {groupedFiles.length === 0 && (
           <Box sx={{ position: 'sticky', left: 0 }}>
-            {search.trim() || gameFilter !== '__all__' || uploaderFilter !== '__all__' ? (
+            {search.trim() || gameFilter !== '__all__' || uploaderFilter !== '__all__' || chatOnlyFilter ? (
               <NoResults variant="inline" query={search} />
             ) : (
               <EmptyState
@@ -1493,6 +1535,7 @@ export default function ImageFileManager({ setAlert }) {
           (trashDays() !== 0
             ? `${countOf(selected.size, 'image')} will go to the trash. `
             : `This will permanently delete ${countOf(selected.size, 'image')} and all related data. `)}
+        {deleteDialogOpen && `${goneFromDesktop(selectedMedia())} `}
         {selectedFolders.size > 0 &&
           `This will permanently delete ${countOf(selectedFolders.size, 'empty folder')}, which cannot be undone.`}
       </ConfirmDialog>

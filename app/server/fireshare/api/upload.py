@@ -19,10 +19,13 @@ from .helpers import (
     load_config,
     media_folder_names,
     parse_client_mtime,
+    put_in_library,
     requested_upload_folder,
     resolve_upload_directory,
     secure_filename,
     unique_media_path,
+    wants_chat_only,
+    wants_private,
     with_default_folder,
 )
 from . import transcoding as _transcoding_mod
@@ -262,7 +265,17 @@ def _faststart_upload(save_path):
     return None
 
 
-def _reject_duplicate(save_path, collection_id=None, uploader=None, received=None):
+def known_video(file_hash):
+    """The video in the library known by this hash, whose file is there. An original moved
+    to the S3 bucket is still in the library."""
+    video = video_hashes.find(file_hash)
+    if video is None or ((current_app.config['PATHS']['video'] / video.path).is_file()
+                         or remote_storage.has_original('video', video.video_id)):
+        return video
+    return None
+
+
+def _reject_duplicate(save_path, collection_id=None, uploader=None, received=None, chat_only=False):
     """
     If the file just written to save_path has the same content hash as a video
     already in the library, delete it and return a 409 response pointing at the
@@ -276,6 +289,9 @@ def _reject_duplicate(save_path, collection_id=None, uploader=None, received=Non
     library is added to it instead, when the uploader may add that video. The
     uploader is the signed-in user unless `uploader` names the account the upload
     is made as (an upload token's owner).
+
+    One the library has only as something sent to a room (chat_only) joins it properly,
+    unless this upload is for a room as well.
 
     A row whose own file is missing from disk does not count: that upload is a
     restore, and scan-video flips the row back to available. Nor does the row
@@ -311,6 +327,8 @@ def _reject_duplicate(save_path, collection_id=None, uploader=None, received=Non
     _discard_upload(save_path)
     logger.info(f"Rejected duplicate upload {save_path}: identical to video {video_id} at {existing.path}")
     user = uploader if uploader is not None else current_user
+    if not chat_only:
+        put_in_library(existing, user)
     added_to_collection = False
     if collection_id is not None:
         from .collection import add_video_to_collection, may_link_video
@@ -325,7 +343,7 @@ def _reject_duplicate(save_path, collection_id=None, uploader=None, received=Non
                     if added_to_collection else 'This video is already in the library.'),
         'added_to_collection': added_to_collection,
     }
-    if _may_see_existing(existing, user):
+    if may_see_existing(existing, user):
         body.update(
             video_id=video_id,
             title=existing.info.title if existing.info and existing.info.title else Path(existing.path).stem,
@@ -387,8 +405,8 @@ def _in_trash_response(save_path, trashed, user):
     return resp
 
 
-def _may_see_existing(video, user):
-    """Whether a duplicate upload's answer may say which video it duplicates.
+def may_see_existing(video, user):
+    """Whether a duplicate upload's answer may say which video, or image, it duplicates.
 
     A private video is link-only and its id is its link, so naming it to anyone
     who uploads the same file (an anonymous visitor, on a public upload) would
@@ -403,7 +421,7 @@ def _may_see_existing(video, user):
 
 def _launch_scan_video(save_path, config, tag_ids=None, game_id=None, title=None, uploaded_by=None,
                        client_mtime=None, collection_id=None, source=None, copy_from=None, private=None, tonemap=None,
-                       credited_to=None):
+                       credited_to=None, chat_only=False):
     """
     Launch scan-video and publish an initial transcoding-running status when
     auto-transcode is enabled so SSE subscribers can reflect upload-triggered work.
@@ -411,6 +429,7 @@ def _launch_scan_video(save_path, config, tag_ids=None, game_id=None, title=None
     and add it to the collection with collection_id.
     client_mtime is the uploader's original modified time (see
     helpers.parse_client_mtime), the recorded date when the file has none.
+    chat_only keeps it out of the website's lists (VideoInfo.chat_only).
 
     For a video made here rather than uploaded (library_video): source is what it was
     made from, (kind, id, start in seconds), copy_from the video it starts out like,
@@ -450,6 +469,8 @@ def _launch_scan_video(save_path, config, tag_ids=None, game_id=None, title=None
         cmd.append(f"--tonemap={tonemap}")
     if credited_to:
         cmd.append(f"--credited-to={credited_to}")
+    if chat_only:
+        cmd.append("--chat-only")
     scan_proc = Popen(cmd, shell=False, start_new_session=True)
     # Counted against the uploader's limit as a file from here, until its row is made.
     user_storage.settle(uploaded_by, 'video', save_path)
@@ -509,13 +530,14 @@ def _receive_upload(config, upload_folder, collection_id=None):
     if unreadable:
         return unreadable
     received = _faststart_upload(save_path)
-    duplicate = _reject_duplicate(save_path, collection_id, received=received)
+    chat_only = wants_chat_only()
+    duplicate = _reject_duplicate(save_path, collection_id, received=received, chat_only=chat_only)
     if duplicate:
         return duplicate
     _launch_scan_video(save_path, config, *_parse_upload_metadata(),
                        uploaded_by=_current_uploader_id(),
                        client_mtime=parse_client_mtime(request.form.get('lastModified')),
-                       collection_id=collection_id)
+                       collection_id=collection_id, chat_only=chat_only, private=wants_private())
     return Response(status=201)
 
 
@@ -580,13 +602,14 @@ def _receive_chunked_upload(config, upload_folder, collection_id=None, name_in_f
     if unreadable:
         return unreadable
     received = _faststart_upload(save_path)
-    duplicate = _reject_duplicate(save_path, collection_id, received=received)
+    chat_only = wants_chat_only()
+    duplicate = _reject_duplicate(save_path, collection_id, received=received, chat_only=chat_only)
     if duplicate:
         return duplicate
     _launch_scan_video(save_path, config, *_parse_upload_metadata(),
                        uploaded_by=_current_uploader_id(),
                        client_mtime=parse_client_mtime(request.form.get('lastModified')),
-                       collection_id=collection_id)
+                       collection_id=collection_id, chat_only=chat_only, private=wants_private())
     return Response(status=201)
 
 

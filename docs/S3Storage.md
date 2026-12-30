@@ -46,6 +46,11 @@ Fireshare brings files back to local disk on its own when it needs them: when yo
 crop a video or change its tone map, and when a transcode run has something to make
 for it. They go back to the bucket after the delay, without being uploaded again.
 
+[Hearth](./Hearth.md) works with a bucket as it does without one. It gets a
+file's link the same way and fetches the file from the bucket itself, without its sign-in.
+When Fireshare is on the internet, the app only follows links to `https://` addresses on
+the internet, so set `S3_PUBLIC_ENDPOINT_URL` to one.
+
 Moving, renaming and deleting work as usual. A file in the bucket is named after
 the video's or image's id, so moving it between folders in Fireshare never touches
 the bucket. Media in the

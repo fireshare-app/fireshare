@@ -1,4 +1,5 @@
 import _ from 'lodash'
+import { isIpAddress } from './hearth'
 
 // Settings save themselves as they are changed (views/Settings.js). What decides which
 // changes may, and how they are laid over what the server holds, is here.
@@ -31,8 +32,8 @@ export const rebase = (base, edited, onto) => withPaths(onto, edited, changedPat
 export const isValidDiscordWebhook = (url) => /^https:\/\/discord\.com\/api\/webhooks\/\d{17,20}\/[\w-]{60,}$/.test(url)
 export const isValidGenericWebhook = (url) => /^https?:\/\/[^\s/$.?#].[^\s]*$/.test(url)
 
-// Fewer days than before deletes things for good, so it waits for a click. For VODs 0 is
-// forever; for the trash it is no trash at all.
+// Fewer days than before deletes things for good, so it waits for a click. For VODs and
+// Hearth's messages 0 is forever; for the trash it is no trash at all.
 const shorter = (next, saved, forever) => {
   const span = (v) => (forever && !Number(v) ? Infinity : Number(v))
   return span(next) < span(saved)
@@ -44,6 +45,9 @@ const RULES = {
   'app_config.trash_retention_days': (days, saved) =>
     days === '' ? 'invalid' : shorter(days, saved ?? 30, false) ? 'confirm' : null,
   'live_streaming.vod_retention_days': (days, saved) => (shorter(days, saved, true) ? 'confirm' : null),
+  'hearth.keep_messages_days': (days, saved) => (shorter(days, saved, true) ? 'confirm' : null),
+  'hearth.private_keep_days': (days, saved) => (shorter(days, saved ?? 14, false) ? 'confirm' : null),
+  'hearth.public_ip': (ip) => (ip && !isIpAddress(ip) ? 'invalid' : null),
 }
 
 /**

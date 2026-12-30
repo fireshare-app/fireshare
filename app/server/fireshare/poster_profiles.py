@@ -72,7 +72,10 @@ def unused(keys):
 def _free_username(name):
     """A username like the name, that no account has: bilbo, or bilbo-2."""
     plain = unicodedata.normalize('NFKD', name or '').encode('ascii', 'ignore').decode().lower()
-    base = re.sub(r'[^a-z0-9]+', '-', plain).strip('-')[:24].strip('-')
+    base = re.sub(r'[^a-z0-9]+', '-', plain).strip('-')[:15].strip('-')
+    # Someone may go by two letters where they post.
+    if base and len(base) < perms.USERNAME_MIN_LENGTH:
+        base = f'{base}-member'
     if perms.username_error(base):
         base = 'member'
     taken = {(username or '').lower() for username, in db.session.query(User.username)}
@@ -107,7 +110,7 @@ def set_picture(user_id, url):
     """Give a profile its person's picture from this address (media_import.clean_url), or
     take it off when they have none. The address is fetched once, and never stored or
     logged. Going without one is no reason to fail, so nothing is raised."""
-    from .api.profile import AVATAR_MAX_UPLOAD_BYTES, _avatar_path, _store_profile_image
+    from .api.profile import AVATAR_MAX_UPLOAD_BYTES, _store_profile_image, remove_avatar_files
     user = db.session.get(User, user_id)
     # An account someone signs in to has a picture of their own choosing.
     if user is None or not user.profile_only:
@@ -130,8 +133,9 @@ def set_picture(user_id, url):
                 raise ValueError(error)
             user.avatar_version = (user.avatar_version or 0) + 1
         else:
-            _avatar_path(user.id).unlink(missing_ok=True)
+            remove_avatar_files(user.id)
             user.avatar_version = 0
+            user.avatar_animated = False
         user.poster_avatar = mark
         db.session.commit()
     except Exception as e:

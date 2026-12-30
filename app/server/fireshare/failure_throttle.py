@@ -47,11 +47,12 @@ def _prepare(conn):
 
 
 class FailureThrottle:
-    """Failures per key over the last WINDOW_SECONDS. The callers pass `limits`, the
+    """Failures per key over the last `window` seconds. The callers pass `limits`, the
     (key, most failures allowed) pairs that apply to one attempt."""
 
-    def __init__(self, name):
+    def __init__(self, name, window=WINDOW_SECONDS):
         self.name = name
+        self.window = window
         self._lock = threading.Lock()
         self._memory = None  # this process's own counts, once the shared file has failed
 
@@ -64,9 +65,9 @@ class FailureThrottle:
             for key, limit in limits:
                 count, oldest = conn.execute(
                     'SELECT COUNT(*), MIN(at) FROM failures WHERE key = ? AND at > ?',
-                    (_digest(key), now - WINDOW_SECONDS)).fetchone()
+                    (_digest(key), now - self.window)).fetchone()
                 if count >= limit:
-                    wait = max(wait, int(oldest + WINDOW_SECONDS - now) + 1)
+                    wait = max(wait, int(oldest + self.window - now) + 1)
             return wait
 
         return self._run(work)
@@ -75,7 +76,7 @@ class FailureThrottle:
         now = time.time()
 
         def work(conn):
-            conn.execute('DELETE FROM failures WHERE at <= ?', (now - WINDOW_SECONDS,))
+            conn.execute('DELETE FROM failures WHERE at <= ?', (now - self.window,))
             for key, limit in limits:
                 key = _digest(key)
                 conn.execute('INSERT INTO failures (key, at) VALUES (?, ?)', (key, now))

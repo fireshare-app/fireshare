@@ -227,3 +227,18 @@ def sweep_abandoned(roots, max_idle=ABANDONED_UPLOAD_SECONDS, now=None):
     if removed:
         logger.info(f"Removed {len(removed)} file(s) of abandoned uploads: {', '.join(removed)}")
     return removed
+
+
+def parts_here(directory, check_sum):
+    """The numbers of this upload's finished parts, in order."""
+    prefix = f'{check_sum}.part'
+    found = []
+    try:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                number = entry.name[len(prefix):]
+                if entry.name.startswith(prefix) and number.isdigit():
+                    found.append(int(number))
+    except OSError:
+        return []
+    return sorted(found)

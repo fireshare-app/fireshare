@@ -43,6 +43,7 @@ from ..models import (Collection, CustomTag, FolderRule, GameMetadata, Image, Im
 from . import api
 from .decorators import json_body, require_perm
 from .helpers import (
+    in_library,
     load_config,
     media_folder_names,
     parse_client_mtime,
@@ -723,13 +724,13 @@ def _offerable_tags(user):
         db.session.query(VideoTagLink.tag_id)
         .join(Video, Video.video_id == VideoTagLink.video_id)
         .join(VideoInfo, VideoInfo.video_id == VideoTagLink.video_id)
-        .filter(Video.available.is_(True), VideoInfo.private.is_(False))
+        .filter(Video.available.is_(True), VideoInfo.private.is_(False), *in_library(VideoInfo))
     )
     public_images = (
         db.session.query(ImageTagLink.tag_id)
         .join(Image, Image.image_id == ImageTagLink.image_id)
         .join(ImageInfo, ImageInfo.image_id == ImageTagLink.image_id)
-        .filter(Image.available.is_(True), ImageInfo.private.is_(False))
+        .filter(Image.available.is_(True), ImageInfo.private.is_(False), *in_library(ImageInfo))
     )
     on_something_public = {tag_id for (tag_id,) in public_videos.union(public_images)}
     on_anything = {

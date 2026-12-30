@@ -180,5 +180,17 @@ class NginxConfigTests(unittest.TestCase):
                              f'{uri} served by {pattern}')
 
 
+class AuthCacheTest(unittest.TestCase):
+    def test_what_is_kept_is_kept_for_whoever_asked(self):
+        """Every answer nginx keeps from an auth check is keyed by both ways of being signed
+        in, or one viewer's yes would be another's."""
+        checks = [b for b in PROD_CONF.read_text().split('location ')[1:] if 'proxy_cache             AUTHCACHE' in b]
+        self.assertGreaterEqual(len(checks), 4)
+        for block in checks:
+            key = next(line for line in block.splitlines() if 'proxy_cache_key' in line)
+            for who in ('$http_cookie', '$http_authorization'):
+                self.assertIn(who, key)
+
+
 if __name__ == '__main__':
     unittest.main()

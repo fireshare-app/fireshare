@@ -23,6 +23,7 @@ import LogoutIcon from '@mui/icons-material/Logout'
 import LoginIcon from '@mui/icons-material/Login'
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
+import ForumOutlinedIcon from '@mui/icons-material/ForumOutlined'
 import FolderOpenIcon from '@mui/icons-material/FolderOpen'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 
@@ -85,6 +86,8 @@ const PAGES_WITHOUT_TOP_BAR = ['/files', '/settings', '/image', '/profile']
 // group that always follows them.
 const allPages = [
   ...SIDEBAR_PAGES.map(({ key, title, Icon, href }) => ({ key, title, icon: <Icon />, href, private: false })),
+  // What was sent to Hearth's rooms and no other page lists. Only where there are rooms.
+  { title: 'Hearth Shares', icon: <ForumOutlinedIcon />, href: '/hearth-shares', private: true, adminOnly: true, hearth: true },
   // Every /api/admin/files* endpoint checks current_user.admin, so gating this on
   // manage_library would advertise a page whose every request answers 403.
   { title: 'File Manager', icon: <FolderOpenIcon />, href: '/files', private: true, adminOnly: true },
@@ -327,7 +330,7 @@ function MainNavbar({
 
   const withProfile = React.useMemo(() => {
     if (!currentUser?.username) return allPages
-    const insertAt = allPages.findIndex((p) => p.href === '/files')
+    const insertAt = allPages.findIndex((p) => !p.key)
     const entry = {
       title: 'My Profile',
       icon: <PersonIcon />,
@@ -344,7 +347,7 @@ function MainNavbar({
   // whichever of these renders first: My Profile only exists for a signed-in
   // account and File Manager only for an administrator, so pinning the divider
   // to a single entry would drop it for everyone else.
-  const ACCOUNT_GROUP = ['/profile', '/files', '/settings', '/trash']
+  const ACCOUNT_GROUP = ['/profile', '/hearth-shares', '/files', '/settings', '/trash']
 
   // Content pages appear in the order the administrator arranged them under
   // Settings → Sidebar, minus any dragged into its inactive zone. The account
@@ -377,6 +380,7 @@ function MainNavbar({
   const allowedPages = orderedPages.filter((p) => {
     if (p.adminOnly && !isAdmin) return false
     if (p.perm && !can(p.perm)) return false
+    if (p.hearth && uiConfig.hearth !== 'on') return false
     if (p.trash && (uiConfig.trash_days === 0 || !(isAdmin || can('delete_own') || can('delete_any')))) return false
     return true
   })

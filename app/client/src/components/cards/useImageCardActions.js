@@ -76,7 +76,9 @@ const useImageCardActions = ({ image, alertHandler, openImageHandler, onRemoveFr
       danger: true,
       requiresAuth: true,
       onClick: async () => {
-        const gone = await deleteMedia([{ type: 'image', id: image.image_id, title: mediaTitle(image) }])
+        const gone = await deleteMedia([
+          { type: 'image', id: image.image_id, title: mediaTitle(image), chatOnly: image.info?.chat_only },
+        ])
         if (gone.length > 0) onRemoveFromView?.(image.image_id)
       },
     },

@@ -70,7 +70,8 @@ def request_account():
 
     admit_profile_image()
     form = request.form
-    error = perms.username_error(form.get('username')) or perms.password_error(form.get('password'))
+    error = perms.username_error(form.get('username')) or perms.password_error(form.get('password')) \
+        or perms.display_name_error(form.get('display_name'))
     if error:
         return jsonify({'error': error}), 400
     username = perms.normalize_username(form.get('username'))

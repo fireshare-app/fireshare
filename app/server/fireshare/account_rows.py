@@ -25,7 +25,8 @@ def _references():
     from .models import (Video, Image, Collection, CollectionVideo, CollectionMember, VideoWatch,
                          UploadToken, LiveChannel, LiveBroadcast, LiveChatMessage, LiveChatRestriction,
                          EditRender, VideoComment, VideoReaction, ShareLink, LiveMarker, LivePoll,
-                         LivePollVote)
+                         LivePollVote, AppCapture, AppSession, ServerInvite, ServerInviteUse, RoomMessage, RoomReaction, RoomRead,
+                         PrivateDevice, PrivateMail, PrivatePerson)
     return [
         # Media and collections outlive whoever added them, with nobody named.
         (Video.uploaded_by, CLEAR),
@@ -62,6 +63,22 @@ def _references():
         (LiveMarker.user_id, CLEAR),
         (LivePoll.created_by, CLEAR),
         (LivePollVote.user_id, CLEAR),
+        # Its devices are signed out, and the invites it made stop working. Which invite
+        # made it goes too. Room messages keep the name they were sent under.
+        (AppSession.user_id, DELETE),
+        (AppCapture.user_id, DELETE),
+        (ServerInvite.created_by, DELETE),
+        (ServerInviteUse.user_id, DELETE),
+        (RoomMessage.user_id, CLEAR),
+        (RoomReaction.user_id, DELETE),
+        (RoomRead.user_id, DELETE),
+        # The keys of its PCs, and the private messages to and from it that wait. Its PCs'
+        # one-time keys go before (private_messages.forget_account).
+        (PrivateDevice.user_id, DELETE),
+        (PrivateMail.to_user, DELETE),
+        (PrivateMail.from_user, DELETE),
+        (PrivatePerson.user_id, DELETE),
+        (PrivatePerson.other_id, DELETE),
     ]
 
 
@@ -78,11 +95,20 @@ def _apply(column, action, condition):
         return rows.update({column.key: None}, synchronize_session=False)
 
 
+def _forget_gone_invites():
+    """Clear which invite made an account where that invite went with its maker's: SQLite
+    gives its id to a new one, and revoking that could disable this account."""
+    from .models import ServerInvite, ServerInviteUse
+    column = ServerInviteUse.invite_id
+    return {_name(column): _apply(column, CLEAR, db.and_(column.isnot(None), column.not_in(select(ServerInvite.id))))}
+
+
 def forget(user_id):
     """Clear every row that names this account, in the caller's transaction (the
     caller deletes the account and commits). Returns how many rows each column had,
     by '<table>.<column>'."""
-    return {_name(column): _apply(column, action, column == user_id) for column, action in _references()}
+    cleared = {_name(column): _apply(column, action, column == user_id) for column, action in _references()}
+    return cleared | _forget_gone_invites()
 
 
 def sweep():
@@ -105,6 +131,7 @@ def sweep():
         count = _apply(column, action, gone)
         if count:
             found[_name(column)] = count
+    found.update({name: count for name, count in _forget_gone_invites().items() if count})
     db.session.commit()
     if found:
         logger.info(f"Cleared {sum(found.values())} row(s) that named deleted accounts: "

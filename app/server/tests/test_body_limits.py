@@ -35,8 +35,8 @@ UPLOADS = (
 # Where the app reads a file or a raw body. A new one needs its route in UPLOADS, and in
 # prod.conf, if the file can be over the limit.
 READS_FILES = {
-    'account_requests.py', 'collection.py', 'custom_games.py', 'image.py', 'profile.py',
-    'quick_share.py', 'upload.py', 'upload_tokens.py', 'video.py',
+    'account_requests.py', 'collection.py', 'custom_games.py', 'desktop.py', 'image.py',
+    'profile.py', 'quick_share.py', 'upload.py', 'upload_tokens.py', 'video.py',
 }
 
 
@@ -71,6 +71,14 @@ class BodyLimitTests(unittest.TestCase):
     def test_a_quick_share_part_fits(self):
         from fireshare.api.quick_share import PART_BYTES
         self.assertEqual(self.limit('/api/quick/abc123/data'), f'{PART_BYTES // 2**20}m')
+
+    def test_a_picture_from_hearth_fits(self):
+        from fireshare.api.desktop import PICTURE_MOST, _body_most
+        from fireshare.api.profile import AVATAR_MAX_UPLOAD_BYTES
+        for uri, most in (('/api/app/my-picture', AVATAR_MAX_UPLOAD_BYTES), ('/api/app/my-banner', AVATAR_MAX_UPLOAD_BYTES),
+                          ('/api/app/server-picture', PICTURE_MOST)):
+            with self.subTest(uri=uri):
+                self.assertLess(_body_most(most), int(self.limit(uri).removesuffix('m')) * 2**20)
 
     def test_no_new_route_takes_a_file(self):
         reads = {path.name for path in (SERVER / 'fireshare' / 'api').glob('*.py')

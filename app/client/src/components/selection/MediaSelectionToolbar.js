@@ -1,5 +1,6 @@
 import React from 'react'
 import DeleteIcon from '@mui/icons-material/Delete'
+import LibraryAddIcon from '@mui/icons-material/LibraryAdd'
 import LinkIcon from '@mui/icons-material/Link'
 import LocalOfferIcon from '@mui/icons-material/LocalOffer'
 import { GameService, ImageService, TagService } from '../../services'
@@ -21,9 +22,10 @@ const reasonOf = (err) => (typeof err?.response?.data === 'string' ? err.respons
  *
  * selection: from useMediaSelection.
  * videos, images: everything the page has loaded, which the selection is looked up in.
+ * onShowInLibrary: puts the selected ones in the library; resolves true once it has.
  * onChanged: called once the selected media has changed, for the page to load it again.
  */
-const MediaSelectionToolbar = ({ selection, videos = NONE, images = NONE, can, alertHandler, onChanged }) => {
+const MediaSelectionToolbar = ({ selection, videos = NONE, images = NONE, can, alertHandler, onChanged, onShowInLibrary }) => {
   const [dialog, setDialog] = React.useState(null)
   // Kept as it was when the dialog opened, so the title holds while it fades out.
   const [what, setWhat] = React.useState('')
@@ -35,10 +37,10 @@ const MediaSelectionToolbar = ({ selection, videos = NONE, images = NONE, can, a
     () => [
       ...videos
         .filter((v) => videoIds.has(v.video_id))
-        .map((v) => ({ type: 'video', id: v.video_id, title: mediaTitle(v), gameId: gameIdOf(v) })),
+        .map((v) => ({ type: 'video', id: v.video_id, title: mediaTitle(v), gameId: gameIdOf(v), chatOnly: v.info?.chat_only })),
       ...images
         .filter((img) => imageIds.has(img.image_id))
-        .map((img) => ({ type: 'image', id: img.image_id, title: mediaTitle(img), gameId: gameIdOf(img) })),
+        .map((img) => ({ type: 'image', id: img.image_id, title: mediaTitle(img), gameId: gameIdOf(img), chatOnly: img.info?.chat_only })),
     ],
     [videos, images, videoIds, imageIds],
   )
@@ -103,6 +105,11 @@ const MediaSelectionToolbar = ({ selection, videos = NONE, images = NONE, can, a
   }
 
   const actions = [
+    onShowInLibrary && {
+      label: 'Show in Library',
+      Icon: LibraryAddIcon,
+      onClick: async () => (await onShowInLibrary(items)) && selection.stop(),
+    },
     // Images take manage_games to link; a video's owner may link it without.
     (videos.length > 0 || can('manage_games')) && {
       label: 'Link',

@@ -15,13 +15,14 @@ Security notes for everything in this module:
 * Sort parameters are matched against an allowlist before reaching text(), which
   is what keeps them out of the SQL string.
 """
+import io
 import os
 import tempfile
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
-from flask import current_app, has_request_context, jsonify, make_response, request, Response, send_file, render_template, redirect, abort
+from flask import current_app, jsonify, make_response, request, Response, send_file, render_template, redirect, abort
 from flask_login import login_required, current_user
 from sqlalchemy import func
 from sqlalchemy.sql import text
@@ -33,7 +34,7 @@ from ..models import (User, Video, VideoInfo, VideoView, VideoTagLink, VideoGame
                       GameMetadata)
 from . import api
 from .decorators import admin_required, json_body, browse_login_required, browse_requires_login
-from .helpers import public_base_url
+from .helpers import in_library, public_base_url
 
 # Re-encoded output is always WebP, so one extension covers every upload.
 AVATAR_EXTENSION = 'webp'
@@ -44,12 +45,24 @@ AVATAR_QUALITY = 82
 BANNER_WIDTH = 1920
 BANNER_HEIGHT = 620
 BANNER_QUALITY = 82
+# Hearth's icon for the server. It goes with the server's name, so it is small.
+SERVER_PICTURE_SIZE = 160
+SERVER_PICTURE_QUALITY = 85
 # Generous for a 256px square, tight enough that a worker never buffers anything
 # large. Checked before the body is read, then again against what was read.
 AVATAR_MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 # A decoded image larger than this is a decompression bomb, not an avatar: a few
 # hundred KB of crafted PNG can expand to gigabytes of pixels in memory.
 AVATAR_MAX_DECODED_PIXELS = 50_000_000
+# What is read of an animated avatar at most: its frames, and the pixels in all of them.
+# One with more stands still. The frames kept are fewer, no two closer than FRAME_MS.
+ANIMATION_MAX_READ = 1500
+ANIMATION_MAX_PIXELS = 400_000_000
+ANIMATION_MAX_FRAMES = 300
+ANIMATION_FRAME_MS = 30
+ANIMATION_QUALITY = 75
+# A phone's photo can hold several pictures too, which are no animation.
+ANIMATED_FORMATS = ('GIF', 'PNG', 'WEBP', 'AVIF')
 
 ALLOWED_VIDEO_SORTS = (
     'updated_at desc',
@@ -83,6 +96,20 @@ def _avatar_path(user_id):
     is never influenced by request content.
     """
     return _avatar_dir() / f"{int(user_id)}.{AVATAR_EXTENSION}"
+
+
+def _animation_path(user_id):
+    """Absolute path to the animation of an avatar that moves. See _avatar_path on naming."""
+    return _avatar_dir() / f"{int(user_id)}.animated.{AVATAR_EXTENSION}"
+
+
+def remove_avatar_files(user_id, still=True):
+    """Take away someone's avatar, or with still=False only the animation of it."""
+    for path in ([_avatar_path(user_id)] if still else []) + [_animation_path(user_id)]:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as ex:
+            logger.warning(f'Could not remove avatar file {path}: {ex}')
 
 
 def _banner_dir():
@@ -152,10 +179,10 @@ def get_user_profile(username):
     include_private = _can_view_private_media(user)
 
     video_q = Video.query.join(VideoInfo).filter(
-        Video.uploaded_by == user.id, Video.available == True
+        Video.uploaded_by == user.id, Video.available == True, *in_library(VideoInfo)
     )
     image_q = Image.query.join(ImageInfo).filter(
-        Image.uploaded_by == user.id, Image.available == True
+        Image.uploaded_by == user.id, Image.available == True, *in_library(ImageInfo)
     )
 
     public_videos = video_q.filter(VideoInfo.private == False).count()
@@ -259,7 +286,7 @@ def get_user_videos(username):
         return jsonify({'error': 'Invalid sort parameter'}), 400
 
     query = Video.query.join(VideoInfo).filter(
-        Video.uploaded_by == user.id, Video.available == True
+        Video.uploaded_by == user.id, Video.available == True, *in_library(VideoInfo)
     )
     if not _can_view_private_media(user):
         query = query.filter(VideoInfo.private == False)
@@ -299,7 +326,7 @@ def get_user_images(username):
         return jsonify({'error': 'Invalid sort parameter'}), 400
 
     query = Image.query.join(ImageInfo).filter(
-        Image.uploaded_by == user.id, Image.available == True
+        Image.uploaded_by == user.id, Image.available == True, *in_library(ImageInfo)
     )
     if not _can_view_private_media(user):
         query = query.filter(ImageInfo.private == False)
@@ -323,10 +350,10 @@ def get_user_games(username):
     include_private = _can_view_private_media(user)
 
     video_q = Video.query.join(VideoInfo).filter(
-        Video.uploaded_by == user.id, Video.available == True
+        Video.uploaded_by == user.id, Video.available == True, *in_library(VideoInfo)
     )
     image_q = Image.query.join(ImageInfo).filter(
-        Image.uploaded_by == user.id, Image.available == True
+        Image.uploaded_by == user.id, Image.available == True, *in_library(ImageInfo)
     )
     if not include_private:
         video_q = video_q.filter(VideoInfo.private == False)
@@ -378,7 +405,10 @@ def update_own_profile():
     body = request.json_body
 
     if 'display_name' in body:
-        current_user.display_name = perms.clean_display_name(body.get('display_name'))
+        error = perms.display_name_error(body.get('display_name'), current_user.display_name)
+        if error:
+            return jsonify({'error': error, 'field': 'display_name'}), 400
+        current_user.display_name = perms.changed_display_name(body.get('display_name'), current_user.display_name)
     if 'bio' in body:
         current_user.bio = perms.clean_bio(body.get('bio'))
     if 'profile_public' in body:
@@ -399,12 +429,17 @@ def get_user_avatar(username):
     Available for any enabled account, including one whose aggregated profile
     page is hidden: the avatar sits next to that user's public uploads in the
     feed, which is a different surface from the browsable profile.
+
+    With ?play=1 it is the animation of one that moves. Without, it always stands still,
+    so that whatever shows it has to ask for the rest.
     """
     user = _lookup_user(username)
     if user is None or user.disabled or not user.has_avatar:
         abort(404)
 
     path = _avatar_path(user.id)
+    if request.args.get('play') and user.avatar_animated and _animation_path(user.id).is_file():
+        path = _animation_path(user.id)
     if not path.is_file():
         abort(404)
 
@@ -417,13 +452,14 @@ def get_user_avatar(username):
     return response
 
 
-def encode_profile_image(file_storage, kind):
-    """Validate and re-encode an uploaded avatar or banner. Returns (webp bytes, None),
+def encode_profile_image(file_storage, kind, see_through=False):
+    """Validate and re-encode an uploaded avatar, banner or server picture. Returns (webp bytes, None),
     or (None, an error message).
 
-    kind is 'avatar' (square) or 'banner' (wide). Only decoded pixel data is returned:
+    kind is 'avatar' (square), 'banner' (wide) or 'server' (square, and may be see-through,
+    as logos are). Only decoded pixel data is returned:
     the original bytes are never kept, so trailing payloads and embedded metadata
-    cannot survive the round trip.
+    cannot survive the round trip. see_through keeps what is see-through for any kind.
     """
     if kind == 'avatar':
         target_size = (AVATAR_SIZE, AVATAR_SIZE)
@@ -431,14 +467,13 @@ def encode_profile_image(file_storage, kind):
     elif kind == 'banner':
         target_size = (BANNER_WIDTH, BANNER_HEIGHT)
         quality = BANNER_QUALITY
+    elif kind == 'server':
+        target_size = (SERVER_PICTURE_SIZE, SERVER_PICTURE_SIZE)
+        quality = SERVER_PICTURE_QUALITY
     else:
         raise ValueError(f'unknown image kind {kind!r}')
 
     from PIL import Image as PILImage, ImageOps, UnidentifiedImageError
-
-    # A picture that didn't come with a request is a poster's (poster_profiles.py).
-    if has_request_context() and request.content_length and request.content_length > AVATAR_MAX_UPLOAD_BYTES:
-        return None, _image_too_big()
 
     # Read one byte past the cap so a body with a missing or lying Content-Length
     # is still bounded.
@@ -448,7 +483,6 @@ def encode_profile_image(file_storage, kind):
     if len(raw) > AVATAR_MAX_UPLOAD_BYTES:
         return None, _image_too_big()
 
-    import io
     try:
         with PILImage.open(io.BytesIO(raw)) as probe:
             # Pillow reads dimensions from the header without decoding pixels, so
@@ -467,11 +501,11 @@ def encode_profile_image(file_storage, kind):
     # verify() leaves the file object unusable, so decode from a fresh buffer.
     try:
         with PILImage.open(io.BytesIO(raw)) as img:
-            if getattr(img, 'n_frames', 1) > 1:
-                img.seek(0)  # animated source: keep the first frame only
+            img.seek(0)  # animated source: keep the first frame only
             # Honour EXIF rotation before the orientation tag is discarded.
             img = ImageOps.exif_transpose(img)
-            img = img.convert('RGB')
+            clear = (see_through or kind == 'server') and (img.mode in ('RGBA', 'LA', 'PA') or 'transparency' in img.info)
+            img = img.convert('RGBA' if clear else 'RGB')
             # Centre-crop to the target aspect, then scale to the stored size.
             img = ImageOps.fit(img, target_size, method=PILImage.LANCZOS)
 
@@ -485,22 +519,92 @@ def encode_profile_image(file_storage, kind):
         return None, 'That image could not be processed.'
 
 
+def _is_animated(raw):
+    from PIL import Image as PILImage
+    try:
+        with PILImage.open(io.BytesIO(raw)) as img:
+            return img.format in ANIMATED_FORMATS and bool(getattr(img, 'is_animated', False))
+    except Exception:
+        return False
+
+
+def _encode_animation(raw):
+    """An animated picture as an animated WebP of an avatar's size, or None when it has too
+    much in it or can't be read. As with a still one, only its decoded pixels are kept.
+    Frames are read one after another, and no more of them than the limits allow."""
+    from PIL import Image as PILImage, ImageOps
+    frames, times = [], []
+    try:
+        with PILImage.open(io.BytesIO(raw)) as img:
+            pixels = img.size[0] * img.size[1]
+            # A PNG can have a picture for what doesn't play it, which isn't one of its frames.
+            at = 1 if img.info.get('default_image') else 0
+            read = 0
+            while True:
+                try:
+                    img.seek(at)
+                except EOFError:
+                    break
+                read += 1
+                if read > ANIMATION_MAX_READ or read * pixels > ANIMATION_MAX_PIXELS:
+                    return None
+                img.load()
+                time = int(img.info.get('duration') or 0)
+                # Browsers take one this short for one that doesn't say.
+                time = time if time > 10 else 100
+                if times and times[-1] < ANIMATION_FRAME_MS:
+                    times[-1] += time
+                else:
+                    if len(frames) == ANIMATION_MAX_FRAMES:
+                        return None
+                    frames.append(ImageOps.fit(img.convert('RGBA'), (AVATAR_SIZE, AVATAR_SIZE), method=PILImage.LANCZOS))
+                    times.append(time)
+                at += 1
+        if len(frames) < 2:
+            return None
+        out = io.BytesIO()
+        frames[0].save(out, 'WEBP', save_all=True, append_images=frames[1:], duration=times, loop=0,
+                       quality=ANIMATION_QUALITY, method=2)
+        return out.getvalue()
+    except Exception as ex:
+        logger.warning(f'Could not keep an avatar animated: {ex}')
+        return None
+
+
 def _image_too_big():
     return f'Images must be smaller than {AVATAR_MAX_UPLOAD_BYTES // (1024 * 1024)}MB.'
 
 
-def admit_profile_image():
+def admit_profile_image(limit=AVATAR_MAX_UPLOAD_BYTES):
     """End a request that brings an avatar or banner when it is too big, before it is read."""
-    upload_body.at_most(AVATAR_MAX_UPLOAD_BYTES, lambda: make_response(jsonify({'error': _image_too_big()}), 400))
+    upload_body.at_most(limit, lambda: make_response(jsonify({'error': _image_too_big()}), 400))
 
 
 def _store_profile_image(user, file_storage, kind):
     """Save an uploaded avatar or banner as the user's. Returns None on success or an
-    error message."""
-    data, error = encode_profile_image(file_storage, kind)
+    error message. An avatar that moves is saved standing still, and once more moving.
+    The caller commits."""
+    raw = file_storage.read(AVATAR_MAX_UPLOAD_BYTES + 1)
+    moves = kind == 'avatar' and len(raw) <= AVATAR_MAX_UPLOAD_BYTES and _is_animated(raw)
+    data, error = encode_profile_image(io.BytesIO(raw), kind, see_through=moves)
     if error:
         return error
-    target = _avatar_path(user.id) if kind == 'avatar' else _banner_path(user.id)
+    animation = _encode_animation(raw) if moves else None
+    if kind != 'avatar':
+        return _write_picture(_banner_path(user.id), data)
+    error = _write_picture(_avatar_path(user.id), data)
+    if error:
+        return error
+    if animation and _write_picture(_animation_path(user.id), animation):
+        animation = None  # It stands still, then.
+    if not animation:
+        remove_avatar_files(user.id, still=False)
+    user.avatar_animated = animation is not None
+    return None
+
+
+def _write_picture(target, data):
+    """Returns None on success or an error message."""
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         # Write to a temp file in the destination directory and replace, so a
@@ -515,7 +619,7 @@ def _store_profile_image(user, file_storage, kind):
                 os.remove(tmp_name)
             raise
     except Exception as ex:
-        logger.error(f'Failed to save the {kind} of user {user.id}: {ex}')
+        logger.error(f'Failed to save {target}: {ex}')
         return 'That image could not be processed.'
     return None
 
@@ -540,14 +644,9 @@ def upload_own_avatar():
 @api.route('/api/account/avatar', methods=['DELETE'])
 @login_required
 def delete_own_avatar():
-    path = _avatar_path(current_user.id)
-    if path.is_file():
-        try:
-            path.unlink()
-        except OSError as ex:
-            logger.warning(f'Could not remove avatar file {path}: {ex}')
-
+    remove_avatar_files(current_user.id)
     current_user.avatar_version = 0
+    current_user.avatar_animated = False
     db.session.commit()
     return jsonify({'avatar_url': None})
 
@@ -560,14 +659,9 @@ def delete_user_avatar(username):
     if user is None:
         abort(404)
 
-    path = _avatar_path(user.id)
-    if path.is_file():
-        try:
-            path.unlink()
-        except OSError as ex:
-            logger.warning(f'Could not remove avatar file {path}: {ex}')
-
+    remove_avatar_files(user.id)
     user.avatar_version = 0
+    user.avatar_animated = False
     db.session.commit()
     logger.info(f"Admin '{current_user.username}' removed the avatar for '{user.username}'")
     return jsonify({'avatar_url': None})
@@ -672,12 +766,14 @@ def profile_metadata(username):
     public_videos = (Video.query.join(VideoInfo)
                      .filter(Video.uploaded_by == user.id,
                              Video.available == True,
-                             VideoInfo.private == False)
+                             VideoInfo.private == False,
+                             *in_library(VideoInfo))
                      .count())
     public_images = (Image.query.join(ImageInfo)
                      .filter(Image.uploaded_by == user.id,
                              Image.available == True,
-                             ImageInfo.private == False)
+                             ImageInfo.private == False,
+                             *in_library(ImageInfo))
                      .count())
 
     return render_template(

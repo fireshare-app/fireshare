@@ -40,6 +40,8 @@ SIDEBAR_PAGES = (
     ('quick', 'show_quick'),
 )
 
+SERVER_NAME_MAX = 48
+
 _TRUE = ('true', '1', 'yes', 'on')
 _FALSE = ('false', '0', 'no', 'off')
 
@@ -56,6 +58,18 @@ def parse_bool(raw):
 
 def _parse_text(raw):
     return raw.strip()
+
+
+def clean_server_name(text):
+    """A server's name in Hearth: one line, without characters that don't show."""
+    return ' '.join(''.join(c for c in text if c.isspace() or c.isprintable()).split())
+
+
+def _parse_server_name(raw):
+    name = clean_server_name(raw)
+    if not name or len(name) > SERVER_NAME_MAX:
+        raise ValueError(f"'{raw.strip()}' is not a name of 1 to {SERVER_NAME_MAX} characters")
+    return name
 
 
 def _parse_folder_name(raw):
@@ -120,6 +134,23 @@ def _parse_json_object(raw):
     return value
 
 
+def _parse_share_size(raw):
+    """The largest picture a screen shared in Hearth may have: 1080p, 4k, source."""
+    from .hearth import SHARE_SIZES
+    size = raw.strip().lower()
+    size = {'4k': '2160p'}.get(size, f'{size}p' if size.isdigit() else size)
+    if size not in SHARE_SIZES:
+        raise ValueError(f"'{raw.strip()}' is not one of {', '.join(SHARE_SIZES)}")
+    return size
+
+
+def _parse_ip(raw):
+    from .hearth import clean_ip
+    if clean_ip(raw) is None:
+        raise ValueError(f"'{raw.strip()}' is not an IP address")
+    return clean_ip(raw)
+
+
 def _choice(*choices):
     def parse(raw):
         cleaned = raw.strip().lower()
@@ -128,6 +159,21 @@ def _choice(*choices):
         return cleaned
     parse.choices = choices
     return parse
+
+
+def _number(low, high):
+    """A whole number from `low` to `high`."""
+    def parse(raw):
+        value = _parse_whole(raw)
+        if not low <= value <= high:
+            raise ValueError(f"'{raw.strip()}' is not {low} to {high}")
+        return value
+    return parse
+
+
+def _whole_choice(*choices):
+    parse_choice = _choice(*map(str, choices))
+    return lambda raw: int(parse_choice(raw))
 
 
 def _parse_days(raw):
@@ -310,6 +356,21 @@ SETTINGS = (
     Setting(('community', 'comments'), 'COMMENTS_ENABLED', parse_bool),
     Setting(('community', 'guests_can_comment'), 'GUESTS_CAN_COMMENT', parse_bool),
     Setting(('community', 'blocked_words'), 'BLOCKED_WORDS', _parse_name_list),
+    # Hearth, the desktop app (ENABLE_HEARTH, see hearth.py)
+    Setting(('hearth', 'server_name'), 'HEARTH_SERVER_NAME', _parse_server_name),
+    Setting(('hearth', 'voice'), 'HEARTH_VOICE', parse_bool),
+    Setting(('hearth', 'screen_share'), 'HEARTH_SCREEN_SHARE', parse_bool),
+    Setting(('hearth', 'invites'), 'HEARTH_INVITES', parse_bool),
+    Setting(('hearth', 'max_people'), 'HEARTH_MAX_PEOPLE', _number(2, 25)),
+    Setting(('hearth', 'max_shares'), 'HEARTH_MAX_SHARES', _number(0, 100)),
+    Setting(('hearth', 'share_size'), 'HEARTH_SHARE_MAX_SIZE', _parse_share_size),
+    Setting(('hearth', 'share_fps'), 'HEARTH_SHARE_MAX_FPS', _whole_choice(15, 30, 60)),
+    Setting(('hearth', 'share_mbps'), 'HEARTH_SHARE_MAX_MBPS', _number(1, 50)),
+    Setting(('hearth', 'keep_messages_days'), 'HEARTH_KEEP_MESSAGES_DAYS', _number(0, 3650)),
+    Setting(('hearth', 'private_messages'), 'HEARTH_PRIVATE_MESSAGES', parse_bool),
+    Setting(('hearth', 'private_waiting_mb'), 'HEARTH_MAX_PRIVATE_WAITING_MB', _number(1, 100_000)),
+    Setting(('hearth', 'private_keep_days'), 'HEARTH_PRIVATE_KEEP_DAYS', _number(1, 90)),
+    Setting(('hearth', 'public_ip'), 'HEARTH_PUBLIC_IP', _parse_ip),
     # Live streaming (ENABLE_LIVE_STREAMING). Each streamer sets their own room's
     # title, game and privacy from the room; these are what every room shares.
     Setting(('live_streaming', 'save_vods'), 'LIVE_SAVE_VODS', parse_bool),
@@ -356,7 +417,15 @@ def validate(environ=None):
             setting.read(environ)
         except ValueError as e:
             errors.append(f'{setting.set_by(environ)}: {e}')
-    return errors
+    # Not a setting, but a typo here would quietly leave Hearth neither on nor off.
+    switch = (os.environ if environ is None else environ).get('ENABLE_HEARTH') or ''
+    if switch.strip():
+        try:
+            parse_bool(switch)
+        except ValueError as e:
+            errors.append(f'ENABLE_HEARTH: {e}')
+    from .hearth import route_errors
+    return errors + route_errors(environ)
 
 
 def _get(config, path):

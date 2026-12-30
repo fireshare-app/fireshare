@@ -52,6 +52,7 @@ import {
   CheckCircleIcon,
   ClockIcon,
   EyeIcon,
+  FlameIcon,
   FolderIcon,
   KeyIcon,
   LinkIcon,
@@ -65,7 +66,13 @@ import {
   UploadIcon,
   UserPlusIcon,
 } from './settingsIcons'
-import { PASSWORD_MIN_LENGTH } from '../../common/constants'
+import {
+  DISPLAY_NAME_MAX,
+  PASSWORD_MIN_LENGTH,
+  USERNAME_MAX,
+  USERNAME_MIN,
+  displayNameError,
+} from '../../common/constants'
 
 /**
  * Setup links come back relative when DOMAIN is not configured on the server.
@@ -159,6 +166,7 @@ const smallPillSx = { height: 20, px: '7px' }
 const PRESET_ROLES = {
   curator: { label: 'Curator', Icon: FolderIcon },
   contributor: { label: 'Contributor', Icon: UploadIcon },
+  hearth: { label: 'Hearth', Icon: FlameIcon },
   viewer: { label: 'Viewer', Icon: EyeIcon },
 }
 
@@ -674,6 +682,9 @@ const UserManagement = ({ onRequestsLoaded }) => {
       permissions: f.permissions.includes(key) ? f.permissions.filter((p) => p !== key) : [...f.permissions, key],
     }))
 
+  const addNameTooShort = form.username.length > 0 && form.username.trim().length < USERNAME_MIN
+  const addDisplayNameProblem = displayNameError(form.displayName)
+
   const createUser = async () => {
     setBusy(true)
     try {
@@ -1036,7 +1047,11 @@ const UserManagement = ({ onRequestsLoaded }) => {
               <strong>Viewer</strong> · watches private media.
             </div>
             <div>
-              <strong>Contributor</strong> · also uploads, and edits their own.
+              <strong>Hearth</strong> · talks and shares their screen in Hearth, uploads, and edits their own. Doesn't
+              see private media.
+            </div>
+            <div>
+              <strong>Contributor</strong> · watches private media, uploads, and edits their own.
             </div>
             <div>
               <strong>Curator</strong> · also edits anyone's media and looks after games and the library.
@@ -1144,15 +1159,21 @@ const UserManagement = ({ onRequestsLoaded }) => {
                 value={form.username}
                 onChange={(e) => setForm((f) => ({ ...f, username: e.target.value }))}
                 autoFocus
+                inputProps={{ maxLength: USERNAME_MAX }}
+                error={addNameTooShort}
                 fullWidth
                 sx={inputSx}
-                helperText="Letters, numbers, dots, dashes, and underscores. This appears in their profile URL."
+                helperText="5 to 20 letters, numbers, dots, dashes, and underscores. This appears in their profile URL."
                 FormHelperTextProps={{ sx: helperTextSx }}
               />
               <TextField
                 label="Display name (optional)"
                 value={form.displayName}
                 onChange={(e) => setForm((f) => ({ ...f, displayName: e.target.value }))}
+                inputProps={{ maxLength: DISPLAY_NAME_MAX }}
+                error={Boolean(addDisplayNameProblem)}
+                helperText={addDisplayNameProblem}
+                FormHelperTextProps={{ sx: helperTextSx }}
                 fullWidth
                 sx={inputSx}
               />
@@ -1284,7 +1305,8 @@ const UserManagement = ({ onRequestsLoaded }) => {
                 variant="contained"
                 disabled={
                   busy ||
-                  !form.username.trim() ||
+                  form.username.trim().length < USERNAME_MIN ||
+                  Boolean(addDisplayNameProblem) ||
                   (form.mode === 'password' && form.password.length < PASSWORD_MIN_LENGTH)
                 }
               >

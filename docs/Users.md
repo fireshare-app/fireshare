@@ -25,19 +25,24 @@ individual permissions.
 | `live_stream` | **Go live**: a [live streaming](./LiveStreaming.md) room and stream key of their own (unless `ENABLE_LIVE_STREAMING=false`) |
 | `moderate_live_chat` | **Moderate live chat** in every room: delete messages, time out and ban |
 | `moderate_comments` | **Moderate comments** on every video: delete comments, time out and ban. An uploader does this on their own videos without it |
+| `use_rooms` | **Use rooms** in [Hearth](./Hearth.md): read and write in text rooms, and join voice (with `ENABLE_HEARTH=true`) |
+| `share_screen` | **Share their screen** in a voice room |
+| `manage_rooms` | Make, change and delete rooms, and change their settings |
+| `invite_people` | **Invite people**: make links that create accounts, with no more than their own permissions |
 
 Server configuration and user management are administrator-only and cannot be
 granted individually — that is what keeps "administrator" a meaningful role.
 
 ### Presets
 
-The Add User dialog offers three presets. They are only shortcuts for ticking
+The Add User dialog offers four presets. They are only shortcuts for ticking
 boxes; nothing about a preset is stored, so you can adjust any account freely
 afterwards.
 
 | Preset | Permissions |
 | --- | --- |
 | **Viewer** | `view_private` |
+| **Hearth** | `upload`, `edit_own`, `delete_own`, `use_rooms`, `share_screen` |
 | **Contributor** | `view_private`, `upload`, `edit_own`, `delete_own`, `manage_tags` |
 | **Curator** | Contributor plus `edit_any`, `delete_any`, `manage_games`, `transcode`, `manage_library` |
 
@@ -65,9 +70,10 @@ Fireshare has no mail server, so setup links are copied from the dialog rather
 than emailed.
 
 Usernames may contain letters, numbers, dots, dashes, and underscores, must be
-2–32 characters, and must start and end with a letter or number. A short list of
+5–20 characters, and must start and end with a letter or number. A short list of
 reserved names (`admin`, `api`, `settings`, and similar) is rejected because they
-would collide with a URL or read as a system account.
+would collide with a URL or read as a system account. Accounts made before these
+limits keep the username they have.
 
 ## Passwords
 
@@ -101,14 +107,15 @@ What a visitor sees:
 pages, and profiles. It does not change what a share link does: private media
 stays link-only, so anyone holding a link to one item can still open that item.
 
-Users can set a display name, a short bio, and a profile picture from **Edit
-profile** on their own page. Turning off **Share my profile page** makes the page
+Users can set a display name of 3–32 characters, a short bio, and a profile
+picture from **Edit profile** on their own page. Turning off **Share my profile page** makes the page
 return "not found" to visitors; individual video and image share links keep
 working.
 
 Profile pictures are re-encoded to a 256×256 WebP on upload. Only the decoded
 image survives, which strips camera metadata and makes it impossible to hide
-anything in the file. Accounts with no picture get a lettered placeholder in a
+anything in the file. An animated GIF, PNG or WebP of up to 5 MB keeps moving in
+[Hearth](Hearth.md), and stands still on the website. Accounts with no picture get a lettered placeholder in a
 colour derived from the username.
 
 Uploads show a clickable uploader byline on the main video and image pages, which

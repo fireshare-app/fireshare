@@ -38,6 +38,7 @@ export const listMedia = (videos, images, sortOrder, searchText) => {
  *
  * media: from listMedia, memoized.
  * selection: from useMediaSelection, or left out where nothing can be selected.
+ * children: (media, { openVideo, openImage }) draws them, for a page with a layout of its own.
  * setVideos, setImages: the page's state setters, for edits and removals made here.
  */
 const MediaGrid = ({
@@ -49,6 +50,7 @@ const MediaGrid = ({
   setImages,
   alertHandler,
   removeOnMove = false,
+  children,
 }) => {
   const [videoId, setVideoId] = React.useState(null)
   const [image, setImage] = React.useState(null)
@@ -125,6 +127,7 @@ const MediaGrid = ({
         onNext={nextImage}
         onPrev={prevImage}
       />
+      {children?.(media.slice(0, visibleCount), { openVideo: setVideoId, openImage })}
       <Box
         sx={{
           display: 'grid',
@@ -132,7 +135,7 @@ const MediaGrid = ({
           gap: 2,
         }}
       >
-        {media.slice(0, visibleCount).map(({ type, item }, index) => (
+        {(children ? [] : media).slice(0, visibleCount).map(({ type, item }, index) => (
           <motion.div
             key={type === 'video' ? `v-${item.video_id}` : `i-${item.image_id}`}
             initial={{ opacity: 0, y: 20 }}

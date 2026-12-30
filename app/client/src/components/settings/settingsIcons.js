@@ -333,6 +333,10 @@ export const RssIcon = icon(
   </>,
 )
 
+export const FlameIcon = icon(
+  'FlameIcon',
+  <path d="M11.500 3c3 1.800 3.300 4.300 3 6.300.900-.300 1.500-1.200 1.800-2.300 1.800 1.900 2.700 4.200 2.700 6.500a7 7 0 0 1-14 0c0-4.300 5.800-5.500 6.500-10.500z" />,
+)
 export const BoltIcon = icon('BoltIcon', <path d="M13 3 5 13.5h6L10 21l9-11h-6.5z" />)
 
 // An arc that spins: progress for a scan or test that is still running.

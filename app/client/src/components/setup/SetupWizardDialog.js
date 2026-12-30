@@ -4,9 +4,11 @@ import Dialog from '@mui/material/Dialog'
 import useMediaQuery from '@mui/material/useMediaQuery'
 
 import logo from '../../assets/logo.png'
-import { AuthService, ConfigService, ImageService, UserService, VideoService } from '../../services'
+import flame from '../../assets/hearth.svg'
+import { AuthService, ConfigService, HearthService, ImageService, UserService, VideoService } from '../../services'
 import Api from '../../services/Api'
-import { getSetting, setSetting } from '../../common/utils'
+import { copyToClipboard, getSetting, setSetting } from '../../common/utils'
+import { HEARTH_COMPOSE, HEARTH_PORTS, hearthDownloads } from '../../common/hearth'
 import { loadUiConfig } from '../../common/uiConfig'
 import { ADMIN_CONFIG_SAVED, saveSetupState, wizardSteps } from '../../common/setupWizard'
 import { lockNote } from '../../common/settingLocks'
@@ -26,7 +28,7 @@ const MONO = 'Consolas, Menlo, monospace'
 // The same check Settings makes before it saves a Discord link.
 const DISCORD_WEBHOOK = /^https:\/\/discord\.com\/api\/webhooks\/\d{17,20}\/[\w-]{60,}$/
 const DISCORD_LINK_HINT = "That doesn't look like a webhook link. It starts with https://discord.com/api/webhooks/"
-const NUMBER_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six']
+const NUMBER_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven']
 
 // ── Shared styles ──────────────────────────────────────────────────────────────
 
@@ -282,6 +284,19 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
   const [helpOpen, setHelpOpen] = React.useState(true)
   const [discordTest, setDiscordTest] = React.useState(null)
 
+  // Hearth: whether voice is on, and whether the snippet was just copied
+  const [hearthVoice, setHearthVoice] = React.useState(true)
+  const [snippetCopied, setSnippetCopied] = React.useState(false)
+  // Whether voice goes directly between people's PCs, which takes no ports
+  const [hearthDirect, setHearthDirect] = React.useState(false)
+  const checkHearth = open && initialState?.hearth === 'on'
+  React.useEffect(() => {
+    if (!checkHearth) return
+    HearthService.checkVoice()
+      .then((r) => setHearthDirect(r.data.routes?.voice === 'direct'))
+      .catch(() => {})
+  }, [checkHearth])
+
   // Add your media (the step's key is still 'clips', as saved progress names it)
   const [scan, setScan] = React.useState('idle')
   const fileInputRef = React.useRef(null)
@@ -306,6 +321,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
         setDomain(config.ui_config?.shareable_link_domain || '')
         setSteamGridKey(config.integrations?.steamgriddb_api_key || '')
         setDiscordUrl(config.integrations?.discord_webhook_url || '')
+        setHearthVoice(config.hearth?.voice !== false)
         setLocks(config.locked || {})
         setConfigLoaded(true)
       })
@@ -514,7 +530,8 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
         completeStep()
       })
     }
-    if (pos === 'clips') return completeStep()
+    // Nothing to save: what turns Hearth on is a variable on the container.
+    if (pos === 'hearth' || pos === 'clips') return completeStep()
     return undefined
   }
 
@@ -559,7 +576,9 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
           ? mfaOn
             ? 'Continue'
             : 'Set up two-factor'
-          : 'Save and continue'
+          : pos === 'hearth'
+            ? 'Continue'
+            : 'Save and continue'
 
   const stepNumber = index + 1
   const eyebrow = (suffix) => (
@@ -1293,6 +1312,118 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
     </div>
   )
 
+  const hearthOn = initialState?.hearth === 'on'
+  const ports = (
+    <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '6px' }}>
+      {HEARTH_PORTS.map(({ port, protocol, use }) => (
+        <li key={port} style={{ display: 'flex', gap: '12px', fontSize: 13, lineHeight: 1.45 }}>
+          <strong style={{ width: 72, flexShrink: 0, fontFamily: MONO }}>
+            {port} {protocol}
+          </strong>
+          <span style={{ color: '#B2BAC2' }}>{use}</span>
+        </li>
+      ))}
+    </ul>
+  )
+  const hearthStep = (n, title, children) => (
+    <li style={{ ...bulletStyle, alignItems: 'flex-start' }}>
+      {numberBadge(n)}
+      <div style={{ flex: 1, minWidth: 0, paddingTop: 2, display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <span>{title}</span>
+        {children}
+      </div>
+    </li>
+  )
+
+  const hearth = (
+    <div>
+      {eyebrow(' · Optional')}
+      <h2 style={headingStyle}>{hearthOn ? 'Get Hearth' : 'Add Hearth'}</h2>
+      <p style={leadStyle(16)}>
+        Fireshare's app for Windows and Linux: text rooms, voice and screen sharing with the people on your server.
+      </p>
+      <div style={{ ...rowCardStyle, flexWrap: 'wrap' }}>
+        <img src={flame} alt="" style={{ width: 40, height: 40, flexShrink: 0 }} />
+        <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
+          <span style={{ fontSize: 14, fontWeight: 700 }}>Hearth</span>
+          <span style={{ fontSize: 13, lineHeight: 1.4, color: '#B2BAC2' }}>
+            Sign in with this server's address and your account.
+          </span>
+        </span>
+        {hearthDownloads().map(({ system, name, url }) => (
+          <Btn
+            key={system}
+            href={url}
+            rel="noopener noreferrer"
+            height={36}
+            fontSize={13}
+            sx={{ padding: '0 14px', color: '#FFFFFF', '&:hover': { color: '#FFFFFF' } }}
+          >
+            {name}
+          </Btn>
+        ))}
+      </div>
+      {!hearthOn ? (
+        <>
+          <p style={{ ...labelStyle, margin: '18px 0 12px' }}>Turn it on for this server</p>
+          <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            {hearthStep(
+              1,
+              'Add these lines to the ports and environment in docker-compose.yml',
+              <div style={{ position: 'relative', border: '1px solid #FFFFFF26', borderRadius: '8px', background: '#FFFFFF0D' }}>
+                <pre style={{ margin: 0, padding: '8px 12px', overflowX: 'auto', fontFamily: MONO, fontSize: 12, lineHeight: 1.45 }}>
+                  {HEARTH_COMPOSE}
+                </pre>
+                <Btn
+                  height={28}
+                  fontSize={12}
+                  sx={{ position: 'absolute', top: 6, right: 6, padding: '0 10px', background: '#041223' }}
+                  onClick={() =>
+                    copyToClipboard(HEARTH_COMPOSE).then(
+                      () => {
+                        setSnippetCopied(true)
+                        setTimeout(() => setSnippetCopied(false), 1500)
+                      },
+                      () => {},
+                    )
+                  }
+                >
+                  {snippetCopied ? 'Copied' : 'Copy'}
+                </Btn>
+              </div>,
+            )}
+            {hearthStep(
+              2,
+              <>
+                Forward ports <strong>7882 UDP</strong> and <strong>7881 TCP</strong> in your router to this server, so
+                people outside your network can join voice
+              </>,
+            )}
+            {hearthStep(3, 'Restart Fireshare. Settings → Hearth then has the rest.')}
+          </ol>
+        </>
+      ) : hearthVoice && !hearthDirect ? (
+        <>
+          <p style={{ ...labelStyle, margin: '20px 0 8px' }}>Ports to forward</p>
+          <p style={{ ...leadStyle(12), fontSize: 13 }}>
+            Voice and screen sharing need these two. Publish them on the container, and forward them in your router to
+            this server so people outside your network can join.
+          </p>
+          {ports}
+          <p style={{ margin: '16px 0 0', fontSize: 13, lineHeight: 1.45, color: '#B2BAC2' }}>
+            Text rooms work without them. Limits and voice's settings are in Settings → Hearth.
+          </p>
+        </>
+      ) : (
+        <p style={{ margin: '16px 0 0', fontSize: 13, lineHeight: 1.45, color: '#B2BAC2' }}>
+          {hearthVoice ? "Voice goes directly between people's PCs" : 'Voice is turned off on this server'}, so there are no
+          ports to forward. The rest is in Settings → Hearth.
+        </p>
+      )}
+      <FieldError>{error}</FieldError>
+    </div>
+  )
+
   const clips = (
     <div>
       {eyebrow()}
@@ -1387,8 +1518,8 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
                 display: 'flex',
                 alignItems: 'center',
                 gap: '12px',
-                // Six of these and the buttons under them fit without scrolling.
-                minHeight: 38,
+                // Seven of these and the buttons under them fit without scrolling.
+                minHeight: 34,
                 boxSizing: 'border-box',
                 padding: '0 8px 0 14px',
                 borderTop: i === 0 ? 0 : '1px solid #FFFFFF14',
@@ -1415,7 +1546,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
               {isDone ? (
                 <span style={{ paddingRight: 6, fontSize: 13, color: '#B2BAC2' }}>Done</span>
               ) : (
-                <Btn variant="link" height={36} fontSize={13} onClick={() => go(step.key)}>
+                <Btn variant="link" height={32} fontSize={13} onClick={() => go(step.key)}>
                   Set up
                 </Btn>
               )}
@@ -1443,6 +1574,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
   if (pos === 'proxies') body = visitorAddresses
   if (pos === 'artwork') body = artwork
   if (pos === 'discord') body = discord
+  if (pos === 'hearth') body = hearth
   if (pos === 'clips') body = clips
   if (pos === 'finish') body = finish
 

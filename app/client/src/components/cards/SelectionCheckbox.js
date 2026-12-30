@@ -7,7 +7,7 @@ import React from 'react'
 import { Box } from '@mui/material'
 import CheckIcon from '@mui/icons-material/Check'
 
-export default function SelectionCheckbox({ editMode, selected, onToggle }) {
+export default function SelectionCheckbox({ editMode, selected, onToggle, size = 32 }) {
   if (!onToggle) return null
   return (
     <Box
@@ -25,9 +25,9 @@ export default function SelectionCheckbox({ editMode, selected, onToggle }) {
         position: 'absolute',
         top: 8,
         left: 8,
-        width: 32,
-        height: 32,
-        borderRadius: '8px',
+        width: size,
+        height: size,
+        borderRadius: `${size / 4}px`,
         bgcolor: selected ? '#1565C0CC' : '#00000055',
         border: '2px solid',
         borderColor: selected ? '#90CAF9' : 'rgba(255,255,255,0.5)',
@@ -41,7 +41,7 @@ export default function SelectionCheckbox({ editMode, selected, onToggle }) {
         '@media (hover: hover)': { '*:hover > &': { display: 'flex' } },
       }}
     >
-      {selected && <CheckIcon sx={{ fontSize: 20, color: 'white' }} />}
+      {selected && <CheckIcon sx={{ fontSize: size * 0.625, color: 'white' }} />}
     </Box>
   )
 }

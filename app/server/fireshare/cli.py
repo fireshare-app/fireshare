@@ -285,7 +285,8 @@ def _notify_new_video(video_id, config):
 
     A private video is held until it is made public: the webhooks would hand its
     link to everyone they reach. "Announce private videos" turns that off for
-    instances that share link-only videos through their webhooks. With the wait
+    instances that share link-only videos through their webhooks. One sent to a room
+    in Hearth only is held until it is put in the library. With the wait
     for transcodes on, a video is also held until the transcode run is done with
     it. Whichever comes last posts it.
     """
@@ -297,7 +298,8 @@ def _notify_new_video(video_id, config):
     wait = _webhooks_wait_for_transcodes(config)
     held_private = info.private is not False and not _webhooks_announce_private(config)
     held_for = [reason for reason, applies in
-                (("it is made public", held_private), ("its transcodes are made", wait))
+                (("it is made public", held_private), ("it is put in the library", info.chat_only),
+                 ("its transcodes are made", wait))
                 if applies]
     if held_for:
         logger.info(f"Holding webhooks for {video_id} until {' and '.join(held_for)}")
@@ -315,11 +317,12 @@ def _webhooks_announce_private(config):
     return bool(config.get("integrations", {}).get("webhook_announce_private", False))
 
 def _webhooks_due(config):
-    """The held videos whose webhooks can go out: done waiting for transcodes, and
-    public unless private videos are announced too."""
+    """The held videos whose webhooks can go out: done waiting for transcodes, in the
+    library, and public unless private videos are announced too."""
     due = [
         VideoInfo.webhook_pending.is_(True),
         VideoInfo.webhook_awaiting_transcodes.isnot(True),
+        VideoInfo.chat_only.isnot(True),
     ]
     if not _webhooks_announce_private(config):
         due.append(VideoInfo.private.is_(False))
@@ -389,6 +392,19 @@ def _lost_insert_race(model, id_attr, row):
              .order_by(model.id).first())
     return first is not None and first.id != row.id
 
+
+def _listed_just_now(row, path, st):
+    """Whether row was made by a scheduled scan that came across this very file, just saved
+    by an upload, before the upload's own scan did. A restored file's row, or that of a copy
+    of it elsewhere, was made from a file saved at another time."""
+    return row.path == path and row.scan_mtime_ns == st.st_mtime_ns
+
+def _asked_of_upload(row, path, st, chat_only, private):
+    """What an upload asked for its video or image, that the scheduled scan which listed it
+    first couldn't know of. Nothing for one that was in the library before."""
+    if not _listed_just_now(row, path, st):
+        return {}
+    return {**({"chat_only": True} if chat_only else {}), **({"private": private} if private is not None else {})}
 
 def _record_scan_stats(model, row, st):
     """Remember the size and modified time of the file this row's id was hashed
@@ -976,8 +992,9 @@ def scan_videos(root):
 @click.option("--copy-from", help="id of a video whose privacy, password, game and tags the new one starts with", required=False, default=None)
 @click.option("--private/--public", "set_private", default=None, help="whether the video starts private, whatever the default is or the video it copies says")
 @click.option("--tonemap", help="tone map operator for its SDR version, or off; the server's default when left out", required=False, default=None)
+@click.option("--chat-only", is_flag=True, help="sent to a room in Hearth: keep it out of the website's lists")
 def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, collection_id,
-               credited_to, source_kind, source_id, source_start, copy_from, set_private, tonemap):
+               credited_to, source_kind, source_id, source_start, copy_from, set_private, tonemap, chat_only):
     with _app_context():
         paths = current_app.config['PATHS']
         videos_path = paths["video"]
@@ -1019,6 +1036,9 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, co
                 existing = _back_from_trash('video', trashed.video_id, path) if trashed else None
             if existing:
                 video_id = existing.video_id
+                asked = _asked_of_upload(existing, path, st, chat_only, set_private)
+                if asked:
+                    VideoInfo.query.filter_by(video_id=video_id).update(asked)
                 if path == existing.path:
                     _record_scan_stats(Video, existing, st)
                 if not existing.available:
@@ -1043,6 +1063,9 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, co
                     logger.debug(f"Updating Video {video_id}, recorded_at={recorded_at} from the uploader's file time")
                     db.session.query(Video).filter_by(video_id=existing.video_id).update({ "recorded_at": recorded_at })
                 db.session.commit()
+                if asked.get("private") is False:
+                    # That scan held them back, as for any video that is private.
+                    _post_pending_webhooks({video_id})
             else:
                 created_at = datetime.fromtimestamp(os.path.getmtime(f"{videos_path}/{path}"))
                 updated_at = datetime.fromtimestamp(os.path.getmtime(f"{videos_path}/{path}"))
@@ -1085,6 +1108,7 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, co
                 if set_private is not None:
                     private = set_private
                 info = VideoInfo(video_id=v.video_id, title=title or Path(v.path).stem, private=private, tonemap=tonemap,
+                                 chat_only=chat_only,
                                  password_hash=like.password_hash if like is not None else None,
                                  link_access=like.link_access if like is not None and private else None)
                 db.session.add(info)
@@ -1839,6 +1863,31 @@ def live_service_command():
     live_service.run(app)
 
 
+@cli.command("hearth-service")
+def hearth_service_command():
+    """Run Hearth's rooms: messages, who is online, and who may stay in voice.
+    entrypoint.sh starts it with LiveKit when ENABLE_HEARTH is on."""
+    from . import hearth, hearth_service
+    if not hearth.enabled():
+        logger.info("Hearth is off (ENABLE_HEARTH); nothing to run.")
+        return
+    hearth_service.run(create_app(cli=True))
+
+
+@cli.command("livekit-config")
+@click.argument("path")
+def livekit_config_command(path):
+    """Write the configuration LiveKit runs with, making its key at the first start. The
+    file holds the key, so only its owner may read it."""
+    from . import hearth
+    with _app_context():
+        text = hearth.livekit_config(current_app)
+    fd = os.open(path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'w') as f:
+        os.fchmod(f.fileno(), 0o600)
+        f.write(text)
+
+
 @cli.command()
 @click.pass_context
 @click.option("--root", "-r", help="root video path to scan", required=False)
@@ -2171,7 +2220,9 @@ def scan_images(root):
 @click.option("--client-mtime", type=float, help="the file's modified time on the uploader's machine, in seconds since the epoch; the image's date when it carries none of its own", required=False, default=None)
 @click.option("--source-kind", help="import for an image another service saved here", required=False, default=None)
 @click.option("--credited-to", help="who posted the image where it was imported from", required=False, default=None)
-def scan_image(ctx, path, game_id, tag_ids, title, uploaded_by, client_mtime, source_kind, credited_to):
+@click.option("--private/--public", "set_private", default=None, help="whether the image starts private, whatever the default is")
+@click.option("--chat-only", is_flag=True, help="sent to a room in Hearth: keep it out of the website's lists")
+def scan_image(ctx, path, game_id, tag_ids, title, uploaded_by, client_mtime, source_kind, credited_to, set_private, chat_only):
     """Scan a single image file and index it."""
     with _app_context():
         image_directory = current_app.config.get('IMAGE_DIRECTORY')
@@ -2197,6 +2248,9 @@ def scan_image(ctx, path, game_id, tag_ids, title, uploaded_by, client_mtime, so
 
         existing = Image.query.filter_by(image_id=iid).first() or _back_from_trash('image', iid, rel_path)
         if existing:
+            asked = _asked_of_upload(existing, rel_path, st, chat_only, set_private)
+            if asked:
+                ImageInfo.query.filter_by(image_id=iid).update(asked)
             if rel_path == existing.path:
                 _record_scan_stats(Image, existing, st)
                 db.session.commit()
@@ -2260,7 +2314,8 @@ def scan_image(ctx, path, game_id, tag_ids, title, uploaded_by, client_mtime, so
                     pass
 
             info = ImageInfo(image_id=iid, title=title or Path(rel_path).stem,
-                             private=image_config.get("private", True))
+                             private=image_config.get("private", True) if set_private is None else set_private,
+                             chat_only=chat_only)
             db.session.add(info)
             db.session.commit()
             if _lost_insert_race(Image, 'image_id', img):
