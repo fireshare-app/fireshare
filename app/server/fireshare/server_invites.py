@@ -39,8 +39,8 @@ NEVER_GIVEN = frozenset({
     perms.EDIT_ANY, perms.DELETE_ANY, perms.MANAGE_GAMES, perms.MANAGE_LIBRARY, perms.MANAGE_COLLECTIONS,
     perms.MANAGE_ROOMS, perms.MODERATE_LIVE_CHAT, perms.MODERATE_COMMENTS, perms.INVITE_PEOPLE,
 })
-DEFAULT_PERMISSIONS = (perms.VIEW_PRIVATE, perms.UPLOAD, perms.EDIT_OWN, perms.DELETE_OWN,
-                       perms.USE_ROOMS, perms.SHARE_SCREEN)
+# What a new account gets unless the invite's maker picks otherwise.
+DEFAULT_PERMISSIONS = perms.PRESETS['hearth']
 
 
 def hash_code(code):
