@@ -194,7 +194,7 @@ Administrators, and accounts given the **Invite people** permission, make invite
 
 - A temporary link works for 7 days and one account unless you choose otherwise, up to 30 days and 25 accounts.
 - A permanent link ends with a text you choose, such as `https://clips.example.com/join#our-crew`. It works for any number of people until you turn it off, and you can turn it on again. Anyone who guesses the text can join, so pick one that isn't obvious, or turn the link off while you don't need it.
-- You pick what the new accounts may do. An invite can't give a permission its maker doesn't have, and never administrator, managing rooms, moderating, inviting, or editing or deleting other people's media.
+- New accounts get the **Hearth** preset: they use rooms, share their screen, upload, and edit and delete their own uploads. They don't see private media. You can pick something else for a link, and an administrator can change an account later. An invite can't give a permission its maker doesn't have, and never administrator, managing rooms, moderating, inviting, or editing or deleting other people's media.
 - Revoke a link in the same place. Administrators can disable the accounts it made at the same time.
 - At most 5 accounts an hour can be made from one network, with any kind of link.
 - Anyone with the link can use it, so send it only to the people it is for. The code comes after a `#` in the address, which browsers don't send to servers, so it stays out of logs.

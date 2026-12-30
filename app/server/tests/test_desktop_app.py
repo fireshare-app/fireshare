@@ -400,6 +400,15 @@ class InviteTest(DesktopTestCase):
         for username, shown in (('fiver', 'abc'), ('b' * 20, 'x' * 32), ('third', '')):
             self.assertEqual(self.accept(code, username, display_name=shown).status_code, 201, (username, shown))
 
+    def test_new_accounts_get_the_hearth_preset(self):
+        from fireshare import permissions as perms
+        owner, preset = self.device('owner'), set(perms.PRESETS['hearth'])
+        listed = self.api('GET', '/api/app/invites', owner).json['may_give']
+        self.assertEqual({p['key'] for p in listed if p['default']}, preset)
+        for code, username in ((self.invite(owner)['code'], 'first'), (self.invite(owner, link='our-crew')['code'], 'second')):
+            r = self.accept(code, username)
+            self.assertEqual((r.status_code, set(r.json['me']['permissions'])), (201, preset), username)
+
     def test_an_invite_makes_an_account_and_signs_it_in(self):
         made = self.invite(permissions=['upload', 'use_rooms'])
         look = self.api('POST', '/api/app/invite/look', json={'code': made['code']})
