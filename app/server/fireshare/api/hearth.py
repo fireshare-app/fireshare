@@ -67,5 +67,7 @@ def check_voice():
         except (hearth.LiveKitError, RuntimeError) as e:
             error = 'LiveKit is not running.' if hearth.key() else 'LiveKit was never set up.'
             logger.warning(f'Hearth: {e}')
-    return jsonify({'voice': voice, 'running': running, 'error': error, 'routes': routes,
+    # What LiveKit finds for itself, to compare with the address someone set.
+    found = hearth.find_public_ip() if voice and hearth.uses_livekit() else None
+    return jsonify({'voice': voice, 'running': running, 'error': error, 'routes': routes, 'found_ip': found,
                     'udp_port': hearth.LIVEKIT_UDP_PORT, 'tcp_port': hearth.LIVEKIT_TCP_PORT})

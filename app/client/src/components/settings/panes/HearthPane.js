@@ -225,17 +225,23 @@ function Setup() {
   )
 }
 
-function VoiceStatus({ voiceOn, onRoutes }) {
+function VoiceStatus({ voiceOn, onCheck }) {
   const [check, setCheck] = React.useState(null)
+  const [checkedAt, setCheckedAt] = React.useState(null)
   const run = React.useCallback(() => {
     setCheck(null)
+    // Long enough to see that it ran, as the answer is often there at once and the same.
+    const seen = new Promise((resolve) => setTimeout(resolve, 600))
     HearthService.checkVoice()
-      .then((r) => {
-        setCheck(r.data)
-        onRoutes(r.data.routes)
+      .then((r) => r.data)
+      .catch(() => ({ running: false, error: 'The check could not run.' }))
+      .then(async (result) => {
+        await seen
+        setCheck(result)
+        setCheckedAt(new Date())
+        onCheck(result)
       })
-      .catch(() => setCheck({ running: false, error: 'The check could not run.' }))
-  }, [onRoutes])
+  }, [onCheck])
   React.useEffect(run, [run, voiceOn])
   const off = check?.voice === false
   const direct = !off && check?.routes?.voice === 'direct'
@@ -243,13 +249,16 @@ function VoiceStatus({ voiceOn, onRoutes }) {
     <SettingRow
       title="Voice server"
       description={
-        direct
-          ? 'Not needed. Voice and shared screens go directly between people’s PCs (HEARTH_VOICE_ROUTE).'
-          : check?.running
-            ? 'Running. Hearth’s own check, under Settings › Rooms on this server, also tries the ports.'
-            : check
-              ? check.error
-              : 'Checking…'
+        <>
+          {direct
+            ? 'Not needed. Voice and shared screens go directly between people’s PCs (HEARTH_VOICE_ROUTE).'
+            : check?.running
+              ? 'Running. Hearth’s own check, under Settings › Hearth in the app, also tries the ports.'
+              : check
+                ? check.error
+                : 'Checking…'}
+          {check && checkedAt && ` Checked at ${checkedAt.toLocaleTimeString()}.`}
+        </>
       }
     >
       <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -259,7 +268,7 @@ function VoiceStatus({ voiceOn, onRoutes }) {
           </Pill>
         )}
         <SButton onClick={run} disabled={!check}>
-          Check
+          {check ? 'Check' : 'Checking…'}
         </SButton>
       </Box>
     </SettingRow>
@@ -268,8 +277,8 @@ function VoiceStatus({ voiceOn, onRoutes }) {
 
 export default function HearthPane({ on, draft, saved, patch, onOpenUsers }) {
   const ipLocked = Boolean(useSettingLock('hearth.public_ip'))
-  // How voice and shared screens go, once the check has said so.
-  const [routes, setRoutes] = React.useState(null)
+  // The last check: how voice and shared screens go, and the address the server finds.
+  const [check, setCheck] = React.useState(null)
   if (!on) return <Setup />
 
   const hearth = draft.hearth || {}
@@ -279,6 +288,7 @@ export default function HearthPane({ on, draft, saved, patch, onOpenUsers }) {
   const personal = hearth.private_messages !== false
   const ip = hearth.public_ip || ''
   const badIp = Boolean(ip.trim()) && !isIpAddress(ip)
+  const routes = check?.routes
   const directVoice = routes?.voice === 'direct'
   const keep = Number(hearth.keep_messages_days) || 0
   const mbps = hearth.share_mbps || 8
@@ -511,7 +521,7 @@ export default function HearthPane({ on, draft, saved, patch, onOpenUsers }) {
 
       <SettingsSection title="Connection">
         <SettingsCard>
-          <VoiceStatus voiceOn={saved?.hearth?.voice !== false} onRoutes={setRoutes} />
+          <VoiceStatus voiceOn={saved?.hearth?.voice !== false} onCheck={setCheck} />
           {voice && !directVoice ? (
             <SettingRow
               title="Ports to forward"
@@ -538,7 +548,18 @@ export default function HearthPane({ on, draft, saved, patch, onOpenUsers }) {
                       That isn’t an IP address, so it isn’t saved.
                     </Box>
                   ) : (
-                    'Found by itself when blank. Set it if voice doesn’t connect. Restart Fireshare for a change to take effect.'
+                    <>
+                      {check?.found_ip ? (
+                        <>
+                          This server finds <b>{check.found_ip}</b> by itself, and uses that when this is blank.{' '}
+                        </>
+                      ) : check && voice && check.found_ip === null ? (
+                        'This server couldn’t find its address by itself just now. '
+                      ) : (
+                        'Found by itself when blank. '
+                      )}
+                      Set it if voice doesn’t connect. Restart Fireshare for a change to take effect.
+                    </>
                   )
                 }
                 htmlFor="hearth-ip"
@@ -550,7 +571,7 @@ export default function HearthPane({ on, draft, saved, patch, onOpenUsers }) {
                   id="hearth-ip"
                   mono
                   error={badIp && !ipLocked}
-                  placeholder="203.0.113.9"
+                  placeholder="Automatic"
                   value={ip}
                   disabled={!voice}
                   onChange={(e) => set('public_ip', e.target.value.trim())}

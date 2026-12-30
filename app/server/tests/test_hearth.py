@@ -71,6 +71,8 @@ class RoomsTestCase(DesktopTestCase):
         from fireshare import hearth
         self.lk = FakeLiveKit()
         self._patch(mock.patch.object(hearth, 'livekit', self.lk))
+        self.find_public_ip = hearth.find_public_ip
+        self._patch(mock.patch.object(hearth, 'find_public_ip', return_value='198.51.100.7'))
         hearth.make_key(self.app)
         self.uid = {'owner': 1}
         for name, permissions in (('sam', ['use_rooms', 'share_screen']), ('ana', ['use_rooms']),
@@ -278,6 +280,45 @@ class VoiceTokenTest(RoomsTestCase):
         self.lk.down = True
         self.assertEqual(self.api('POST', f'/api/rooms/{self.voice}/voice', self.dev['sam']).status_code, 503)
         self.assertFalse(self.api('GET', '/api/hearth/check', self.dev['owner']).json['running'])
+
+
+class PublicAddressTest(RoomsTestCase):
+    def test_the_check_says_what_the_server_finds(self):
+        def found():
+            return self.api('GET', '/api/hearth/check', self.dev['owner']).json['found_ip']
+        self.assertEqual(found(), '198.51.100.7')
+        self.save(voice=False)
+        self.assertIsNone(found())
+
+    def test_asking_a_stun_server(self):
+        import socket
+        import struct
+        import threading
+        xor = bytes(a ^ b for a, b in zip(socket.inet_aton('203.0.113.77'), b'\x21\x12\xa4\x42'))
+        good = struct.pack('!HH4s', 0x8022, 2, b'ab') + struct.pack('!HHBBH4s', 0x20, 8, 0, 1, 9, xor)
+
+        def ask(body, lose=0, other_id=False):
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.bind(('127.0.0.1', 0))
+                s.settimeout(3)
+
+                def serve():
+                    for n in range(lose + 1):
+                        asked, who = s.recvfrom(100)
+                        if n == lose:
+                            s.sendto(struct.pack('!HH', 0x101, len(body)) + (bytes(16) if other_id else asked[4:20]) + body, who)
+                t = threading.Thread(target=serve)
+                t.start()
+                with mock.patch.dict(os.environ, {'HEARTH_STUN_SERVERS': f'127.0.0.1:{s.getsockname()[1]}'}):
+                    got = self.find_public_ip(0.8)
+                t.join()
+                return got
+        self.assertEqual(ask(good), '203.0.113.77')
+        self.assertEqual(ask(good, lose=1), '203.0.113.77')
+        self.assertIsNone(ask(good, other_id=True))
+        self.assertIsNone(ask(good[:-3]))
+        with mock.patch.dict(os.environ, {'HEARTH_STUN_SERVERS': '127.0.0.1:x, 127.0.0.1:99999'}):
+            self.assertIsNone(self.find_public_ip(0.5))
 
 
 class LiveKitConfigTest(RoomsTestCase):

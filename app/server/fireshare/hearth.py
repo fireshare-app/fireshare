@@ -27,6 +27,8 @@ import json
 import os
 import re
 import secrets
+import socket
+import struct
 import time
 from pathlib import Path
 
@@ -40,6 +42,7 @@ SERVICE_PORT = 5006
 LIVEKIT_PORT = 7880
 LIVEKIT_TCP_PORT = 7881
 LIVEKIT_UDP_PORT = 7882
+STUN_COOKIE = 0x2112A442  # in every message of the protocol
 LIVEKIT_API = f'http://127.0.0.1:{LIVEKIT_PORT}'
 
 SECTION = 'hearth'
@@ -161,6 +164,49 @@ def stun_servers(environ=None):
     has the apps ask Google."""
     env = os.environ if environ is None else environ
     return [s.strip() for s in (env.get('HEARTH_STUN_SERVERS') or 'stun.cloudflare.com:3478').split(',') if s.strip()]
+
+
+def find_public_ip(seconds=2.0):
+    """The IPv4 address a STUN server sees this one come from, or None. LiveKit asks the same
+    servers when it starts; this is to show an administrator."""
+    until = time.monotonic() + seconds
+    for server in stun_servers():
+        host, _, port = server.rpartition(':') if ':' in server else (server, '', '3478')
+        ask = struct.pack('!HHI', 1, 0, STUN_COOKIE) + os.urandom(12)
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect((host, int(port)))
+                # Twice, as either may be lost.
+                for wait in (0.5, seconds):
+                    left = min(wait, until - time.monotonic())
+                    if left <= 0:
+                        return None
+                    s.send(ask)
+                    s.settimeout(left)
+                    try:
+                        found = _stun_address(s.recv(2048), ask[4:])
+                    except TimeoutError:
+                        continue
+                    if found:
+                        return found
+        except (OSError, ValueError, OverflowError):
+            continue
+    return None
+
+
+def _stun_address(answer, asked):
+    """The IPv4 address in the answer to the question with this cookie and id (RFC 5389)."""
+    if len(answer) < 20 or answer[:2] != b'\x01\x01' or answer[4:20] != asked:
+        return None
+    at = 20
+    while at + 4 <= len(answer):
+        kind, size = struct.unpack_from('!HH', answer, at)
+        value = answer[at + 4:at + 4 + size]
+        if kind in (0x0001, 0x0020) and len(value) == 8 and value[1] == 1:
+            number = struct.unpack('!I', value[4:])[0]
+            return str(ipaddress.IPv4Address(number ^ STUN_COOKIE if kind == 0x0020 else number))
+        at += 4 + size + -size % 4
+    return None
 
 
 def _whole(value, low, high, default):

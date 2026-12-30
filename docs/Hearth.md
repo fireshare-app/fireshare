@@ -37,7 +37,7 @@ The server decides what Hearth may do there: whether it is on at all, which feat
 3. Restart with `docker compose up -d`.
 4. Open Hearth as an administrator, and add your rooms with the **+** beside **Rooms** and **Voice**.
 
-**Settings → Rooms on this server** in Hearth checks the connection, best while you're in a voice room. **Settings → Hearth** on the website shows whether the voice server is running.
+**Settings → Hearth** in the app checks the connection, best while you're in a voice room. **Settings → Hearth** on the website shows whether the voice server is running, and the public address the server finds.
 
 Accounts need the **Use rooms** permission, and **Share their screen** to share. The **Hearth** preset in **Settings → Users → Add User** gives both, along with uploading and changing their own uploads. Existing accounts don't have either until you give it to them.
 
@@ -104,7 +104,7 @@ environment:
 
 ## Settings and limits
 
-An administrator changes these in **Settings → Hearth** on the website. Anyone with the **Manage rooms** permission can also change the limits in Hearth, under **Settings → Rooms on this server**. A setting whose variable is set is locked in both places, and says so.
+An administrator changes these in **Settings → Hearth** on the website. Anyone with the **Manage rooms** permission can also change the limits in the app, under **Settings → Hearth**. A setting whose variable is set is locked in both places, and says so.
 
 **Features**
 
