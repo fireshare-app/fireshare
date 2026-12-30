@@ -31,7 +31,22 @@ export const PASSWORD_MIN_LENGTH = 8
 
 // The longest a profile's fields may be, as the server cuts them.
 export const BIO_MAX = 280
-export const DISPLAY_NAME_MAX = 64
+export const DISPLAY_NAME_MAX = 32
+
+// What a new account may be called, and the shortest display name (permissions.py on the
+// server). Accounts from before these limits keep the names they have.
+export const DISPLAY_NAME_MIN = 3
+export const USERNAME_MIN = 5
+export const USERNAME_MAX = 20
+
+/** Why the server would refuse this display name, or null. Leaving it empty is fine, and
+ *  so is keeping the one the account has now. */
+export const displayNameError = (name, now = '') => {
+  const typed = (name || '').trim()
+  const length = [...typed].length
+  if (!length || typed === now || (length >= DISPLAY_NAME_MIN && length <= DISPLAY_NAME_MAX)) return null
+  return `Display names must be ${DISPLAY_NAME_MIN}–${DISPLAY_NAME_MAX} characters.`
+}
 
 // What the upload file pickers offer, matching what the server accepts
 // (SUPPORTED_FILE_EXTENSIONS and util.SUPPORTED_IMAGE_EXTENSIONS). Extensions are

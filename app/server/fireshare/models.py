@@ -53,9 +53,16 @@ class User(UserMixin, db.Model):
     # 0 = no avatar uploaded. Bumped on each upload so clients can cache the file
     # forever and still pick up a change.
     avatar_version = db.Column(db.Integer, nullable=False, default=0, server_default='0')
+    # Whether that picture moves: there is an animation of it beside the still one.
+    avatar_animated = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
     # 0 = no uploaded banner, so the profile falls back to the most-uploaded
     # game's art and then to a generated gradient.
     banner_version = db.Column(db.Integer, nullable=False, default=0, server_default='0')
+    # How they chose to be shown in Hearth while it is open: 'away', or
+    # 'invisible' to look offline. None: online.
+    presence = db.Column(db.String(16), nullable=True)
+    # Who may write to them privately in Hearth: known, or None for everyone here.
+    private_from = db.Column(db.String(8), nullable=True)
 
     # Set for someone whose posts another service saves here: its key for them
     # (poster_profiles.py).
@@ -123,9 +130,11 @@ class User(UserMixin, db.Model):
         return self.display_name or self.username
 
     def avatar_url(self):
+        """Where the picture is, standing still. One that has "animated=1" in its address
+        moves at that address with "&play=1" added."""
         if not self.has_avatar:
             return None
-        return f"/api/users/{self.username}/avatar?v={self.avatar_version}"
+        return f"/api/users/{self.username}/avatar?v={self.avatar_version}{'&animated=1' if self.avatar_animated else ''}"
 
     def banner_url(self):
         if not self.has_banner:
@@ -297,6 +306,9 @@ class VideoInfo(db.Model):
     # edit it or see private media: 'links' when it was on the feed before, 'links-p'
     # when it was private already. Counts only with `private` (links_only).
     link_access   = db.Column(db.String(8), nullable=True)
+    # Sent to a room in Hearth, and only meant to be seen there: the website's
+    # lists leave it out (helpers.in_library). Its link, and the room, open it as ever.
+    chat_only     = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
 
     video       = db.relationship("Video", back_populates="info", uselist=False, lazy="joined")
 
@@ -423,6 +435,7 @@ class VideoInfo(db.Model):
             "has_password": bool(self.password_hash),
             "comments_off": bool(self.comments_off),
             "links_only": self.links_only,
+            "chat_only": bool(self.chat_only),
             # The tracks the player's Audio menu lists; none for most videos.
             "audio_tracks": self.offered_tracks,
         }
@@ -715,6 +728,8 @@ class ImageInfo(db.Model):
     private       = db.Column(db.Boolean, default=True)
     has_webp      = db.Column(db.Boolean, default=False)
     has_thumbnail = db.Column(db.Boolean, default=False)
+    # See VideoInfo.chat_only.
+    chat_only     = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
 
     image         = db.relationship("Image", back_populates="info", uselist=False, lazy="joined")
 
@@ -728,6 +743,7 @@ class ImageInfo(db.Model):
             "file_size": self.file_size,
             "has_webp": self.has_webp,
             "has_thumbnail": self.has_thumbnail,
+            "chat_only": bool(self.chat_only),
         }
 
     def __repr__(self):
@@ -1504,6 +1520,243 @@ class QuickShareTraffic(db.Model):
 
     month = db.Column(db.String(7), primary_key=True)
     sent  = db.Column(db.BigInteger, nullable=False, default=0)
+
+
+# ---------------------------------------------------------------------------
+# Hearth and its rooms
+# ---------------------------------------------------------------------------
+
+class AppCapture(db.Model):
+    """How an account set up the desktop app's game capture, so its next PC starts with the
+    same. The app's own, as JSON: the server only keeps it."""
+    __tablename__ = "app_capture"
+
+    user_id    = db.Column(db.Integer, db.ForeignKey("user.id", ondelete='CASCADE'), primary_key=True)
+    settings   = db.Column(db.Text, nullable=False)
+    updated_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class AppSession(db.Model):
+    """One device signed in with Hearth (device_tokens.py).
+
+    Only the sha256 of its token is stored. The token carries no permissions: every
+    request reads the account again, and changing the password, turning on two-factor or
+    disabling the account deletes the row (_end_app_sessions below)."""
+    __tablename__ = "app_session"
+
+    id           = db.Column(db.Integer, primary_key=True)
+    user_id      = db.Column(db.Integer, db.ForeignKey("user.id", ondelete='CASCADE'), nullable=False, index=True)
+    name         = db.Column(db.String(64), nullable=False)
+    token_hash   = db.Column(db.String(64), unique=True, index=True, nullable=False)
+    created_at   = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+    last_used_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+    last_ip      = db.Column(db.String(64), nullable=True)
+    expires_at   = db.Column(db.DateTime(), nullable=False)
+
+    def json(self):
+        return {
+            'id': self.id,
+            'name': self.name,
+            'created_at': self.created_at.isoformat() + 'Z',
+            'last_used_at': self.last_used_at.isoformat() + 'Z',
+            'last_ip': self.last_ip,
+        }
+
+    def __repr__(self):
+        return "<AppSession {} user:{}>".format(self.id, self.user_id)
+
+
+class ServerInvite(db.Model):
+    """A link that makes accounts here (server_invites.py). Only the sha256 of its code
+    is stored, so the link is shown once, when it is made. One with a link is permanent."""
+    __tablename__ = "server_invite"
+
+    id          = db.Column(db.Integer, primary_key=True)
+    code_hash   = db.Column(db.String(64), unique=True, index=True, nullable=False)
+    created_by  = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
+    # The permissions its accounts get, as User.permissions keeps them.
+    permissions = db.Column(db.Text, nullable=True)
+    # The code its maker chose, for a permanent one.
+    link        = db.Column(db.String(32), unique=True, index=True, nullable=True)
+    note        = db.Column(db.String(64), nullable=True)
+    uses        = db.Column(db.Integer, nullable=False, default=0)
+    max_uses    = db.Column(db.Integer, nullable=False)
+    created_at  = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+    expires_at  = db.Column(db.DateTime(), nullable=False)
+    revoked_at  = db.Column(db.DateTime(), nullable=True)
+
+    def __repr__(self):
+        return "<ServerInvite {} {}/{}>".format(self.id, self.uses, self.max_uses)
+
+
+class ServerInviteUse(db.Model):
+    """An account an invite made, and the address it was made from."""
+    __tablename__ = "server_invite_use"
+
+    id         = db.Column(db.Integer, primary_key=True)
+    invite_id  = db.Column(db.Integer, db.ForeignKey('server_invite.id', ondelete='SET NULL'), nullable=True, index=True)
+    user_id    = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
+    ip         = db.Column(db.String(64), nullable=False, index=True)
+    created_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+
+
+class Room(db.Model):
+    """A text or voice room in Hearth."""
+    __tablename__ = "room"
+
+    id           = db.Column(db.Integer, primary_key=True)
+    kind         = db.Column(db.String(8), nullable=False)  # text or voice
+    name         = db.Column(db.String(48), nullable=False)
+    topic        = db.Column(db.String(200), nullable=True)
+    position     = db.Column(db.Integer, nullable=False, default=0)
+    # How many may be in a voice room at once. None: the server's own limit.
+    people_limit = db.Column(db.Integer, nullable=True)
+    created_at   = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+
+    def json(self):
+        return {'id': self.id, 'kind': self.kind, 'name': self.name, 'topic': self.topic,
+                'position': self.position, 'people_limit': self.people_limit}
+
+    def __repr__(self):
+        return "<Room {} {} {}>".format(self.id, self.kind, self.name)
+
+
+class RoomMessage(db.Model):
+    """A message in a text room. Deleting one empties its text for good, and keeps the
+    row, so replies to it still have something to point at."""
+    __tablename__ = "room_message"
+    # Its ids are never given out again: what someone has read is kept as one of them, and
+    # would hide new messages with lower ones.
+    __table_args__ = (db.Index('ix_room_message_room_id_id', 'room_id', 'id'), {'sqlite_autoincrement': True})
+
+    id         = db.Column(db.Integer, primary_key=True)
+    room_id    = db.Column(db.Integer, db.ForeignKey('room.id', ondelete='CASCADE'), nullable=False)
+    user_id    = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True, index=True)
+    # Who sent it, as they were called then: it stays when the account goes.
+    name       = db.Column(db.String(100), nullable=False)
+    text       = db.Column(db.String(2000), nullable=False, default='')
+    reply_to   = db.Column(db.Integer, nullable=True)
+    # A video or image of the library. Only its id: whoever sees the message asks for it
+    # under their own account, so posting a private clip shows it to nobody new.
+    media_type = db.Column(db.String(8), nullable=True)
+    media_id   = db.Column(db.String(32), nullable=True)
+    created_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow, index=True)
+    edited_at  = db.Column(db.DateTime(), nullable=True)
+    deleted    = db.Column(db.Boolean, nullable=False, default=False)
+    # When it was pinned to its room. None: it isn't.
+    pinned_at  = db.Column(db.DateTime(), nullable=True)
+
+    def __repr__(self):
+        return "<RoomMessage {} room:{}>".format(self.id, self.room_id)
+
+
+class RoomReaction(db.Model):
+    """An emoji someone put on a message in a room."""
+    __tablename__ = "room_reaction"
+
+    message_id = db.Column(db.Integer, db.ForeignKey('room_message.id', ondelete='CASCADE'), primary_key=True)
+    user_id    = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True, index=True)
+    emoji      = db.Column(db.String(64), primary_key=True)
+    created_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+
+
+class RoomRead(db.Model):
+    """The last message an account has read in a room."""
+    __tablename__ = "room_read"
+
+    user_id    = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
+    room_id    = db.Column(db.Integer, db.ForeignKey('room.id', ondelete='CASCADE'), primary_key=True)
+    message_id = db.Column(db.Integer, nullable=False, default=0)
+
+
+class PrivateDevice(db.Model):
+    """A PC that private messages in Hearth are encrypted for (private_messages.py), and its
+    public keys. It outlives the sign-in it was made with, whose number SQLite gives away
+    again: its own is never reused, as other people's apps know it by that."""
+    __tablename__ = "private_device"
+    __table_args__ = {'sqlite_autoincrement': True}
+
+    id         = db.Column(db.Integer, primary_key=True)
+    user_id    = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
+    # The AppSession it is signed in with, while there is one.
+    session_id = db.Column(db.Integer, nullable=True, index=True)
+    name       = db.Column(db.String(64), nullable=False)
+    curve      = db.Column(db.String(43), nullable=False)
+    ed         = db.Column(db.String(43), nullable=False, unique=True, index=True)
+    sig        = db.Column(db.String(86), nullable=False)
+    # {id, key, sig}: for when the ones to use once have run out.
+    fallback   = db.Column(db.Text, nullable=False)
+    # [{by, sig}]: what other PCs of the account signed about this one.
+    approvals  = db.Column(db.Text, nullable=False, default='[]')
+    created_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+    seen_at    = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+
+    def json(self):
+        return {'id': self.id, 'curve': self.curve, 'ed': self.ed, 'sig': self.sig,
+                'approvals': json.loads(self.approvals), 'created_at': self.created_at.isoformat() + 'Z'}
+
+    def __repr__(self):
+        return "<PrivateDevice {} user:{}>".format(self.id, self.user_id)
+
+
+class PrivateKey(db.Model):
+    """A public key of a PC that one conversation is started with, and then deleted."""
+    __tablename__ = "private_key"
+    __table_args__ = (db.UniqueConstraint('device_id', 'key_id', name='uq_private_key_device_id_key_id'),)
+
+    id        = db.Column(db.Integer, primary_key=True)
+    device_id = db.Column(db.Integer, db.ForeignKey('private_device.id', ondelete='CASCADE'), nullable=False)
+    key_id    = db.Column(db.String(16), nullable=False)
+    key       = db.Column(db.String(43), nullable=False)
+    sig       = db.Column(db.String(86), nullable=False)
+
+
+class PrivateMail(db.Model):
+    """One copy of a private message, for one PC. Once that has it `body` is emptied, and the
+    row goes when the PC that sent it has heard."""
+    __tablename__ = "private_mail"
+    __table_args__ = (db.UniqueConstraint('to_device', 'from_device', 'uid', name='uq_private_mail_copy'),
+                      db.Index('ix_private_mail_from_device_state', 'from_device', 'state'),
+                      {'sqlite_autoincrement': True})
+
+    id          = db.Column(db.Integer, primary_key=True)
+    to_device   = db.Column(db.Integer, nullable=False)
+    to_user     = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
+    from_user   = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
+    from_device = db.Column(db.Integer, nullable=False)
+    # The message's own, the same on each of its copies. The app that sent it made it up.
+    uid         = db.Column(db.String(32), nullable=False)
+    kind        = db.Column(db.Integer, nullable=False)
+    body        = db.Column(db.Text, nullable=False)
+    size        = db.Column(db.Integer, nullable=False)
+    # waiting, held, taken or expired
+    state       = db.Column(db.String(8), nullable=False)
+    created_at  = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow, index=True)
+
+
+class PrivatePerson(db.Model):
+    """Whom someone blocked, or lets write to them where they take messages only from people
+    they know."""
+    __tablename__ = "private_person"
+
+    user_id  = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
+    other_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
+    # blocked or allowed
+    kind     = db.Column(db.String(8), nullable=False)
+
+
+@event.listens_for(User, 'after_update')
+def _end_app_sessions(_mapper, connection, user):
+    """Sign every device out when what proves who the account is changes: its password, or
+    two-factor being turned on. Disabling it does too. Here and not in the routes, so no
+    way of changing them, a command or one added later, can leave a device signed in."""
+    state = db.inspect(user).attrs
+    changed = state.password.history.has_changes()
+    mfa_on = state.mfa_enabled.history.has_changes() and user.mfa_enabled
+    disabled = state.disabled.history.has_changes() and user.disabled
+    if changed or mfa_on or disabled:
+        table = AppSession.__table__
+        connection.execute(table.delete().where(table.c.user_id == user.id))
 
 
 # ---------------------------------------------------------------------------

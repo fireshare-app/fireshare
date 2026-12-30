@@ -9,7 +9,7 @@ import time
 from functools import wraps
 from pathlib import Path
 from datetime import datetime
-from flask import current_app, jsonify, request, Response
+from flask import current_app, g, jsonify, request, Response
 from .. import db, logger
 from .. import env_settings, folder_rules
 from ..constants import TRASH_DIR
@@ -653,6 +653,60 @@ def viewer_sees_private():
     from .. import permissions as P
 
     return current_user.is_authenticated and current_user.can(P.VIEW_PRIVATE)
+
+
+def lists_chat_only():
+    """Whether this request's lists hold what was sent to a room only (chat_only):
+    Hearth's do for whoever may use the rooms, and the website's don't, whoever asks."""
+    from flask_login import current_user
+    from .. import permissions as P
+
+    return g.get('app_session') is not None and current_user.is_authenticated and current_user.can(P.USE_ROOMS)
+
+
+def in_library(*infos):
+    """The filters that keep a list to the library, for each of infos (VideoInfo or
+    ImageInfo) that its query has. Like viewer_sees_private, for lists only."""
+    return () if lists_chat_only() else tuple(info.chat_only.isnot(True) for info in infos)
+
+
+def is_listed(info):
+    """in_library, for one row's info."""
+    return lists_chat_only() or info is None or not info.chat_only
+
+
+def wants_chat_only():
+    """Whether the upload in this request asked to be kept to the room it is sent to."""
+    from flask_login import current_user
+
+    return current_user.is_authenticated and request.form.get('chat_only', '').strip().lower() in ('1', 'true')
+
+
+def wants_private():
+    """Whether the video or image starts out private, for an upload that says so. None leaves
+    it to the server's own setting, as an upload that says nothing always did, and so does a
+    visitor's. Showing it to everyone takes the right to change one's uploads, as it does
+    after the upload."""
+    from flask_login import current_user
+    from .. import permissions as P
+
+    if not current_user.is_authenticated:
+        return None
+    wanted = {'true': True, 'false': False}.get((request.form.get('private') or '').strip().lower())
+    if wanted is False and not (current_user.can(P.EDIT_OWN) or current_user.can(P.EDIT_ANY)):
+        return None
+    return wanted
+
+
+def put_in_library(item, user):
+    """Someone uploaded to the library what is there already, sent to a room only. If it is
+    theirs to edit it joins the library, or they would be told it is there and not find it."""
+    if item.info is None or not item.info.chat_only or not user.is_authenticated or not user.can_modify(item, 'edit'):
+        return
+    item.info.chat_only = False
+    db.session.commit()
+    if isinstance(item, Video):
+        post_held_webhooks([item.video_id])
 
 
 # ---------------------------------------------------------------------------

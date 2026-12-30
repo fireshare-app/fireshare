@@ -8,7 +8,14 @@ import { loadUiConfig } from '../common/uiConfig'
 import { DisableDragDrop } from '../components/utils/GlobalDragDropOverlay'
 import UserAvatar from '../components/user/UserAvatar'
 import { inputSx, helperTextSx } from '../common/modalStyles'
-import { BIO_MAX, DISPLAY_NAME_MAX, PASSWORD_MIN_LENGTH } from '../common/constants'
+import {
+  BIO_MAX,
+  DISPLAY_NAME_MAX,
+  PASSWORD_MIN_LENGTH,
+  USERNAME_MAX,
+  USERNAME_MIN,
+  displayNameError,
+} from '../common/constants'
 
 // Asking for an account, where an administrator lets people (Settings → General). They
 // approve it before it can be signed in to.
@@ -50,8 +57,14 @@ const RequestAccount = ({ authenticated, loginAllowed }) => {
   const username = form.username.trim()
   const tooShort = form.password.length > 0 && form.password.length < PASSWORD_MIN_LENGTH
   const mismatch = form.confirm.length > 0 && form.password !== form.confirm
+  const nameTooShort = username.length > 0 && username.length < USERNAME_MIN
+  const displayNameProblem = displayNameError(form.displayName)
   const canSubmit =
-    username && form.password.length >= PASSWORD_MIN_LENGTH && form.password === form.confirm && !submitting
+    username.length >= USERNAME_MIN &&
+    !displayNameProblem &&
+    form.password.length >= PASSWORD_MIN_LENGTH &&
+    form.password === form.confirm &&
+    !submitting
 
   const submit = async (event) => {
     event.preventDefault()
@@ -161,9 +174,11 @@ const RequestAccount = ({ authenticated, loginAllowed }) => {
                   onChange={set('username')}
                   autoFocus
                   autoComplete="username"
+                  inputProps={{ maxLength: USERNAME_MAX }}
+                  error={nameTooShort}
                   fullWidth
                   sx={inputSx}
-                  helperText="Letters, numbers, dots, dashes and underscores. It’s in your profile’s address."
+                  helperText="5 to 20 letters, numbers, dots, dashes and underscores. It’s in your profile’s address."
                   FormHelperTextProps={{ sx: helperTextSx }}
                 />
                 <TextField
@@ -171,6 +186,9 @@ const RequestAccount = ({ authenticated, loginAllowed }) => {
                   value={form.displayName}
                   onChange={set('displayName')}
                   inputProps={{ maxLength: DISPLAY_NAME_MAX }}
+                  error={Boolean(displayNameProblem)}
+                  helperText={displayNameProblem}
+                  FormHelperTextProps={{ sx: helperTextSx }}
                   autoComplete="nickname"
                   fullWidth
                   sx={inputSx}

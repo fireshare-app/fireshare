@@ -25,6 +25,7 @@ import {
   BoltIcon,
   ChevronLeftIcon,
   DiskIcon,
+  FlameIcon,
   FolderIcon,
   KeyIcon,
   LayersIcon,
@@ -50,6 +51,7 @@ import SecurityPane from '../components/settings/panes/SecurityPane'
 import StoragePane from '../components/settings/panes/StoragePane'
 import CommentsPane from '../components/settings/panes/CommentsPane'
 import LiveStreamingPane from '../components/settings/panes/LiveStreamingPane'
+import HearthPane from '../components/settings/panes/HearthPane'
 import UserManagement from '../components/settings/UserManagement'
 import UploadTokens from '../components/settings/UploadTokens'
 
@@ -73,6 +75,8 @@ const GROUPS = [
       // Not with ENABLE_LIVE_STREAMING=false.
       { key: 'live', label: 'Live streaming', icon: BroadcastIcon, admin: true, live: true },
       { key: 'comments', label: 'Comments & chat', icon: MessageIcon, admin: true },
+      // Not with ENABLE_HEARTH=false. While it is unset, the page says how to turn it on.
+      { key: 'hearth', label: 'Hearth', icon: FlameIcon, admin: true, hearth: true },
     ],
   },
   {
@@ -113,6 +117,7 @@ const SECTION_TAB = {
   live_streaming: 'live',
   community: 'comments',
   quick_share: 'quick',
+  hearth: 'hearth',
 }
 const APP_TAB = { game_suggestions: 'integrations', ignored_suggestion_games: 'integrations' }
 const LEGACY_SIDEBAR_FLAGS = new Set(SIDEBAR_PAGES.map((p) => p.legacyFlag))
@@ -197,13 +202,18 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
   const canUpload = Boolean(isAdmin) || can('upload')
   const canManageLibrary = can('manage_library')
 
-  // Whether the server streams live, from /api/config. A browser's first visit has
+  // Whether the server streams live, and what it does with Hearth, from /api/config. A browser's first visit has
   // nothing cached yet, so the menu is filtered again once the request answers.
   const [liveEnabled, setLiveEnabled] = React.useState(() => getSetting('ui_config')?.live_streaming_enabled === true)
+  const [hearth, setHearth] = React.useState(() => getSetting('ui_config')?.hearth || 'off')
   React.useEffect(() => {
     let current = true
     loadUiConfig()
-      .then((c) => current && setLiveEnabled(c?.live_streaming_enabled === true))
+      .then((c) => {
+        if (!current) return
+        setLiveEnabled(c?.live_streaming_enabled === true)
+        setHearth(c?.hearth || 'off')
+      })
       .catch(() => {})
     return () => {
       current = false
@@ -213,6 +223,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
   const groups = React.useMemo(() => {
     const allowed = (item) => {
       if (item.live && !liveEnabled) return false
+      if (item.hearth && hearth === 'off') return false
       if (item.admin) return canSeeConfig
       if (item.perm === 'upload') return canUpload
       if (item.perm === 'manage_games') return canSeeFolderRules
@@ -220,7 +231,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
       return true
     }
     return GROUPS.map((g) => ({ ...g, items: g.items.filter(allowed) })).filter((g) => g.items.length)
-  }, [canSeeConfig, canUpload, canSeeFolderRules, canManageLibrary, liveEnabled])
+  }, [canSeeConfig, canUpload, canSeeFolderRules, canManageLibrary, liveEnabled, hearth])
   const visibleKeys = React.useMemo(() => groups.flatMap((g) => g.items.map((i) => i.key)), [groups])
 
   // The page is in the address (?tab=), so a link can open one, a refresh keeps
@@ -573,13 +584,14 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
           : null,
       quick: config ? { value: config.quick_share?.enabled ? 'On' : 'Off' } : null,
       integrations: config && connected ? { value: `${connected} on` } : null,
+      hearth: { value: hearth === 'on' ? 'On' : 'Not set up' },
       transcoding: config ? { value: transcodingStatus.enabled ? 'On' : 'Off' } : null,
       folders: toReview ? { value: `${toReview} to review`, valueTone: 'warn' } : null,
       actions: missing ? { value: `${missing} missing`, valueTone: 'warn' } : null,
       tokens: menuCounts.tokens !== undefined ? { value: String(menuCounts.tokens) } : null,
     }
     return groups.map((g) => ({ ...g, items: g.items.map((i) => ({ ...i, ...values[i.key] })) }))
-  }, [groups, config, folderRules, imageFolderRules, missingMedia, menuCounts, requestsWaiting, transcodingStatus.enabled])
+  }, [groups, config, folderRules, imageFolderRules, missingMedia, menuCounts, requestsWaiting, transcodingStatus.enabled, hearth])
 
   // ---- The page ----
 
@@ -660,6 +672,12 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
         )
       case 'comments':
         return configLoaded && <CommentsPane {...paneProps} onOpenUsers={() => goTo('users')} />
+      case 'hearth':
+        return (
+          configLoaded && (
+            <HearthPane {...paneProps} on={hearth === 'on'} saved={config} onOpenUsers={() => goTo('users')} />
+          )
+        )
       case 'security':
         return <SecurityPane currentUser={currentUser} isAdmin={isAdmin} />
       case 'tokens':

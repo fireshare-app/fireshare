@@ -23,6 +23,12 @@ MANAGE_COLLECTIONS = 'manage_collections'
 MODERATE_LIVE_CHAT = 'moderate_live_chat'
 LIVE_STREAM = 'live_stream'
 MODERATE_COMMENTS = 'moderate_comments'
+# Hearth, the desktop app (hearth.py).
+USE_ROOMS = 'use_rooms'
+SHARE_SCREEN = 'share_screen'
+MANAGE_ROOMS = 'manage_rooms'
+# Making links that create accounts (server_invites.py).
+INVITE_PEOPLE = 'invite_people'
 
 GRANTABLE_PERMISSIONS = (
     VIEW_PRIVATE,
@@ -39,6 +45,10 @@ GRANTABLE_PERMISSIONS = (
     MODERATE_LIVE_CHAT,
     LIVE_STREAM,
     MODERATE_COMMENTS,
+    USE_ROOMS,
+    SHARE_SCREEN,
+    MANAGE_ROOMS,
+    INVITE_PEOPLE,
 )
 
 # Everything an admin can do that cannot be handed out individually. Kept as
@@ -54,6 +64,7 @@ ADMIN_ONLY_PERMISSIONS = (MANAGE_SETTINGS, MANAGE_USERS)
 # matches exactly. Order matters: most privileged last.
 PRESETS = {
     'viewer': (VIEW_PRIVATE,),
+    'hearth': (UPLOAD, EDIT_OWN, DELETE_OWN, USE_ROOMS, SHARE_SCREEN),
     'contributor': (VIEW_PRIVATE, UPLOAD, EDIT_OWN, DELETE_OWN, MANAGE_TAGS),
     'curator': (
         VIEW_PRIVATE, UPLOAD, EDIT_OWN, DELETE_OWN, EDIT_ANY, DELETE_ANY,
@@ -63,6 +74,7 @@ PRESETS = {
 
 PRESET_LABELS = {
     'viewer': 'Viewer',
+    'hearth': 'Hearth',
     'contributor': 'Contributor',
     'curator': 'Curator',
 }
@@ -82,6 +94,10 @@ PERMISSION_LABELS = {
     MODERATE_LIVE_CHAT: 'Moderate live chat',
     LIVE_STREAM: 'Go live',
     MODERATE_COMMENTS: 'Moderate comments',
+    USE_ROOMS: 'Use rooms in Hearth',
+    SHARE_SCREEN: 'Share their screen in Hearth',
+    MANAGE_ROOMS: 'Manage rooms in Hearth',
+    INVITE_PEOPLE: 'Invite people to Hearth',
 }
 
 
@@ -146,8 +162,10 @@ def describe_permissions(admin, permissions):
 # impersonation, and anything needing escaping in HTML, JS, or a shell.
 # ---------------------------------------------------------------------------
 
-USERNAME_MIN_LENGTH = 2
-USERNAME_MAX_LENGTH = 32
+# What a new account may be called. Short enough for every place that shows a name.
+USERNAME_MIN_LENGTH = 5
+USERNAME_MAX_LENGTH = 20
+# Accounts from before those limits had 2 to 32 characters, and keep their names.
 _USERNAME_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,30}[A-Za-z0-9]$')
 
 # Names that would collide with an existing route segment or read as a system
@@ -160,12 +178,16 @@ RESERVED_USERNAMES = frozenset({
     'me', 'anonymous', 'deleted',
 })
 
-DISPLAY_NAME_MAX_LENGTH = 64
+DISPLAY_NAME_MIN_LENGTH = 3
+DISPLAY_NAME_MAX_LENGTH = 32
 BIO_MAX_LENGTH = 280
 
 
 def normalize_username(value):
-    """Return the canonical form of a username, or None if it is unusable.
+    """Return the canonical form of a username, or None if no account could have it.
+
+    For looking accounts up, also those from before the limits new ones have:
+    username_error says whether a new account may have a name.
 
     NFKC folds the compatibility variants that let two visually identical names
     map to different strings; the result still has to satisfy the ASCII-only
@@ -174,11 +196,7 @@ def normalize_username(value):
     if not isinstance(value, str):
         return None
     candidate = unicodedata.normalize('NFKC', value).strip()
-    if not _USERNAME_RE.match(candidate):
-        return None
-    if len(candidate) < USERNAME_MIN_LENGTH or len(candidate) > USERNAME_MAX_LENGTH:
-        return None
-    return candidate
+    return candidate if _USERNAME_RE.match(candidate) else None
 
 
 def is_valid_username(value):
@@ -186,9 +204,9 @@ def is_valid_username(value):
 
 
 def username_error(value):
-    """Return a message explaining why a username is unacceptable, or None."""
+    """Return a message explaining why a new account can't have a username, or None."""
     normalized = normalize_username(value)
-    if normalized is None:
+    if normalized is None or not USERNAME_MIN_LENGTH <= len(normalized) <= USERNAME_MAX_LENGTH:
         return (
             f'Usernames must be {USERNAME_MIN_LENGTH}-{USERNAME_MAX_LENGTH} characters, '
             'use only letters, numbers, dots, dashes, and underscores, and start and '
@@ -229,6 +247,23 @@ def clean_text_field(value, max_length):
 
 def clean_display_name(value):
     return clean_text_field(value, DISPLAY_NAME_MAX_LENGTH)
+
+
+def display_name_error(value, now=None):
+    """Return a message explaining why a display name is unacceptable, or None. Going
+    without one is fine, and so is keeping the one an account has `now`, which may be from
+    before these limits."""
+    name = clean_text_field(value, DISPLAY_NAME_MAX_LENGTH + 1)
+    if name is None or DISPLAY_NAME_MIN_LENGTH <= len(name) <= DISPLAY_NAME_MAX_LENGTH:
+        return None
+    if now and isinstance(value, str) and value.strip() == now:
+        return None
+    return f'Display names must be {DISPLAY_NAME_MIN_LENGTH}-{DISPLAY_NAME_MAX_LENGTH} characters.'
+
+
+def changed_display_name(value, now):
+    """The display name to store for one that passed display_name_error."""
+    return now if now and isinstance(value, str) and value.strip() == now else clean_display_name(value)
 
 
 def clean_bio(value):

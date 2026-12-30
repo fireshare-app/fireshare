@@ -41,7 +41,7 @@ import NotFound from './NotFound'
 import { useUploadPicker } from '../components/ui/LibraryEmptyState'
 import ImageModal from '../components/modal/ImageModal'
 import UserAvatar, { gradientFor } from '../components/user/UserAvatar'
-import { BIO_MAX, DISPLAY_NAME_MAX } from '../common/constants'
+import { BIO_MAX, DISPLAY_NAME_MAX, displayNameError } from '../common/constants'
 import { dialogTitleSx, inputSx, helperTextSx } from '../common/modalStyles'
 import { applyImageUpdate, uploadsAllowed, useMobileFullScreenDialog } from '../common/utils'
 import { useRestoredTick } from '../common/trash'
@@ -355,6 +355,7 @@ const Profile = ({ authenticated, can }) => {
   // Precedence: an uploaded banner, then the most-uploaded game's art, then the
   // generated gradient underneath.
   const bannerArt = bannerBroken ? null : profile.banner_url || bannerGame?.banner_url || bannerGame?.hero_url || null
+  const displayNameProblem = displayNameError(displayNameDraft, profile.display_name || '')
   const bannerIsGameArt = !profile.banner_url && Boolean(bannerArt)
   const lastUpload = profile.last_upload_at ? relativeTime(profile.last_upload_at) : null
 
@@ -986,10 +987,15 @@ const Profile = ({ authenticated, can }) => {
               label="Display name"
               placeholder={profile.username}
               value={displayNameDraft}
-              onChange={(e) => setDisplayNameDraft(e.target.value.slice(0, DISPLAY_NAME_MAX))}
+              onChange={(e) =>
+                setDisplayNameDraft(e.target.value.slice(0, Math.max(DISPLAY_NAME_MAX, (profile.display_name || '').length)))
+              }
+              error={Boolean(displayNameProblem)}
               fullWidth
               sx={inputSx}
-              helperText={`Shown instead of @${profile.username}. Leave empty to use your username.`}
+              helperText={
+                displayNameProblem || `Shown instead of @${profile.username}. Leave empty to use your username.`
+              }
               FormHelperTextProps={{ sx: helperTextSx }}
             />
 
@@ -1032,7 +1038,7 @@ const Profile = ({ authenticated, can }) => {
           <Button onClick={() => setEditOpen(false)} sx={{ color: '#B2BAC2' }}>
             Cancel
           </Button>
-          <Button onClick={saveProfile} variant="contained" disabled={saving}>
+          <Button onClick={saveProfile} variant="contained" disabled={saving || Boolean(displayNameProblem)}>
             {saving ? 'Saving…' : 'Save'}
           </Button>
         </DialogActions>

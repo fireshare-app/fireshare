@@ -25,6 +25,9 @@ class AppTestCase(unittest.TestCase):
         self._patch(mock.patch.object(tempfile, 'tempdir', self.tmp))
         from fireshare import upload_claims
         self._patch(mock.patch.object(upload_claims, '_claim_dir', lambda: self.tmp))
+        # The failed sign-ins and passwords too, so no test's count towards another's limit.
+        from fireshare import failure_throttle
+        self._patch(mock.patch.object(failure_throttle, '_store_dir', lambda: self.tmp))
         # The video locks and rebuild markers: their directory is set when util is
         # first imported, in the system temp directory, which other tests share.
         from fireshare import util

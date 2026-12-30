@@ -16,6 +16,8 @@ from . import api
 from .decorators import require_perm, browse_login_required
 from .helpers import (
     delete_all,
+    in_library,
+    is_listed,
     refuse_unless_can_delete_all,
     video_games,
     video_tags,
@@ -111,10 +113,10 @@ def _listed_by_tag(link_model, media_model, info_model, id_name):
     media_id = getattr(link_model, id_name)
     query = (db.session.query(link_model.tag_id, media_id)
              .join(media_model, getattr(media_model, id_name) == media_id)
-             .filter(media_model.available.is_(True)))
+             .join(info_model, getattr(info_model, id_name) == media_id)
+             .filter(media_model.available.is_(True), *in_library(info_model)))
     if not viewer_sees_private():
-        query = (query.join(info_model, getattr(info_model, id_name) == media_id)
-                 .filter(info_model.private.is_(False)))
+        query = query.filter(info_model.private.is_(False))
     listed = {}
     for tag_id, found in query.distinct():
         listed.setdefault(tag_id, []).append(found)
@@ -274,7 +276,7 @@ def get_tag_videos(tag_id):
     sees_private = viewer_sees_private()
     shown = []
     for link in links:
-        if not link.video:
+        if not link.video or not is_listed(link.video.info):
             continue
         if not sees_private:
             if not link.video.available:
@@ -305,7 +307,7 @@ def get_tag_images(tag_id):
     links = (ImageTagLink.query.options(joinedload(ImageTagLink.image))
              .filter(ImageTagLink.tag_id == tag.id)
              .order_by(ImageTagLink.id).all())
-    images = [link.image for link in links if link.image]
+    images = [link.image for link in links if link.image and is_listed(link.image.info)]
     if not viewer_sees_private():
         images = [img for img in images if img.available and img.info and not img.info.private]
     return jsonify(_image_list_json(images))

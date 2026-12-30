@@ -94,6 +94,12 @@ Cloud exists to fund the project: subscriptions pay for Fireshare's continued de
 - Live chat with moderators, timeouts and bans, emoji-only and slow modes, and optional guest chat
 - Streams saved as VODs with their chat replayed alongside, on the room and the streamer's profile
 
+**Hearth, the Windows app**
+
+- [Your library in an app of its own](./docs/Hearth.md), with text rooms, voice and screen sharing for the people on your server
+- Invite links that make an account, and moderation shared with live chat
+- Limits on the size, frame rate and bitrate of shared screens, and switches for each feature
+
 **Administration**
 
 - [Multiple users with per-user permissions](./docs/Users.md)
@@ -230,6 +236,7 @@ Most settings are managed from **Settings** in the app. Deployment-level options
 | [Live transcoding](./docs/LiveTranscoding.md)             | Streaming lower qualities on demand instead of storing them   |
 | [Live streaming](./docs/LiveStreaming.md)                 | Streaming from OBS, rooms, chat moderation and saved streams  |
 | [Quick Share](./docs/QuickShare.md)                       | Uploads without an account, with short links that expire      |
+| [Hearth](./docs/Hearth.md)                                | The Windows app: rooms, voice, screen sharing and its limits   |
 | [Users and permissions](./docs/Users.md)                  | Accounts, permission presets, profiles and media ownership    |
 | [Security](./docs/Security.md)                            | Two-factor authentication, IP whitelist and login cookies     |
 | [Upload tokens](./docs/UploadTokens.md)                   | Uploading from scripts and other tools                        |

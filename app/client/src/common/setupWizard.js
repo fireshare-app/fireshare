@@ -14,6 +14,7 @@ export const SETUP_STEPS = [
   { key: 'proxies', label: 'Visitor addresses' },
   { key: 'artwork', label: 'Game artwork' },
   { key: 'discord', label: 'Discord alerts' },
+  { key: 'hearth', label: 'Hearth' },
   { key: 'clips', label: 'Add your media' },
 ]
 
@@ -22,13 +23,19 @@ export const SETUP_STEPS = [
  * signed-in administrator has already changed the default password and turned on
  * two-factor, unless it was already done or skipped in this run, so the count an
  * administrator has seen never shrinks under them. The proxies step is left out when
- * the TRUSTED_PROXIES variable holds that setting, as there is nothing to change.
+ * the TRUSTED_PROXIES variable holds that setting, as there is nothing to change. The
+ * Hearth step is left out when ENABLE_HEARTH is false; while it is unset, the step says how
+ * to turn it on.
  */
 export const wizardSteps = (state) => {
   if (!state) return SETUP_STEPS
   const touched = (state.done || []).includes('account') || (state.skipped || []).includes('account')
   const needed = state.default_password === true || state.mfa_enabled === false
-  const hidden = { account: !needed && !touched, proxies: state.proxies_locked === true }
+  const hidden = {
+    account: !needed && !touched,
+    proxies: state.proxies_locked === true,
+    hearth: state.hearth === 'off',
+  }
   return SETUP_STEPS.filter((s) => !hidden[s.key])
 }
 

@@ -11,7 +11,7 @@ from unittest import mock
 from apptest import AppTestCase
 
 MIGRATIONS = Path(__file__).resolve().parents[3] / 'migrations'
-BEFORE, AFTER = 'h9c0d1e2f3g4', 'l3g4h5i6j7k8'
+BEFORE, AFTER = 'h9c0d1e2f3g4', 'v3q4r5s6t7u8'
 
 
 class MigrationTest(AppTestCase):
@@ -59,7 +59,7 @@ class MigrationTest(AppTestCase):
         # What it touched is as the models say, column by column.
         columns, indexes = self.schema()
         changed = [t for t in columns if columns[t] != before[0].get(t)]
-        self.assertEqual(len(changed), 19)
+        self.assertEqual(len(changed), 33)
         for name in changed:
             table = self.db.metadata.tables[name]
             self.assertEqual(set(columns[name]), {c.name for c in table.columns}, name)
@@ -77,3 +77,119 @@ class MigrationTest(AppTestCase):
         self.assertEqual(self.schema(), before)
         with self.db.engine.connect() as connection:
             self.assertEqual(connection.execute(text('SELECT title FROM video_info')).scalar(), 'Kept')
+
+    def test_reactions_pins_and_the_chat_only_mark(self):
+        self.migrate('upgrade', 'o6j7k8l9m0n1')
+        before = self.schema()
+        self.migrate('upgrade', 'q8l9m0n1o2p3')
+        columns, indexes = self.schema()
+        table = self.db.metadata.tables['room_reaction']
+        self.assertEqual(columns['room_reaction'], {c.name: c.nullable for c in table.c})
+        self.assertEqual(indexes['room_reaction'], {i.name for i in table.indexes})
+        self.assertTrue(columns['room_message']['pinned_at'])
+        self.assertEqual([columns[t]['chat_only'] for t in ('video_info', 'image_info')], [False, False])
+        self.migrate('downgrade', 'o6j7k8l9m0n1')
+        self.assertEqual(self.schema()[0], before[0])
+
+    def test_a_room_messages_id_is_never_given_out_again(self):
+        from sqlalchemy import text
+
+        def add(connection):
+            connection.execute(text("INSERT INTO room_message (room_id, name, text, created_at, deleted) "
+                                    "VALUES (1, 'o', 'hi', '2026-01-01 00:00:00', 0)"))
+            return connection.execute(text('SELECT id, text FROM room_message')).all()
+        self.migrate('upgrade', 's0n1o2p3q4r5')
+        before = self.schema()
+        with self.db.engine.begin() as connection:
+            self.assertEqual(add(connection), [(1, 'hi')])
+        for _ in range(2):  # and over a table that is so already
+            self.migrate('upgrade', 't1o2p3q4r5s6')
+            self.assertEqual(self.schema(), before)
+            self.migrate('stamp', 's0n1o2p3q4r5')
+        with self.db.engine.begin() as connection:
+            self.assertEqual(connection.execute(text('SELECT id FROM room_message')).all(), [(1,)])
+            connection.execute(text('DELETE FROM room_message'))
+            self.assertEqual(add(connection), [(2, 'hi')])
+        self.migrate('stamp', 't1o2p3q4r5s6')
+        self.migrate('downgrade', 's0n1o2p3q4r5')
+        self.assertEqual(self.schema(), before)
+
+    def test_private_messages(self):
+        names = {'private_device', 'private_key', 'private_mail', 'private_person'}
+        self.migrate('upgrade', 'r9m0n1o2p3q4')
+        before = self.schema()
+        self.migrate('upgrade', 's0n1o2p3q4r5')
+        columns, indexes = self.schema()
+        self.assertEqual(set(columns) - set(before[0]), names)
+        self.assertTrue(columns['user']['private_from'])
+        for name in names:
+            table = self.db.metadata.tables[name]
+            self.assertEqual(columns[name], {c.name: c.nullable for c in table.c}, name)
+            self.assertEqual(indexes[name], {i.name for i in table.indexes}, name)
+            inspector = self.db.inspect(self.db.engine)
+            self.assertEqual({(k['constrained_columns'][0], k['referred_table'], k['options'].get('ondelete'))
+                              for k in inspector.get_foreign_keys(name)},
+                             {(k.parent.name, k.column.table.name, k.ondelete) for k in table.foreign_keys}, name)
+            self.assertEqual({(u['name'], tuple(u['column_names'])) for u in inspector.get_unique_constraints(name)},
+                             {(u.name, tuple(c.name for c in u.columns)) for u in table.constraints
+                              if isinstance(u, self.db.UniqueConstraint)}, name)
+        self.migrate('stamp', 'r9m0n1o2p3q4')
+        self.migrate('upgrade', 's0n1o2p3q4r5')
+        self.assertEqual(self.schema(), (columns, indexes))
+        self.migrate('downgrade', 'r9m0n1o2p3q4')
+        self.assertEqual(self.schema(), before)
+
+    def test_the_settings_of_game_capture(self):
+        self.migrate('upgrade', 'u2p3q4r5s6t7')
+        before = self.schema()
+        self.migrate('upgrade', 'v3q4r5s6t7u8')
+        table = self.db.metadata.tables['app_capture']
+        self.assertEqual(self.schema()[0]['app_capture'], {c.name: c.nullable for c in table.c})
+        self.migrate('downgrade', 'u2p3q4r5s6t7')
+        self.assertEqual(self.schema()[0], before[0])
+
+    def test_permanent_invites(self):
+        self.migrate('upgrade', 't1o2p3q4r5s6')
+        before = self.schema()
+        add = lambda sql: self.db.session.execute(self.db.text('INSERT INTO server_invite (code_hash, created_by, uses, max_uses, created_at, expires_at' + sql))
+        add(") VALUES ('a', 1, 0, 5, '2026-01-01', '2026-01-02')")
+        self.db.session.commit()
+        self.migrate('upgrade', 'u2p3q4r5s6t7')
+        table = self.db.metadata.tables['server_invite']
+        columns, indexes = self.schema()
+        self.assertEqual(columns['server_invite'], {c.name: c.nullable for c in table.c})
+        self.assertEqual(indexes['server_invite'], {i.name for i in table.indexes})
+        add(", link) VALUES ('b', 1, 0, 5, '2026-01-01', '9999-01-01', 'crew')")
+        self.db.session.commit()
+        self.migrate('downgrade', 't1o2p3q4r5s6')
+        self.assertEqual(self.schema(), before)
+        left = self.db.session.execute(self.db.text('SELECT code_hash FROM server_invite')).all()
+        self.db.session.commit()
+        self.assertEqual([x[0] for x in left], ['a'])
+
+    def test_the_desktop_apps_tables(self):
+        """Its migration makes exactly what the models say, over a database that has them
+        or not, and leaves nothing when it is undone."""
+        names = {'app_session', 'server_invite', 'server_invite_use', 'room', 'room_message', 'room_read'}
+        self.migrate('upgrade', 'm4h5i6j7k8l9')
+        before = self.schema()
+        self.migrate('upgrade', 'n5i6j7k8l9m0')
+        columns, indexes = self.schema()
+        self.assertEqual(set(columns) - set(before[0]), names)
+        later = {('room_message', 'pinned_at'), ('server_invite', 'link')}  # by migrations after it
+        for name in names:
+            table = self.db.metadata.tables[name]
+            self.assertEqual(columns[name], {c.name: c.nullable for c in table.c if (name, c.name) not in later}, name)
+            made = [i for i in table.indexes if not any((name, c.name) in later for c in i.columns)]
+            self.assertEqual(indexes[name], {i.name for i in made}, name)
+            inspector = self.db.inspect(self.db.engine)
+            self.assertEqual({(k['constrained_columns'][0], k['referred_table'], k['options'].get('ondelete'))
+                              for k in inspector.get_foreign_keys(name)},
+                             {(k.parent.name, k.column.table.name, k.ondelete) for k in table.foreign_keys}, name)
+            self.assertEqual({i['name'] for i in inspector.get_indexes(name) if i['unique']},
+                             {i.name for i in made if i.unique}, name)
+        self.migrate('stamp', 'm4h5i6j7k8l9')
+        self.migrate('upgrade', 'n5i6j7k8l9m0')
+        self.assertEqual(self.schema(), (columns, indexes))
+        self.migrate('downgrade', 'm4h5i6j7k8l9')
+        self.assertEqual(self.schema(), before)

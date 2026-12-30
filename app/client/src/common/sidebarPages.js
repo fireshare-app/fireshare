@@ -9,7 +9,7 @@ import BoltIcon from '@mui/icons-material/Bolt'
 import SensorsIcon from '@mui/icons-material/Sensors'
 
 // The content pages an administrator can reorder or hide under Settings → Sidebar.
-// The account group (My Profile, File Manager, Settings) is deliberately not part
+// The account group (My Profile, Hearth Shares, File Manager, Settings) is deliberately not part
 // of this list: whether those appear depends on who is signed in, not on taste.
 //
 // The order here is the default order. Each entry names the legacy show_* flag

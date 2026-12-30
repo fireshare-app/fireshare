@@ -9,7 +9,10 @@ import { getSetting, setSetting, uploadErrorReason } from './utils'
  * the server keeps no trash it asks first. The message, the question and Undo are shown
  * by <TrashHost />, mounted once in App, so they outlive the card or page that asked.
  *
- * items: [{ type: 'video' | 'image', id, title }]
+ * One that was sent to a room in Hearth only is asked about either way: it goes
+ * from the room too, where others see it, and nothing on the website shows that.
+ *
+ * items: [{ type: 'video' | 'image', id, title, chatOnly }]
  */
 
 let state = { toast: null, confirm: null, found: null }
@@ -36,8 +39,9 @@ export const trashDays = () => getSetting('ui_config')?.trash_days ?? null
 export const showToast = (toast) => set({ toast: { severity: 'success', key: nextKey++, ...toast } })
 export const closeToast = () => set({ toast: null })
 
-/** Ask before something that can't be undone. Resolves true or false. */
-export const confirmForGood = ({ title, body, action }) =>
+/** Ask before something that can't be undone. Resolves true or false. trash: it can be, from
+    the trash, and only the icon differs. */
+export const confirmForGood = ({ title, body, action, trash = false }) =>
   new Promise((resolve) => {
     state.confirm?.resolve(false)
     set({
@@ -45,6 +49,7 @@ export const confirmForGood = ({ title, body, action }) =>
         title,
         body,
         action,
+        trash,
         resolve: (answer) => {
           set({ confirm: null })
           resolve(answer)
@@ -77,7 +82,9 @@ export const sizeLabel = (bytes) => {
 /** The checkbox label when a game or tag is deleted along with its videos. */
 export const alsoDeleteVideos = (count) => {
   const whose = count === 1 ? 'its' : 'their'
-  return trashDays() === 0 ? `Also delete ${whose} videos for good` : `Also move ${whose} videos to the trash`
+  const label = trashDays() === 0 ? `Also delete ${whose} videos for good` : `Also move ${whose} videos to the trash`
+  if (getSetting('ui_config')?.hearth !== 'on') return label
+  return `${label}. That includes any shared in Hearth, which disappear from there too.`
 }
 
 const RESTORED = 'media_restored'
@@ -99,13 +106,32 @@ const pick = (items, answered) => {
   return items.filter((i) => keys.has(`${i.type}:${i.id}`))
 }
 
+/** What deleting does in Hearth, for the items that were shared there only. '' for none. */
+export const goneFromDesktop = (items) => {
+  const shared = items.filter((i) => i.chatOnly).length
+  if (shared === 0) return ''
+  if (shared === items.length)
+    return `${shared === 1 ? 'This was' : 'These were'} shared in Hearth, so ${shared === 1 ? 'it' : 'they'} will disappear from there too, including from the chats ${shared === 1 ? 'it was' : 'they were'} posted in.`
+  return `${shared.toLocaleString()} of them ${shared === 1 ? 'was' : 'were'} shared in Hearth and will disappear from there too, including from the chats ${shared === 1 ? 'it was' : 'they were'} posted in.`
+}
+
+const askShared = (items, warning) => {
+  const days = trashDays()
+  return confirmForGood({
+    title: `Move ${named(items)} to the trash?`,
+    body: `${warning} ${days ? `You can restore ${items.length === 1 ? 'it' : 'them'} from the trash for ${plural(days, 'day')}.` : ''}`.trim(),
+    action: 'Move to trash',
+    trash: true,
+  })
+}
+
 const askForGood = (items) => {
   const one = items.length === 1
   return confirmForGood({
     title: one ? `Delete this ${items[0].type} for good?` : `Delete ${countItems(items)} for good?`,
-    body: one
+    body: `${one
       ? `This server doesn’t keep deleted ${items[0].type}s, so it can’t be brought back. ${items[0].type === 'video' ? 'Its comments and links go too.' : 'Its links stop working.'}`
-      : 'This server doesn’t keep what is deleted, so they can’t be brought back. Their comments and links go too.',
+      : 'This server doesn’t keep what is deleted, so they can’t be brought back. Their comments and links go too.'} ${goneFromDesktop(items)}`.trim(),
     action: 'Delete',
   })
 }
@@ -113,7 +139,8 @@ const askForGood = (items) => {
 /** Delete media. Resolves with the items that were deleted, [] when it was called off or failed. */
 export async function deleteMedia(items) {
   let forGood = trashDays() === 0
-  if (forGood && !(await askForGood(items))) return []
+  const warning = goneFromDesktop(items)
+  if (forGood ? !(await askForGood(items)) : warning && !(await askShared(items, warning))) return []
   let data
   try {
     data = (await TrashService.deleteMedia(items, forGood)).data

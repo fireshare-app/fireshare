@@ -239,6 +239,46 @@ else
     ) &
 fi
 
+# ── Hearth ────────────────────────────────────────────────────────────
+# Text and voice rooms for Hearth, the desktop app. Off unless ENABLE_HEARTH turns it on, with
+# the same values Flask takes (hearth.enabled): true, 1, yes or on, any case.
+# LiveKit carries voice and shared screens: :7882/udp, and :7881/tcp for whoever can't use
+# UDP. It listens for joining on loopback only, behind nginx's /_voice/. With
+# HEARTH_VOICE=false it isn't started. The Hearth service carries messages on 127.0.0.1:5006,
+# behind /_hearth/, and keeps LiveKit to who may be there.
+HEARTH_FLAG=$(printf '%s' "${ENABLE_HEARTH:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
+HEARTH_VOICE_FLAG=$(printf '%s' "${HEARTH_VOICE:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
+HEARTH_VOICE_ROUTE_FLAG=$(printf '%s' "${HEARTH_VOICE_ROUTE:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
+if [ "$HEARTH_FLAG" = "true" ] || [ "$HEARTH_FLAG" = "1" ] || [ "$HEARTH_FLAG" = "yes" ] || [ "$HEARTH_FLAG" = "on" ]; then
+    section "Hearth"
+    # Has LiveKit's secret in it: in a directory of the app's own, out of the data directory.
+    install -d -m 0700 -o appuser -g appuser /run/livekit
+    if [ "$HEARTH_VOICE_FLAG" = "false" ] || [ "$HEARTH_VOICE_FLAG" = "0" ] || [ "$HEARTH_VOICE_FLAG" = "no" ] || [ "$HEARTH_VOICE_FLAG" = "off" ]; then
+        log "Voice and screen sharing are off (HEARTH_VOICE)"
+    elif [ "$HEARTH_VOICE_ROUTE_FLAG" = "direct" ]; then
+        log "Voice and shared screens go directly between people (HEARTH_VOICE_ROUTE): LiveKit isn't started, and needs no ports"
+    elif gosu appuser env PATH="$PATH" LD_LIBRARY_PATH="$LD_LIBRARY_PATH" fireshare livekit-config /run/livekit/livekit.yaml; then
+        log "Starting LiveKit (UDP :7882, TCP :7881)"
+        (
+            while true; do
+                gosu appuser /usr/local/bin/livekit-server --config /run/livekit/livekit.yaml || true
+                warn "LiveKit stopped; restarting in 5s"
+                sleep 5
+            done
+        ) &
+    else
+        warn "Voice is off: LiveKit could not be set up. Check HEARTH_PUBLIC_IP"
+    fi
+    log "Starting the Hearth service (messages, who is in voice)"
+    (
+        while true; do
+            gosu appuser env PATH="$PATH" LD_LIBRARY_PATH="$LD_LIBRARY_PATH" fireshare hearth-service || true
+            warn "The Hearth service stopped; restarting in 5s"
+            sleep 5
+        done
+    ) &
+fi
+
 # ── Application ───────────────────────────────────────────────────────────────
 section "Application"
 log "Starting gunicorn  (UID=$PUID  GID=$PGID)"

@@ -44,7 +44,7 @@ def integration_token_required(f):
 @integration_token_required
 def integration_info():
     """The version, what it can do, what an import may be, and how many videos anyone
-    with a link can open: `public` ones, and `link_only` ones that nothing lists."""
+    with a link can open: `public` ones, and `link_only` ones that nothing here lists."""
     linkable = (Video.query.join(VideoInfo, VideoInfo.video_id == Video.video_id)
                 .filter(Video.available.is_(True), VideoInfo.password_hash.is_(None)))
     return jsonify({
@@ -53,8 +53,9 @@ def integration_info():
         'limits': {'upload_bytes': upload_limits.max_bytes(), 'resolution': upload_limits.resolution_limit(),
                    'image_pixels': upload_limits.max_image_pixels()},
         'videos': {
-            'public': linkable.filter(VideoInfo.private.isnot(True)).count(),
-            'link_only': linkable.filter(VideoInfo.private.is_(True), VideoInfo.link_access.is_(None)).count(),
+            'public': linkable.filter(VideoInfo.private.isnot(True), VideoInfo.chat_only.isnot(True)).count(),
+            'link_only': linkable.filter((VideoInfo.private.is_(True) & VideoInfo.link_access.is_(None))
+                                         | (VideoInfo.private.isnot(True) & VideoInfo.chat_only.is_(True))).count(),
         },
     })
 

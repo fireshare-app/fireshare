@@ -13,7 +13,7 @@ from ..models import Image, ImageView, Video, VideoInfo, VideoView
 from ..cli import send_discord_webhook, send_generic_webhook, fill_webhook_placeholders, GENERIC_WEBHOOK_SAMPLE_VALUES
 from . import api
 from .decorators import admin_required, browse_login_required
-from .helpers import bearer_token_is, get_steamgriddb_api_key, load_config, public_base_url, share_video_source
+from .helpers import bearer_token_is, get_steamgriddb_api_key, in_library, load_config, public_base_url, share_video_source
 
 
 # Cache for local app version and release list (persists until server restart)
@@ -138,6 +138,11 @@ def config():
     from .. import live_streaming
     public_config["live_streaming_enabled"] = live_streaming.enabled()
     public_config["live_streaming_off_message"] = live_streaming.off_message()
+    # Whether Hearth, the desktop app, is "on", "off", or "unset" while nobody has decided:
+    # what the setup wizard and Settings show of it, and whether administrators have a page
+    # for what is sent there.
+    from .. import hearth
+    public_config["hearth"] = hearth.state()
     # Whether streams may be kept as VODs (ENABLE_LIVE_VODS): Settings hides the
     # VOD options when they may not.
     public_config["live_vods_allowed"] = live_streaming.vods_allowed()
@@ -251,7 +256,8 @@ def rss_feed():
     # Only show public and available videos
     videos = Video.query.join(VideoInfo).filter(
         VideoInfo.private.is_(False),
-        Video.available.is_(True)
+        Video.available.is_(True),
+        *in_library(VideoInfo),
     ).order_by(Video.created_at.desc()).limit(50).all()
 
     rss_items = []

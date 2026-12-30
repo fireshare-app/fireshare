@@ -15,7 +15,7 @@ from .. import permissions as P
 from . import api
 
 
-from .helpers import image_tags, image_view_counts, video_tags, video_view_counts, viewer_sees_private
+from .helpers import image_tags, image_view_counts, in_library, video_tags, video_view_counts, viewer_sees_private
 from .decorators import require_perm, browse_login_required
 
 def _video_summaries(videos):
@@ -48,6 +48,7 @@ def _videos_query_for_folder(folder, authenticated):
     query = Video.query.join(VideoInfo).filter(
         Video.folder_id == folder.id,
         Video.available == True,
+        *in_library(VideoInfo),
     )
     if not authenticated:
         query = query.filter(VideoInfo.private == False)
@@ -58,6 +59,7 @@ def _images_query_for_folder(folder, authenticated):
     query = Image.query.join(ImageInfo).filter(
         Image.folder_id == folder.id,
         Image.available == True,
+        *in_library(ImageInfo),
     )
     if not authenticated:
         query = query.filter(ImageInfo.private == False)

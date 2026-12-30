@@ -24,7 +24,7 @@ from .. import permissions as P
 from ..models import EditRender, User, Video, VideoGameLink, VideoInfo
 from . import api
 from .decorators import require_perm
-from .helpers import _id_chunks, video_tags, viewer_sees_private
+from .helpers import _id_chunks, in_library, video_tags, viewer_sees_private
 from .video import (
     _UNSET,
     _audio_extract,
@@ -216,7 +216,7 @@ def _viewer_stamp(info):
 def editor_library():
     """The videos a montage may use, newest first, with what the editor's Add clips shows
     and searches of each."""
-    query = Video.query.join(VideoInfo)
+    query = Video.query.join(VideoInfo).filter(*in_library(VideoInfo))
     if not viewer_sees_private():
         # Your own private uploads are there, as on your profile.
         query = query.filter(VideoInfo.private.is_(False) | (Video.uploaded_by == current_user.id))

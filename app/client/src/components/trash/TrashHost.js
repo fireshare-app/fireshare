@@ -4,6 +4,7 @@ import { Box, ButtonBase, Dialog, IconButton, Snackbar } from '@mui/material'
 import CloseIcon from '@mui/icons-material/Close'
 import RestoreIcon from '@mui/icons-material/Restore'
 import CloudUploadOutlinedIcon from '@mui/icons-material/CloudUploadOutlined'
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import DeleteForeverOutlinedIcon from '@mui/icons-material/DeleteForeverOutlined'
 import Alert from '../alert/Alert'
 import { SButton, SETTINGS_COLORS as C } from '../settings/SettingsUI'
@@ -95,7 +96,7 @@ function Confirm({ confirm }) {
         </SButton>
         <SButton
           sx={{ flex: 1, bgcolor: '#EF5350', borderColor: '#EF5350', color: '#fff', '&:hover': { bgcolor: '#C62828', borderColor: '#C62828' } }}
-          startIcon={<DeleteForeverOutlinedIcon sx={{ fontSize: 18 }} />}
+          startIcon={shown.trash ? <DeleteOutlineIcon sx={{ fontSize: 18 }} /> : <DeleteForeverOutlinedIcon sx={{ fontSize: 18 }} />}
           onClick={() => shown.resolve(true)}
         >
           {shown.action}

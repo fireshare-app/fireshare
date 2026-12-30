@@ -26,6 +26,22 @@ RUN case "${TARGETARCH:-$(uname -m)}" in \
     echo "$sum  $file" | sha256sum -c - && \
     tar -xzf "$file" mediamtx && install -m 0755 mediamtx /usr/local/bin/mediamtx
 
+# LiveKit, the media server behind Hearth's voice rooms and screen sharing. Its
+# release binary, checked against the checksums written here, so a changed release fails.
+FROM alpine:3.20 AS livekit
+ARG LIVEKIT_VERSION=1.14.1
+ARG TARGETARCH
+RUN case "${TARGETARCH:-$(uname -m)}" in \
+        amd64|x86_64) arch=amd64; sum=29343c0fec9fd0ef87e68fd339eb7aae4b8c9c22217db7b5695bb0290f91eb54 ;; \
+        arm64|aarch64) arch=arm64; sum=b1c0e69aee187f43b31bf819abd269458a1d592cea10a6b2e7b839739740d21b ;; \
+        arm|armv7l) arch=armv7; sum=26f1e994dea165bf3bc15326df1be86dc510747ae7f58b714ab846496b5cbfde ;; \
+        *) echo "No LiveKit build for ${TARGETARCH:-$(uname -m)}" >&2; exit 1 ;; \
+    esac && \
+    file="livekit_${LIVEKIT_VERSION}_linux_${arch}.tar.gz" && \
+    wget -q "https://github.com/livekit/livekit/releases/download/v${LIVEKIT_VERSION}/$file" && \
+    echo "$sum  $file" | sha256sum -c - && \
+    tar -xzf "$file" livekit-server && install -m 0755 livekit-server /usr/local/bin/livekit-server
+
 # Main application stage — Debian slim with Python 3.14 built in, no CUDA, no source-built FFmpeg.
 # Debian's ffmpeg carries zscale, tonemap and libplacebo; the Mesa Vulkan driver gives
 # libplacebo (the bt.2390 tone map) a device on hosts without a GPU.
@@ -55,6 +71,7 @@ COPY entrypoint-lite.sh /
 COPY app/nginx/prod.conf /etc/nginx/nginx.conf.template
 COPY --from=mediamtx /usr/local/bin/mediamtx /usr/local/bin/mediamtx
 COPY app/mediamtx/mediamtx.yml /etc/mediamtx/mediamtx.yml
+COPY --from=livekit /usr/local/bin/livekit-server /usr/local/bin/livekit-server
 COPY app/nginx/error.html /etc/nginx/error.html
 COPY app/nginx/api_unavailable.html /etc/nginx/api_unavailable.html
 COPY app/server/ /app/server
@@ -88,4 +105,7 @@ ENV TRANSCODE_GPU=false
 EXPOSE 80
 # RTMP ingest for live streaming (not listening when ENABLE_LIVE_STREAMING=false)
 EXPOSE 1935
+# Voice and screen sharing for Hearth, the desktop app (listening only with ENABLE_HEARTH=true)
+EXPOSE 7881
+EXPOSE 7882/udp
 CMD ["bash", "/entrypoint-lite.sh"]

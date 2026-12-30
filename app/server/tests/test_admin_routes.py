@@ -34,6 +34,7 @@ ADMIN_ROUTES = [
     ('POST', '/api/admin/files/bulk-set-uploader'),
     ('POST', '/api/admin/image-files/bulk-set-uploader'),
     ('GET', '/api/admin/uploaders'),
+    ('GET', '/api/admin/chat-only'),
 ]
 
 class _AccountsTest(AppTestCase):
