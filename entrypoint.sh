@@ -245,7 +245,8 @@ fi
 # LiveKit carries voice and shared screens: :7882/udp, and :7881/tcp for whoever can't use
 # UDP. It listens for joining on loopback only, behind nginx's /_voice/. With
 # HEARTH_VOICE=false it isn't started. The Hearth service carries messages on 127.0.0.1:5006,
-# behind /_hearth/, and keeps LiveKit to who may be there.
+# behind /_hearth/, and keeps LiveKit to who may be there. HEARTH_TURN_DOMAIN adds LiveKit's relay
+# on :5349/tcp, for a proxy to reach.
 HEARTH_FLAG=$(printf '%s' "${ENABLE_HEARTH:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
 HEARTH_VOICE_FLAG=$(printf '%s' "${HEARTH_VOICE:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
 HEARTH_VOICE_ROUTE_FLAG=$(printf '%s' "${HEARTH_VOICE_ROUTE:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
@@ -259,6 +260,7 @@ if [ "$HEARTH_FLAG" = "true" ] || [ "$HEARTH_FLAG" = "1" ] || [ "$HEARTH_FLAG" =
         log "Voice and shared screens go directly between people (HEARTH_VOICE_ROUTE): LiveKit isn't started, and needs no ports"
     elif gosu appuser env PATH="$PATH" LD_LIBRARY_PATH="$LD_LIBRARY_PATH" fireshare livekit-config /run/livekit/livekit.yaml; then
         log "Starting LiveKit (UDP :7882, TCP :7881)"
+        [ -n "$(printf '%s' "${HEARTH_TURN_DOMAIN:-}" | tr -d '[:space:]')" ] && log "Relaying voice for $HEARTH_TURN_DOMAIN: plain TCP on :5349, from the proxy that ends TLS on its port 443"
         (
             while true; do
                 gosu appuser /usr/local/bin/livekit-server --config /run/livekit/livekit.yaml || true
@@ -267,7 +269,7 @@ if [ "$HEARTH_FLAG" = "true" ] || [ "$HEARTH_FLAG" = "1" ] || [ "$HEARTH_FLAG" =
             done
         ) &
     else
-        warn "Voice is off: LiveKit could not be set up. Check HEARTH_PUBLIC_IP"
+        warn "Voice is off: LiveKit could not be set up. Check HEARTH_PUBLIC_IP and HEARTH_TURN_DOMAIN"
     fi
     log "Starting the Hearth service (messages, who is in voice)"
     (

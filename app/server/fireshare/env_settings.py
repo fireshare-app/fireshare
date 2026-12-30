@@ -424,8 +424,8 @@ def validate(environ=None):
             parse_bool(switch)
         except ValueError as e:
             errors.append(f'ENABLE_HEARTH: {e}')
-    from .hearth import route_errors
-    return errors + route_errors(environ)
+    from .hearth import route_errors, turn_errors
+    return errors + route_errors(environ) + turn_errors(environ)
 
 
 def _get(config, path):

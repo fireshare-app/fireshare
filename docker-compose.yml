@@ -82,6 +82,8 @@ services:
       # Straight between people's PCs, or through here: server, prefer-direct or direct.
       # - HEARTH_SHARE_ROUTE=prefer-direct
       # - HEARTH_VOICE_ROUTE=server
+      # Voice through a TLS proxy on port 443, where the two ports can't be opened. See docs/Hearth.md.
+      # - HEARTH_TURN_DOMAIN=turn.example.com
       # - HEARTH_SHARE_MAX_SIZE=1080p
       # - HEARTH_SHARE_MAX_FPS=60
       # - HEARTH_SHARE_MAX_MBPS=8

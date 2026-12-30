@@ -59,9 +59,51 @@ Put Fireshare behind HTTPS before inviting anyone from outside your network: pas
 
 Messages use a WebSocket at `/_hearth/`, and joining voice uses one at `/_voice/`. Most proxies pass WebSockets through already. If rooms say they can't connect, make sure yours forwards the `Upgrade` and `Connection` headers.
 
-Ports `7882` and `7881` aren't HTTP and don't go through a web proxy: they have to reach the container directly.
+Ports `7882` and `7881` aren't HTTP and don't go through a web proxy: they have to reach the container directly. Where that isn't possible, but your proxy can pass on plain TCP, voice can go [through the proxy](#voice-through-a-tls-proxy) instead.
 
 **Cloudflare Tunnel and similar tunnels only carry web traffic, so voice and screen sharing aren't expected to work through them.** The rest of the app does. With `HEARTH_VOICE_ROUTE=direct` neither goes through your server, and a tunnel is enough.
+
+### Voice through a TLS proxy
+
+For a server that is reached on port 443 only. `HEARTH_TURN_DOMAIN` turns on the relay (TURN) built into LiveKit, the voice server: Hearth then connects to port 443 of that name over TLS, and voice goes through that one connection.
+
+```yaml
+environment:
+  - ENABLE_HEARTH=true
+  - HEARTH_TURN_DOMAIN=turn.example.com
+```
+
+It takes:
+
+- **A host name of its own**, such as `turn.example.com`, that leads to your proxy. It can't be the one Fireshare is opened at: both are on port 443, and the name is how the proxy tells them apart.
+- **A certificate for that name** which people's PCs trust, on the proxy.
+- **A proxy that ends TLS for that name and passes on what is inside as plain TCP** to port `5349` of the container. It isn't HTTP, so an ordinary web proxy rule doesn't work. Traefik (a TCP router), HAProxy (`mode tcp`) and nginx (its `stream` module) can do it. Don't turn on the PROXY protocol towards `5349`.
+
+**The public port has to be 443.** LiveKit always sends the apps there, and it can't be changed. Port `5349` is only for the proxy: what arrives there isn't encrypted by TLS, so don't publish it to the internet.
+
+With Traefik, in its dynamic configuration, beside the router Fireshare has already:
+
+```yaml
+tcp:
+  routers:
+    hearth-voice:
+      rule: "HostSNI(`turn.example.com`)"
+      entryPoints: [websecure]
+      service: hearth-voice
+      tls:
+        certResolver: letsencrypt
+  services:
+    hearth-voice:
+      loadBalancer:
+        servers:
+          - address: "fireshare:5349"
+```
+
+Connections last as long as someone is in voice, so give the proxy no short limit on idle or long ones.
+
+The relay takes only people the server has let into a voice room, and passes their traffic to the voice server and nowhere else. Voice stays encrypted between each person and your server. Ports `7882` and `7881` still work for whoever can reach them, and `7882` is the better way: over TCP, voice can stutter on a connection that loses packets.
+
+**This is for voice.** Hearth sends a shared screen to the server over UDP `7882` only, so where that port is closed, set `HEARTH_SHARE_ROUTE=direct` to have screens go straight between people's PCs. With `HEARTH_VOICE_ROUTE=direct` there is no voice server, and `HEARTH_TURN_DOMAIN` does nothing.
 
 ### If voice doesn't connect
 
@@ -141,6 +183,7 @@ An administrator changes these in **Settings → Hearth** on the website. Anyone
 | `HEARTH_SERVER_NAME` | **Server name**: what Hearth calls this server | text, up to 48 characters | `SHARE_SITE_NAME` |
 | `HEARTH_PUBLIC_IP` | **Public IP address** voice reaches this server on. Read when Fireshare starts. | an IP address | *(found)* |
 | `HEARTH_STUN_SERVERS` | *(no control)* The STUN servers that find public addresses | comma-separated | `stun.cloudflare.com:3478` |
+| `HEARTH_TURN_DOMAIN` | *(no control)* The host name for [voice through a TLS proxy](#voice-through-a-tls-proxy) on port 443 | a host name | *(off)* |
 | `HEARTH_SHARE_ROUTE` | *(no control)* How [shared screens](#directly-or-through-the-server) go | `server`, `prefer-direct`, `direct` | `prefer-direct` |
 | `HEARTH_VOICE_ROUTE` | *(no control)* How [voice](#directly-or-through-the-server) goes | `server`, `prefer-direct`, `direct` | `server` |
 
