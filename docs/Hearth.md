@@ -254,11 +254,11 @@ Clicking your own name at the bottom left sets your status: online, away, or app
 
 ## Files sent to a room
 
-A clip or picture dropped, pasted or uploaded in a room is posted there and marked **chat only**. It's seen in the app by whoever may use rooms, and the website leaves it out of Home, Videos, Images, games, tags, folders, feeds and profiles, whoever is signed in. A link to it still opens, and new-video webhooks wait. Whoever uploads can turn this off for a file with **Keep it out of the website** before sending it, or on for a file sent from the Upload page, where it's off to begin with.
+A clip or picture dropped, pasted or uploaded in a room is posted there and added to the library, public unless whoever uploads it picks **Private**. With **Keep it out of the website** ticked before sending, it's marked **chat only** instead: it's seen in the app by whoever may use rooms, and the website leaves it out of Home, Videos, Images, games, tags, folders, feeds and profiles, whoever is signed in. A link to it still opens, and new-video webhooks wait.
 
 A file the server has already isn't sent again: the one that's there is posted, with the title it has.
 
-Administrators find them on the website under **Hearth Shares** in the sidebar, which is there while rooms are on. **Show in Library**, in a card's menu or for several at once, adds them to Home, Videos and Images. The File Manager marks them **Chat only** and does the same. Uploading the same file to the library does it too, for whoever may edit it.
+Administrators find the chat-only ones on the website under **Hearth Shares** in the sidebar, which is there while rooms are on. **Show in Library**, in a card's menu or for several at once, adds them to Home, Videos and Images. The File Manager marks them **Chat only** and does the same. Uploading the same file to the library does it too, for whoever may edit it.
 
 Deleting one takes it out of Hearth too, including the chats it was posted in, so the website asks first.
 
