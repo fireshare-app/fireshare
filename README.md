@@ -59,6 +59,16 @@ It runs as a single Docker container on hardware you already have.
 
 Cloud exists to fund the project: subscriptions pay for Fireshare's continued development and upkeep. [See the plans](https://fireshare.net/cloud#plans) or [start a free trial](https://manage.fireshare.net/sign-up?trial=1).
 
+## Hearth
+
+[Hearth](https://github.com/fireshare-app/hearth) is Fireshare's desktop app, and a place for your group to hang out on your own server. Talk in voice rooms, share your screen, and chat with your library a click away. On Windows, Hearth also records your games, so you can cut a clip and post it without leaving the app.
+
+There is no separate account: you sign in with the one you have on your Fireshare server, and friends join with an invite link. Hearth is in beta for Windows, with early builds for Linux and macOS. [Get Hearth](https://github.com/fireshare-app/hearth#installation), or read [how to set it up on your server](./docs/Hearth.md).
+
+<p align="center">
+  <img src=".github/images/hearth.webp" alt="Hearth with six friends in a voice room. One of them is sharing a racing game, and the room's chat is open beside it" width="100%">
+</p>
+
 ## Features
 
 **Sharing**
@@ -94,7 +104,7 @@ Cloud exists to fund the project: subscriptions pay for Fireshare's continued de
 - Live chat with moderators, timeouts and bans, emoji-only and slow modes, and optional guest chat
 - Streams saved as VODs with their chat replayed alongside, on the room and the streamer's profile
 
-**Hearth, the Windows app**
+**Hearth, the desktop app**
 
 - [Your library in an app of its own](./docs/Hearth.md), with text rooms, voice and screen sharing for the people on your server
 - Invite links that make an account, and moderation shared with live chat
@@ -236,7 +246,7 @@ Most settings are managed from **Settings** in the app. Deployment-level options
 | [Live transcoding](./docs/LiveTranscoding.md)             | Streaming lower qualities on demand instead of storing them   |
 | [Live streaming](./docs/LiveStreaming.md)                 | Streaming from OBS, rooms, chat moderation and saved streams  |
 | [Quick Share](./docs/QuickShare.md)                       | Uploads without an account, with short links that expire      |
-| [Hearth](./docs/Hearth.md)                                | The Windows app: rooms, voice, screen sharing and its limits   |
+| [Hearth](./docs/Hearth.md)                                | The desktop app: rooms, voice, screen sharing and its limits   |
 | [Users and permissions](./docs/Users.md)                  | Accounts, permission presets, profiles and media ownership    |
 | [Security](./docs/Security.md)                            | Two-factor authentication, IP whitelist and login cookies     |
 | [Upload tokens](./docs/UploadTokens.md)                   | Uploading from scripts and other tools                        |
