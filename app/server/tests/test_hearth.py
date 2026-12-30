@@ -864,6 +864,47 @@ class MessagesTest(ServiceTestCase):
                 self.assertEqual((await pins()).json['messages'], [])
         self.serve(scenario)
 
+    def test_a_reply_brings_what_it_answers(self):
+        async def scenario():
+            async with self.connect('sam') as sam, self.connect('ana') as ana:
+                await self.say(sam, type='send', room=self.text, text='first')
+                got = await self.get(ana, 'message')
+                self.assertNotIn('quoted', got)
+                await self.say(ana, type='send', room=self.text, text='yo', reply_to=got['message']['id'])
+                answer = await self.get(sam, 'message')
+                while answer['message']['text'] != 'yo':
+                    answer = await self.get(sam, 'message')
+                quoted = answer['quoted']
+                self.assertEqual((quoted['id'], quoted['name'], quoted['text']), (got['message']['id'], 'sam', 'first'))
+                await self.say(ana, type='send', room=self.text, text='what?', reply_to=9999)
+                answer = await self.get(sam, 'message')
+                self.assertEqual((answer['message']['reply_to'], answer.get('quoted')), (None, None))
+        self.serve(scenario)
+
+    def test_who_was_mentioned_while_away(self):
+        def mentions(name):
+            rooms = self.api('GET', '/api/rooms', self.dev[name]).json['rooms']
+            return next(r['mentions'] for r in rooms if r['id'] == self.text)
+
+        async def scenario():
+            ids = []
+            async with self.connect('sam') as sam:
+                for text in ('hi @ana', 'hi @Ana, and @mod.', 'hi @anabel', 'me@ana.com https://x.com/@ana', '@sam'):
+                    await self.say(sam, type='send', room=self.text, text=text)
+                    ids.append((await self.get(sam, 'message'))['message']['id'])
+                self.assertEqual(await self.off(mentions, 'ana'), ids[:2])
+                self.assertEqual(await self.off(mentions, 'mod'), ids[1:2])
+                self.assertEqual(await self.off(mentions, 'sam'), [])  # their own
+                await self.say(sam, type='delete', id=ids[1])
+                await self.get(sam, 'deleted')
+                self.assertEqual(await self.off(mentions, 'ana'), ids[:1])
+            async with self.connect('ana') as ana:
+                await self.say(ana, type='read', room=self.text, id=ids[0])
+                await self.say(ana, type='send', room=self.text, text='here')
+                await self.get(ana, 'message')
+            self.assertEqual(await self.off(mentions, 'ana'), [])
+        self.serve(scenario)
+
     def test_reading_on_one_device_marks_it_on_the_other(self):
         async def scenario():
             async with self.connect('sam') as one, self.connect('sam') as two, self.connect('ana') as ana:

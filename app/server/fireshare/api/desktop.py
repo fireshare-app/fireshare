@@ -79,7 +79,7 @@ def me_json(user, conf=None):
         'restriction': restriction,
         'status': user.presence or 'online',
         # What this server can do that ones before it couldn't, for the app to offer.
-        'features': ['chat_only', 'known_files', 'reactions', 'pins', 'animated_pictures', 'private_uploads', 'capture', *hearth.features(conf)],
+        'features': ['chat_only', 'known_files', 'reactions', 'pins', 'mentions', 'animated_pictures', 'private_uploads', 'capture', *hearth.features(conf)],
         # Whether games can be looked up here, for their names and covers.
         'steamgriddb': bool(get_steamgriddb_api_key()),
     }

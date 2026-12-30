@@ -46,7 +46,7 @@ Messages from the app are JSON objects with a "type":
   private_told {receipts}              knows what became of them
 To the app:
   hello    {rooms, people, voice, me, routes, stun}  on connect
-  message  {message, nonce?}           nonce: only to who sent it
+  message  {message, quoted?, nonce?}  quoted: what it replies to. nonce: only to who sent it
   edited   {message} / deleted {id, room}
   reactions {id, room, reactions}      all of them, after a change
   pinned   {id, room, pinned}
@@ -527,7 +527,7 @@ class HearthService:
         return value['type'], value['id']
 
     def on_send(self, conn, msg):
-        from .api.rooms import message_json
+        from .api.rooms import message_json, users_of
         from .models import Room, RoomMessage
         nonce = msg.get('nonce') if isinstance(msg.get('nonce'), str) and len(msg['nonce']) <= 40 else None
         user, refusal = self._speaker(conn, nonce)
@@ -549,14 +549,16 @@ class HearthService:
         if not self._words_ok(user, text):
             return self._no('blocked', moderation.BLOCKED_TEXT, nonce)
         reply = msg.get('reply_to')
-        if type(reply) is not int or RoomMessage.query.filter_by(id=reply, room_id=room.id, deleted=False).first() is None:
-            reply = None
-        m = RoomMessage(room_id=room.id, user_id=user.id, name=user.name, text=text, reply_to=reply,
+        quoted = RoomMessage.query.filter_by(id=reply, room_id=room.id, deleted=False).first() if type(reply) is int else None
+        m = RoomMessage(room_id=room.id, user_id=user.id, name=user.name, text=text, reply_to=quoted.id if quoted else None,
                         media_type=media[0], media_id=media[1], created_at=datetime.utcnow(), deleted=False)
         db.session.add(m)
         db.session.commit()
         self._mark_read(conn.uid, room.id, m.id)
         payload = {'type': 'message', 'message': message_json(m, {user.id: user}, {})}
+        if quoted:
+            # It can be further back than the others' apps have loaded.
+            payload['quoted'] = message_json(quoted, users_of([quoted]))
         self.tell(payload, only=lambda c: c is not conn)
         return payload | ({'nonce': nonce} if nonce else {})
 
