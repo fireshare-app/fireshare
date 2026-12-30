@@ -3,7 +3,18 @@
 // The public config's `hearth` says what ENABLE_HEARTH is: 'on', 'unset' while nobody has
 // decided, when both say how to turn it on, or 'off', when neither mentions it.
 
-export const HEARTH_DOWNLOAD = 'https://github.com/fireshare-app/fireshare-desktop/releases/latest'
+// GitHub sends these on to the newest release that is published, so nothing here changes with
+// a new one. The names are given by tools/release.ps1 in fireshare-desktop.
+const NEWEST = 'https://github.com/fireshare-app/fireshare-desktop/releases/latest/download'
+export const HEARTH_DOWNLOADS = [
+  { system: 'windows', name: 'Windows', url: `${NEWEST}/Hearth-Windows-x64.exe` },
+  { system: 'linux', name: 'Linux', url: `${NEWEST}/Hearth-Linux-x64.tar.gz` },
+]
+
+/** The downloads, the one for the system this browser runs on first. */
+export const hearthDownloads = (userAgent = navigator.userAgent) =>
+  /Linux|X11/.test(userAgent) && !/Android/.test(userAgent) ? [...HEARTH_DOWNLOADS].reverse() : HEARTH_DOWNLOADS
+
 export const HEARTH_DOCS = 'https://github.com/fireshare-app/fireshare/blob/main/docs/Hearth.md'
 
 /** What voice and screen sharing need open, on the container and in the router. */

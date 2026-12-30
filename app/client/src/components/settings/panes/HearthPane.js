@@ -16,16 +16,16 @@ import {
   settingsLinkSx,
   SETTINGS_COLORS as C,
 } from '../SettingsUI'
-import { CopyIcon, ExternalLinkIcon, InfoIcon } from '../settingsIcons'
+import { CopyIcon, InfoIcon } from '../settingsIcons'
 import { HearthService } from '../../../services'
 import { copyToClipboard } from '../../../common/utils'
 import { useSettingLock } from '../../../common/settingLocks'
 import {
   HEARTH_COMPOSE,
   HEARTH_DOCS,
-  HEARTH_DOWNLOAD,
   HEARTH_PORTS,
   HEARTH_RESTART,
+  hearthDownloads,
   isIpAddress,
 } from '../../../common/hearth'
 import flame from '../../../assets/hearth.svg'
@@ -72,20 +72,17 @@ function DownloadRow() {
   return (
     <SettingRow
       icon={<Box component="img" src={flame} alt="" sx={{ width: 38, height: 38, flexShrink: 0 }} />}
-      title="Hearth for Windows"
+      title="Hearth for Windows and Linux"
       description="Open it, type this server’s address, and sign in with your Fireshare account."
       stack
     >
-      <SButton
-        component="a"
-        href={HEARTH_DOWNLOAD}
-        target="_blank"
-        rel="noopener noreferrer"
-        variant="primary"
-        endIcon={<ExternalLinkIcon />}
-      >
-        Download
-      </SButton>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+        {hearthDownloads().map(({ system, name, url }, n) => (
+          <SButton key={system} component="a" href={url} rel="noopener noreferrer" variant={n === 0 ? 'primary' : undefined}>
+            Download for {name}
+          </SButton>
+        ))}
+      </Box>
     </SettingRow>
   )
 }
@@ -179,7 +176,7 @@ function Setup() {
   return (
     <SettingsPage
       title="Hearth"
-      description="Fireshare’s app for Windows: text rooms, voice and screen sharing with the people on your server, next to your library."
+      description="Fireshare’s app for Windows and Linux: text rooms, voice and screen sharing with the people on your server, next to your library."
     >
       <SettingsSection title="Get the app">
         <SettingsCard>
@@ -275,7 +272,7 @@ export default function HearthPane({ on, draft, saved, patch, onOpenUsers }) {
   return (
     <SettingsPage
       title="Hearth"
-      description="Fireshare’s app for Windows: text rooms, voice and screen sharing with the people on your server, next to your library."
+      description="Fireshare’s app for Windows and Linux: text rooms, voice and screen sharing with the people on your server, next to your library."
     >
       <SettingsSection title="The app">
         <SettingsCard>
