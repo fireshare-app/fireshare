@@ -35,13 +35,14 @@ granted individually — that is what keeps "administrator" a meaningful role.
 
 ### Presets
 
-The Add User dialog offers three presets. They are only shortcuts for ticking
+The Add User dialog offers four presets. They are only shortcuts for ticking
 boxes; nothing about a preset is stored, so you can adjust any account freely
 afterwards.
 
 | Preset | Permissions |
 | --- | --- |
 | **Viewer** | `view_private` |
+| **Hearth** | `upload`, `edit_own`, `delete_own`, `use_rooms`, `share_screen` |
 | **Contributor** | `view_private`, `upload`, `edit_own`, `delete_own`, `manage_tags` |
 | **Curator** | Contributor plus `edit_any`, `delete_any`, `manage_games`, `transcode`, `manage_library` |
 

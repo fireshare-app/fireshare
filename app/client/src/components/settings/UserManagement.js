@@ -52,6 +52,7 @@ import {
   CheckCircleIcon,
   ClockIcon,
   EyeIcon,
+  FlameIcon,
   FolderIcon,
   KeyIcon,
   LinkIcon,
@@ -159,6 +160,7 @@ const smallPillSx = { height: 20, px: '7px' }
 const PRESET_ROLES = {
   curator: { label: 'Curator', Icon: FolderIcon },
   contributor: { label: 'Contributor', Icon: UploadIcon },
+  hearth: { label: 'Hearth', Icon: FlameIcon },
   viewer: { label: 'Viewer', Icon: EyeIcon },
 }
 
@@ -1036,7 +1038,11 @@ const UserManagement = ({ onRequestsLoaded }) => {
               <strong>Viewer</strong> · watches private media.
             </div>
             <div>
-              <strong>Contributor</strong> · also uploads, and edits their own.
+              <strong>Hearth</strong> · talks and shares their screen in Hearth, uploads, and edits their own. Doesn't
+              see private media.
+            </div>
+            <div>
+              <strong>Contributor</strong> · watches private media, uploads, and edits their own.
             </div>
             <div>
               <strong>Curator</strong> · also edits anyone's media and looks after games and the library.

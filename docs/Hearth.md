@@ -39,7 +39,7 @@ The server decides what Hearth may do there: whether it is on at all, which feat
 
 **Settings → Rooms on this server** in Hearth checks the connection, best while you're in a voice room. **Settings → Hearth** on the website shows whether the voice server is running.
 
-Accounts need the **Use rooms** permission, and **Share their screen** to share. Existing accounts don't have either until you give it to them.
+Accounts need the **Use rooms** permission, and **Share their screen** to share. The **Hearth** preset in **Settings → Users → Add User** gives both, along with uploading and changing their own uploads. Existing accounts don't have either until you give it to them.
 
 ### Ports to forward
 

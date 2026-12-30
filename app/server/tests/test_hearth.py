@@ -119,6 +119,17 @@ class RoomsApiTest(RoomsTestCase):
         self.lk.join(v, f"u{self.uid['ana']}", self.session_id('ana'))
         self.assertEqual(self.api('POST', f'/api/rooms/{v}/share', self.dev['ana']).status_code, 403)
 
+    def test_the_hearth_preset(self):
+        self.login()
+        preset = next(p for p in self.client.get('/api/admin/users').json['presets'] if p['key'] == 'hearth')
+        self.assertEqual(preset, {'key': 'hearth', 'label': 'Hearth', 'permissions': [
+            'upload', 'edit_own', 'delete_own', 'use_rooms', 'share_screen']})
+        r = self.client.post('/api/admin/users', json={
+            'username': 'newbie', 'permissions': preset['permissions'], 'password': 'correct horse battery'})
+        self.assertEqual(r.status_code, 201, r.get_data(as_text=True))
+        user = next(u for u in self.client.get('/api/admin/users').json['users'] if u['username'] == 'newbie')
+        self.assertEqual((user['preset'], user['permissions_label']), ('hearth', 'Hearth'))
+
     def test_all_of_it_is_gone_while_hearth_is_unset(self):
         with mock.patch.dict(os.environ, {'ENABLE_HEARTH': ''}):
             for rule in self.app.url_map.iter_rules():

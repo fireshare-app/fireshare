@@ -64,6 +64,7 @@ ADMIN_ONLY_PERMISSIONS = (MANAGE_SETTINGS, MANAGE_USERS)
 # matches exactly. Order matters: most privileged last.
 PRESETS = {
     'viewer': (VIEW_PRIVATE,),
+    'hearth': (UPLOAD, EDIT_OWN, DELETE_OWN, USE_ROOMS, SHARE_SCREEN),
     'contributor': (VIEW_PRIVATE, UPLOAD, EDIT_OWN, DELETE_OWN, MANAGE_TAGS),
     'curator': (
         VIEW_PRIVATE, UPLOAD, EDIT_OWN, DELETE_OWN, EDIT_ANY, DELETE_ANY,
@@ -73,6 +74,7 @@ PRESETS = {
 
 PRESET_LABELS = {
     'viewer': 'Viewer',
+    'hearth': 'Hearth',
     'contributor': 'Contributor',
     'curator': 'Curator',
 }
