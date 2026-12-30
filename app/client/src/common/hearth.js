@@ -8,12 +8,15 @@
 const NEWEST = 'https://github.com/fireshare-app/hearth/releases/latest/download'
 export const HEARTH_DOWNLOADS = [
   { system: 'windows', name: 'Windows', url: `${NEWEST}/Hearth-Windows-x64.exe` },
+  { system: 'mac', name: 'Mac', url: `${NEWEST}/Hearth-macOS.dmg` },
   { system: 'linux', name: 'Linux', url: `${NEWEST}/Hearth-Linux-x64.tar.gz` },
 ]
 
 /** The downloads, the one for the system this browser runs on first. */
-export const hearthDownloads = (userAgent = navigator.userAgent) =>
-  /Linux|X11/.test(userAgent) && !/Android/.test(userAgent) ? [...HEARTH_DOWNLOADS].reverse() : HEARTH_DOWNLOADS
+export const hearthDownloads = (userAgent = navigator.userAgent) => {
+  const here = /Macintosh/.test(userAgent) ? 'mac' : /Linux|X11/.test(userAgent) && !/Android/.test(userAgent) ? 'linux' : 'windows'
+  return [...HEARTH_DOWNLOADS].sort((a, b) => (b.system === here) - (a.system === here))
+}
 
 export const HEARTH_DOCS = 'https://github.com/fireshare-app/fireshare/blob/main/docs/Hearth.md'
 

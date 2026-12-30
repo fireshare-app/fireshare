@@ -1,8 +1,8 @@
 # Hearth
 
-Hearth is Fireshare's app for Windows and Linux. It opens your server in an app of its own: videos, images, profiles and uploads, and, with Hearth turned on for the server, text rooms, voice and screen sharing with the people on it.
+Hearth is Fireshare's app for Windows, Mac and Linux. It opens your server in an app of its own: videos, images, profiles and uploads, and, with Hearth turned on for the server, text rooms, voice and screen sharing with the people on it.
 
-Download Hearth for [Windows](https://github.com/fireshare-app/hearth/releases/latest/download/Hearth-Windows-x64.exe) or [Linux](https://github.com/fireshare-app/hearth/releases/latest/download/Hearth-Linux-x64.tar.gz), type your server's address, and sign in with your Fireshare account.
+Download Hearth for [Windows](https://github.com/fireshare-app/hearth/releases/latest/download/Hearth-Windows-x64.exe), [Mac](https://github.com/fireshare-app/hearth/releases/latest/download/Hearth-macOS.dmg) or [Linux](https://github.com/fireshare-app/hearth/releases/latest/download/Hearth-Linux-x64.tar.gz), type your server's address, and sign in with your Fireshare account. The Mac and Linux versions are early builds, and [can't do everything yet](https://github.com/fireshare-app/hearth#2-install-the-app).
 
 The server decides what Hearth may do there: whether it is on at all, which features it has, and how large and how heavy a shared screen may be. Set those in **Settings → Hearth** on the website, or with [environment variables](#settings-and-limits).
 
@@ -270,7 +270,7 @@ What people upload to a room in Hearth is public, unless they pick **Private** f
 
 ## Moderation
 
-**Moderate live chat** covers rooms too. Moderators can delete messages, take someone out of voice, and time out or ban them, which also applies to live chat and comments. Blocked words apply to rooms. Moderators, and anyone who may manage rooms, can pin up to 50 messages in each room. Anyone in a room can react to messages.
+**Moderate live chat** covers rooms too. Moderators can delete messages, take someone out of voice, and time out or ban them, which also applies to live chat and comments. Blocked words apply to rooms. Moderators, and anyone who may manage rooms, can pin up to 50 messages in each room. Anyone in a room can react to messages, and mention someone with @ and their username, which notifies them.
 
 Messages are kept until someone deletes them, or for as many days as **Keep messages for** says. Pinned ones go then too. They are stored on your server and are not end-to-end encrypted: whoever runs the server can read them.
 

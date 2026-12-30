@@ -4,6 +4,7 @@ Messages are sent through the Hearth service (hearth_service.py).
 For Hearth: these take a device's token, or the website's login for managing.
 Getting into voice needs a device, since the tokens it hands out end with that device.
 """
+import re
 from datetime import datetime
 
 from flask import g, jsonify, request
@@ -39,6 +40,32 @@ def _room(room_id, kind=None):
 
 GONE = 'That room is gone.'
 
+# "@username" in a message, and links, whose own @ names nobody. As in the app's mentions.ts.
+_LINK_RE = re.compile(r'https?://[^\s<>"]+')
+_MENTION_RE = re.compile(r'(?<![A-Za-z0-9_./@-])@([A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9])?)')
+# The most unread messages looked through for someone's name.
+MENTIONS_MOST = 300
+
+
+def mentioned(text):
+    """The usernames a message mentions, in lower case."""
+    return {name.lower() for name in _MENTION_RE.findall(_LINK_RE.sub(' ', text))}
+
+
+def unread_mentions(user):
+    """{room id: [ids]} of the messages that mention someone and that they haven't read."""
+    found = {}
+    rows = (db.session.query(RoomMessage.room_id, RoomMessage.id, RoomMessage.text)
+            .outerjoin(RoomRead, db.and_(RoomRead.room_id == RoomMessage.room_id, RoomRead.user_id == user.id))
+            .filter(RoomMessage.id > db.func.coalesce(RoomRead.message_id, 0), RoomMessage.deleted.is_(False),
+                    db.or_(RoomMessage.user_id.is_(None), RoomMessage.user_id != user.id),
+                    RoomMessage.text.icontains(f'@{user.username}', autoescape=True))
+            .order_by(RoomMessage.id.desc()).limit(MENTIONS_MOST).all())
+    for room_id, message_id, text in reversed(rows):
+        if user.username.lower() in mentioned(text):
+            found.setdefault(room_id, []).append(message_id)
+    return found
+
 
 @api.route('/api/rooms', methods=['GET'])
 @hearth_on
@@ -47,8 +74,10 @@ def list_rooms():
     conf = hearth.settings()
     newest = dict(db.session.query(RoomMessage.room_id, db.func.max(RoomMessage.id)).group_by(RoomMessage.room_id).all())
     read = {r.room_id: r.message_id for r in RoomRead.query.filter_by(user_id=current_user.id).all()}
+    mentions = unread_mentions(current_user)
     return jsonify({
         'rooms': [r.json() | {'newest': newest.get(r.id, 0), 'read': read.get(r.id, 0),
+                              'mentions': mentions.get(r.id, []),
                               'people_limit': hearth.people_limit(r, conf) if r.kind == 'voice' else None}
                   for r in _all_rooms(conf)],
         'share': hearth.share_limits(conf),
