@@ -37,9 +37,9 @@ The server decides what Hearth may do there: whether it is on at all, which feat
 3. Restart with `docker compose up -d`.
 4. Open Hearth as an administrator, and add your rooms with the **+** beside **Rooms** and **Voice**.
 
-**Settings → Rooms on this server** in Hearth checks the connection, best while you're in a voice room. **Settings → Hearth** on the website shows whether the voice server is running.
+**Settings → Hearth** in the app checks the connection, best while you're in a voice room. **Settings → Hearth** on the website shows whether the voice server is running, and the public address the server finds.
 
-Accounts need the **Use rooms** permission, and **Share their screen** to share. Existing accounts don't have either until you give it to them.
+Accounts need the **Use rooms** permission, and **Share their screen** to share. The **Hearth** preset in **Settings → Users → Add User** gives both, along with uploading and changing their own uploads. Existing accounts don't have either until you give it to them.
 
 ### Ports to forward
 
@@ -110,7 +110,7 @@ Only when a version of one can't work with the other at all does Hearth say so, 
 
 ## Settings and limits
 
-An administrator changes these in **Settings → Hearth** on the website. Anyone with the **Manage rooms** permission can also change the limits in Hearth, under **Settings → Rooms on this server**. A setting whose variable is set is locked in both places, and says so.
+An administrator changes these in **Settings → Hearth** on the website. Anyone with the **Manage rooms** permission can also change the limits in the app, under **Settings → Hearth**. A setting whose variable is set is locked in both places, and says so.
 
 **Features**
 
@@ -157,7 +157,7 @@ environment:
 
 People pick a size and frame rate when they start sharing, from the ones the server allows. A new limit applies to the next share, not one that is already going.
 
-**Size, frame rate and bitrate are kept to by Hearth itself**, on the PC that shares: the server tells it the limits, but doesn't measure what arrives. Someone with a changed copy of the app could send more. The server does enforce everything else here: who may share, how many screens and people there are, and which features are on.
+**Size, frame rate and bitrate are kept to by Hearth itself**, on the PC that shares: the server tells it the limits, but doesn't measure what arrives. Someone with a changed copy of the app could send more. The server does enforce everything else here: who may share, how many screens and people there are, and which features are on. A lower limit on screens or people doesn't end what is already going.
 
 ### How much upload it takes
 
@@ -211,7 +211,7 @@ Clicking your own name at the bottom left sets your status: online, away, or app
 
 ## Files sent to a room
 
-A clip or picture dropped, pasted or uploaded in a room is posted there and marked **chat only**. It's seen in the app, and the website leaves it out of Home, Videos, Images, games, tags, folders, feeds and profiles, whoever is signed in. A link to it still opens, and new-video webhooks wait. Whoever uploads can turn this off for a file with **Keep it out of the website** before sending it, or on for a file sent from the Upload page, where it's off to begin with.
+A clip or picture dropped, pasted or uploaded in a room is posted there and marked **chat only**. It's seen in the app by whoever may use rooms, and the website leaves it out of Home, Videos, Images, games, tags, folders, feeds and profiles, whoever is signed in. A link to it still opens, and new-video webhooks wait. Whoever uploads can turn this off for a file with **Keep it out of the website** before sending it, or on for a file sent from the Upload page, where it's off to begin with.
 
 A file the server has already isn't sent again: the one that's there is posted, with the title it has.
 

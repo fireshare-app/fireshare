@@ -89,6 +89,37 @@ class KeysTest(PrivateTestCase, RoomsTestCase):
         for bad in (None, 'x', [True], ['1'], list(range(61))):
             self.assertEqual(self.api('POST', '/api/private/claim', sam, json={'devices': bad}).status_code, 400, bad)
 
+    def test_nobody_uses_up_a_pcs_keys(self):
+        from fireshare import private_messages
+        pc, _ = self.register('sam', keys=30)
+
+        def claim(name):
+            return self.api('POST', '/api/private/claim', self.dev[name], json={'devices': [pc]}).json['keys'][str(pc)]['id']
+        got = [claim('ana') for _ in range(private_messages.CLAIMS_A_DAY + 3)]
+        self.assertEqual((got.count('f'), len(set(got))), (3, private_messages.CLAIMS_A_DAY + 1))
+        self.assertNotEqual(claim('mod'), 'f')
+
+    def test_a_pc_goes_though_another_account_has_the_number_of_its_sign_in(self):
+        from fireshare import db, private_messages
+        from fireshare.models import AppSession, PrivateDevice
+        dev = self.device('sam')
+        pc, _ = self.register('sam', dev)
+        with self.app.app_context():
+            number = db.session.get(PrivateDevice, pc).session_id
+            db.session.delete(db.session.get(AppSession, number))
+            db.session.commit()
+        self.device('ana')
+        with self.app.app_context():
+            self.assertEqual(db.session.get(AppSession, number).user_id, self.uid['ana'])
+            db.session.get(PrivateDevice, pc).seen_at = datetime.utcnow() - timedelta(days=13)
+            db.session.commit()
+            private_messages.sweep()
+            self.assertEqual((datetime.utcnow() - db.session.get(PrivateDevice, pc).seen_at).days, 13)
+            db.session.get(PrivateDevice, pc).seen_at = datetime.utcnow() - timedelta(days=15)
+            db.session.commit()
+            private_messages.sweep()
+            self.assertIsNone(db.session.get(PrivateDevice, pc))
+
     def test_a_pc_keeps_its_place_when_its_sign_in_ends(self):
         from fireshare import db
         from fireshare.models import User

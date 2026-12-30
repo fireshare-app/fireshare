@@ -19,9 +19,14 @@ from datetime import datetime, timedelta
 
 from . import db, device_tokens, hearth
 from . import permissions as perms
+from .failure_throttle import FailureThrottle
 
 MAX_ONE_TIME = 100
 MAX_APPROVALS = 30
+# How many of one PC's keys to use once an account gets in a day. After those it gets the one
+# for when there are none left, so nobody can use up what is there for everyone else.
+CLAIMS_A_DAY = 10
+_claims = FailureThrottle('private_keys', window=86400)
 # What a message may take, encrypted and padded, and in how many copies one frame has them.
 MAX_BODY = 24 * 1024
 MAX_COPIES = 12
@@ -102,16 +107,19 @@ def keys_left(device):
     return PrivateKey.query.filter_by(device_id=device.id).count()
 
 
-def claim(device_ids):
-    """A key to start talking to each of these PCs with: one that is then gone, or the one for
-    when there are none left. {device: key}"""
+def claim(device_ids, by):
+    """A key for the account `by` to start talking to each of these PCs with: one that is then
+    gone, or the one for when there are none left. {device: key}"""
     from .models import PrivateDevice, PrivateKey
     out = {}
     for device in PrivateDevice.query.filter(PrivateDevice.id.in_(device_ids)).all():
-        for key in PrivateKey.query.filter_by(device_id=device.id).order_by(PrivateKey.id).limit(5).all():
+        limits = ((f'{by}|{device.id}', CLAIMS_A_DAY),)
+        some = 0 if _claims.retry_after(limits) else 5
+        for key in PrivateKey.query.filter_by(device_id=device.id).order_by(PrivateKey.id).limit(some).all():
             # Two may ask at the same moment, and only one of them deletes it.
             if PrivateKey.query.filter_by(id=key.id).delete(synchronize_session=False) == 1:
                 out[device.id] = {'id': key.key_id, 'key': key.key, 'sig': key.sig}
+                _claims.record_failure(limits)
                 break
         else:
             out[device.id] = json.loads(device.fallback)
@@ -326,9 +334,13 @@ def sweep(conf=None):
                              PrivateMail.created_at < old - timedelta(days=60)).delete(synchronize_session=False)
     # A PC stays while its sign-in does, and for a while after: a changed password ends that.
     good = {s.id: s.user_id for s in AppSession.query.all() if device_tokens.is_current(s, now)}
+    # By account too, as SQLite gives the number of a sign-in that ended to someone else's.
+    for d in PrivateDevice.query.all():
+        if good.get(d.session_id) == d.user_id:
+            d.seen_at = now
+    db.session.flush()
     left = [d.id for d in PrivateDevice.query.all() if good.get(d.session_id) != d.user_id and d.seen_at < old]
     if left:
         forget_devices(PrivateDevice.id.in_(left))
-    PrivateDevice.query.filter(PrivateDevice.session_id.in_(good)).update({PrivateDevice.seen_at: now}, synchronize_session=False)
     db.session.commit()
     return gone

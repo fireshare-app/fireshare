@@ -73,6 +73,16 @@ class ListsTest(ChatOnlyTestCase):
                     self.assertEqual(self.ids(kind, path), [] if marked else [one], path)
                     self.assertEqual(self.ids(kind, path, self.dev), [one], path)
 
+    def test_the_app_lists_them_only_for_who_may_use_rooms(self):
+        self.mark('VideoInfo', video_id=self.video)
+        self.mark('ImageInfo', image_id=self.image)
+        self.add_user('in', ['use_rooms'])
+        self.add_user('out', ['upload'])
+        for name, there in (('in', True), ('out', False)):
+            dev = self.device(name)
+            for kind, one in (('videos', self.video), ('images', self.image)):
+                self.assertEqual(self.ids(kind, self.LISTS[kind][1], dev), [one] if there else [], (name, kind))
+
     def test_games_tags_and_profiles_leave_them_out(self):
         from fireshare import db
         from fireshare.models import CustomTag, GameMetadata, ImageTagLink, VideoGameLink, VideoTagLink

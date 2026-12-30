@@ -1625,7 +1625,9 @@ class RoomMessage(db.Model):
     """A message in a text room. Deleting one empties its text for good, and keeps the
     row, so replies to it still have something to point at."""
     __tablename__ = "room_message"
-    __table_args__ = (db.Index('ix_room_message_room_id_id', 'room_id', 'id'),)
+    # Its ids are never given out again: what someone has read is kept as one of them, and
+    # would hide new messages with lower ones.
+    __table_args__ = (db.Index('ix_room_message_room_id_id', 'room_id', 'id'), {'sqlite_autoincrement': True})
 
     id         = db.Column(db.Integer, primary_key=True)
     room_id    = db.Column(db.Integer, db.ForeignKey('room.id', ondelete='CASCADE'), nullable=False)

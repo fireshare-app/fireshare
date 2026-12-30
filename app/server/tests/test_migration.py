@@ -11,7 +11,7 @@ from unittest import mock
 from apptest import AppTestCase
 
 MIGRATIONS = Path(__file__).resolve().parents[3] / 'migrations'
-BEFORE, AFTER = 'h9c0d1e2f3g4', 'l3g4h5i6j7k8'
+BEFORE, AFTER = 'h9c0d1e2f3g4', 'v3q4r5s6t7u8'
 
 
 class MigrationTest(AppTestCase):
@@ -59,7 +59,7 @@ class MigrationTest(AppTestCase):
         # What it touched is as the models say, column by column.
         columns, indexes = self.schema()
         changed = [t for t in columns if columns[t] != before[0].get(t)]
-        self.assertEqual(len(changed), 19)
+        self.assertEqual(len(changed), 33)
         for name in changed:
             table = self.db.metadata.tables[name]
             self.assertEqual(set(columns[name]), {c.name for c in table.columns}, name)
@@ -91,6 +91,29 @@ class MigrationTest(AppTestCase):
         self.migrate('downgrade', 'o6j7k8l9m0n1')
         self.assertEqual(self.schema()[0], before[0])
 
+    def test_a_room_messages_id_is_never_given_out_again(self):
+        from sqlalchemy import text
+
+        def add(connection):
+            connection.execute(text("INSERT INTO room_message (room_id, name, text, created_at, deleted) "
+                                    "VALUES (1, 'o', 'hi', '2026-01-01 00:00:00', 0)"))
+            return connection.execute(text('SELECT id, text FROM room_message')).all()
+        self.migrate('upgrade', 's0n1o2p3q4r5')
+        before = self.schema()
+        with self.db.engine.begin() as connection:
+            self.assertEqual(add(connection), [(1, 'hi')])
+        for _ in range(2):  # and over a table that is so already
+            self.migrate('upgrade', 't1o2p3q4r5s6')
+            self.assertEqual(self.schema(), before)
+            self.migrate('stamp', 's0n1o2p3q4r5')
+        with self.db.engine.begin() as connection:
+            self.assertEqual(connection.execute(text('SELECT id FROM room_message')).all(), [(1,)])
+            connection.execute(text('DELETE FROM room_message'))
+            self.assertEqual(add(connection), [(2, 'hi')])
+        self.migrate('stamp', 't1o2p3q4r5s6')
+        self.migrate('downgrade', 's0n1o2p3q4r5')
+        self.assertEqual(self.schema(), before)
+
     def test_private_messages(self):
         names = {'private_device', 'private_key', 'private_mail', 'private_person'}
         self.migrate('upgrade', 'r9m0n1o2p3q4')
@@ -117,12 +140,12 @@ class MigrationTest(AppTestCase):
         self.assertEqual(self.schema(), before)
 
     def test_the_settings_of_game_capture(self):
-        self.migrate('upgrade', 's0n1o2p3q4r5')
+        self.migrate('upgrade', 'u2p3q4r5s6t7')
         before = self.schema()
-        self.migrate('upgrade', 't1o2p3q4r5s6')
+        self.migrate('upgrade', 'v3q4r5s6t7u8')
         table = self.db.metadata.tables['app_capture']
         self.assertEqual(self.schema()[0]['app_capture'], {c.name: c.nullable for c in table.c})
-        self.migrate('downgrade', 's0n1o2p3q4r5')
+        self.migrate('downgrade', 'u2p3q4r5s6t7')
         self.assertEqual(self.schema()[0], before[0])
 
     def test_permanent_invites(self):

@@ -1,7 +1,7 @@
 """add app_capture
 
-Revision ID: t1o2p3q4r5s6
-Revises: s0n1o2p3q4r5
+Revision ID: v3q4r5s6t7u8
+Revises: u2p3q4r5s6t7
 Create Date: 2026-12-29 18:00:00.000000
 
 """
@@ -10,8 +10,8 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision = 't1o2p3q4r5s6'
-down_revision = 's0n1o2p3q4r5'
+revision = 'v3q4r5s6t7u8'
+down_revision = 'u2p3q4r5s6t7'
 branch_labels = None
 depends_on = None
 
