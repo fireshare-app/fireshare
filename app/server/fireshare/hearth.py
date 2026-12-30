@@ -42,6 +42,8 @@ SERVICE_PORT = 5006
 LIVEKIT_PORT = 7880
 LIVEKIT_TCP_PORT = 7881
 LIVEKIT_UDP_PORT = 7882
+# Where LiveKit's relay listens, with HEARTH_TURN_DOMAIN.
+LIVEKIT_TURN_PORT = 5349
 STUN_COOKIE = 0x2112A442  # in every message of the protocol
 LIVEKIT_API = f'http://127.0.0.1:{LIVEKIT_PORT}'
 
@@ -164,6 +166,53 @@ def stun_servers(environ=None):
     has the apps ask Google."""
     env = os.environ if environ is None else environ
     return [s.strip() for s in (env.get('HEARTH_STUN_SERVERS') or 'stun.cloudflare.com:3478').split(',') if s.strip()]
+
+
+DOMAIN_RE = re.compile(r'^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$')
+
+
+def parse_turn_domain(raw):
+    name = raw.strip().lower()
+    if not DOMAIN_RE.match(name) or name.rsplit('.', 1)[1].isdigit():
+        raise ValueError(f"'{raw.strip()}' is not a host name, such as turn.example.com, without https:// or a port")
+    return name
+
+
+def turn_domain(environ=None):
+    """HEARTH_TURN_DOMAIN: the host name LiveKit's relay (TURN) is reached at, for a server only a
+    web proxy reaches. None: no relay. LiveKit sends the apps to port 443 there, whatever port it
+    listens on itself, and the proxy that ends TLS passes that on to LIVEKIT_TURN_PORT."""
+    raw = (os.environ if environ is None else environ).get('HEARTH_TURN_DOMAIN') or ''
+    return parse_turn_domain(raw) if raw.strip() else None
+
+
+def turn_errors(environ=None):
+    try:
+        turn_domain(environ)
+    except ValueError as e:
+        return [f'HEARTH_TURN_DOMAIN: {e}']
+    return []
+
+
+def own_ip():
+    """This machine's (or container's) own IPv4 address, on the way out. Nothing is sent."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.connect(('192.0.2.1', 9))
+        return ipaddress.IPv4Address(s.getsockname()[0])
+
+
+def turn_config(domain):
+    """LiveKit's relay, which takes what the proxy passes on and hands it to LiveKit itself.
+    That is all it may reach: LiveKit would otherwise relay to any public address, for anyone in
+    voice, and to no private one, which its own is in a container."""
+    own = ipaddress.ip_network(own_ip())
+    return {
+        'enabled': True, 'domain': domain, 'tls_port': LIVEKIT_TURN_PORT, 'external_tls': True,
+        'bind_addresses': ['0.0.0.0'],
+        'allow_restricted_peer_cidrs': [str(own)],
+        # What is denied goes before what is allowed: everything but that one address.
+        'deny_peer_cidrs': [str(n) for n in sorted(ipaddress.ip_network('0.0.0.0/0').address_exclude(own))] + ['::/0'],
+    }
 
 
 def find_public_ip(seconds=2.0):
@@ -498,6 +547,7 @@ def livekit_config(app=None, environ=None):
     # Asked at the start to learn this server's public address, and handed to the apps,
     # which learn theirs from it.
     rtc['stun_servers'] = stun_servers(env)
+    relay = turn_domain(env)
     return json.dumps({
         'port': LIVEKIT_PORT,
         'bind_addresses': ['127.0.0.1'],
@@ -505,6 +555,6 @@ def livekit_config(app=None, environ=None):
         'rtc': rtc,
         'room': {'auto_create': False, 'empty_timeout': 60, 'departure_timeout': 20,
                  'enabled_codecs': [{'mime': 'audio/opus'}, {'mime': 'audio/red'}, {'mime': 'video/h264'}]},
-        'turn': {'enabled': False},
+        'turn': turn_config(relay) if relay else {'enabled': False},
         'logging': {'level': 'warn', 'json': False},
     }, indent=1)
