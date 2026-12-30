@@ -351,6 +351,36 @@ class LiveKitConfigTest(RoomsTestCase):
         (self.data / 'config.json').unlink()
         self.assertEqual(told(HEARTH_PUBLIC_IP='203.0.113.9')['rtc']['node_ip'], '203.0.113.9')
 
+    def test_the_relay(self):
+        import ipaddress
+        from fireshare import hearth
+        with (mock.patch.dict(os.environ, HEARTH_TURN_DOMAIN=' Turn.Example.com '), self.app.app_context(),
+              mock.patch.object(hearth, 'own_ip', return_value=ipaddress.IPv4Address('10.1.2.3'))):
+            conf = json.loads(hearth.livekit_config(self.app))
+        turn = conf['turn']
+        self.assertEqual((turn['enabled'], turn['domain'], turn['tls_port'], turn['external_tls']), (True, 'turn.example.com', 5349, True))
+        # What it passes on goes to LiveKit's own address, and nowhere else.
+        self.assertEqual(turn['allow_restricted_peer_cidrs'], ['10.1.2.3/32'])
+        denied = [ipaddress.ip_network(n) for n in turn['deny_peer_cidrs']]
+        for ip, refused in (('10.1.2.3', False), ('10.1.2.2', True), ('10.1.2.4', True), ('127.0.0.1', True), ('1.1.1.1', True),
+                            ('169.254.169.254', True), ('255.255.255.255', True), ('2001:db8::1', True)):
+            self.assertEqual(any(ipaddress.ip_address(ip) in n for n in denied), refused, ip)
+        # The ports stay as they are, for whoever reaches them.
+        self.assertEqual((conf['rtc']['udp_port'], conf['rtc']['tcp_port']), (7882, 7881))
+
+    def test_the_relays_name(self):
+        from fireshare import env_settings, hearth
+        for unset in ({}, {'HEARTH_TURN_DOMAIN': ''}, {'HEARTH_TURN_DOMAIN': '  '}):
+            self.assertIsNone(hearth.turn_domain(unset))
+            self.assertEqual(env_settings.validate(unset), [])
+        for good in ('turn.example.com', 'a-b.c1.example', ' TURN.example.com\n'):
+            self.assertEqual(env_settings.validate({'HEARTH_TURN_DOMAIN': good}), [], good)
+        for bad in ('turn', 'https://turn.example.com', 'turn.example.com:443', 'turn.example.com/', '203.0.113.9', '2001:db8::1',
+                    'turn..com', '-a.example.com', 'a b.example.com', '*.example.com', 'true'):
+            errors = env_settings.validate({'HEARTH_TURN_DOMAIN': bad})
+            self.assertEqual(len(errors), 1, bad)
+            self.assertIn('HEARTH_TURN_DOMAIN', errors[0])
+
 
 class SwitchesTest(RoomsTestCase):
     """What a variable or an administrator turns off, and the limits on sharing."""
@@ -1281,12 +1311,14 @@ class DirectTest(ServiceTestCase):
 
 @unittest.skipUnless(LIVEKIT, 'livekit-server is not installed')
 class RealLiveKitTest(ServiceTestCase):
+    relay = {}
+
     def setUp(self):
         super().setUp()
         from fireshare import hearth
         self._patch(mock.patch.object(hearth, 'livekit', REAL_LIVEKIT))
         # No address to look up from a test: this machine's own.
-        with mock.patch.dict(os.environ, {'HEARTH_PUBLIC_IP': '127.0.0.1'}), self.app.app_context():
+        with mock.patch.dict(os.environ, {'HEARTH_PUBLIC_IP': '127.0.0.1'} | self.relay), self.app.app_context():
             conf = hearth.livekit_config(self.app)
         path = self.data / 'livekit.yaml'
         path.write_text(conf)
@@ -1294,7 +1326,8 @@ class RealLiveKitTest(ServiceTestCase):
         proc = subprocess.Popen([LIVEKIT, '--config', str(path)], stdout=self.log, stderr=subprocess.STDOUT)
         self.addCleanup(self.log.close)
         self.addCleanup(proc.wait)
-        self.addCleanup(proc.terminate)
+        # Not terminate(): LiveKit answers before it is all up, and one asked to end then goes on.
+        self.addCleanup(proc.kill)
         for _ in range(100):
             try:
                 if requests.get(hearth.LIVEKIT_API, timeout=1).ok:
@@ -1341,6 +1374,23 @@ class RealLiveKitTest(ServiceTestCase):
             with self.assertRaises(InvalidStatus):
                 await self.signal(unopened)
         self.serve(scenario)
+
+
+class RealRelayTest(RealLiveKitTest):
+    """The same, with the relay on: LiveKit takes its configuration, and answers without TLS."""
+    relay = {'HEARTH_TURN_DOMAIN': 'turn.example.com'}
+
+    def test_it_answers_and_asks_who_it_is(self):
+        import socket
+        import struct
+        from fireshare import hearth
+        ask = struct.pack('!HHI', 3, 8, hearth.STUN_COOKIE) + os.urandom(12) + struct.pack('!HHB3x', 0x19, 4, 17)
+        with socket.create_connection(('127.0.0.1', hearth.LIVEKIT_TURN_PORT), timeout=5) as s:
+            s.sendall(ask)
+            answer = s.recv(2048)
+        # Allocate, refused: 401, as no credentials went along.
+        self.assertEqual((answer[:2], answer[8:20]), (b'\x01\x13', ask[8:20]))
+        self.assertIn(b'\x00\x00\x04\x01', answer)
 
 
 from fireshare.hearth import livekit as REAL_LIVEKIT  # noqa: E402  before any test replaces it
