@@ -84,6 +84,9 @@ CONNECTIONS_PER_ACCOUNT = 5
 MAX_CONNECTIONS = 500
 # At most this many of anything in this many seconds, and of messages among them.
 BURST_ALL = (60, 10.0)
+# Two apps that connect directly send each other many small ones at once, and someone who joins
+# a full room does that with everyone in it. These count apart.
+BURST_SIGNAL = (1000, 10.0)
 BURST_SEND = (5, 5.0)
 BURST_PRIVATE = (12, 5.0)
 TIMEOUTS = (60, 300, 600, 3600, 86400)
@@ -96,13 +99,14 @@ GRACE_SECONDS = 15
 
 
 class Conn:
-    __slots__ = ('ws', 'uid', 'device', 'all', 'sent', 'typing', 'idle', 'private', 'after', 'busy')
+    __slots__ = ('ws', 'uid', 'device', 'all', 'signals', 'sent', 'typing', 'idle', 'private', 'after', 'busy')
 
     def __init__(self, ws, uid, device):
         self.ws = ws
         self.uid = uid
         self.device = device
         self.all = []
+        self.signals = []
         self.sent = []
         self.typing = 0.0
         self.idle = False
@@ -171,6 +175,8 @@ class HearthService:
         self.direct = {}
         # {uid: (room, device)} of who is in voice through LiveKit, as last looked.
         self.where = {}
+        # Who shares a screen, as last looked. None before the first look.
+        self.sharers = None
         # Whose direct screen someone watches over LiveKit, which it then has to be sent to.
         self.needs = set()
         self.soon = asyncio.Event()
@@ -321,7 +327,7 @@ class HearthService:
                 for it in direct:
                     present.setdefault(it['room'], []).append(it)
                 if not present:
-                    self.where, self.needs = {}, set()
+                    self.where, self.needs, self.sharers = {}, set(), set()
                     return {}
                 everyone = [p for people in present.values() for p in people]
                 now = datetime.utcnow()
@@ -331,14 +337,14 @@ class HearthService:
                 users = {u.id: u for u in User.query.filter(User.id.in_({p['uid'] for p in everyone if p['uid']})).all()}
                 held = {r.user_id for r in moderation.active_restrictions()}
                 # None with voice turned off, which closes the ones people are in.
-                voice_rooms = {r.id for r in hearth.visible_rooms(conf) if r.kind == 'voice'}
+                voice_rooms = {r.id: r for r in hearth.visible_rooms(conf) if r.kind == 'voice'}
                 may_share = hearth.may_share(conf)
                 last = {}  # the room each account joined last, which is the one it is in
                 for room_id, people in present.items():
                     for p in people:
                         if p['kind'] == 'voice' and p['joined'] >= last.get(p['uid'], (-1, None))[0]:
                             last[p['uid']] = (p['joined'], room_id)
-                out, where, needs = {}, {}, set()
+                out, where, needs, stays = {}, {}, set(), {}
                 for room_id, people in present.items():
                     if room_id not in voice_rooms:
                         if gone is not None:
@@ -346,10 +352,12 @@ class HearthService:
                         if any(not p.get('key') for p in people) or not people:
                             hearth.close_voice(room_id, self.app)
                         continue
-                    stay = [p for p in people
-                            if self._may_stay(p, room_id, users.get(p['uid']), devices, held, last)
-                            and (may_share or p['kind'] != 'share')]
-                    for p in people:
+                    stays[room_id] = [p for p in people
+                                      if self._may_stay(p, room_id, users.get(p['uid']), devices, held, last)
+                                      and (may_share or p['kind'] != 'share')]
+                self._keep_limits(stays, voice_rooms, conf)
+                for room_id, stay in stays.items():
+                    for p in present[room_id]:
                         if any(p is s for s in stay):
                             continue
                         if p.get('key'):
@@ -379,6 +387,33 @@ class HearthService:
                 return None
             finally:
                 db.session.remove()
+
+    def _keep_limits(self, stays, rooms, conf):
+        """Take out of `stays`, {room: who may be there}, the last to come past the limits on
+        people and on shared screens. Flask looks at those before it gives someone a token, but
+        several can have one at once, and it doesn't know of screens that go directly. Whoever
+        was there at the last look stays, so a limit made lower ends nothing that is going."""
+        first = self.sharers is None
+
+        def too_many(joined, known, most):
+            """Of {uid: when}, the newest of those not `known`, as many as are past `most`."""
+            over = len(joined) - most
+            new = [] if first or over <= 0 else sorted((at, uid) for uid, at in joined.items() if uid not in known)
+            return {uid for _, uid in new[-over:]} if new else set()
+
+        for room_id, stay in stays.items():
+            out = too_many({p['uid']: p['joined'] for p in stay if p['kind'] == 'voice'},
+                           {uid for uid, (room, _) in self.where.items() if room == room_id},
+                           hearth.people_limit(rooms[room_id], conf))
+            stays[room_id] = [p for p in stay if p['uid'] not in out]
+        sharing = {}
+        for p in (p for stay in stays.values() for p in stay if p['kind'] == 'share'):
+            # One screen can go both directly and over LiveKit.
+            sharing[p['uid']] = min(p['joined'], sharing.get(p['uid'], p['joined']))
+        out = too_many(sharing, self.sharers or (), conf['max_shares']) if conf['max_shares'] else set()
+        for room_id, stay in stays.items():
+            stays[room_id] = [p for p in stay if p['kind'] != 'share' or p['uid'] not in out]
+        self.sharers = set(sharing) - out
 
     @staticmethod
     def _may_stay(p, room_id, user, devices, held, last):
@@ -947,10 +982,12 @@ class HearthService:
             async for raw in ws:
                 if conn not in self.conns:
                     break
-                if too_fast(conn.all, BURST_ALL):
+                kind = self._kind(raw)
+                if too_fast(*((conn.signals, BURST_SIGNAL) if kind == 'signal' else (conn.all, BURST_ALL))):
                     await ws.close(4429, 'too fast')
                     break
-                if len(raw) > MAX_MESSAGE and not self._may_be_long(raw):
+                # Only an encrypted message is long, with a copy for each PC it goes to.
+                if len(raw) > MAX_MESSAGE and kind != 'private_send':
                     await ws.close(1009, 'too long')
                     break
                 reply = self.on_message(conn, raw)
@@ -965,12 +1002,11 @@ class HearthService:
             self.conns.discard(conn)
 
     @staticmethod
-    def _may_be_long(raw):
-        """Only an encrypted message is, with a copy for each PC it goes to."""
+    def _kind(raw):
         try:
-            return json.loads(raw).get('type') == 'private_send'
+            return json.loads(raw).get('type')
         except (AttributeError, ValueError, RecursionError):
-            return False
+            return None
 
     def on_message(self, conn, raw):
         if isinstance(raw, bytes):

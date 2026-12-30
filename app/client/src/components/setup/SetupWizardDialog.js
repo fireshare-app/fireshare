@@ -5,7 +5,7 @@ import useMediaQuery from '@mui/material/useMediaQuery'
 
 import logo from '../../assets/logo.png'
 import flame from '../../assets/hearth.svg'
-import { AuthService, ConfigService, ImageService, UserService, VideoService } from '../../services'
+import { AuthService, ConfigService, HearthService, ImageService, UserService, VideoService } from '../../services'
 import Api from '../../services/Api'
 import { copyToClipboard, getSetting, setSetting } from '../../common/utils'
 import { HEARTH_COMPOSE, HEARTH_PORTS, hearthDownloads } from '../../common/hearth'
@@ -287,6 +287,15 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
   // Hearth: whether voice is on, and whether the snippet was just copied
   const [hearthVoice, setHearthVoice] = React.useState(true)
   const [snippetCopied, setSnippetCopied] = React.useState(false)
+  // Whether voice goes directly between people's PCs, which takes no ports
+  const [hearthDirect, setHearthDirect] = React.useState(false)
+  const checkHearth = open && initialState?.hearth === 'on'
+  React.useEffect(() => {
+    if (!checkHearth) return
+    HearthService.checkVoice()
+      .then((r) => setHearthDirect(r.data.routes?.voice === 'direct'))
+      .catch(() => {})
+  }, [checkHearth])
 
   // Add your media (the step's key is still 'clips', as saved progress names it)
   const [scan, setScan] = React.useState('idle')
@@ -1393,7 +1402,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
             {hearthStep(3, 'Restart Fireshare. Settings → Hearth then has the rest.')}
           </ol>
         </>
-      ) : hearthVoice ? (
+      ) : hearthVoice && !hearthDirect ? (
         <>
           <p style={{ ...labelStyle, margin: '20px 0 8px' }}>Ports to forward</p>
           <p style={{ ...leadStyle(12), fontSize: 13 }}>
@@ -1407,7 +1416,8 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
         </>
       ) : (
         <p style={{ margin: '16px 0 0', fontSize: 13, lineHeight: 1.45, color: '#B2BAC2' }}>
-          Voice is turned off on this server, so there are no ports to forward. The rest is in Settings → Hearth.
+          {hearthVoice ? "Voice goes directly between people's PCs" : 'Voice is turned off on this server'}, so there are no
+          ports to forward. The rest is in Settings → Hearth.
         </p>
       )}
       <FieldError>{error}</FieldError>

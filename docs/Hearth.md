@@ -151,7 +151,7 @@ environment:
 
 People pick a size and frame rate when they start sharing, from the ones the server allows. A new limit applies to the next share, not one that is already going.
 
-**Size, frame rate and bitrate are kept to by Hearth itself**, on the PC that shares: the server tells it the limits, but doesn't measure what arrives. Someone with a changed copy of the app could send more. The server does enforce everything else here: who may share, how many screens and people there are, and which features are on.
+**Size, frame rate and bitrate are kept to by Hearth itself**, on the PC that shares: the server tells it the limits, but doesn't measure what arrives. Someone with a changed copy of the app could send more. The server does enforce everything else here: who may share, how many screens and people there are, and which features are on. A lower limit on screens or people doesn't end what is already going.
 
 ### How much upload it takes
 
@@ -186,7 +186,7 @@ Messages are encrypted with [vodozemac](https://github.com/matrix-org/vodozemac)
 
 Administrators, and accounts given the **Invite people** permission, make invite links in Hearth under **Invite people**. Whoever opens one picks a username and password and is in: there is nothing for you to approve.
 
-- A link works for 7 days and one account unless you choose otherwise, up to 30 days and 25 accounts.
+- A link works for 7 days and 5 accounts unless you choose otherwise, up to 30 days and 100 accounts.
 - You pick what the new accounts may do. An invite can't give a permission its maker doesn't have, and never administrator, managing rooms, moderating, inviting, or editing or deleting other people's media.
 - Revoke a link in the same place. Administrators can disable the accounts it made at the same time.
 - Anyone with the link can use it, so send it only to the people it is for. The code comes after a `#` in the address, which browsers don't send to servers, so it stays out of logs.
@@ -203,7 +203,7 @@ Clicking your own name at the bottom left sets your status: online, away, or app
 
 ## Files sent to a room
 
-A clip or picture dropped, pasted or uploaded in a room is posted there and marked **chat only**. It's seen in the app, and the website leaves it out of Home, Videos, Images, games, tags, folders, feeds and profiles, whoever is signed in. A link to it still opens, and new-video webhooks wait. Whoever uploads can turn this off for a file with **Keep it out of the website** before sending it, or on for a file sent from the Upload page, where it's off to begin with.
+A clip or picture dropped, pasted or uploaded in a room is posted there and marked **chat only**. It's seen in the app by whoever may use rooms, and the website leaves it out of Home, Videos, Images, games, tags, folders, feeds and profiles, whoever is signed in. A link to it still opens, and new-video webhooks wait. Whoever uploads can turn this off for a file with **Keep it out of the website** before sending it, or on for a file sent from the Upload page, where it's off to begin with.
 
 A file the server has already isn't sent again: the one that's there is posted, with the title it has.
 

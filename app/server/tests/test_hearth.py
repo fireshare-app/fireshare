@@ -817,6 +817,28 @@ class MessagesTest(ServiceTestCase):
             HearthService(self.app).sweep()
         self.assertEqual([m['text'] for m in self.rows('RoomMessage')], ['29'])
 
+    def test_what_comes_after_all_old_messages_went_is_unread(self):
+        from fireshare import db
+        from fireshare.models import RoomMessage, RoomRead
+        from fireshare.hearth_service import HearthService
+        self.save(keep_messages_days=7)
+
+        def add(days):
+            m = RoomMessage(room_id=self.text, user_id=1, name='o', text='x', deleted=False,
+                            created_at=datetime.utcnow() - timedelta(days=days))
+            db.session.add(m)
+            db.session.flush()
+            return m.id
+        with self.app.app_context():
+            last = [add(8) for _ in range(3)][-1]
+            db.session.add(RoomRead(user_id=self.uid['sam'], room_id=self.text, message_id=last))
+            db.session.commit()
+            HearthService(self.app).sweep()
+            add(0)
+            db.session.commit()
+        room = self.api('GET', '/api/rooms', self.dev['sam']).json['rooms'][0]
+        self.assertGreater(room['newest'], room['read'])
+
 
 class VoiceWatchTest(RoomsTestCase):
     """What the service does each second about who is in voice."""
@@ -883,6 +905,61 @@ class VoiceWatchTest(RoomsTestCase):
         self.lk.join(other, f'u{sam}', d, joined=200)
         self.assertEqual(list(self.look()), [other])
         self.assertEqual(self.lk.who(self.voice), [])
+
+    def test_people_past_the_limit_are_removed(self):
+        from fireshare.hearth_service import HearthService
+        self.save(max_people=2)
+        service = HearthService(self.app)
+        service._look_at_voice()
+
+        def join(name, joined):
+            self.lk.join(self.voice, f'u{self.uid[name]}', self.session_id(name), joined=joined)
+
+        def there():
+            return {w['user'] for w in service._look_at_voice().get(self.voice, [])}
+        # All of them had a token from when there was room.
+        for n, name in enumerate(('owner', 'sam', 'ana', 'mod')):
+            join(name, 100 + n)
+        first = {self.uid['owner'], self.uid['sam']}
+        self.assertEqual(there(), first)
+        self.assertEqual(self.lk.who(self.voice), sorted(f'u{u}' for u in first))
+        # Who was there stays, whoever comes and whatever clock they come with.
+        join('ana', 1)
+        self.assertEqual(there(), first)
+        # So too with a lower limit, which new people are held to.
+        self.save(max_people=3)
+        join('ana', 200)
+        self.assertEqual(len(there()), 3)
+        self.save(max_people=2)
+        self.assertEqual(len(there()), 3)
+        join('mod', 300)
+        self.assertEqual(there(), first | {self.uid['ana']})
+        # And with a service that has just started.
+        self.assertEqual(len(HearthService(self.app)._look_at_voice()[self.voice]), 3)
+
+    def test_screens_past_the_limit_are_removed(self):
+        from fireshare.hearth_service import HearthService
+        self.save(max_shares=1)
+        service = HearthService(self.app)
+        for name in ('owner', 'sam'):
+            self.lk.join(self.voice, f'u{self.uid[name]}', self.session_id(name), joined=100)
+        service._look_at_voice()
+        sam, d = self.uid['sam'], self.session_id('sam')
+        direct = {'key': (sam, 'share'), 'identity': f'u{sam}-direct-share', 'uid': sam, 'kind': 'share', 'device': d,
+                  'room': self.voice, 'joined': 101, 'muted': False, 'sending': True, 'of': None, 'server': False}
+        gone = []
+        service._look_at_voice([direct], gone)
+        # The same screen over the server as well is no second one. Someone else's is.
+        self.lk.join(self.voice, f'u{sam}-share', d, joined=102)
+        self.lk.join(self.voice, f"u{self.uid['owner']}-share", self.session_id('owner'), joined=102)
+        service._look_at_voice([direct], gone)
+        self.assertEqual((gone, self.lk.removed), ([], [(f'room-{self.voice}', f"u{self.uid['owner']}-share")]))
+        # Once it ended, the other may.
+        self.lk.rooms[f'room-{self.voice}'] = [p for p in self.lk.rooms[f'room-{self.voice}'] if not p['identity'].endswith('-share')]
+        service._look_at_voice([], gone)
+        self.lk.join(self.voice, f"u{self.uid['owner']}-share", self.session_id('owner'), joined=103)
+        self.assertEqual({w['user'] for w in service._look_at_voice([], gone)[self.voice] if w['sharing']}, set())
+        self.assertIn(f"u{self.uid['owner']}-share", self.lk.who(self.voice))
 
     def test_a_share_goes_with_the_voice(self):
         self.lk.join(self.voice, f"u{self.uid['sam']}-share", self.session_id('sam'))
@@ -1082,6 +1159,27 @@ class DirectTest(ServiceTestCase):
                     await self.say(sam, type='signal', to=self.uid['ana'], data={'n': 1})
                     await self.say(other, type='signal', to=self.uid['ana'], data={'n': 2})
                     self.assertEqual((await self.get(ana, 'signal'))['data'], {'n': 2})
+        self.serve(scenario)
+
+    def test_connecting_to_many_at_once(self):
+        from fireshare import hearth_service
+        from websockets.exceptions import ConnectionClosed
+        self.route(voice='direct')
+        self._patch(mock.patch.object(hearth_service, 'BURST_SIGNAL', (150, 10.0)))
+
+        async def scenario():
+            async with self.connect('sam') as sam, self.connect('ana') as ana:
+                await self.enter(sam, 'sam')
+                await self.enter(ana, 'ana')
+                for n in range(150):
+                    await self.say(sam, type='signal', to=self.uid['ana'], data={'n': n})
+                for n in range(150):
+                    self.assertEqual((await self.get(ana, 'signal'))['data'], {'n': n})
+                # There is an end to it still.
+                await self.say(sam, type='signal', to=self.uid['ana'], data={})
+                with self.assertRaises(ConnectionClosed) as e:
+                    await self.get(sam, 'signal')
+                self.assertEqual(e.exception.rcvd.code, 4429)
         self.serve(scenario)
 
     def test_a_connection_that_was_cut(self):

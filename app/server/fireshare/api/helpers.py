@@ -657,8 +657,11 @@ def viewer_sees_private():
 
 def lists_chat_only():
     """Whether this request's lists hold what was sent to a room only (chat_only):
-    Hearth's do, and the website's don't, whoever asks."""
-    return g.get('app_session') is not None
+    Hearth's do for whoever may use the rooms, and the website's don't, whoever asks."""
+    from flask_login import current_user
+    from .. import permissions as P
+
+    return g.get('app_session') is not None and current_user.is_authenticated and current_user.can(P.USE_ROOMS)
 
 
 def in_library(*infos):

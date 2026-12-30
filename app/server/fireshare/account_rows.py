@@ -94,11 +94,20 @@ def _apply(column, action, condition):
         return rows.update({column.key: None}, synchronize_session=False)
 
 
+def _forget_gone_invites():
+    """Clear which invite made an account where that invite went with its maker's: SQLite
+    gives its id to a new one, and revoking that could disable this account."""
+    from .models import ServerInvite, ServerInviteUse
+    column = ServerInviteUse.invite_id
+    return {_name(column): _apply(column, CLEAR, db.and_(column.isnot(None), column.not_in(select(ServerInvite.id))))}
+
+
 def forget(user_id):
     """Clear every row that names this account, in the caller's transaction (the
     caller deletes the account and commits). Returns how many rows each column had,
     by '<table>.<column>'."""
-    return {_name(column): _apply(column, action, column == user_id) for column, action in _references()}
+    cleared = {_name(column): _apply(column, action, column == user_id) for column, action in _references()}
+    return cleared | _forget_gone_invites()
 
 
 def sweep():
@@ -121,6 +130,7 @@ def sweep():
         count = _apply(column, action, gone)
         if count:
             found[_name(column)] = count
+    found.update({name: count for name, count in _forget_gone_invites().items() if count})
     db.session.commit()
     if found:
         logger.info(f"Cleared {sum(found.values())} row(s) that named deleted accounts: "

@@ -106,7 +106,7 @@ def private_claim():
     ids = _numbers(request.json_body.get('devices'), 60)
     if ids is None:
         return jsonify({'error': 'Which PCs?'}), 400
-    return jsonify({'keys': private_messages.claim(ids)})
+    return jsonify({'keys': private_messages.claim(ids, current_user.id)})
 
 
 @api.route('/api/private/approve', methods=['POST'])

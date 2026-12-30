@@ -466,6 +466,27 @@ class InviteTest(DesktopTestCase):
         codes = [self.accept(code, f'person{i}').status_code for i in range(7)]
         self.assertEqual(codes, [201] * 5 + [429] * 2)
 
+    def test_an_invite_has_nothing_of_one_that_went_with_its_maker(self):
+        from fireshare import account_rows, db
+        from fireshare.api.users import delete_account
+        from fireshare.models import ServerInviteUse, User
+        self.add_user('maker', ['invite_people', 'use_rooms'])
+        owner = self.device('owner')
+        made = self.invite(self.device('maker'))
+        self.assertEqual(self.accept(made['code'], 'guest').status_code, 201)
+        with self.app.test_request_context():
+            delete_account(User.query.filter_by(username='maker').one())
+        new = self.invite(owner)['invite']['id']
+        self.assertEqual(new, made['invite']['id'])  # SQLite's doing
+        self.assertEqual(self.api('GET', '/api/app/invites', owner).json['invites'][0]['accounts'], [])
+        self.assertEqual(self.api('DELETE', f'/api/app/invites/{new}?accounts=disable', owner).json['disabled'], 0)
+        # Ones left by a version that didn't clear them go at the next start.
+        with self.app.app_context():
+            ServerInviteUse.query.update({'invite_id': 99})
+            db.session.commit()
+            self.assertEqual((account_rows.sweep(), account_rows.sweep()), (1, 0))
+            self.assertIsNone(ServerInviteUse.query.one().invite_id)
+
     def test_guessing_codes_is_stopped(self):
         codes = {self.api('POST', '/api/app/invite/look', json={'code': f'{i:022d}'}).status_code for i in range(31)}
         self.assertEqual(codes, {404, 429})

@@ -225,29 +225,39 @@ function Setup() {
   )
 }
 
-function VoiceStatus({ voiceOn }) {
+function VoiceStatus({ voiceOn, onRoutes }) {
   const [check, setCheck] = React.useState(null)
   const run = React.useCallback(() => {
     setCheck(null)
     HearthService.checkVoice()
-      .then((r) => setCheck(r.data))
+      .then((r) => {
+        setCheck(r.data)
+        onRoutes(r.data.routes)
+      })
       .catch(() => setCheck({ running: false, error: 'The check could not run.' }))
-  }, [])
+  }, [onRoutes])
   React.useEffect(run, [run, voiceOn])
   const off = check?.voice === false
+  const direct = !off && check?.routes?.voice === 'direct'
   return (
     <SettingRow
       title="Voice server"
       description={
-        check?.running
-          ? 'Running. Hearth’s own check, under Settings › Rooms on this server, also tries the ports.'
-          : check
-            ? check.error
-            : 'Checking…'
+        direct
+          ? 'Not needed. Voice and shared screens go directly between people’s PCs (HEARTH_VOICE_ROUTE).'
+          : check?.running
+            ? 'Running. Hearth’s own check, under Settings › Rooms on this server, also tries the ports.'
+            : check
+              ? check.error
+              : 'Checking…'
       }
     >
       <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-        {check && <Pill tone={off ? 'off' : check.running ? 'on' : 'warn'}>{off ? 'Off' : check.running ? 'Running' : 'Not running'}</Pill>}
+        {check && (
+          <Pill tone={off || direct ? 'off' : check.running ? 'on' : 'warn'}>
+            {off ? 'Off' : direct ? 'Direct' : check.running ? 'Running' : 'Not running'}
+          </Pill>
+        )}
         <SButton onClick={run} disabled={!check}>
           Check
         </SButton>
@@ -258,6 +268,8 @@ function VoiceStatus({ voiceOn }) {
 
 export default function HearthPane({ on, draft, saved, patch, onOpenUsers }) {
   const ipLocked = Boolean(useSettingLock('hearth.public_ip'))
+  // How voice and shared screens go, once the check has said so.
+  const [routes, setRoutes] = React.useState(null)
   if (!on) return <Setup />
 
   const hearth = draft.hearth || {}
@@ -267,6 +279,7 @@ export default function HearthPane({ on, draft, saved, patch, onOpenUsers }) {
   const personal = hearth.private_messages !== false
   const ip = hearth.public_ip || ''
   const badIp = Boolean(ip.trim()) && !isIpAddress(ip)
+  const directVoice = routes?.voice === 'direct'
   const keep = Number(hearth.keep_messages_days) || 0
   const mbps = hearth.share_mbps || 8
 
@@ -389,8 +402,17 @@ export default function HearthPane({ on, draft, saved, patch, onOpenUsers }) {
             />
           </SettingRow>
           <Hint>
-            Everyone watching takes this much of your server’s <b>upload</b>: at {mbps} Mbps, five people watching one
-            screen take <b>{mbps * 5} Mbps</b>.
+            {routes?.share === 'direct' ? (
+              <>
+                Everyone watching takes this much of the <b>upload</b> of the person sharing: at {mbps} Mbps, five people
+                watching take <b>{mbps * 5} Mbps</b>. Your server sends nothing.
+              </>
+            ) : (
+              <>
+                Everyone watching through your server takes this much of its <b>upload</b>: at {mbps} Mbps, five people
+                watching one screen take <b>{mbps * 5} Mbps</b>.
+              </>
+            )}
           </Hint>
         </SettingsCard>
       </SettingsSection>
@@ -489,8 +511,8 @@ export default function HearthPane({ on, draft, saved, patch, onOpenUsers }) {
 
       <SettingsSection title="Connection">
         <SettingsCard>
-          <VoiceStatus voiceOn={saved?.hearth?.voice !== false} />
-          {voice ? (
+          <VoiceStatus voiceOn={saved?.hearth?.voice !== false} onRoutes={setRoutes} />
+          {voice && !directVoice ? (
             <SettingRow
               title="Ports to forward"
               description={
@@ -501,41 +523,48 @@ export default function HearthPane({ on, draft, saved, patch, onOpenUsers }) {
               }
             />
           ) : (
-            <Hint>Without voice, Hearth needs no ports besides the one Fireshare is opened on.</Hint>
+            <Hint>
+              {voice ? 'With voice going directly' : 'Without voice'}, Hearth needs no ports besides the one Fireshare is
+              opened on.
+            </Hint>
           )}
-          <SettingRow
-            title="Public IP address"
-            description={
-              badIp ? (
-                <Box component="span" sx={{ color: C.danger }}>
-                  That isn’t an IP address, so it isn’t saved.
-                </Box>
-              ) : (
-                'Found by itself when blank. Set it if voice doesn’t connect. Restart Fireshare for a change to take effect.'
-              )
-            }
-            htmlFor="hearth-ip"
-            stack
-            disabled={!voice}
-            setting="hearth.public_ip"
-          >
-            <TextInput
-              id="hearth-ip"
-              mono
-              error={badIp && !ipLocked}
-              placeholder="203.0.113.9"
-              value={ip}
-              disabled={!voice}
-              onChange={(e) => set('public_ip', e.target.value.trim())}
-              sx={{ width: { xs: '100%', sm: 240 } }}
-            />
-          </SettingRow>
-          <Hint>
-            Voice doesn’t go through Cloudflare Tunnel or a web proxy.{' '}
-            <a href={HEARTH_DOCS} target="_blank" rel="noopener noreferrer">
-              Read more in the docs
-            </a>
-          </Hint>
+          {!directVoice && (
+            <>
+              <SettingRow
+                title="Public IP address"
+                description={
+                  badIp ? (
+                    <Box component="span" sx={{ color: C.danger }}>
+                      That isn’t an IP address, so it isn’t saved.
+                    </Box>
+                  ) : (
+                    'Found by itself when blank. Set it if voice doesn’t connect. Restart Fireshare for a change to take effect.'
+                  )
+                }
+                htmlFor="hearth-ip"
+                stack
+                disabled={!voice}
+                setting="hearth.public_ip"
+              >
+                <TextInput
+                  id="hearth-ip"
+                  mono
+                  error={badIp && !ipLocked}
+                  placeholder="203.0.113.9"
+                  value={ip}
+                  disabled={!voice}
+                  onChange={(e) => set('public_ip', e.target.value.trim())}
+                  sx={{ width: { xs: '100%', sm: 240 } }}
+                />
+              </SettingRow>
+              <Hint>
+                Voice doesn’t go through Cloudflare Tunnel or a web proxy.{' '}
+                <a href={HEARTH_DOCS} target="_blank" rel="noopener noreferrer">
+                  Read more in the docs
+                </a>
+              </Hint>
+            </>
+          )}
         </SettingsCard>
       </SettingsSection>
     </SettingsPage>
