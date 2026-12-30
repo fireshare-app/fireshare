@@ -32,6 +32,9 @@
   .button:hover, .copy:hover { background: rgba(194, 224, 255, .07); }
   .main { padding: 0 26px; border-color: transparent; background: #0068D6; }
   .main:hover { background: #1F7CEA; }
+  .others { margin: 0; color: #A0AAB4; font-size: 13px; }
+  .others a { color: #CDD2D7; text-underline-offset: 3px; }
+  .others a:hover { color: #fff; }
   .hint { max-width: 440px; margin: 0; color: #CDD2D7; }
   .copy { display: inline-flex; align-items: center; gap: 10px; max-width: 100%; height: 44px; padding: 0 16px;
           border: 1px solid rgba(194, 224, 255, .2); border-radius: 10px; background: transparent; color: #CDD2D7;
@@ -59,6 +62,7 @@
     <div class="actions" id="actions">
       <a class="button main" id="open" href="#">Open in Hearth</a>
       <a class="button" id="get" href="https://github.com/fireshare-app/hearth/releases/latest/download/Hearth-Windows-x64.exe" rel="noreferrer"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg><span id="get-text">Get Hearth for Windows</span></a>
+      <p class="others">Also for <a id="other-1" href="https://github.com/fireshare-app/hearth/releases/latest/download/Hearth-macOS.dmg" rel="noreferrer">Mac</a> and <a id="other-2" href="https://github.com/fireshare-app/hearth/releases/latest/download/Hearth-Linux-x64.tar.gz" rel="noreferrer">Linux</a></p>
     </div>
     <p class="hint" id="hint">New here? Install Hearth, the app for Fireshare servers, then come back and press Open. Or copy this invite and paste it in.</p>
     <button type="button" class="copy" id="copy" title="Copy this invite"><span id="link"></span><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24"><path id="copy-icon" d="M10.500 8.500h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM15.500 8.500V6A2.500 2.500 0 0 0 13 3.500H6A2.500 2.500 0 0 0 3.500 6v7A2.500 2.500 0 0 0 6 15.500h2.500"/></svg></button>
@@ -74,9 +78,19 @@
   var code = location.hash.slice(1);
   var base = location.origin + location.pathname.replace(/\/join\/?$/, '');
 
-  if (/Linux|X11/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)) {
-    $('get').href = $('get').href.replace('Hearth-Windows-x64.exe', 'Hearth-Linux-x64.tar.gz');
-    $('get-text').textContent = 'Get Hearth for Linux';
+  // The button is for the system this browser runs on, and takes the place of that one's link.
+  function here(system, other) {
+    var windows = $('get').href;
+    $('get').href = other.href;
+    $('get-text').textContent = 'Get Hearth for ' + system;
+    other.href = windows;
+    other.textContent = 'Windows';
+  }
+
+  if (/Macintosh/.test(navigator.userAgent)) {
+    here('Mac', $('other-1'));
+  } else if (/Linux|X11/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)) {
+    here('Linux', $('other-2'));
     // It has no way to be opened from a link yet.
     $('open').hidden = true;
     $('get').classList.add('main');

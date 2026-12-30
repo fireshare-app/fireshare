@@ -1340,28 +1340,30 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
       {eyebrow(' · Optional')}
       <h2 style={headingStyle}>{hearthOn ? 'Get Hearth' : 'Add Hearth'}</h2>
       <p style={leadStyle(16)}>
-        Fireshare's app for Windows and Linux: text rooms, voice and screen sharing with the people on your server.
+        Fireshare's app for Windows, Mac and Linux: text rooms, voice and screen sharing with the people on your server.
       </p>
       <div style={{ ...rowCardStyle, flexWrap: 'wrap' }}>
         <img src={flame} alt="" style={{ width: 40, height: 40, flexShrink: 0 }} />
-        <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
+        <span style={{ flex: '1 1 160px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
           <span style={{ fontSize: 14, fontWeight: 700 }}>Hearth</span>
           <span style={{ fontSize: 13, lineHeight: 1.4, color: '#B2BAC2' }}>
             Sign in with this server's address and your account.
           </span>
         </span>
-        {hearthDownloads().map(({ system, name, url }) => (
-          <Btn
-            key={system}
-            href={url}
-            rel="noopener noreferrer"
-            height={36}
-            fontSize={13}
-            sx={{ padding: '0 14px', color: '#FFFFFF', '&:hover': { color: '#FFFFFF' } }}
-          >
-            {name}
-          </Btn>
-        ))}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+          {hearthDownloads().map(({ system, name, url }) => (
+            <Btn
+              key={system}
+              href={url}
+              rel="noopener noreferrer"
+              height={36}
+              fontSize={13}
+              sx={{ padding: '0 14px', color: '#FFFFFF', '&:hover': { color: '#FFFFFF' } }}
+            >
+              {name}
+            </Btn>
+          ))}
+        </div>
       </div>
       {!hearthOn ? (
         <>
