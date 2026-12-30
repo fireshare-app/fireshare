@@ -888,6 +888,247 @@ class VoiceWatchTest(RoomsTestCase):
         self.assertIsNone(self.look())
 
 
+class RoutesTest(RoomsTestCase):
+    """HEARTH_SHARE_ROUTE and HEARTH_VOICE_ROUTE: what goes from app to app, and what through here."""
+
+    def route(self, **env):
+        self._patch(mock.patch.dict(os.environ, {f'HEARTH_{k.upper()}_ROUTE': v for k, v in env.items()}))
+
+    def ask(self, what, name='sam', **body):
+        return self.api('POST', f'/api/rooms/{self.voice}/{what}', self.dev[name], json=body)
+
+    def test_what_each_value_means(self):
+        from fireshare import hearth
+        for env, share, voice in (({}, 'prefer-direct', 'server'), ({'HEARTH_SHARE_ROUTE': ' Direct '}, 'direct', 'server'),
+                                  ({'HEARTH_SHARE_ROUTE': 'server'}, 'server', 'server'),
+                                  ({'HEARTH_VOICE_ROUTE': 'prefer_direct'}, 'prefer-direct', 'prefer-direct'),
+                                  # There is no LiveKit for a screen to go through then.
+                                  ({'HEARTH_VOICE_ROUTE': 'direct'}, 'direct', 'direct')):
+            self.assertEqual(hearth.routes(env), {'share': share, 'voice': voice}, env)
+            self.assertEqual(hearth.uses_livekit(env), voice != 'direct')
+
+    def test_a_typo_stops_the_start(self):
+        from fireshare import env_settings
+        for env, words in (({'HEARTH_SHARE_ROUTE': 'dircet'}, 'HEARTH_SHARE_ROUTE'), ({'HEARTH_VOICE_ROUTE': 'p2p'}, 'HEARTH_VOICE_ROUTE'),
+                           ({'HEARTH_VOICE_ROUTE': 'direct', 'HEARTH_SHARE_ROUTE': 'server'}, 'needs LiveKit')):
+            errors = env_settings.validate(env)
+            self.assertEqual(len(errors), 1, env)
+            self.assertIn(words, errors[0])
+        self.assertEqual(env_settings.validate({'HEARTH_VOICE_ROUTE': 'direct', 'HEARTH_SHARE_ROUTE': 'direct'}), [])
+
+    def test_a_share_as_it_comes(self):
+        self.lk.join(self.voice, f"u{self.uid['sam']}", self.session_id('sam'))
+        r = self.ask('share', direct=True)
+        self.assertEqual((r.status_code, r.json['route'], r.json['stun']), (200, 'prefer-direct', ['stun.cloudflare.com:3478']))
+        self.assertIn('token', r.json)
+        # An app that knows nothing of it goes over the server, as it always did.
+        self.assertEqual(self.ask('share').json['route'], 'server')
+        self.assertEqual(claims(self.ask('watch', user=7).json['token'])['metadata'],
+                         json.dumps({'device': self.session_id('sam'), 'kind': 'watch', 'of': 7}))
+
+    def test_a_share_that_must_be_direct(self):
+        self.route(share='direct')
+        self.assertEqual(self.ask('share', direct=True).status_code, 409)  # not in the room
+        self.lk.join(self.voice, f"u{self.uid['sam']}", self.session_id('sam'))
+        r = self.ask('share', direct=True)
+        self.assertEqual((r.status_code, r.json['route']), (200, 'direct'))
+        self.assertNotIn('token', r.json)
+        for r in (self.ask('share'), self.ask('watch', user=7)):
+            self.assertEqual(r.status_code, 409)
+            self.assertNotIn('token', r.json)
+        self.assertIn('token', self.ask('voice', direct=True).json)
+
+    def test_direct_voice_takes_no_livekit(self):
+        self.route(voice='direct')
+        self.lk.down = True
+        r = self.ask('voice', direct=True)
+        self.assertEqual((r.status_code, r.json['route']), (200, 'direct'))
+        self.assertNotIn('token', r.json)
+        self.assertEqual(self.ask('voice').status_code, 409)
+        self.assertEqual(self.ask('share', direct=True).json['route'], 'direct')
+        self.assertEqual(self.ask('share', 'ana', direct=True).status_code, 403)
+        check = self.api('GET', '/api/hearth/check', self.dev['owner']).json
+        self.assertEqual((check['running'], check['routes']), (True, {'share': 'direct', 'voice': 'direct'}))
+        self.assertTrue(self.client.get('/api/app/info').json['voice'])
+        self.assertEqual(self.api('DELETE', f'/api/rooms/{self.voice}', self.dev['owner'], json={}).status_code, 200)
+
+
+class DirectTest(ServiceTestCase):
+    """What the service does for apps that connect to each other, over real WebSockets."""
+
+    def setUp(self):
+        super().setUp()
+        self.seen, self.kept = {}, {}
+
+    def route(self, **env):
+        self._patch(mock.patch.dict(os.environ, {f'HEARTH_{k.upper()}_ROUTE': v for k, v in env.items()}))
+
+    async def until(self, ws, test):
+        """The people in the voice room, once they are as wanted: only changes are told of,
+        and what else comes meanwhile is kept for get()."""
+        async def wait():
+            while True:
+                people = self.seen.get(ws)
+                if people is not None and test(people):
+                    return people
+                m = await self.next(ws)
+                if m['type'] not in ('hello', 'voice'):
+                    self.kept.setdefault(ws, []).append(m)
+        return await asyncio.wait_for(wait(), 5)
+
+    async def next(self, ws):
+        m = json.loads(await ws.recv())
+        if m['type'] in ('hello', 'voice'):
+            self.seen[ws] = m['voice'].get(str(self.voice), [])
+        return m
+
+    async def get(self, ws, kind, seconds=5):
+        async def wait():
+            kept = self.kept.setdefault(ws, [])
+            for m in kept:
+                if m['type'] == kind:
+                    kept.remove(m)
+                    return m
+            while True:
+                m = await self.next(ws)
+                if m['type'] == kind:
+                    return m
+        return await asyncio.wait_for(wait(), seconds)
+
+    async def enter(self, ws, name, **more):
+        await self.say(ws, type='voice', on=True, room=self.voice, **more)
+        await self.until(ws, lambda people: self.uid[name] in [p['user'] for p in people])
+
+    def test_a_call_without_livekit(self):
+        self.route(voice='direct')
+        self.lk.down = True
+
+        async def scenario():
+            async with self.connect('sam') as sam, self.connect('ana') as ana, self.connect('mod') as mod:
+                hello = await self.get(mod, 'hello')
+                self.assertEqual((hello['routes'], hello['stun']), ({'share': 'direct', 'voice': 'direct'}, ['stun.cloudflare.com:3478']))
+                await self.enter(sam, 'sam')
+                await self.enter(ana, 'ana', muted=True)
+                people = await self.until(mod, lambda p: len(p) == 2)
+                self.assertEqual({p['user']: p['muted'] for p in people}, {self.uid['sam']: False, self.uid['ana']: True})
+                await self.say(sam, type='signal', to=self.uid['ana'], data={'sdp': 'x'})
+                got = await self.get(ana, 'signal')
+                self.assertEqual((got['from'], got['data']), (self.uid['sam'], {'sdp': 'x'}))
+                # Someone outside the room reaches nobody in it, and isn't reached.
+                await self.say(mod, type='signal', to=self.uid['ana'], data={'sdp': 'y'})
+                await self.say(sam, type='signal', to=self.uid['mod'], data={'sdp': 'z'})
+                await self.nothing(ana, 'signal')
+                await self.nothing(mod, 'signal')
+                # A screen, and who watches it.
+                await self.say(sam, type='share', on=True, room=self.voice)
+                await self.until(mod, lambda p: any(x['sharing'] for x in p))
+                await self.say(ana, type='watch', on=True, user=self.uid['sam'])
+                await self.until(mod, lambda p: any(x['watching'] and x['user'] == self.uid['ana'] for x in p))
+                # Put out by a moderator, which nobody else may do.
+                await self.say(ana, type='mod', action='kick', user=self.uid['sam'])
+                self.assertEqual((await self.get(ana, 'error'))['code'], 'forbidden')
+                await self.say(mod, type='mod', action='kick', user=self.uid['sam'])
+                self.assertEqual((await self.get(sam, 'voice_end'))['why'], 'removed')
+                await self.until(mod, lambda p: [x['user'] for x in p] == [self.uid['ana']])
+                await self.say(ana, type='voice', on=False)
+                await self.until(mod, lambda p: p == [])
+        self.serve(scenario)
+
+    def test_who_may_not_stay(self):
+        self.route(voice='direct')
+
+        async def scenario():
+            async with self.connect('sam') as sam, self.connect('mod') as mod:
+                await self.enter(sam, 'sam')
+                await self.say(sam, type='share', on=True, room=self.voice)
+                await self.until(mod, lambda p: any(x['sharing'] for x in p))
+                await self.off(self.change_user, 'sam', permissions='["use_rooms"]')
+                await self.get(sam, 'share_end')
+                await self.until(mod, lambda p: [x['sharing'] for x in p] == [False])
+                await self.say(sam, type='share', on=True, room=self.voice)
+                self.assertIn('permission', (await self.get(sam, 'share_end'))['text'])
+                await self.say(mod, type='mod', action='timeout', user=self.uid['sam'], seconds=60)
+                self.assertEqual((await self.get(sam, 'voice_end'))['why'], 'removed')
+                await self.say(sam, type='voice', on=True, room=self.voice)
+                self.assertEqual((await self.get(sam, 'voice_end'))['why'], 'refused')
+        self.serve(scenario)
+
+    def test_a_full_room_and_a_second_device(self):
+        self.route(voice='direct')
+        self.save(max_people=2)
+        second = self.device('sam')
+
+        async def scenario():
+            async with self.connect('sam') as sam, self.connect('ana') as ana, self.connect('mod') as mod:
+                await self.enter(sam, 'sam')
+                await self.enter(ana, 'ana')
+                await self.say(mod, type='voice', on=True, room=self.voice)
+                self.assertIn('full', (await self.get(mod, 'voice_end'))['text'])
+                async with self.connect(headers=second['headers']) as other:
+                    await self.enter(other, 'sam')
+                    self.assertEqual((await self.get(sam, 'voice_end'))['why'], 'elsewhere')
+                    # Only the device that is in the room speaks for them, and hears.
+                    await self.say(sam, type='signal', to=self.uid['ana'], data={'n': 1})
+                    await self.say(other, type='signal', to=self.uid['ana'], data={'n': 2})
+                    self.assertEqual((await self.get(ana, 'signal'))['data'], {'n': 2})
+        self.serve(scenario)
+
+    def test_a_connection_that_was_cut(self):
+        from fireshare import hearth_service
+        self.route(voice='direct')
+        self._patch(mock.patch.object(hearth_service, 'GRACE_SECONDS', 0.8))
+
+        async def scenario():
+            async with self.connect('mod') as mod:
+                async with self.connect('sam') as sam:
+                    await self.enter(sam, 'sam')
+                await self.until(mod, lambda p: len(p) == 1)
+                await self.nothing(mod, 'voice', 0.5)
+                async with self.connect('sam') as sam:
+                    await self.say(sam, type='voice', on=True, room=self.voice)
+                    await self.nothing(mod, 'voice', 1.2)
+                await self.until(mod, lambda p: p == [])
+        self.serve(scenario)
+
+    def test_a_screen_also_goes_over_the_server_while_someone_needs_it(self):
+        def there(name, kind='', **about):
+            self.lk.join(self.voice, f'u{self.uid[name]}{kind}', self.session_id(name))
+            self.lk.rooms[f'room-{self.voice}'][-1]['metadata'] = json.dumps({'device': self.session_id(name), **about})
+        there('sam')
+        there('ana')
+
+        async def scenario():
+            async with self.connect('sam') as sam, self.connect('ana') as ana:
+                await self.get(sam, 'hello')
+                await self.until(ana, lambda p: len(p) == 2)
+                await self.say(sam, type='share', on=True, room=self.voice)
+                await self.until(ana, lambda p: any(x['sharing'] for x in p))
+                await self.say(ana, type='signal', to=self.uid['sam'], data={'offer': 1})
+                self.assertEqual((await self.get(sam, 'signal'))['from'], self.uid['ana'])
+                # Watching someone else's asks nothing of this one.
+                there('ana', '-watch-00ff00ff', of=self.uid['mod'])
+                await self.nothing(sam, 'share_need')
+                there('ana', '-watch-00ff00fe', of=self.uid['sam'])
+                self.assertTrue((await self.get(sam, 'share_need'))['server'])
+                self.lk.rooms[f'room-{self.voice}'] = self.lk.rooms[f'room-{self.voice}'][:2]
+                self.assertFalse((await self.get(sam, 'share_need'))['server'])
+        self.serve(scenario)
+
+    def test_nothing_is_passed_on_where_all_goes_over_the_server(self):
+        self.route(share='server')
+        for name in ('sam', 'ana'):
+            self.lk.join(self.voice, f'u{self.uid[name]}', self.session_id(name))
+
+        async def scenario():
+            async with self.connect('sam') as sam, self.connect('ana') as ana:
+                await self.until(ana, lambda p: len(p) == 2)
+                await self.say(sam, type='signal', to=self.uid['ana'], data={'offer': 1})
+                await self.nothing(ana, 'signal')
+                await self.say(sam, type='share', on=True, room=self.voice)
+                self.assertIn('over the server', (await self.get(sam, 'share_end'))['text'])
+        self.serve(scenario)
+
+
 @unittest.skipUnless(LIVEKIT, 'livekit-server is not installed')
 class RealLiveKitTest(ServiceTestCase):
     def setUp(self):

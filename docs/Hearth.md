@@ -45,15 +45,15 @@ Accounts need the **Use rooms** permission, and **Share their screen** to share.
 
 | Port | For |
 | --- | --- |
-| `7882` UDP | Voice and shared screens |
+| `7882` UDP | Voice, and shared screens for those who can't get them [directly](#directly-or-through-the-server) |
 | `7881` TCP | The same, for people whose network blocks UDP |
 | Fireshare's own port | Everything else, including messages. Voice joins through it, under `/_voice/` |
 
-Each has to be open twice: published on the container, under `ports:`, and forwarded in your router to the computer running Fireshare. Text rooms need neither `7882` nor `7881`, so a server with `HEARTH_VOICE=false` can leave both closed.
+Each has to be open twice: published on the container, under `ports:`, and forwarded in your router to the computer running Fireshare. Text rooms need neither `7882` nor `7881`, so a server with `HEARTH_VOICE=false` can leave both closed. So can one with `HEARTH_VOICE_ROUTE=direct`.
 
 ### Use HTTPS
 
-Put Fireshare behind HTTPS before inviting anyone from outside your network: passwords, messages and the keys to voice travel through that address. The app refuses to sign in over plain HTTP except to an address on your own network, and says so there. Voice and shared screens themselves are always encrypted between each person and your server.
+Put Fireshare behind HTTPS before inviting anyone from outside your network: passwords, messages and the keys to voice travel through that address. The app refuses to sign in over plain HTTP except to an address on your own network, and says so there. Voice and shared screens themselves are always encrypted, between each person and your server or between two people's PCs.
 
 ### Behind a reverse proxy
 
@@ -61,13 +61,46 @@ Messages use a WebSocket at `/_hearth/`, and joining voice uses one at `/_voice/
 
 Ports `7882` and `7881` aren't HTTP and don't go through a web proxy: they have to reach the container directly.
 
-**Cloudflare Tunnel and similar tunnels only carry web traffic, so voice and screen sharing aren't expected to work through them.** The rest of the app does.
+**Cloudflare Tunnel and similar tunnels only carry web traffic, so voice and screen sharing aren't expected to work through them.** The rest of the app does. With `HEARTH_VOICE_ROUTE=direct` neither goes through your server, and a tunnel is enough.
 
 ### If voice doesn't connect
 
 The server finds its public address by itself when it starts. Set **Settings → Hearth → Public IP address**, or `HEARTH_PUBLIC_IP`, when that goes wrong, for example with several public addresses. If only people on your own network use it, set it to this machine's address there (such as `192.168.1.20`).
 
 People on the same network as the server connect through your router's public address, which some routers don't allow from inside. Running the container with `network_mode: host` lets Hearth use the local address as well.
+
+## Directly, or through the server
+
+A shared screen can go straight from the PC that shares it to those who watch, and voice straight between everyone in a room. The server then only introduces the apps to each other, with a few kilobytes for each connection. Two variables decide it, read when Fireshare starts:
+
+| Variable | For | Default |
+| --- | --- | --- |
+| `HEARTH_SHARE_ROUTE` | Shared screens | `prefer-direct` |
+| `HEARTH_VOICE_ROUTE` | Voice | `server` |
+
+| Value | What it means |
+| --- | --- |
+| `server` | Everything goes through the server. |
+| `prefer-direct` | Directly wherever two PCs can connect, and through the server for the rest. |
+| `direct` | Only directly. Nothing goes through the server, and people whose PCs can't connect don't see or hear each other. Hearth says who that is. |
+
+**What it saves.** Through the server, each person watching takes a shared screen's full bitrate, 8 Mbps by default, from the server's upload. Directly, the server sends nothing.
+
+**What it asks of the person sharing.** Their own upload carries one copy for each person watching. With `prefer-direct`, 4 people get it directly and anyone beyond that gets it through the server. With `direct` there is no such limit, so set `HEARTH_SHARE_MAX_MBPS` with home connections in mind. Hearth lowers the bitrate when most of those watching lose much of it.
+
+**IP addresses.** People who are connected directly can see each other's IP address. Hearth says so in the room and before sharing. Choose `server` where the people in a room shouldn't know that of each other.
+
+**Who can't connect.** Most home networks allow it. Some mobile, company and shared networks don't, and there is no fallback for them with `direct`.
+
+**`HEARTH_VOICE_ROUTE=direct`** turns LiveKit, the voice server inside Fireshare, off altogether. No voice ports are needed, which makes it the choice for hosts that only pass web traffic. Shared screens then go directly too, and Fireshare refuses to start with `HEARTH_SHARE_ROUTE` set to anything else. With `prefer-direct`, voice still goes to the server once from each person, and comes back only to those who aren't connected directly.
+
+Everyone needs a version of Hearth that can connect directly. An older one goes through the server, and with `direct` it is told to update.
+
+```yaml
+environment:
+  - ENABLE_HEARTH=true
+  - HEARTH_VOICE_ROUTE=direct   # and with it, shared screens
+```
 
 ## Settings and limits
 
@@ -99,6 +132,8 @@ An administrator changes these in **Settings → Hearth** on the website. Anyone
 | `HEARTH_SERVER_NAME` | **Server name**: what Hearth calls this server | text, up to 48 characters | `SHARE_SITE_NAME` |
 | `HEARTH_PUBLIC_IP` | **Public IP address** voice reaches this server on. Read when Fireshare starts. | an IP address | *(found)* |
 | `HEARTH_STUN_SERVERS` | *(no control)* The STUN servers that find public addresses | comma-separated | `stun.cloudflare.com:3478` |
+| `HEARTH_SHARE_ROUTE` | *(no control)* How [shared screens](#directly-or-through-the-server) go | `server`, `prefer-direct`, `direct` | `prefer-direct` |
+| `HEARTH_VOICE_ROUTE` | *(no control)* How [voice](#directly-or-through-the-server) goes | `server`, `prefer-direct`, `direct` | `server` |
 
 For example, a server on a slow connection that has voice but keeps shared screens small:
 

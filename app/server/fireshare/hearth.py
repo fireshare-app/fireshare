@@ -13,6 +13,11 @@ voice room.
 A LiveKit token is a JWT naming one account and one room, and what it may send there. It
 gets a person in; what keeps them in is the service, which looks every second at who is
 connected and removes whoever may no longer be there.
+
+Voice and shared screens can also go straight from one person's app to another's, and then
+take nothing of this server's connection: HEARTH_SHARE_ROUTE and HEARTH_VOICE_ROUTE say which
+(see routes()). The service only passes on what two apps need to find each other. With voice
+direct there is no LiveKit at all, and the service itself knows who is in a room.
 """
 import base64
 import hashlib
@@ -55,6 +60,12 @@ SHARE_FPS = (15, 30, 60)
 SHARE_MBPS_MAX = 50
 MAX_SHARES = 100
 
+# How voice and shared screens get from one person to another. server: through LiveKit here.
+# direct: from app to app, or not at all. prefer-direct: from app to app where the two
+# networks allow it, and through LiveKit where they don't.
+SERVER, PREFER, DIRECT = ROUTES = ('server', 'prefer-direct', 'direct')
+ROUTE_VARS = {'share': ('HEARTH_SHARE_ROUTE', PREFER), 'voice': ('HEARTH_VOICE_ROUTE', SERVER)}
+
 DEFAULTS = {
     # What there is. Without voice there is no screen sharing either.
     'voice': True,
@@ -91,6 +102,58 @@ def state(environ=None):
 def enabled(environ=None):
     """Whether there are rooms. Not the same as the app being let in: that is state() != 'off'."""
     return state(environ) == 'on'
+
+
+def parse_route(raw):
+    route = raw.strip().lower().replace('_', '-')
+    if route not in ROUTES:
+        raise ValueError(f"'{raw.strip()}' is not one of {', '.join(ROUTES)}")
+    return route
+
+
+def route_errors(environ=None):
+    """What is wrong with the two variables, for env_settings.validate to stop the start on:
+    a typo must not send over this server what was to stay off it."""
+    env = os.environ if environ is None else environ
+    errors, found = [], {}
+    for what, (var, _) in ROUTE_VARS.items():
+        raw = env.get(var) or ''
+        if raw.strip():
+            try:
+                found[what] = parse_route(raw)
+            except ValueError as e:
+                errors.append(f'{var}: {e}')
+    if found.get('voice') == DIRECT and found.get('share', DIRECT) != DIRECT:
+        errors.append(f"HEARTH_SHARE_ROUTE: '{found['share']}' needs LiveKit, which HEARTH_VOICE_ROUTE=direct does "
+                      'without. Set both to direct, or HEARTH_VOICE_ROUTE to prefer-direct')
+    return errors
+
+
+def routes(environ=None):
+    """{'share': …, 'voice': …}, each one of ROUTES. Voice that is direct takes sharing along:
+    there is no LiveKit for it to go through."""
+    env = os.environ if environ is None else environ
+    out = {}
+    for what, (var, default) in ROUTE_VARS.items():
+        raw = env.get(var) or ''
+        try:
+            out[what] = parse_route(raw) if raw.strip() else default
+        except ValueError:
+            out[what] = default
+    if out['voice'] == DIRECT:
+        out['share'] = DIRECT
+    return out
+
+
+def uses_livekit(environ=None):
+    return routes(environ)['voice'] != DIRECT
+
+
+def stun_servers(environ=None):
+    """Asked for the address someone is seen at from outside. Always named: without, LiveKit
+    has the apps ask Google."""
+    env = os.environ if environ is None else environ
+    return [s.strip() for s in (env.get('HEARTH_STUN_SERVERS') or 'stun.cloudflare.com:3478').split(',') if s.strip()]
 
 
 def _whole(value, low, high, default):
@@ -237,13 +300,13 @@ def parse_identity(identity):
     return (int(m.group(1)), (m.group(2) or 'voice').split('-')[0]) if m else None
 
 
-def _token(user, session, room, kind, identity, grant):
+def _token(user, session, room, kind, identity, grant, of=None):
     """`session` is the device's AppSession: its id goes along as metadata, so the service
     can end the connection when that device is signed out."""
     return _jwt({
         'sub': identity,
         'name': user.name,
-        'metadata': json.dumps({'device': session.id, 'kind': kind}),
+        'metadata': json.dumps({'device': session.id, 'kind': kind} | ({'of': of} if of else {})),
         'video': {'roomJoin': True, 'room': livekit_room(room.id), 'canPublishData': False,
                   'canUpdateOwnMetadata': False, **grant},
     })
@@ -261,9 +324,11 @@ def share_token(user, session, room):
                   {'canPublish': True, 'canPublishSources': ['camera', 'microphone'], 'canSubscribe': False})
 
 
-def watch_token(user, session, room):
+def watch_token(user, session, room, of=None):
+    """`of` is whose screen it is for, as far as the app said: a screen that goes directly is
+    only sent here as well while someone needs it to be."""
     return _token(user, session, room, 'watch', f'u{user.id}-watch-{secrets.token_hex(4)}',
-                  {'canPublish': False, 'canSubscribe': True, 'hidden': True})
+                  {'canPublish': False, 'canSubscribe': True, 'hidden': True}, of)
 
 
 # ---------------------------------------------------------------------------
@@ -292,6 +357,8 @@ def livekit(method, body, app=None, timeout=3):
 
 def open_voice(room, conf=None, app=None):
     """Have LiveKit make the room: it makes none by itself (auto_create is off)."""
+    if not uses_livekit():
+        return
     livekit('CreateRoom', {
         'name': livekit_room(room.id),
         'empty_timeout': 60, 'departure_timeout': 20,
@@ -303,8 +370,11 @@ def open_voice(room, conf=None, app=None):
 
 def in_voice(app=None, timeout=3):
     """{room id: [participant]} for every room with anyone in it, as LiveKit has them:
-    {identity, uid, kind, device, joined, muted, sharing}."""
+    {identity, uid, kind, device, joined, muted, sending, of}. Without LiveKit that is nobody:
+    who is in voice directly, the service alone knows."""
     out = {}
+    if not uses_livekit():
+        return out
     for lk in (livekit('ListRooms', {}, app, timeout) or {}).get('rooms') or []:
         m = ROOM_RE.match(lk.get('name') or '')
         if not m:
@@ -314,9 +384,10 @@ def in_voice(app=None, timeout=3):
         for p in found.get('participants') or []:
             who = parse_identity(p.get('identity'))
             try:
-                device = json.loads(p.get('metadata') or '{}').get('device')
+                about = json.loads(p.get('metadata') or '{}')
+                device, of = about.get('device'), about.get('of')
             except (ValueError, AttributeError):
-                device = None
+                device = of = None
             tracks = p.get('tracks') or []
             mics = [t for t in tracks if (t.get('type') or 'AUDIO') == 'AUDIO']
             people.append({
@@ -325,6 +396,7 @@ def in_voice(app=None, timeout=3):
                 'joined': int(p.get('joined_at') or p.get('joinedAt') or 0),
                 'muted': not mics or all(t.get('muted') for t in mics),
                 'sending': any(t.get('type') == 'VIDEO' for t in tracks),
+                'of': of if isinstance(of, int) else None,
             })
         out[int(m.group(1))] = people
     return out
@@ -335,7 +407,8 @@ def remove(room_id, identity, app=None):
 
 
 def close_voice(room_id, app=None):
-    livekit('DeleteRoom', {'room': livekit_room(room_id)}, app)
+    if uses_livekit():
+        livekit('DeleteRoom', {'room': livekit_room(room_id)}, app)
 
 
 def remove_everywhere(uid, app=None, only=None):
@@ -368,9 +441,8 @@ def livekit_config(app=None, environ=None):
         rtc['node_ip'] = public
         rtc['use_external_ip'] = False
     # Asked at the start to learn this server's public address, and handed to the apps,
-    # which learn theirs from it. Always named: without, LiveKit has them ask Google.
-    rtc['stun_servers'] = [s.strip() for s in (env.get('HEARTH_STUN_SERVERS') or 'stun.cloudflare.com:3478').split(',')
-                           if s.strip()]
+    # which learn theirs from it.
+    rtc['stun_servers'] = stun_servers(env)
     return json.dumps({
         'port': LIVEKIT_PORT,
         'bind_addresses': ['127.0.0.1'],

@@ -248,12 +248,15 @@ fi
 # behind /_hearth/, and keeps LiveKit to who may be there.
 HEARTH_FLAG=$(printf '%s' "${ENABLE_HEARTH:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
 HEARTH_VOICE_FLAG=$(printf '%s' "${HEARTH_VOICE:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
+HEARTH_VOICE_ROUTE_FLAG=$(printf '%s' "${HEARTH_VOICE_ROUTE:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
 if [ "$HEARTH_FLAG" = "true" ] || [ "$HEARTH_FLAG" = "1" ] || [ "$HEARTH_FLAG" = "yes" ] || [ "$HEARTH_FLAG" = "on" ]; then
     section "Hearth"
     # Has LiveKit's secret in it: in a directory of the app's own, out of the data directory.
     install -d -m 0700 -o appuser -g appuser /run/livekit
     if [ "$HEARTH_VOICE_FLAG" = "false" ] || [ "$HEARTH_VOICE_FLAG" = "0" ] || [ "$HEARTH_VOICE_FLAG" = "no" ] || [ "$HEARTH_VOICE_FLAG" = "off" ]; then
         log "Voice and screen sharing are off (HEARTH_VOICE)"
+    elif [ "$HEARTH_VOICE_ROUTE_FLAG" = "direct" ]; then
+        log "Voice and shared screens go directly between people (HEARTH_VOICE_ROUTE): LiveKit isn't started, and needs no ports"
     elif gosu appuser env PATH="$PATH" LD_LIBRARY_PATH="$LD_LIBRARY_PATH" fireshare livekit-config /run/livekit/livekit.yaml; then
         log "Starting LiveKit (UDP :7882, TCP :7881)"
         (

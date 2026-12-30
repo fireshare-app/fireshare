@@ -13,6 +13,12 @@ at LiveKit, and
 - removes from voice whoever may no longer be there: LiveKit lets in anyone with a token
   and knows nothing of what happens to the account after.
 
+It also introduces the apps that connect to each other directly (hearth.routes()): it passes on
+what they need to find each other, between two people in the same voice room and nobody else.
+What they then send never comes here. Without LiveKit it is also this service that lets people
+into voice. The same look every second ends what may no longer be: whoever it takes out of a
+room is gone from the list everyone gets, and the others' apps drop them.
+
 Looking, and not being told, means there is no way in for a notice to be forged on and
 none to be missed.
 
@@ -27,8 +33,13 @@ Messages from the app are JSON objects with a "type":
   status {status}                      online, away, or invisible: shown as offline
   idle   {idle}                        whether nobody is at this device now
   mod    {action: timeout, user, seconds} / {action: ban, user} / {action: lift, user}
+         / {action: kick, user}        out of voice, where that is direct
+  voice  {on, room, muted}             into voice and out of it, where that is direct
+  share  {on, room}                    a screen that goes directly
+  watch  {on, user}                    whose screen is watched directly
+  signal {to, data}                    to the app someone in the same voice room is in it with
 To the app:
-  hello    {rooms, people, voice, me}  on connect
+  hello    {rooms, people, voice, me, routes, stun}  on connect
   message  {message, nonce?}           nonce: only to who sent it
   edited   {message} / deleted {id, room}
   reactions {id, room, reactions}      all of them, after a change
@@ -39,6 +50,10 @@ To the app:
   me       {me}                        this account's own permissions or restriction
   typing   {room, user}
   read     {room, id}                  this account read it on another device
+  signal   {from, data}
+  voice_end {why, text}                removed, elsewhere, or refused
+  share_end {text}                     what is shared directly has to stop
+  share_need {server}                  whether someone needs it to come over this server too
   error    {code, text, nonce?}
 """
 import asyncio
@@ -64,6 +79,9 @@ TIMEOUTS = (60, 300, 600, 3600, 86400)
 STATUSES = ('online', 'away', 'invisible')
 SWEEP_SECONDS = 3600
 SEND_TIMEOUT = 10
+# What is direct lasts this long after its device's connection was cut: the app comes back, and
+# the sound and the picture never went through here.
+GRACE_SECONDS = 15
 
 
 class Conn:
@@ -132,6 +150,14 @@ class HearthService:
         self.me = {}
         self.livekit_down = False
         self.swept = None
+        # What goes from app to app, as those apps say: {(uid, 'voice' | 'share') or
+        # (uid, 'watch', whose): what in_voice() has of a participant, and `room`}.
+        self.direct = {}
+        # {uid: (room, device)} of who is in voice through LiveKit, as last looked.
+        self.where = {}
+        # Whose direct screen someone watches over LiveKit, which it then has to be sent to.
+        self.needs = set()
+        self.soon = asyncio.Event()
 
     # -- what there is ----------------------------------------------------
 
@@ -224,9 +250,30 @@ class HearthService:
             self.people = people
             self.tell({'type': 'people', 'people': people})
 
-    def _look_at_voice(self):
+    def _direct_now(self):
+        """What is direct, without what belongs to devices that have been gone a while."""
+        here, now = {c.device for c in self.conns}, time.monotonic()
+        for key, it in list(self.direct.items()):
+            if it['device'] in here:
+                it['seen'] = now
+            elif now - it['seen'] > GRACE_SECONDS:
+                del self.direct[key]
+        return list(self.direct.values())
+
+    def _end_direct(self, it, why='removed', text=''):
+        """Over for good, unless another took its place meanwhile."""
+        if self.direct.get(it['key']) is not it:
+            return
+        del self.direct[it['key']]
+        if it['kind'] == 'voice':
+            self.tell({'type': 'voice_end', 'why': why, 'text': text}, only=lambda c: c.device == it['device'])
+        elif it['kind'] == 'share':
+            self.tell({'type': 'share_end', 'text': text}, only=lambda c: c.device == it['device'])
+        self.soon.set()
+
+    def _look_at_voice(self, direct=(), gone=None):
         """In a thread: who is in voice, once whoever may not be is removed. None when
-        LiveKit can't be asked."""
+        LiveKit can't be asked. What of `direct` may not be goes on `gone`, for the caller."""
         from .models import AppSession, User
         with self.app.app_context():
             try:
@@ -237,8 +284,11 @@ class HearthService:
                     # Not started at all with HEARTH_VOICE=false.
                     if conf['voice']:
                         raise
-                    return {}
+                    present = {}
+                for it in direct:
+                    present.setdefault(it['room'], []).append(it)
                 if not present:
+                    self.where, self.needs = {}, set()
                     return {}
                 everyone = [p for people in present.values() for p in people]
                 now = datetime.utcnow()
@@ -255,25 +305,39 @@ class HearthService:
                     for p in people:
                         if p['kind'] == 'voice' and p['joined'] >= last.get(p['uid'], (-1, None))[0]:
                             last[p['uid']] = (p['joined'], room_id)
-                out = {}
+                out, where, needs = {}, {}, set()
                 for room_id, people in present.items():
                     if room_id not in voice_rooms:
-                        hearth.close_voice(room_id, self.app)
+                        if gone is not None:
+                            gone.extend(p for p in people if p.get('key'))
+                        if any(not p.get('key') for p in people) or not people:
+                            hearth.close_voice(room_id, self.app)
                         continue
                     stay = [p for p in people
                             if self._may_stay(p, room_id, users.get(p['uid']), devices, held, last)
                             and (may_share or p['kind'] != 'share')]
                     for p in people:
-                        if p not in stay:
+                        if any(p is s for s in stay):
+                            continue
+                        if p.get('key'):
+                            if gone is not None:
+                                gone.append(p)
+                        else:
                             logger.info(f"Hearth: {p['identity']} may not be in voice room {room_id}; removing")
                             hearth.remove(room_id, p['identity'], self.app)
                     sharing = {p['uid'] for p in stay if p['kind'] == 'share' and p['sending']}
                     watching = {p['uid'] for p in stay if p['kind'] == 'watch'}
+                    where.update({p['uid']: (room_id, p['device']) for p in stay if p['kind'] == 'voice'})
+                    # An app from before there was a choice doesn't say whose screen it is after.
+                    over_here = {p['of'] for p in stay if p['kind'] == 'watch' and not p.get('key')}
+                    needs |= {p['uid'] for p in stay if p['kind'] == 'share' and p.get('key')
+                              and (p['uid'] in over_here or None in over_here)}
                     who = [{'user': p['uid'], 'muted': p['muted'], 'sharing': p['uid'] in sharing,
                             'watching': p['uid'] in watching, 'since': p['joined']}
                            for p in stay if p['kind'] == 'voice']
                     if who:
                         out[room_id] = sorted(who, key=lambda w: (w['since'], w['user']))
+                self.where, self.needs = where, needs
                 return out
             except (hearth.LiveKitError, RuntimeError) as e:
                 if not self.livekit_down:
@@ -321,8 +385,11 @@ class HearthService:
                     logger.error(f'Hearth: the look around failed: {e}')
                 finally:
                     db.session.remove()
+            self.soon.clear()
+            gone = []
             try:
-                voice = await asyncio.get_running_loop().run_in_executor(self.pool, self._look_at_voice)
+                voice = await asyncio.get_running_loop().run_in_executor(
+                    self.pool, self._look_at_voice, self._direct_now(), gone)
             except Exception as e:
                 logger.error(f'Hearth: looking at voice failed: {e}')
                 voice = None
@@ -331,7 +398,22 @@ class HearthService:
                 if voice != self.voice:
                     self.voice = voice
                     self.tell({'type': 'voice', 'voice': voice})
-            await asyncio.sleep(max(0.1, LOOK_SECONDS - (time.monotonic() - started)))
+                self._tell_needs()
+            for it in gone:
+                self._end_direct(it)
+            # Sooner when someone joined or left directly, which LiveKit's own can't tell of.
+            try:
+                await asyncio.wait_for(self.soon.wait(), max(0.1, LOOK_SECONDS - (time.monotonic() - started)))
+                await asyncio.sleep(0.05)
+            except asyncio.TimeoutError:
+                pass
+
+    def _tell_needs(self):
+        for it in self.direct.values():
+            server = it['uid'] in self.needs
+            if it['kind'] == 'share' and it['server'] != server:
+                it['server'] = server
+                self.tell({'type': 'share_need', 'server': server}, only=lambda c, it=it: c.device == it['device'])
 
     # -- what the app asks for ---------------------------------------------
 
@@ -551,6 +633,116 @@ class HearthService:
         conn.idle = msg.get('idle') is True
         return None
 
+    # -- from app to app ------------------------------------------------------
+
+    def _where(self, uid):
+        """(room, device) someone is in voice with, or (None, None)."""
+        it = self.direct.get((uid, 'voice'))
+        return (it['room'], it['device']) if it else self.where.get(uid, (None, None))
+
+    def _put_direct(self, conn, kind, room, of=None):
+        key = (conn.uid, kind) if of is None else (conn.uid, kind, of)
+        it = {'key': key, 'identity': f'u{conn.uid}-direct-{kind}', 'uid': conn.uid, 'kind': kind, 'device': conn.device,
+              'room': room, 'joined': int(time.time()), 'muted': False, 'sending': True, 'of': of, 'server': False,
+              'seen': time.monotonic()}
+        self.direct[key] = it
+        self.soon.set()
+        return it
+
+    def _drop_direct(self, *key):
+        if self.direct.pop(key, None):
+            self.soon.set()
+
+    def on_voice(self, conn, msg):
+        """Into voice, out of it, or muted there. An app says so again after its connection was
+        cut, and keeps its place."""
+        from .models import Room
+        now = self.direct.get((conn.uid, 'voice'))
+        if msg.get('on') is not True:
+            if now and now['device'] == conn.device:
+                self._drop_direct(conn.uid, 'voice')
+            return None
+
+        def no(text):
+            return {'type': 'voice_end', 'why': 'refused', 'text': text}
+        conf = hearth.settings()
+        room = db.session.get(Room, msg['room']) if type(msg.get('room')) is int else None
+        if hearth.routes()['voice'] != hearth.DIRECT:
+            return no('Voice goes over the server here. Join again.')
+        if room is None or room.kind != 'voice' or not conf['voice']:
+            return no('That room is gone.')
+        _, refusal = self._speaker(conn)
+        if refusal:
+            return no(refusal['text'])
+        if now is None or now['device'] != conn.device or now['room'] != room.id:
+            others = sum(it['kind'] == 'voice' and it['room'] == room.id and it['uid'] != conn.uid
+                         for it in self.direct.values())
+            if others >= hearth.people_limit(room, conf):
+                return no(f'{room.name} is full.')
+            if now and now['device'] != conn.device:
+                self._end_direct(now, 'elsewhere')
+            now = self._put_direct(conn, 'voice', room.id)
+        if now['muted'] != (msg.get('muted') is True):
+            now['muted'] = msg.get('muted') is True
+            self.soon.set()
+        return None
+
+    def on_share(self, conn, msg):
+        now = self.direct.get((conn.uid, 'share'))
+        if msg.get('on') is not True:
+            if now and now['device'] == conn.device:
+                self._drop_direct(conn.uid, 'share')
+            return None
+
+        def no(text):
+            return {'type': 'share_end', 'text': text}
+        conf = hearth.settings()
+        user, refusal = self._speaker(conn)
+        if refusal:
+            return no(refusal['text'])
+        if hearth.routes()['share'] == hearth.SERVER:
+            return no('Shared screens go over the server here. Share it again.')
+        if not hearth.may_share(conf):
+            return no('Screen sharing is turned off on this server.')
+        if not user.can(perms.SHARE_SCREEN):
+            return no('You don\'t have permission to share your screen here.')
+        room, device = self._where(conn.uid)
+        if room is None or room != msg.get('room') or device != conn.device:
+            return no('Join the room before sharing to it.')
+        if now and now['device'] == conn.device and now['room'] == room:
+            return None
+        if now and now['device'] != conn.device:
+            return no('You\'re already sharing.')
+        sharing = ({it['uid'] for it in self.direct.values() if it['kind'] == 'share'}
+                   | {w['user'] for people in self.voice.values() for w in people if w['sharing']}) - {conn.uid}
+        if conf['max_shares'] and len(sharing) >= conf['max_shares']:
+            return no('As many screens are being shared as this server allows. Try again when someone stops.')
+        self._put_direct(conn, 'share', room)
+        return None
+
+    def on_watch(self, conn, msg):
+        whose = msg.get('user')
+        if type(whose) is not int:
+            return None
+        room, device = self._where(conn.uid)
+        if msg.get('on') is not True:
+            self._drop_direct(conn.uid, 'watch', whose)
+        elif room is not None and device == conn.device and self.direct.get((whose, 'share'), {}).get('room') == room:
+            self._put_direct(conn, 'watch', room, whose)
+        return None
+
+    def on_signal(self, conn, msg):
+        """Between two people in the same voice room, and only the apps they are in it with:
+        what is in there names their network addresses."""
+        to, data = msg.get('to'), msg.get('data')
+        if type(to) is not int or not isinstance(data, dict) or set(hearth.routes().values()) == {hearth.SERVER}:
+            return None
+        (room, device), (their_room, their_device) = self._where(conn.uid), self._where(to)
+        if room is not None and room == their_room and device == conn.device:
+            self.tell({'type': 'signal', 'from': conn.uid, 'data': data},
+                      only=lambda c: c.uid == to and c.device == their_device)
+        return None
+
     def on_mod(self, conn, msg):
         """Time out, ban, or let back: the same restriction live chat and comments keep to."""
         from .models import LiveChatRestriction, RoomMessage, User
@@ -561,7 +753,10 @@ class HearthService:
         if target is None or target.id == user.id or not moderation.may_restrict_account(user, target):
             return self._no('forbidden', 'You can\'t moderate that person.')
         action = msg.get('action')
-        if action == 'lift':
+        if action == 'kick':
+            for it in [it for it in self.direct.values() if it['uid'] == target.id]:
+                self._end_direct(it)
+        elif action == 'lift':
             for r in LiveChatRestriction.query.filter_by(user_id=target.id).all():
                 if moderation.may_lift(user, r):
                     db.session.delete(r)
@@ -584,7 +779,8 @@ class HearthService:
 
     HANDLERS = {'send': on_send, 'edit': on_edit, 'delete': on_delete, 'read': on_read, 'typing': on_typing, 'status': on_status,
                 'idle': on_idle,
-                'mod': on_mod, 'react': on_react, 'pin': on_pin}
+                'mod': on_mod, 'react': on_react, 'pin': on_pin,
+                'voice': on_voice, 'share': on_share, 'watch': on_watch, 'signal': on_signal}
 
     # -- connections --------------------------------------------------------
 
@@ -631,7 +827,8 @@ class HearthService:
                     # For this connection only. What the others were last told stays as it
                     # is, so the next look tells them of anything new here.
                     hello = {'type': 'hello', 'me': self._me(user), 'rooms': self._rooms(),
-                             'people': self._people(), 'voice': self.voice}
+                             'people': self._people(), 'voice': self.voice,
+                             'routes': hearth.routes(), 'stun': hearth.stun_servers()}
                     self.me.setdefault(uid, hello['me'])
                 finally:
                     db.session.remove()

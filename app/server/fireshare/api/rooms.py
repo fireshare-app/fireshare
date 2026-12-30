@@ -16,6 +16,7 @@ from . import api
 from .decorators import json_body, require_perm
 from .hearth import hearth_on
 
+TOO_OLD = 'This server connects people to each other directly, which this version of Hearth can\'t. Update the app.'
 VOICE_OFF = 'Voice isn\'t answering on this server. Ask its owner to check it.'
 
 
@@ -250,6 +251,16 @@ def _in_voice():
         return None, (jsonify({'error': VOICE_OFF}), 503)
 
 
+def _route(what):
+    """How voice or a shared screen goes for the app that asks. One from before there was a
+    choice doesn't say that it can connect directly, and None is for what it then can't do."""
+    route = hearth.routes()[what]
+    body = request.get_json(silent=True)
+    if isinstance(body, dict) and body.get('direct') is True:
+        return route
+    return None if route == hearth.DIRECT else hearth.SERVER
+
+
 def _is_in(present, room_id, kind='voice'):
     return any(p['uid'] == current_user.id and p['kind'] == kind for p in present.get(room_id, ()))
 
@@ -261,6 +272,12 @@ def join_voice(room_id):
     room, refused = _voice_room(room_id)
     if refused:
         return refused
+    route = _route('voice')
+    if route is None:
+        return jsonify({'error': TOO_OLD}), 409
+    if route == hearth.DIRECT:
+        # The service lets people in and counts them, over the connection they have with it.
+        return jsonify({'route': route, 'stun': hearth.stun_servers(), 'room': room.id})
     present, refused = _in_voice()
     if refused:
         return refused
@@ -279,7 +296,8 @@ def join_voice(room_id):
         logger.error(f'Hearth: could not open voice: {e}')
         return jsonify({'error': VOICE_OFF}), 503
     return jsonify({'token': hearth.voice_token(current_user, g.app_session, room), 'path': '/_voice',
-                    'room': room.id, 'identity': f'u{current_user.id}'})
+                    'room': room.id, 'identity': f'u{current_user.id}', 'route': route,
+                    'stun': hearth.stun_servers()})
 
 
 @api.route('/api/rooms/<int:room_id>/share', methods=['POST'])
@@ -294,33 +312,48 @@ def share_to_room(room_id):
     room, refused = _voice_room(room_id)
     if refused:
         return refused
+    route = _route('share')
+    if route is None:
+        return jsonify({'error': TOO_OLD}), 409
+    leave = {'route': route, 'stun': hearth.stun_servers(), 'limits': hearth.share_limits(conf)}
+    if not hearth.uses_livekit():
+        # Whether they are in the room, and how many share, is the service's to look at.
+        return jsonify(leave)
     present, refused = _in_voice()
     if refused:
         return refused
     if not _is_in(present, room.id):
         return jsonify({'error': 'Join the room before sharing to it.'}), 409
+    if route == hearth.DIRECT:
+        return jsonify(leave)
     if any(_is_in(present, other, 'share') for other in present):
         return jsonify({'error': 'You\'re already sharing.'}), 409
     sharing = sum(p['kind'] == 'share' for people in present.values() for p in people)
     if conf['max_shares'] and sharing >= conf['max_shares']:
         return jsonify({'error': 'As many screens are being shared as this server allows. Try again when someone stops.'}), 409
-    return jsonify({'token': hearth.share_token(current_user, g.app_session, room), 'path': '/_voice/whip/v1',
-                    'limits': hearth.share_limits(conf)})
+    return jsonify(leave | {'token': hearth.share_token(current_user, g.app_session, room), 'path': '/_voice/whip/v1'})
 
 
 @api.route('/api/rooms/<int:room_id>/watch', methods=['POST'])
 @hearth_on
 @require_perm(perms.USE_ROOMS)
 def watch_room(room_id):
+    """To watch over this server. Watching directly takes no pass: the two apps agree on it
+    through the service."""
     room, refused = _voice_room(room_id)
     if refused:
         return refused
+    if hearth.routes()['share'] == hearth.DIRECT:
+        return jsonify({'error': TOO_OLD}), 409
     present, refused = _in_voice()
     if refused:
         return refused
     if not _is_in(present, room.id):
         return jsonify({'error': 'Join the room to watch.'}), 409
-    return jsonify({'token': hearth.watch_token(current_user, g.app_session, room), 'path': '/_voice'})
+    body = request.get_json(silent=True)
+    of = body.get('user') if isinstance(body, dict) else None
+    return jsonify({'token': hearth.watch_token(current_user, g.app_session, room, of if type(of) is int else None),
+                    'path': '/_voice'})
 
 
 @api.route('/api/rooms/<int:room_id>/voice/<int:user_id>', methods=['DELETE'])

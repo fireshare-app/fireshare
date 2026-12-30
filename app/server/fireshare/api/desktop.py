@@ -121,7 +121,8 @@ def app_info():
         'picture': server_picture(),
         # on: there are rooms. unset: the library only. off: the app may not sign in.
         'hearth': hearth.state(),
-        'voice': hearth.enabled() and hearth.settings(config)['voice'] and hearth.key() is not None,
+        'voice': hearth.enabled() and hearth.settings(config)['voice']
+                 and (hearth.key() is not None or not hearth.uses_livekit()),
         'account_requests': account_requests.enabled(config),
     }))
 

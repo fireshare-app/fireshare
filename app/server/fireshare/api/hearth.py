@@ -55,13 +55,16 @@ def check_voice():
     """For the connection check in the app's settings, which then tries the ports itself:
     a server can't tell whether it is reached from outside. The website shows it too."""
     voice = hearth.settings()['voice']
-    running, error = False, 'Voice is turned off on this server.'
-    if voice:
+    running, error, routes = False, 'Voice is turned off on this server.', hearth.routes()
+    if voice and not hearth.uses_livekit():
+        # Nothing here to run, and no port to reach: the apps connect to each other.
+        running, error = True, None
+    elif voice:
         try:
             hearth.livekit('ListRooms', {})
             running, error = True, None
         except (hearth.LiveKitError, RuntimeError) as e:
             error = 'LiveKit is not running.' if hearth.key() else 'LiveKit was never set up.'
             logger.warning(f'Hearth: {e}')
-    return jsonify({'voice': voice, 'running': running, 'error': error,
+    return jsonify({'voice': voice, 'running': running, 'error': error, 'routes': routes,
                     'udp_port': hearth.LIVEKIT_UDP_PORT, 'tcp_port': hearth.LIVEKIT_TCP_PORT})
