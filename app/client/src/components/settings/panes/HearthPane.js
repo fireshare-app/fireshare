@@ -72,7 +72,7 @@ function DownloadRow() {
   return (
     <SettingRow
       icon={<Box component="img" src={flame} alt="" sx={{ width: 38, height: 38, flexShrink: 0 }} />}
-      title="Hearth for Windows and Linux"
+      title="Get Hearth"
       description="Open it, type this server’s address, and sign in with your Fireshare account."
       stack
     >
@@ -176,7 +176,7 @@ function Setup() {
   return (
     <SettingsPage
       title="Hearth"
-      description="Fireshare’s app for Windows and Linux: text rooms, voice and screen sharing with the people on your server, next to your library."
+      description="Fireshare’s app for Windows, Mac and Linux: text rooms, voice and screen sharing with the people on your server, next to your library."
     >
       <SettingsSection title="Get the app">
         <SettingsCard>
@@ -296,7 +296,7 @@ export default function HearthPane({ on, draft, saved, patch, onOpenUsers }) {
   return (
     <SettingsPage
       title="Hearth"
-      description="Fireshare’s app for Windows and Linux: text rooms, voice and screen sharing with the people on your server, next to your library."
+      description="Fireshare’s app for Windows, Mac and Linux: text rooms, voice and screen sharing with the people on your server, next to your library."
     >
       <SettingsSection title="The app">
         <SettingsCard>

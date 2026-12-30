@@ -608,6 +608,9 @@ class InviteTest(DesktopTestCase):
         self.assertEqual(len(nonces), 1)
         self.assertIn(f"'nonce-{nonces.pop()}'", policy)
         self.assertNotIn('unsafe-inline', policy)
+        # tools/release.ps1 in the hearth repository gives the files these names.
+        for name in ('Hearth-Windows-x64.exe', 'Hearth-macOS.dmg', 'Hearth-Linux-x64.tar.gz'):
+            self.assertIn(f'https://github.com/fireshare-app/hearth/releases/latest/download/{name}"', page)
 
 
 class UploadPartsTest(DesktopTestCase):
