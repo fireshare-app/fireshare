@@ -268,7 +268,9 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.REGISTRY_IMAGE }}
+          # Without latest=false, a version tag also gets a plain `latest`, which is the full image's.
           flavor: |
+            latest=false
             suffix=-lite
           tags: |
             type=semver,pattern={{version}}
