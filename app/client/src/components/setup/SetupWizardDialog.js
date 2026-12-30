@@ -8,7 +8,7 @@ import flame from '../../assets/hearth.svg'
 import { AuthService, ConfigService, ImageService, UserService, VideoService } from '../../services'
 import Api from '../../services/Api'
 import { copyToClipboard, getSetting, setSetting } from '../../common/utils'
-import { HEARTH_COMPOSE, HEARTH_DOWNLOAD, HEARTH_PORTS } from '../../common/hearth'
+import { HEARTH_COMPOSE, HEARTH_PORTS, hearthDownloads } from '../../common/hearth'
 import { loadUiConfig } from '../../common/uiConfig'
 import { ADMIN_CONFIG_SAVED, saveSetupState, wizardSteps } from '../../common/setupWizard'
 import { lockNote } from '../../common/settingLocks'
@@ -1331,27 +1331,28 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
       {eyebrow(' · Optional')}
       <h2 style={headingStyle}>{hearthOn ? 'Get Hearth' : 'Add Hearth'}</h2>
       <p style={leadStyle(16)}>
-        Fireshare's app for Windows: text rooms, voice and screen sharing with the people on your server.
+        Fireshare's app for Windows and Linux: text rooms, voice and screen sharing with the people on your server.
       </p>
-      <div style={rowCardStyle}>
+      <div style={{ ...rowCardStyle, flexWrap: 'wrap' }}>
         <img src={flame} alt="" style={{ width: 40, height: 40, flexShrink: 0 }} />
         <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
-          <span style={{ fontSize: 14, fontWeight: 700 }}>Hearth for Windows</span>
+          <span style={{ fontSize: 14, fontWeight: 700 }}>Hearth</span>
           <span style={{ fontSize: 13, lineHeight: 1.4, color: '#B2BAC2' }}>
             Sign in with this server's address and your account.
           </span>
         </span>
-        <Btn
-          href={HEARTH_DOWNLOAD}
-          target="_blank"
-          rel="noopener noreferrer"
-          height={36}
-          fontSize={13}
-          sx={{ padding: '0 14px', color: '#FFFFFF', '&:hover': { color: '#FFFFFF' } }}
-        >
-          Download
-          <ExternalIcon />
-        </Btn>
+        {hearthDownloads().map(({ system, name, url }) => (
+          <Btn
+            key={system}
+            href={url}
+            rel="noopener noreferrer"
+            height={36}
+            fontSize={13}
+            sx={{ padding: '0 14px', color: '#FFFFFF', '&:hover': { color: '#FFFFFF' } }}
+          >
+            {name}
+          </Btn>
+        ))}
       </div>
       {!hearthOn ? (
         <>

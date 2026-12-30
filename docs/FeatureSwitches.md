@@ -34,7 +34,7 @@ page, is the boundary. **What was already made while it was on is kept:**
 
 ## Hearth
 
-`ENABLE_HEARTH=false` turns off [Hearth](./Hearth.md), Fireshare's app for Windows, for the
+`ENABLE_HEARTH=false` turns off [Hearth](./Hearth.md), Fireshare's app for Windows and Linux, for the
 whole server. It works differently from the switches above: unset isn't on, and isn't off
 either. Unset, Hearth can sign in and browse, there are no rooms, and the setup wizard and
 Settings say how to turn it on. Its parts can be turned off one by one with

@@ -1,8 +1,8 @@
 # Hearth
 
-Hearth is Fireshare's app for Windows. It opens your server in an app of its own: videos, images, profiles and uploads, and, with Hearth turned on for the server, text rooms, voice and screen sharing with the people on it.
+Hearth is Fireshare's app for Windows and Linux. It opens your server in an app of its own: videos, images, profiles and uploads, and, with Hearth turned on for the server, text rooms, voice and screen sharing with the people on it.
 
-[Download Hearth](https://github.com/fireshare-app/fireshare-desktop/releases/latest), type your server's address, and sign in with your Fireshare account.
+Download Hearth for [Windows](https://github.com/fireshare-app/fireshare-desktop/releases/latest/download/Hearth-Windows-x64.exe) or [Linux](https://github.com/fireshare-app/fireshare-desktop/releases/latest/download/Hearth-Linux-x64.tar.gz), type your server's address, and sign in with your Fireshare account.
 
 The server decides what Hearth may do there: whether it is on at all, which features it has, and how large and how heavy a shared screen may be. Set those in **Settings → Hearth** on the website, or with [environment variables](#settings-and-limits).
 
