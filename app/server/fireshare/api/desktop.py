@@ -152,9 +152,14 @@ def app_server_name():
                               'picture': server_picture()}))
 
 
+def _body_most(limit):
+    """How long a request with a picture of up to `limit` bytes may be. nginx has to let it through."""
+    return limit * 4 // 3 + 1024
+
+
 def _sent_picture(limit=PICTURE_MOST):
     """The picture in a request's body, and what is wrong with it: one of them is None."""
-    most = limit * 4 // 3 + 1024
+    most = _body_most(limit)
     # Read one byte past the most, as a body may not say how long it is.
     raw = b'' if (request.content_length or 0) > most else request.stream.read(most + 1)
     if not raw or len(raw) > most:
