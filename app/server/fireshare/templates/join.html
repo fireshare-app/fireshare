@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+<meta name="theme-color" content="#06121f">
 <title>Join {{ name }}</title>
 <link rel="icon" href="favicon-32x32.png">
 <style nonce="{{ nonce }}">
@@ -11,64 +12,103 @@
   @font-face { font-family: Inter; font-weight: 600; font-display: swap; src: url(join-page/inter-600.woff2) format("woff2"); }
   @font-face { font-family: Inter; font-weight: 700; font-display: swap; src: url(join-page/inter-700.woff2) format("woff2"); }
   @font-face { font-family: Inter; font-weight: 800; font-display: swap; src: url(join-page/inter-800.woff2) format("woff2"); }
-  :root { color-scheme: dark; }
+  :root { color-scheme: dark; --page: #06121f; --panel: #0a1929; --line: rgba(194, 224, 255, .13); --soft: #cdd2d7; --dim: #a0aab4; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: #001E3C; color: #fff; font: 14px/1.5 Inter, "Segoe UI", system-ui, sans-serif; }
-  main { min-height: 100vh; display: flex; flex-wrap: wrap; align-items: stretch; }
-  .about { flex: 1 1 520px; min-width: 0; padding: 56px clamp(24px, 6vw, 96px); display: flex; flex-direction: column;
-           align-items: flex-start; justify-content: center; gap: 26px; transition: opacity .15s; }
-  .wait .about { opacity: 0; }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; }
-  .brand img { width: 30px; height: 30px; }
-  h1 { margin: 0; font-size: clamp(32px, 9vw, 46px); line-height: 1.1; font-weight: 800; letter-spacing: -.02em;
-       max-width: 14em; text-wrap: balance; overflow-wrap: anywhere; }
-  .what { display: flex; align-items: center; gap: 12px; margin: 0; color: #CDD2D7; font-size: 17px; }
-  .face { flex: none; width: 40px; height: 40px; border-radius: 50%; object-fit: cover; }
-  span.face { display: grid; place-items: center; background: #0068D6; color: #fff; font-weight: 700; }
-  .actions { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin-top: 6px; }
-  .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 52px; padding: 0 24px;
-            border: 1px solid rgba(194, 224, 255, .2); border-radius: 12px; color: #fff; font-size: 16px; font-weight: 600;
-            text-decoration: none; white-space: nowrap; }
-  .button:hover, .copy:hover { background: rgba(194, 224, 255, .07); }
-  .main { padding: 0 26px; border-color: transparent; background: #0068D6; }
-  .main:hover { background: #1F7CEA; }
-  .others { margin: 0; color: #A0AAB4; font-size: 13px; }
-  .others a { color: #CDD2D7; text-underline-offset: 3px; }
+  body { margin: 0; background: var(--page); color: var(--soft); font: 14px/1.5 Inter, "Segoe UI", system-ui, sans-serif;
+         -webkit-font-smoothing: antialiased; }
+  h1, h2, p { margin: 0; }
+  main { min-height: 100vh; min-height: 100dvh; display: flex; }
+  .side { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center;
+          padding: 40px 24px 28px; overflow: hidden; transition: opacity .15s; }
+  .wait .side { opacity: 0; }
+  /* In the main colour of the server's picture, so each server's page looks like its own. */
+  .glow { position: absolute; left: 50%; top: -300px; width: 900px; height: 620px; translate: -50% 0; opacity: .24; filter: blur(90px);
+          border-radius: 50%; background: linear-gradient(120deg, #a800cf, #db2a35); pointer-events: none; }
+  .invite { position: relative; width: 100%; max-width: 432px; margin: auto; text-align: center; }
+  .server { display: grid; place-items: center; width: 104px; height: 104px; margin: 0 auto 26px; border-radius: 27px; overflow: hidden;
+            background: linear-gradient(135deg, #a800cf, #db2a35); color: #fff; font-size: 36px; font-weight: 700;
+            box-shadow: 0 0 0 1px rgba(255, 255, 255, .1), 0 18px 44px rgba(0, 0, 0, .45); }
+  .server.picture { background: none; }
+  .server img { width: 100%; height: 100%; object-fit: cover; }
+  .server.lost { background: #10243a; color: var(--dim); }
+  h1 { color: #fff; font-weight: 800; font-size: clamp(32px, 9vw, 42px); line-height: 1.12; letter-spacing: -.025em; text-wrap: balance; overflow-wrap: anywhere; }
+  h1.long { font-size: clamp(25px, 7vw, 30px); }
+  .from { display: flex; align-items: center; justify-content: center; gap: 9px; margin-bottom: 8px; color: var(--soft); font-size: 16px; font-weight: 400;
+          line-height: 1.5; letter-spacing: 0; }
+  .face { flex: none; width: 26px; height: 26px; border-radius: 50%; object-fit: cover; }
+  span.face { display: grid; place-items: center; background: #0068d6; color: #fff; font-size: 12px; font-weight: 700; }
+  .what { max-width: 25em; margin: 12px auto 0; font-size: 16px; text-wrap: balance; }
+  .button { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 52px; padding: 0 20px;
+            border: 1px solid var(--line); border-radius: 12px; background: rgba(194, 224, 255, .05); color: #fff; font: 600 16px/1 Inter, "Segoe UI", system-ui, sans-serif;
+            text-decoration: none; white-space: nowrap; cursor: pointer; }
+  .button:hover { background: rgba(194, 224, 255, .11); }
+  .button.main { border-color: transparent; background: #0068d6; }
+  .button.main:hover { background: #1a7de6; }
+  #open { margin-bottom: 20px; }
+  #ways { margin-top: 32px; }
+  .new { padding: 22px; border: 1px solid var(--line); border-radius: 18px; background: rgba(10, 25, 41, .72); text-align: left; }
+  h2 { color: #fff; font-size: 15px; font-weight: 600; }
+  .hint { margin-top: 3px; }
+  #get { margin-top: 16px; }
+  .others { margin-top: 12px; color: var(--dim); font-size: 13px; text-align: center; }
+  .others a { color: var(--soft); text-underline-offset: 3px; }
   .others a:hover { color: #fff; }
-  .hint { max-width: 440px; margin: 0; color: #CDD2D7; }
-  .copy { display: inline-flex; align-items: center; gap: 10px; max-width: 100%; height: 44px; padding: 0 16px;
-          border: 1px solid rgba(194, 224, 255, .2); border-radius: 10px; background: transparent; color: #CDD2D7;
-          font: 500 13px "JetBrains Mono", "Cascadia Mono", Consolas, monospace; cursor: pointer; }
-  .copy span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .until { display: flex; align-items: center; gap: 8px; margin: 0; color: #A0AAB4; font-size: 13px; }
+  .link { display: flex; align-items: center; gap: 8px; margin-top: 20px; padding: 5px 5px 5px 16px; border: 1px solid var(--line); border-radius: 12px; }
+  .link code { flex: 1; min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap;
+               font: 13px "JetBrains Mono", "Cascadia Mono", Consolas, monospace; }
+  .copy { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 7px; min-width: 88px; height: 36px; padding: 0 12px; border: 0; border-radius: 8px;
+          background: rgba(194, 224, 255, .1); color: #fff; font: 600 13px/1 Inter, "Segoe UI", system-ui, sans-serif; cursor: pointer; }
+  .copy:hover { background: rgba(194, 224, 255, .18); }
+  .until { margin-top: 14px; color: var(--dim); font-size: 13px; }
+  footer { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; padding-top: 32px; color: var(--dim); font-size: 13px; }
+  footer img { width: 20px; height: 20px; }
+  footer b { color: var(--soft); font-weight: 600; }
   svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-  a:focus-visible, button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
-  .pictures { flex: 1 1 480px; min-height: 420px; max-height: 100vh; display: grid; gap: 10px; padding: 10px;
+  svg.flame { fill: currentColor; stroke: none; }
+  a:focus-visible, button:focus-visible { outline: 3px solid #66b2ff; outline-offset: 2px; }
+  .pictures { flex: 1.15 1 0; min-width: 0; height: 100vh; position: sticky; top: 0; display: grid; gap: 10px; padding: 10px 10px 10px 0;
               grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); }
-  .pictures img { width: 100%; height: 100%; min-height: 0; object-fit: cover; border-radius: 14px; background: #0A2744; }
+  .pictures img { width: 100%; height: 100%; min-height: 0; object-fit: cover; border-radius: 14px; background: #10243a; }
   .pictures .wide { grid-column: 1 / 3; }
-  /* Without pictures, what there is goes in the middle. */
-  .alone .about { flex: 0 1 720px; margin: 0 auto; }
+  @media (max-width: 959px) {
+    main { flex-direction: column; }
+    .side { flex: 1 0 auto; }
+    .pictures { flex: none; position: static; height: auto; padding: 0 10px 10px; grid-auto-rows: auto; }
+    .pictures img { aspect-ratio: 16 / 9; }
+  }
+  @media (max-height: 800px) {
+    .side { padding-top: 28px; padding-bottom: 20px; }
+    .server { width: 84px; height: 84px; margin-bottom: 18px; border-radius: 22px; font-size: 29px; }
+    #ways { margin-top: 24px; }
+    footer { padding-top: 22px; }
+  }
   #said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
-<main id="page" class="alone">
-  <section class="about">
-    <div class="brand"><img src="android-chrome-192x192.png" alt="">Fireshare</div>
-    <h1 id="title">You're invited to {{ name }}</h1>
-    <p class="what" id="what"><span class="face" id="face" aria-hidden="true" hidden></span><span id="words">Clips, chat and voice with your friends, on their own server.</span></p>
-    <div class="actions" id="actions">
-      <a class="button main" id="open" href="#">Open in Hearth</a>
-      <a class="button" id="get" href="https://github.com/fireshare-app/hearth/releases/latest/download/Hearth-Windows-x64.exe" rel="noreferrer"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg><span id="get-text">Get Hearth for Windows</span></a>
-      <p class="others">Also for <a id="other-1" href="https://github.com/fireshare-app/hearth/releases/latest/download/Hearth-macOS.dmg" rel="noreferrer">Mac</a> and <a id="other-2" href="https://github.com/fireshare-app/hearth/releases/latest/download/Hearth-Linux-x64.tar.gz" rel="noreferrer">Linux</a></p>
-    </div>
-    <p class="hint" id="hint">New here? Install Hearth, the app for Fireshare servers, then come back and press Open. Or copy this invite and paste it in.</p>
-    <button type="button" class="copy" id="copy" title="Copy this invite"><span id="link"></span><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24"><path id="copy-icon" d="M10.500 8.500h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM15.500 8.500V6A2.500 2.500 0 0 0 13 3.500H6A2.500 2.500 0 0 0 3.500 6v7A2.500 2.500 0 0 0 6 15.500h2.500"/></svg></button>
-    <p class="until" id="until" hidden><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.500 2"/></svg><span id="until-text"></span></p>
-    <span id="said" role="status"></span>
-  </section>
+<main id="page">
+  <div class="side">
+    <div class="glow" id="glow" aria-hidden="true"></div>
+    <section class="invite">
+      <div class="server" id="server" aria-hidden="true"></div>
+      <h1 id="title"><span class="from" id="from"><span class="face" id="face" aria-hidden="true" hidden></span><span id="from-text">You're invited to</span></span> <span id="name">{{ name }}</span></h1>
+      <p class="what" id="what">Clips, chat and voice with your friends, on their own server.</p>
+      <div id="ways">
+        <a class="button main" id="open" href="#"><svg class="flame" aria-hidden="true" width="18" height="21" viewBox="158 164 196 238"><path fill-rule="evenodd" d="M251 169C288 192 297 224 295 245C295 252 300 253 304 248C309 242 312 235 314 228C316 222 321 222 325 227C342 248 351 277 351 308C351 361 309 400 256 400C203 400 161 361 161 310C161 252 236 236 241 173C242 167 246 166 251 169ZM203 322a17 22 0 1 0 34 0a17 22 0 1 0-34 0ZM275 322a17 22 0 1 0 34 0a17 22 0 1 0-34 0Z"/></svg>Open in Hearth</a>
+        <div class="new">
+          <h2 id="new">New to Hearth?</h2>
+          <p class="hint" id="hint">It's the app for Fireshare servers. Install it, then come back and press Open in Hearth.</p>
+          <a class="button" id="get" href="https://github.com/fireshare-app/hearth/releases/latest/download/Hearth-Windows-x64.exe" rel="noreferrer"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg><span id="get-text">Get Hearth for Windows</span></a>
+          <p class="others" id="others">Also for <a id="other-1" href="https://github.com/fireshare-app/hearth/releases/latest/download/Hearth-macOS.dmg" rel="noreferrer">Mac</a> and <a id="other-2" href="https://github.com/fireshare-app/hearth/releases/latest/download/Hearth-Linux-x64.tar.gz" rel="noreferrer">Linux</a></p>
+        </div>
+        <div class="link"><code id="link"></code><button type="button" class="copy" id="copy" aria-label="Copy this invite"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24"><path id="copy-icon" d="M10.500 8.500h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM15.500 8.500V6A2.500 2.500 0 0 0 13 3.500H6A2.500 2.500 0 0 0 3.500 6v7A2.500 2.500 0 0 0 6 15.500h2.500"/></svg><span id="copy-text">Copy</span></button></div>
+        <p class="until" id="until" hidden></p>
+      </div>
+      <span id="said" role="status"></span>
+    </section>
+    <footer><img src="android-chrome-192x192.png" alt=""><span>Powered by <b>Fireshare</b></span></footer>
+  </div>
 </main>
 <script nonce="{{ nonce }}">
   // A browser never sends what is after the # with the address, so no access log has the
@@ -87,20 +127,69 @@
     other.textContent = 'Windows';
   }
 
-  if (/Macintosh/.test(navigator.userAgent)) {
+  var agent = navigator.userAgent;
+  // An iPad says it's a Mac, but no Mac has a touch screen.
+  if (/Android|iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1)) {
+    // Hearth is for computers, so here the invite can only be taken to one.
+    ['open', 'get', 'others'].forEach(function (id) { $(id).hidden = true; });
+    $('new').textContent = 'Open this on your computer';
+    $('hint').textContent = 'Hearth, the app for Fireshare servers, is for Windows, Mac and Linux. Copy this invite and send it to yourself.';
+  } else if (/Macintosh/.test(agent)) {
     here('Mac', $('other-1'));
-  } else if (/Linux|X11/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)) {
+  } else if (/Linux|X11/.test(agent)) {
     here('Linux', $('other-2'));
     // It has no way to be opened from a link yet.
     $('open').hidden = true;
     $('get').classList.add('main');
-    $('hint').textContent = 'New here? Install Hearth, the app for Fireshare servers. Then copy this invite and paste it in.';
+    $('hint').textContent = 'It\'s the app for Fireshare servers. Install it, then copy this invite and paste it in.';
   }
 
   function broken(title, words) {
-    $('title').textContent = title;
-    $('words').textContent = words;
-    ['actions', 'hint', 'copy'].forEach(function (id) { $(id).hidden = true; });
+    $('from').hidden = true;
+    $('name').textContent = title;
+    $('title').className = 'long';
+    $('what').textContent = words;
+    $('ways').hidden = true;
+    $('glow').hidden = true;
+    $('server').className = 'server lost';
+    $('server').innerHTML = '<svg width="44" height="44" viewBox="0 0 24 24"><path d="M9 17H7A5 5 0 0 1 7 7M15 7h2a5 5 0 0 1 3.500 8.500M8 12h4M3 3l18 18"/></svg>';
+    document.title = title;
+  }
+
+  // Of twelve parts of the colour wheel, the one with the most of the picture in it. Strong
+  // colours count for more, so a logo's grey, black and white don't. One with no others is blue.
+  function mainColour(img) {
+    var canvas = document.createElement('canvas'), most = [2000], parts = {};
+    canvas.width = canvas.height = 32;
+    var pen = canvas.getContext('2d');
+    pen.drawImage(img, 0, 0, 32, 32);
+    var dots = pen.getImageData(0, 0, 32, 32).data;
+    for (var i = 0; i < dots.length; i += 4) {
+      var r = dots[i], g = dots[i + 1], b = dots[i + 2], high = Math.max(r, g, b), range = high - Math.min(r, g, b);
+      if (range < 40 || dots[i + 3] < 128) continue;
+      var hue = high === r ? (g - b) / range + 6 : high === g ? (b - r) / range + 2 : (r - g) / range + 4;
+      var at = Math.floor(hue * 2) % 12, part = parts[at] = parts[at] || [0, 0, 0, 0];
+      part[0] += range; part[1] += r * range; part[2] += g * range; part[3] += b * range;
+      if (part[0] > most[0]) most = part;
+    }
+    return most.length === 1 ? '#0068d6' : 'rgb(' + most.slice(1).map(function (sum) { return Math.round(sum / most[0]); }).join() + ')';
+  }
+
+  // As the app shows it: its picture, or the first letters of its name.
+  function server(name, picture) {
+    var tile = $('server');
+    tile.textContent = name.split(/\s+/).filter(Boolean).slice(0, 2).map(function (w) { return Array.from(w)[0]; }).join('').toUpperCase() || '?';
+    $('name').textContent = name;
+    $('title').className = Array.from(name).length > 22 ? 'long' : '';
+    if (!picture) return;
+    var img = document.createElement('img');
+    img.alt = '';
+    img.onload = function () {
+      tile.replaceChildren(img);
+      tile.classList.add('picture');
+      $('glow').style.background = mainColour(img);
+    };
+    img.src = picture;
   }
 
   function pictures(paths) {
@@ -112,7 +201,7 @@
     function lay() {
       var all = box.children, odd = all.length % 2 ? (all.length === 5 ? 2 : 0) : -1;
       for (var i = 0; i < all.length; i++) all[i].className = i === odd ? 'wide' : '';
-      if (!all.length) { box.remove(); page.classList.add('alone'); }
+      if (!all.length) box.remove();
     }
     paths.slice(0, 5).forEach(function (path) {
       var img = document.createElement('img');
@@ -121,13 +210,13 @@
       img.src = base + path;
       box.appendChild(img);
     });
-    page.classList.remove('alone');
     page.appendChild(box);
     lay();
   }
 
   function show(invite) {
-    $('title').textContent = invite.from + ' invited you to ' + invite.server;
+    $('from-text').textContent = invite.from + ' invited you to';
+    server(invite.server, invite.picture);
     document.title = 'Join ' + invite.server;
     var face = $('face');
     face.textContent = (Array.from(invite.from)[0] || '').toUpperCase();
@@ -147,16 +236,17 @@
 
   function until(invite) {
     var left = invite.uses_left, day = new Date(invite.expires_at).toLocaleDateString('en', { month: 'long', day: 'numeric' });
-    $('until-text').textContent = 'This invite works until ' + day + ' and has ' + left + (left === 1 ? ' use' : ' uses') + ' left.';
+    $('until').textContent = 'This invite works until ' + day + ' and has ' + left + (left === 1 ? ' use' : ' uses') + ' left.';
     $('until').hidden = false;
   }
 
   function copied() {
     $('copy-icon').setAttribute('d', 'M5 12.500l4.500 4.500L19 7.500');
     $('said').textContent = 'Copied';
-    $('copy').title = 'Copied';
+    $('copy-text').textContent = 'Copied';
   }
 
+  server($('name').textContent);
   if (!/^[A-Za-z0-9_-]{3,32}$/.test(code)) {
     broken('This link is missing its code', 'Part of the invite was cut off. Ask for it again, and copy the whole link.');
   } else {

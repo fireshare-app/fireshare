@@ -277,8 +277,14 @@ class ServerPictureTest(DesktopTestCase):
         # Square, and a logo's empty parts stay empty.
         self.assertEqual((image.size, image.mode), ((160, 160), 'RGBA'))
         self.assertEqual(self.api('GET', '/api/app/server-name', owner).json['picture'], self.shown())
+        # The page an invite opens shows it, which its policy has to allow.
+        code = self.api('POST', '/api/app/invites', owner, json={}).json['code']
+        look = lambda: self.api('POST', '/api/app/invite/look', json={'code': code}).json['picture']
+        self.assertEqual(look(), self.shown())
+        self.assertIn("img-src 'self' data:;", self.api('GET', '/join').headers['Content-Security-Policy'])
         self.assertEqual(self.api('DELETE', '/api/app/server-picture', owner).json, {'picture': None})
         self.assertIsNone(self.shown())
+        self.assertIsNone(look())
         self.assertEqual(self.api('DELETE', '/api/app/server-picture', owner).status_code, 200)
 
     def test_what_is_refused(self):
