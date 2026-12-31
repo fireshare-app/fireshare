@@ -11,6 +11,17 @@ section() {
     [ "$pad" -gt 0 ] && printf '─%.0s' $(seq 1 "$pad")
     printf '\n\n'
 }
+# Whether something listens on this port of 127.0.0.1. Read from the kernel's own list, so
+# nothing connects: the services would log a connection that says nothing as an error.
+listening() { grep -q "0100007F:$(printf '%04X' "$1") 00000000:0000 0A" /proc/net/tcp 2>/dev/null; }
+# Wait for that, for at most this many seconds.
+wait_for_port() {
+    local until=$((SECONDS + $2))
+    until listening "$1"; do
+        [ "$SECONDS" -ge "$until" ] && return 1
+        sleep 0.1
+    done
+}
 
 # ── Banner ────────────────────────────────────────────────────────────────────
 if [ "${FIRESHARE_LITE}" != "true" ]; then
@@ -142,9 +153,9 @@ sed -e "s/__FIRESHARE_PORT__/${FIRESHARE_PORT}/" \
     /etc/nginx/nginx.conf.template > /etc/nginx/nginx.conf
 # nginx logs what each quick share sends here, and the app reads and empties it.
 touch /var/log/nginx/quick-share.log && chown appuser:appuser /var/log/nginx/quick-share.log
-log "Starting nginx"
-nginx -g 'daemon on;'
-log "Nginx ready"
+# Only checked here: a configuration nginx can't run with stops the container now. It is
+# started at the end, once there is something behind it to pass requests to.
+nginx -t -q
 
 # ── Environment ───────────────────────────────────────────────────────────────
 export PATH=/opt/python3.14/bin:/usr/local/bin:$PATH
@@ -187,10 +198,17 @@ gosu appuser env PATH="$PATH" LD_LIBRARY_PATH="$LD_LIBRARY_PATH" flask db upgrad
 log "Migrations complete"
 
 # ── Game assets ───────────────────────────────────────────────────────────────
-section "Game Assets"
-log "Running asset migration"
-gosu appuser env PATH="$PATH" LD_LIBRARY_PATH="$LD_LIBRARY_PATH" fireshare migrate-game-assets
-log "Asset migration complete"
+# Looked for here first, since starting Python to find nothing to do takes seconds. What
+# counts is what migrate-game-assets changes: an image that isn't webp, and a directory
+# nginx can't read.
+if [ -n "$(find "$DATA_DIRECTORY/game_assets" -mindepth 1 -maxdepth 2 \
+        \( -type d ! -perm -005 -o -type f -regex '.*/\(hero_[12]\|logo_1\|icon_1\)\.\(png\|jpg\|jpeg\)' \) \
+        -print -quit 2>/dev/null)" ]; then
+    section "Game Assets"
+    log "Running asset migration"
+    gosu appuser env PATH="$PATH" LD_LIBRARY_PATH="$LD_LIBRARY_PATH" fireshare migrate-game-assets
+    log "Asset migration complete"
+fi
 
 # ── Boomerang previews (first boot only) ──────────────────────────────────────
 BOOMERANG_FLAG="$DATA_DIRECTORY/.boomerangs_generated"
@@ -211,6 +229,7 @@ fi
 # and serves the chat on 127.0.0.1:5005, behind nginx's /_chat/.
 # On unless ENABLE_LIVE_STREAMING turns it off. The same values Flask takes
 # (live_streaming.enabled): false, 0, no or off, any case.
+SERVICE_PORTS=""  # what nginx also waits for, below
 LIVE_FLAG=$(printf '%s' "${ENABLE_LIVE_STREAMING:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
 if [ "$LIVE_FLAG" = "false" ] || [ "$LIVE_FLAG" = "0" ] || [ "$LIVE_FLAG" = "no" ] || [ "$LIVE_FLAG" = "off" ]; then
     log "Live streaming is off (ENABLE_LIVE_STREAMING)"
@@ -229,6 +248,7 @@ else
     log "Starting MediaMTX (RTMP :1935)"
     gosu appuser /usr/local/bin/mediamtx /etc/mediamtx/mediamtx.yml &
     log "Starting the live service (chat, VODs)"
+    SERVICE_PORTS="5005"
     (
         # Restarted if it stops, so a crash doesn't take the chat down for good.
         while true; do
@@ -258,20 +278,24 @@ if [ "$HEARTH_FLAG" = "true" ] || [ "$HEARTH_FLAG" = "1" ] || [ "$HEARTH_FLAG" =
         log "Voice and screen sharing are off (HEARTH_VOICE)"
     elif [ "$HEARTH_VOICE_ROUTE_FLAG" = "direct" ]; then
         log "Voice and shared screens go directly between people (HEARTH_VOICE_ROUTE): LiveKit isn't started, and needs no ports"
-    elif gosu appuser env PATH="$PATH" LD_LIBRARY_PATH="$LD_LIBRARY_PATH" fireshare livekit-config /run/livekit/livekit.yaml; then
+    else
         log "Starting LiveKit (UDP :7882, TCP :7881)"
         [ -n "$(printf '%s' "${HEARTH_TURN_DOMAIN:-}" | tr -d '[:space:]')" ] && log "Relaying voice for $HEARTH_TURN_DOMAIN: plain TCP on :5349, from the proxy that ends TLS on its port 443"
         (
+            # In here, so that the website doesn't wait for it.
+            if ! gosu appuser env PATH="$PATH" LD_LIBRARY_PATH="$LD_LIBRARY_PATH" fireshare livekit-config /run/livekit/livekit.yaml; then
+                warn "Voice is off: LiveKit could not be set up. Check HEARTH_PUBLIC_IP and HEARTH_TURN_DOMAIN"
+                exit 0
+            fi
             while true; do
                 gosu appuser /usr/local/bin/livekit-server --config /run/livekit/livekit.yaml || true
                 warn "LiveKit stopped; restarting in 5s"
                 sleep 5
             done
         ) &
-    else
-        warn "Voice is off: LiveKit could not be set up. Check HEARTH_PUBLIC_IP and HEARTH_TURN_DOMAIN"
     fi
     log "Starting the Hearth service (messages, who is in voice)"
+    SERVICE_PORTS="$SERVICE_PORTS 5006"
     (
         while true; do
             gosu appuser env PATH="$PATH" LD_LIBRARY_PATH="$LD_LIBRARY_PATH" fireshare hearth-service || true
@@ -285,6 +309,26 @@ fi
 section "Application"
 log "Starting gunicorn  (UID=$PUID  GID=$PGID)"
 echo ""
+
+# nginx starts once gunicorn listens. Started any sooner, it answers every request of a page
+# or an app that is still open with a 502. gunicorn listens before the app has loaded, and what
+# comes in until then waits for it. The chat and Hearth get a few seconds too, but the website
+# doesn't depend on them; nor on voice, which LiveKit may take longer to start.
+# gunicorn becomes the parent of this subshell and takes some exit codes for a worker's that
+# can't start, so this always ends with 0.
+(
+    wait_for_port 5000 60 || warn "gunicorn is not listening after 60s; starting nginx anyway"
+    for port in $SERVICE_PORTS; do
+        wait_for_port "$port" 5 || warn "Nothing is listening on port $port yet; starting nginx without it"
+    done
+    if nginx -g 'daemon on;'; then
+        log "Nginx ready on port ${FIRESHARE_PORT}"
+    else
+        warn "nginx could not start; stopping"
+        kill -TERM $$
+    fi
+    exit 0
+) &
 
 exec gosu appuser env PATH="$PATH" LD_LIBRARY_PATH="$LD_LIBRARY_PATH" \
     gunicorn --config /app/server/gunicorn.conf.py \

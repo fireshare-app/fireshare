@@ -399,6 +399,7 @@ class LiveKitConfigTest(RoomsTestCase):
         self.assertEqual((conf['bind_addresses'], conf['room']['auto_create'], conf['turn']['enabled']), (['127.0.0.1'], False, False))
         self.assertEqual(conf['rtc']['stun_servers'], ['stun.cloudflare.com:3478'])
         self.assertTrue(conf['rtc']['use_external_ip'])
+        self.assertEqual(conf['rtc']['external_ip_validation_timeout'], '1s')
         conf = told(HEARTH_PUBLIC_IP='203.0.113.9', HEARTH_STUN_SERVERS='a:1, b:2')
         self.assertEqual((conf['rtc']['node_ip'], conf['rtc']['use_external_ip']), ('203.0.113.9', False))
         self.assertEqual(conf['rtc']['stun_servers'], ['a:1', 'b:2'])
@@ -409,6 +410,22 @@ class LiveKitConfigTest(RoomsTestCase):
         self.assertNotIn('node_ip', told()['rtc'])
         (self.data / 'config.json').unlink()
         self.assertEqual(told(HEARTH_PUBLIC_IP='203.0.113.9')['rtc']['node_ip'], '203.0.113.9')
+
+    def test_livekit_may_take_a_while_to_start(self):
+        from fireshare.hearth_service import HearthService
+        service = HearthService(self.app)
+        self.lk.down = True
+        with self.assertNoLogs('fireshare', 'WARNING'):
+            self.assertIsNone(service._look_at_voice())
+        self.assertFalse(service.livekit_down)
+        # Too long, or down after it had answered: said once.
+        for until in (time.monotonic() - 1, None):
+            service.livekit_down, service.livekit_starting = False, until
+            with self.assertLogs('fireshare', 'WARNING') as logs:
+                self.assertIsNone(service._look_at_voice())
+                self.assertIsNone(service._look_at_voice())
+            self.assertEqual(len(logs.output), 1)
+            self.assertIn('LiveKit is not answering', logs.output[0])
 
     def test_the_relay(self):
         import ipaddress
