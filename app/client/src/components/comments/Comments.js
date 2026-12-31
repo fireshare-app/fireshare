@@ -74,7 +74,9 @@ function SignIn() {
         color: C.muted,
       }}
     >
-      <Box sx={{ flex: '1 1 180px' }}>{closed ? 'Only administrators can comment here.' : 'Sign in to comment and react.'}</Box>
+      <Box sx={{ flex: '1 1 180px' }}>
+        {closed ? 'Only administrators can comment here.' : 'Sign in to comment and react.'}
+      </Box>
       {!closed && accountRequests && (
         <SButton size="sm" onClick={() => navigate('/request-account')}>
           Request an account
@@ -95,7 +97,11 @@ function SignIn() {
 
 const span = (seconds) => {
   const [n, unit] =
-    seconds >= 5400 ? [Math.round(seconds / 3600), 'hour'] : seconds > 60 ? [Math.ceil(seconds / 60), 'minute'] : [1, 'minute']
+    seconds >= 5400
+      ? [Math.round(seconds / 3600), 'hour']
+      : seconds > 60
+        ? [Math.ceil(seconds / 60), 'minute']
+        : [1, 'minute']
   return `${n} ${unit}${n === 1 ? '' : 's'}`
 }
 
@@ -200,9 +206,10 @@ const Skeleton = ({ size }) =>
   ))
 
 /** A video's comments. `data` is useComments'; `onSeek(seconds)` moves the player to
- * a time in a comment. `small` is
- * the video window's panel, whose tab is the heading. */
-export default function Comments({ data, small, duration, onSeek }) {
+ * a time in a comment, and `clock` is its play clock, for tagging one. `small` is the video
+ * window's panel, whose tab is the heading: the comments scroll, and writing one stays under
+ * them. */
+export default function Comments({ data, small, duration, onSeek, clock }) {
   const [replying, setReplying] = React.useState(null)
   const [guestName, setGuestName] = React.useState(() => localStorage.getItem(GUEST_NAME) || '')
   const [naming, setNaming] = React.useState(!guestName)
@@ -231,15 +238,77 @@ export default function Comments({ data, small, duration, onSeek }) {
   }
   const more = async () => {
     setLoadingMore(true)
-    await data.loadMore().catch(() =>
-      showToast({ severity: 'error', message: 'The next comments couldn’t be loaded. Try again.' }),
-    )
+    await data
+      .loadMore()
+      .catch(() => showToast({ severity: 'error', message: 'The next comments couldn’t be loaded. Try again.' }))
     setLoadingMore(false)
   }
   const who = me || { name: guestName || 'Guest' }
-  const ctx = { data, small, me: who, names, duration, onSeek, replying, setReplying, send, canReply: !stopped && !(guest && !guestName.trim()) }
+  const ctx = {
+    data,
+    small,
+    me: who,
+    names,
+    duration,
+    onSeek,
+    replying,
+    setReplying,
+    send,
+    canReply: !stopped && !(guest && !guestName.trim()),
+  }
 
-  return (
+  const writing =
+    stopped === 'signin' ? (
+      <SignIn />
+    ) : stopped ? (
+      <Stopped stopped={stopped} onOver={data.allowAgain} />
+    ) : (
+      <Composer
+        who={who}
+        size={small ? 28 : 34}
+        names={names}
+        ready={!guest || Boolean(guestName.trim())}
+        onSend={(text) => send(text)}
+        clock={clock}
+        bar={small}
+        {...(small && { placeholder: 'Write a comment, or 1:20 and a comment', action: 'Post' })}
+        above={
+          guest &&
+          naming && (
+            <TextInput
+              value={guestName}
+              aria-label="Your name"
+              placeholder="Your name"
+              maxLength={24}
+              autoComplete="nickname"
+              onChange={(e) => setGuestName(e.target.value)}
+              onKeyDown={(e) => e.stopPropagation()}
+              sx={{ mb: '8px' }}
+            />
+          )
+        }
+        note={
+          guest &&
+          (naming ? (
+            `Comments from guests go under a name you pick.${closed ? '' : ' Sign in to edit or delete one later.'}`
+          ) : (
+            <>
+              Commenting as {guestName}, a guest.{closed ? '' : ' Sign in to edit or delete it later.'}{' '}
+              <Box
+                component="button"
+                type="button"
+                onClick={() => setNaming(true)}
+                sx={{ p: 0, border: 0, background: 'none', font: 'inherit', color: C.link, cursor: 'pointer' }}
+              >
+                Change name
+              </Box>
+            </>
+          ))
+        }
+      />
+    )
+
+  const list = (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: small ? '18px' : '22px', color: '#fff' }}>
       {!small && (
         <Box sx={{ display: 'flex', alignItems: 'center' }}>
@@ -264,52 +333,7 @@ export default function Comments({ data, small, duration, onSeek }) {
         />
       ) : (
         <>
-          {stopped === 'signin' ? (
-            <SignIn />
-          ) : stopped ? (
-            <Stopped stopped={stopped} onOver={data.allowAgain} />
-          ) : (
-            <Composer
-              who={who}
-              size={small ? 28 : 34}
-              names={names}
-              ready={!guest || Boolean(guestName.trim())}
-              onSend={(text) => send(text)}
-              above={
-                guest &&
-                naming && (
-                  <TextInput
-                    value={guestName}
-                    aria-label="Your name"
-                    placeholder="Your name"
-                    maxLength={24}
-                    autoComplete="nickname"
-                    onChange={(e) => setGuestName(e.target.value)}
-                    onKeyDown={(e) => e.stopPropagation()}
-                    sx={{ mb: '8px' }}
-                  />
-                )
-              }
-              note={
-                guest &&
-                (naming ? (
-                  `Comments from guests go under a name you pick.${closed ? '' : ' Sign in to edit or delete one later.'}`
-                ) : (
-                  <>
-                    Commenting as {guestName}, a guest.{closed ? '' : ' Sign in to edit or delete it later.'}{' '}
-                    <Box
-                      component="button"
-                      type="button"
-                      onClick={() => setNaming(true)}
-                      sx={{ p: 0, border: 0, background: 'none', font: 'inherit', color: C.link, cursor: 'pointer' }}
-                    >
-                      Change name
-                    </Box>
-                  </>
-                ))
-              }
-            />
-          )}
+          {!small && writing}
           {status === 'loading' && <Skeleton size={small ? 28 : 34} />}
           {ready && comments.length === 0 && (
             <Note
@@ -318,7 +342,7 @@ export default function Comments({ data, small, duration, onSeek }) {
               body={
                 closed && stopped === 'signin'
                   ? undefined
-                  : 'Say something about it. Type a time like 0:19 to link that moment.'
+                  : 'Say something about it. Start with a time like 0:19 to mark that moment.'
               }
             />
           )}
@@ -331,5 +355,12 @@ export default function Comments({ data, small, duration, onSeek }) {
         </>
       )}
     </Box>
+  )
+  if (!small) return list
+  return (
+    <>
+      <div className="scroll">{list}</div>
+      {!off && status !== 'failed' && <div className="write">{writing}</div>}
+    </>
   )
 }

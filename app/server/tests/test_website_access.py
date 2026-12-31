@@ -471,6 +471,7 @@ class RouteListTest(WebsiteCase):
                     '/api/folder-suggestions', '/api/editor/', '/api/renders', '/api/account/upload-tokens', '/api/rooms',
                     '/api/private', '/api/hearth/', '/api/steamgrid/', '/api/live-stream/captures', '/api/games')
     CLOSED = set('''
+        add_moment change_moment delete_moment
         account_request_avatar add_collection_videos add_image_tag add_tag_to_video app_capture app_end_session app_known_file
         app_logout app_me app_own_picture app_server_name app_server_picture app_sessions app_upload_parts audio_peaks bucket_check
         bulk_assign_tag bulk_remove_tag change_marker check_render clear_all_corrupt_status clear_corrupt_status clip_room clip_source

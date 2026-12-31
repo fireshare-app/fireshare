@@ -9,7 +9,7 @@ import sortOptionLabel from '../components/ui/SortLabel'
 import { FolderService } from '../services'
 import VideoCards from '../components/cards/VideoCards'
 import ImageCards from '../components/cards/ImageCards'
-import ImageModal from '../components/modal/ImageModal'
+import MediaViewer from '../components/modal/MediaViewer'
 import { applyImageUpdate } from '../common/utils'
 import { useRestoredTick } from '../common/trash'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
@@ -87,32 +87,15 @@ const FolderView = ({ authenticated, cardSize, searchText }) => {
     setModalImageEdit(Boolean(options?.edit))
   }, [])
 
-  const handleImageModalClose = (update) => {
-    if (update) {
-      const updateImage = (img) => {
-        if (img.image_id !== modalImage?.image_id) return img
-        return applyImageUpdate(img, update)
-      }
-      setMedia((prev) => prev.map(updateImage))
-    }
-    setModalImage(null)
+  const handleImageUpdate = (id, change) => {
+    setMedia((prev) => prev.map((img) => (img.image_id === id ? applyImageUpdate(img, change) : img)))
   }
 
-  const handleImageModalNext = React.useCallback(() => {
+  const stepImage = (by) =>
     setModalImage((cur) => {
-      if (!cur) return cur
-      const idx = filteredMedia.findIndex((img) => img.image_id === cur.image_id)
-      return idx >= 0 && idx < filteredMedia.length - 1 ? filteredMedia[idx + 1] : cur
+      const at = filteredMedia.findIndex((img) => img.image_id === cur?.image_id)
+      return (at >= 0 && filteredMedia[at + by]) || cur
     })
-  }, [filteredMedia])
-
-  const handleImageModalPrev = React.useCallback(() => {
-    setModalImage((cur) => {
-      if (!cur) return cur
-      const idx = filteredMedia.findIndex((img) => img.image_id === cur.image_id)
-      return idx > 0 ? filteredMedia[idx - 1] : cur
-    })
-  }, [filteredMedia])
 
   if (loading) return <LoadingSpinner />
 
@@ -167,15 +150,13 @@ const FolderView = ({ authenticated, cardSize, searchText }) => {
       </SnackbarAlert>
 
       {folder.media_type === 'image' && (
-        <ImageModal
-          open={Boolean(modalImage)}
-          onClose={handleImageModalClose}
+        <MediaViewer
           image={modalImage}
           startInEditMode={modalImageEdit}
-          alertHandler={setAlert}
           authenticated={authenticated}
-          onNext={handleImageModalNext}
-          onPrev={handleImageModalPrev}
+          onClose={() => setModalImage(null)}
+          onStep={stepImage}
+          onImageUpdate={handleImageUpdate}
         />
       )}
 
@@ -215,7 +196,6 @@ const FolderView = ({ authenticated, cardSize, searchText }) => {
           <VideoCards
             videos={filteredMedia}
             authenticated={authenticated}
-            feedView={!authenticated}
             size={cardSize}
             emptyState={emptyState}
           />

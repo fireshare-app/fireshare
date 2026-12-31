@@ -152,7 +152,7 @@ Every setting on the Settings pages (the ones Fireshare keeps in `data/config.js
 | `RSS_TITLE` | `rss_config.title` | Integrations → Feed title | text | `Fireshare Feed` | locks |
 | `RSS_DESCRIPTION` | `rss_config.description` | Integrations → Feed description | text | `Latest videos from Fireshare` | locks |
 | `AUTOPLAY` | `ui_config.autoplay` | Playback → Autoplay videos | true / false | `false` | locks |
-| `SHOW_SUGGESTIONS` | `ui_config.show_suggestions` | Playback → Show suggested videos | true / false | `true` | locks |
+| `SHOW_SUGGESTIONS` | `ui_config.show_suggestions` | *(not in Settings; nothing shows suggested videos at the moment)* | true / false | `true` | locks |
 | `DEFAULT_QUALITY` | `ui_config.default_quality` | Playback → Starting quality | `source`, `1080p`, `720p`, `480p` | `source` | locks |
 | `HARDWARE_DECODE_FALLBACK` | `ui_config.hardware_decode_fallback` | Playback → Prefer hardware decoding | true / false | `true` | locks |
 | `ENCODER_PREFERENCE` | `transcoding.encoder_preference` | Transcoding → Encoder | `auto`, `h264`, `av1` | `auto` | locks |

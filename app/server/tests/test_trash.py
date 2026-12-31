@@ -34,7 +34,8 @@ class TrashTestCase(AppTestCase):
         """A video with a row in every table about it, and its derived files."""
         from fireshare import db
         from fireshare.models import (Collection, CollectionVideo, CustomTag, GameMetadata, ShareLink, Video,
-                                      VideoComment, VideoGameLink, VideoReaction, VideoTagLink, VideoView, VideoWatch)
+                                      VideoComment, VideoGameLink, VideoMoment, VideoReaction, VideoTagLink, VideoView,
+                                      VideoWatch)
         video_id = self.add_video(content, path)
         with self.app.app_context():
             video = Video.query.filter_by(video_id=video_id).one()
@@ -50,6 +51,7 @@ class TrashTestCase(AppTestCase):
                 CollectionVideo(video_id=video_id, collection_id=collection.id),
                 VideoView(video_id=video_id, ip_address='10.0.0.1'), VideoWatch(video_id=video_id, user_id=1),
                 VideoComment(video_id=video_id, name='kit', text='nice'),
+                VideoMoment(video_id=video_id, at=3, text='the save', user_id=1),
                 VideoReaction(video_id=video_id, kind='fire', user_id=1),
                 ShareLink(video_id=video_id, token=video_id, expires_at=now + timedelta(days=1)),
             ])

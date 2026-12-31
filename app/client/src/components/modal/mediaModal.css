@@ -1,0 +1,162 @@
+/* The window a video or an image opens in: it on a dark stage with what else is from that
+   session under it, and the panel with its details beside both. A tall one (.tall) has the
+   session in the panel instead, and a narrow window stacks it all.
+
+   The stage is the largest box of the media's shape (--ar) that fits the window beside the
+   panel and above the strip. */
+.mm-window{outline:none;height:100%;display:flex;align-items:center;justify-content:center}
+.mm{--side:392px;--pad:40px;--vpad:60px;--strip:0px;--least:560px;--avail:calc(100dvh - 2*var(--vpad));
+  --h:min(calc((100vw - 2*var(--pad) - var(--side))/var(--ar)),calc(var(--avail) - var(--strip)));
+  box-sizing:content-box;width:calc(var(--h)*var(--ar) + var(--side));height:max(calc(var(--h) + var(--strip)),min(var(--avail),var(--least)));
+  display:grid;grid-template-columns:minmax(0,1fr) var(--side);grid-template-rows:minmax(0,1fr);overflow:hidden;border-radius:12px;border:1px solid #FFFFFF1F;
+  background:#041223;color:#fff;box-shadow:0 25px 60px #000000CC;font-variant-numeric:tabular-nums}
+.mm.stripped{--strip:158px;--least:680px}
+/* Everything inside inherits it: the app's baseline has every element take its parent's. */
+.mm>*{box-sizing:border-box}
+/* Of no weight, for the MUI parts inside, and not the player's, whose own styles are in
+   layers that anything here would beat. */
+:where(.mm button:not(.media-skin *)){font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer}
+:where(.mm button:not(.media-skin *),.mm a):focus-visible{outline:2px solid #66B2FF;outline-offset:2px}
+.mm :is(.go,.alt,.ib,.link):disabled{opacity:.5;cursor:default}
+.mm .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.mm .sp{margin-left:auto}
+.mm h2{margin:0;font-size:20px;line-height:26px;font-weight:700;letter-spacing:-.01em;overflow-wrap:anywhere;text-wrap:balance}
+.mm h3{margin:0 0 6px;font-size:13px;line-height:18px;font-weight:600;color:#B2BAC2}
+.mm h3 span{font-weight:400}
+
+.mm .left{display:flex;flex-direction:column;min-width:0;min-height:0;background:#020D1A}
+.mm .stage{position:relative;flex:1;min-height:0;overflow:hidden;background:#020D1A}
+.mm .stage>.media-skin{border-radius:0}
+.mm .zoom{position:absolute;right:12px;bottom:12px;z-index:10;background:#000000CC}
+
+.mm .eve{flex:none;padding:12px 16px 14px;border-top:1px solid #FFFFFF1A}
+.mm .tiles{display:flex;gap:8px;overflow-x:auto;scrollbar-width:thin;scrollbar-color:#FFFFFF40 transparent;padding:4px 4px 2px}
+.mm .tile{flex:none;text-align:left;border-radius:8px}
+.mm .th{position:relative;display:block;height:78px;border-radius:7px;background:#04101F center/cover no-repeat}
+.mm .tile.now .th{box-shadow:0 0 0 2px #041223,0 0 0 4px #3399FF}
+.mm .tile:hover .th{filter:brightness(1.12)}
+.mm .when{display:block;margin-top:7px;font-size:12px;line-height:16px;color:#B2BAC2;white-space:nowrap}
+.mm .tile.now .when{color:#fff;font-weight:600}
+.mm .panel .eve{padding:0;border:0}
+.mm .panel .eve .th{height:64px}
+
+.mm .panel{display:flex;flex-direction:column;min-width:0;min-height:0;border-left:1px solid #FFFFFF1A;background:#041223}
+.mm .top{display:flex;align-items:center;gap:20px;height:52px;padding:0 10px 0 18px;border-bottom:1px solid #FFFFFF1A;flex:none;background:#041223}
+.mm .top .ib.sp{margin-right:-16px}
+.mm .tab{height:52px;font-size:14px;font-weight:600;color:#B2BAC2;border-bottom:2px solid transparent}
+.mm .tab:hover{color:#fff}
+.mm .tab.on{color:#fff;border-color:#3399FF}
+.mm .scroll{flex:1;min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#FFFFFF40 transparent;padding:16px 18px 18px;display:flex;flex-direction:column;gap:16px}
+.mm .scroll>*{flex:none}
+.mm .by{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:13px;line-height:20px;color:#B2BAC2;flex-wrap:wrap}
+.mm .by a{color:#fff;font-weight:600;text-decoration:none}
+.mm .by a:hover{text-decoration:underline}
+.mm .desc{margin:10px 0 0;font-size:14px;line-height:20px;color:#DCE6F0;white-space:pre-wrap;overflow-wrap:anywhere}
+
+.mm .mhead{display:flex;align-items:center;gap:8px;min-height:24px;margin-bottom:4px}
+.mm .mhead h3{margin:0}
+.mm .link{color:#66B2FF;font-size:13px;line-height:24px;font-weight:600;border-radius:4px}
+.mm .link:hover{text-decoration:underline}
+.mm .mo{display:flex;flex-direction:column;margin:0 -8px}
+.mm .mrow{position:relative;border-radius:8px}
+.mm .mrow:hover{background:#FFFFFF12}
+.mm .mrow.on{background:#3399FF29}
+.mm .mrow .go-to{display:grid;grid-template-columns:46px minmax(0,1fr) auto;align-items:center;gap:8px;width:100%;min-height:36px;padding:0 8px;border-radius:8px;font-size:14px;text-align:left}
+.mm .mrow.long .go-to{grid-template-columns:56px minmax(0,1fr) auto}
+.mm .at{color:#66B2FF;font-weight:600;font-size:13px}
+.mm .who{font-size:12px;color:#B2BAC2;max-width:110px}
+.mm .mrow .pen{position:absolute;right:4px;top:4px;width:28px;height:28px;opacity:0}
+.mm .mrow:hover .pen,.mm .mrow .pen:focus-visible{opacity:1}
+.mm .mrow.mine:hover .who,.mm .mrow.mine:has(.pen:focus-visible) .who{visibility:hidden}
+.mm .medit{display:grid;grid-template-columns:64px minmax(0,1fr);gap:8px;padding:8px;border-radius:8px;background:#FFFFFF0D}
+.mm .medit .acts{grid-column:1/-1;display:flex;gap:6px;align-items:center}
+.mm .medit .bad{grid-column:1/-1;font-size:12.5px;line-height:18px;color:#FF99A2}
+.mm .field{width:100%;height:36px;padding:0 10px;border-radius:8px;border:1px solid #FFFFFF3D;background:#020D1A;color:#fff;font:inherit;font-size:14px}
+.mm .field::placeholder{color:#A9B6C4}
+.mm .field:focus{outline:2px solid #66B2FF;outline-offset:0}
+
+.mm .game{position:relative;display:flex;align-items:center;gap:12px;height:68px;padding:0 12px 0 0;border-radius:10px;overflow:hidden;background:#0B2138;color:#fff;text-decoration:none}
+.mm a.game:hover{background:#12304F}
+.mm .game .art{align-self:stretch;width:104px;flex:none;background:#04101F center/cover no-repeat}
+.mm .game b{display:block;font-size:15px;line-height:20px}
+.mm .game small{display:block;font-size:13px;line-height:18px;color:#C3CEDA}
+.mm .chips{display:flex;flex-wrap:wrap;gap:6px}
+.mm .chips a{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:7px;background:#FFFFFF12;color:#E6EDF5;font-size:13px;font-weight:500;text-decoration:none;max-width:100%}
+.mm .chips a:hover{background:#FFFFFF24;color:#fff}
+.mm .chips svg{flex:none}
+.mm .file{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;font-size:13px;color:#C3CEDA;text-align:left}
+.mm .file:hover{color:#fff}
+.mm .file .tw{margin-left:auto;transition:transform .15s;display:inline-flex}
+.mm .file.open .tw{transform:rotate(90deg)}
+.mm .facts{margin:4px 0 0;display:grid;grid-template-columns:96px minmax(0,1fr);gap:6px 12px;font-size:13px;line-height:18px}
+.mm .facts dt{color:#B2BAC2}
+.mm .facts dd{margin:0;color:#fff;overflow-wrap:anywhere}
+
+.mm .during{display:flex;align-items:center;gap:12px;width:100%;padding:8px;border-radius:10px;background:#0B2138;text-align:left}
+.mm .during:hover{background:#12304F}
+.mm .during .th{flex:none;width:96px;height:auto;aspect-ratio:16/9;border-radius:6px}
+.mm .during .th svg{position:absolute;inset:0;margin:auto;filter:drop-shadow(0 1px 3px #000)}
+.mm .during b{display:block;font-size:14px;line-height:19px;font-weight:600}
+.mm .during small{display:block;font-size:13px;line-height:18px;color:#C3CEDA}
+.mm .size{display:flex;align-items:center;gap:14px}
+.mm .size .shape{flex:none;border:2px solid #66B2FF;border-radius:3px}
+.mm .size b{display:block;font-size:15px;line-height:20px}
+.mm .size small{display:block;font-size:13px;line-height:18px;color:#C3CEDA}
+.mm .pal{display:flex;gap:6px}
+.mm .pal button{flex:1;min-width:0;max-width:64px;border-radius:7px;font-size:11px;line-height:16px;color:#C3CEDA;text-align:center}
+.mm .pal i{display:block;height:32px;border-radius:7px;border:1px solid #FFFFFF2E;margin-bottom:5px}
+.mm .pal button:hover{color:#fff}
+
+.mm .foot{flex:none;display:flex;align-items:center;gap:4px;min-height:60px;padding:0 10px 0 14px;border-top:1px solid #FFFFFF1A;background:#041223}
+.mm .ib{width:32px;height:32px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;flex:none;color:#DCE6F0}
+.mm .ib:hover{background:#FFFFFF1F;color:#fff}
+.mm .ib svg,.mm .go svg,.mm .alt svg{flex:none}
+.mm .go{height:36px;padding:0 13px 0 11px;border-radius:9px;background:#0072E5;font-size:14px;font-weight:600;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.mm .go:hover{background:#0059B2}
+.mm .go.sm,.mm .alt.sm{height:32px;padding:0 12px;font-size:13px;margin:0}
+.mm .alt{height:36px;padding:0 11px;border-radius:9px;border:1px solid #FFFFFF33;font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:6px;margin-left:4px;white-space:nowrap}
+.mm .alt:hover{background:#FFFFFF17}
+.mm .alt.on{border-color:#3399FF;background:#3399FF2E}
+.mm .write{flex:none;padding:12px 14px;border-top:1px solid #FFFFFF1A}
+
+@media (max-height:620px){
+  .mm{--pad:24px;--vpad:12px}
+  .mm.stripped{--strip:0px}
+  .mm .left .eve{display:none}
+}
+@media (hover:none){
+  .mm .ib{width:44px;height:44px}
+  .mm .go,.mm .alt,.mm .field{height:44px}
+  .mm .mrow .go-to{min-height:44px}
+  .mm .mrow .pen{top:0;right:0;width:44px;height:44px;opacity:1}
+  .mm .mrow.mine .go-to{padding-right:44px}
+  .mm .mrow.mine .who{visibility:visible!important}
+}
+/* Stacked: one page that scrolls, with the tabs and the actions kept on screen. */
+@media (max-width:940px){
+  .mm-window{align-items:flex-start}
+  .mm,.mm.stripped{display:block;width:100%;height:100dvh;overflow-y:auto;overscroll-behavior:contain;border:0;border-radius:0}
+  .mm .stage{height:min(calc(100vw/var(--ar)),62dvh)}
+  .mm .panel{border-left:0;border-top:1px solid #FFFFFF1A;min-height:calc(100dvh - min(calc(100vw/var(--ar)),62dvh))}
+  .mm .top{position:sticky;top:0;z-index:12}
+  .mm .scroll{overflow:visible;flex:1 0 auto}
+  .mm .foot{position:sticky;bottom:0;z-index:12;flex-wrap:wrap;padding:8px 10px 8px 14px}
+  /* With the comments open it is the box to write one in that stays. */
+  .mm .write{position:sticky;bottom:0;z-index:13;background:#041223}
+  .mm .write~.foot{position:static}
+}
+/* A phone on its side has no height to stack in. */
+@media (max-width:940px) and (max-height:620px) and (orientation:landscape){
+  .mm,.mm.stripped{--side:min(360px,46vw);display:grid;overflow:hidden;width:100%;height:100dvh}
+  .mm .stage{height:auto}
+  .mm .panel{border-top:0;border-left:1px solid #FFFFFF1A;min-height:0}
+  .mm .scroll{overflow-y:auto;flex:1}
+}
+@media (max-width:480px) and (orientation:portrait){
+  .mm .foot{padding:8px 14px}
+  .mm .foot .go,.mm .foot .alt{flex:1 1 40%;justify-content:center}
+  .mm .foot .go:has(+ .sp){flex-basis:100%}
+  .mm .foot span.sp{display:none}
+  .mm .foot .ib{flex:1 1 20%;margin:0}
+}
+@media (prefers-reduced-motion:reduce){.mm .file .tw{transition:none}}

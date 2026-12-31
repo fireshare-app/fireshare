@@ -317,7 +317,6 @@ const Dashboard = ({
                     key={refreshKey}
                     videos={sortedVideos}
                     authenticated={authenticated}
-                    feedView={!authenticated}
                     size={cardSize}
                     editMode={selection.active}
                     selectedVideos={selection.videoIds}

@@ -1,7 +1,6 @@
 import React from 'react'
 import { applyImageUpdate, applyVideoModalUpdate } from '../../common/utils'
-import ImageModal from '../modal/ImageModal'
-import VideoModal from '../modal/VideoModal'
+import MediaViewer from '../modal/MediaViewer'
 import CompactVideoCard from './CompactVideoCard'
 import MasonryImageCard from './MasonryImageCard'
 import Waterfall from './Waterfall'
@@ -88,8 +87,6 @@ const MediaGrid = ({
     (by) => setImage((cur) => cur && (images[images.findIndex((i) => i.image_id === cur.image_id) + by] || cur)),
     [images],
   )
-  const nextImage = React.useCallback(() => stepImage(1), [stepImage])
-  const prevImage = React.useCallback(() => stepImage(-1), [stepImage])
 
   const openImage = React.useCallback((opened, options) => {
     setImage(opened)
@@ -98,35 +95,23 @@ const MediaGrid = ({
 
   const updateVideo = (update) => setVideos((prev) => prev.map((v) => applyVideoModalUpdate(v, update)))
 
-  const closeImage = (update) => {
-    if (update && image) {
-      setImages((prev) => prev.map((i) => (i.image_id === image.image_id ? applyImageUpdate(i, update) : i)))
-    }
-    setImage(null)
-  }
+  const updateImage = (id, change) =>
+    setImages((prev) => prev.map((i) => (i.image_id === id ? applyImageUpdate(i, change) : i)))
 
   return (
     <>
-      <VideoModal
-        open={Boolean(videoId)}
-        onClose={() => setVideoId(null)}
+      <MediaViewer
         videoId={videoId}
-        feedView={false}
-        authenticated={authenticated}
-        updateCallback={updateVideo}
-        onSuggestionSelect={setVideoId}
-        onNext={() => stepVideo(1)}
-        onPrev={() => stepVideo(-1)}
-      />
-      <ImageModal
-        open={Boolean(image)}
-        onClose={closeImage}
         image={image}
         startInEditMode={editImage}
-        alertHandler={alertHandler}
         authenticated={authenticated}
-        onNext={nextImage}
-        onPrev={prevImage}
+        onClose={() => {
+          setVideoId(null)
+          setImage(null)
+        }}
+        onStep={videoId ? stepVideo : stepImage}
+        onVideoUpdate={updateVideo}
+        onImageUpdate={updateImage}
       />
       {children ? (
         children(shown, { openVideo: setVideoId, openImage })

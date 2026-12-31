@@ -1320,6 +1320,23 @@ class VideoComment(db.Model):
         return "<VideoComment {} on {}>".format(self.id, self.video_id)
 
 
+class VideoMoment(db.Model):
+    """A moment an editor marked in a video (moments.py). at is in seconds of the video as
+    it plays."""
+    __tablename__ = "video_moment"
+
+    id         = db.Column(db.Integer, primary_key=True)
+    video_id   = db.Column(db.String(32), db.ForeignKey("video.video_id"), nullable=False, index=True)
+    at         = db.Column(db.Float, nullable=False)
+    text       = db.Column(db.String(100), nullable=False)
+    # Who added it. None once the account is deleted.
+    user_id    = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
+    created_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+
+    def __repr__(self):
+        return "<VideoMoment {} at {}>".format(self.video_id, self.at)
+
+
 class VideoReaction(db.Model):
     """One person's reaction to a video. An account has a user_id; a guest has a
     visitor, made from their address (comments.visitor_id)."""
@@ -1805,7 +1822,7 @@ def _end_app_sessions(_mapper, connection, user):
 # one for good clears these (trash.purge), and while it is in the trash their rows are
 # hidden along with it. A test fails when a table with such a column is missing.
 VIDEO_ROWS = (VideoInfo, VideoGameLink, VideoTagLink, CollectionVideo, VideoWatch, VideoView,
-              VideoComment, VideoReaction, ShareLink)
+              VideoComment, VideoMoment, VideoReaction, ShareLink)
 IMAGE_ROWS = (ImageInfo, ImageGameLink, ImageTagLink, ImageView)
 
 # Set in the session's info while trashed rows are wanted (trash.included).

@@ -2,7 +2,7 @@ import React, { useCallback } from 'react'
 import { Box } from '@mui/material'
 import { applyVideoModalUpdate } from '../../common/utils'
 import SnackbarAlert from '../alert/SnackbarAlert'
-import VideoModal from '../modal/VideoModal'
+import MediaViewer from '../modal/MediaViewer'
 import LibraryEmptyState from '../ui/LibraryEmptyState'
 import CompactVideoCard from './CompactVideoCard'
 import Waterfall from './Waterfall'
@@ -15,7 +15,6 @@ const VideoCards = ({
   // What to show when there are no videos: each page knows whether that means an
   // empty library, an empty folder or a search with no hits.
   emptyState = null,
-  feedView = false,
   authenticated,
   size,
   editMode = false,
@@ -86,22 +85,15 @@ const VideoCards = ({
 
   return (
     <Box>
-      <VideoModal
-        open={videoModal.open}
-        onClose={onModalClose}
-        videoId={videoModal.id}
-        feedView={feedView}
+      <MediaViewer
+        videoId={videoModal.open ? videoModal.id : null}
         authenticated={authenticated}
-        updateCallback={handleUpdate}
-        onNext={() => {
-          const i = vids.findIndex((v) => v.video_id === videoModal.id)
-          if (i < vids.length - 1) setVideoModal({ open: true, id: vids[i + 1].video_id })
+        onClose={onModalClose}
+        onStep={(by) => {
+          const next = vids[vids.findIndex((v) => v.video_id === videoModal.id) + by]
+          if (next) openVideo(next.video_id)
         }}
-        onPrev={() => {
-          const i = vids.findIndex((v) => v.video_id === videoModal.id)
-          if (i > 0) setVideoModal({ open: true, id: vids[i - 1].video_id })
-        }}
-        onSuggestionSelect={(id) => setVideoModal({ open: true, id })}
+        onVideoUpdate={handleUpdate}
       />
       <SnackbarAlert
         severity={alert.type}

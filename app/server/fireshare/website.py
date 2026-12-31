@@ -140,11 +140,12 @@ VISITORS = {
     'api.get_video_suggestions': None,
     # Comments, where guests may write them. Nobody is signed in on these pages.
     'api.list_comments': None, 'api.add_comment': None, 'api.edit_comment': None, 'api.delete_comment': None,
-    'api.react': None,
+    'api.react': None, 'api.list_moments': None, 'api.video_context': None,
     # To an image
     'api.image_metadata': None, 'api.get_image_details': None, 'api.serve_image': None,
     'api.serve_image_original': None, 'api.serve_image_thumbnail': None, 'api.get_image_views': None,
     'api.add_image_view': None, 'api.get_image_game': None,
+    'api.image_context': None,
     # To a shared folder or collection
     'api.get_folder': None, 'api.get_folder_videos': None, 'api.get_folder_images': None,
     'api.get_collection': None, 'api.get_collection_thumbnail': None, 'api.unlock_collection': None,

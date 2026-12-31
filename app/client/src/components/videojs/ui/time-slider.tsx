@@ -14,6 +14,8 @@ import { SpinnerIcon as SpinnerIconPrimitive } from '@videojs/react/icons';
 
 import { SliderBuffer, SliderFill, SliderThumb, SliderTrack } from '@/components/videojs/ui/slider';
 import { cn, resolveClassName } from '@/lib/resolve-class-name';
+// Fireshare: a video's moments, as dots on the bar.
+import { MomentPins } from '../../player/PlayerMoments';
 
 export interface TimeSliderProps extends Omit<TimeSliderPrimitive.RootProps, 'children'> {
   previewOverflow?: SliderPreviewOverflow | undefined;
@@ -43,6 +45,7 @@ export function TimeSlider({
           </div>
         )}
       ></TimeSliderPrimitive.Chapters>
+      <MomentPins />
       <TimeSliderPrimitive.Thumb render={<SliderThumb />} className={'media-time-slider-thumb'} />
       <TimeSliderPrimitive.Preview className={'media-slider-preview'} overflow={previewOverflow}>
         <SliderPrimitive.Thumbnail.Root

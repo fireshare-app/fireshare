@@ -42,14 +42,6 @@ export default function PlaybackPane({ draft, patch, transcodingEnabled, qualiti
             checked={Boolean(ui.autoplay)}
             onChange={setUi('autoplay')}
           />
-          <SwitchRow
-            id="show-suggestions"
-            setting="ui_config.show_suggestions"
-            title="Show suggested videos"
-            description="Offer more videos to watch next on a video's page."
-            checked={ui.show_suggestions !== false}
-            onChange={setUi('show_suggestions')}
-          />
         </SettingsCard>
       </SettingsSection>
 

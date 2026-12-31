@@ -6,6 +6,7 @@ import { Video, videoFeatures } from '@videojs/react/video'
 import { getSavedVolume, rememberSourceChoice, saveVolume } from '../../common/utils'
 import { VideoSkin } from '../videojs/video/skin'
 import { AudioMenuContext } from './AudioMenu'
+import { MomentCaption, PlayerMomentsContext } from './PlayerMoments'
 import PlayerNote from './PlayerNote'
 import { SourceMenuContext } from './SourceMenu'
 import useAudioTrack from './useAudioTrack'
@@ -507,6 +508,8 @@ const PlayerWithSources = ({
   muted = false,
   preload = 'auto',
   audio,
+  // { moments, clock, duration }: shown on the seek bar and over the picture.
+  moments = null,
   onTimeUpdate,
   onReady,
   startTime,
@@ -617,11 +620,22 @@ const PlayerWithSources = ({
     <Player poster={poster || undefined}>
       <SourceMenuContext.Provider value={sourceMenu}>
         <AudioMenuContext.Provider value={audioMenu}>
-          <VideoSkin className={className} style={containerStyle}>
-            {active?.hls && !NATIVE_HLS ? (
-              <Suspense fallback={null}>
-                <HlsTsVideo
-                  key="hls"
+          <PlayerMomentsContext.Provider value={moments}>
+            <VideoSkin className={className} style={containerStyle}>
+              {active?.hls && !NATIVE_HLS ? (
+                <Suspense fallback={null}>
+                  <HlsTsVideo
+                    key="hls"
+                    src={activeSrc}
+                    autoPlay={autoplay}
+                    playsInline={playsinline}
+                    loop={loop}
+                    muted={muted}
+                    preload={preload}
+                  />
+                </Suspense>
+              ) : (
+                <Video
                   src={activeSrc}
                   autoPlay={autoplay}
                   playsInline={playsinline}
@@ -629,22 +643,14 @@ const PlayerWithSources = ({
                   muted={muted}
                   preload={preload}
                 />
-              </Suspense>
-            ) : (
-              <Video
-                src={activeSrc}
-                autoPlay={autoplay}
-                playsInline={playsinline}
-                loop={loop}
-                muted={muted}
-                preload={preload}
-              />
-            )}
-            {/* The skin's Space works while the player has focus. This one covers the rest of
-              the page; it stands down for a key the skin's own shortcut already took. */}
-            <Hotkey keys="Space" action="togglePaused" target="document" />
-            {note && <PlayerNote busy={note.busy}>{note.text}</PlayerNote>}
-          </VideoSkin>
+              )}
+              {/* The skin's Space works while the player has focus. This one covers the rest of
+                the page; it stands down for a key the skin's own shortcut already took. */}
+              <Hotkey keys="Space" action="togglePaused" target="document" />
+              <MomentCaption />
+              {note && <PlayerNote busy={note.busy}>{note.text}</PlayerNote>}
+            </VideoSkin>
+          </PlayerMomentsContext.Provider>
         </AudioMenuContext.Provider>
       </SourceMenuContext.Provider>
       <PlayerEffects

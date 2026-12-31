@@ -6,8 +6,7 @@ import sortOptionLabel from '../components/ui/SortLabel'
 import CompactVideoCard from '../components/cards/CompactVideoCard'
 import MasonryImageCard from '../components/cards/MasonryImageCard'
 import Waterfall from '../components/cards/Waterfall'
-import VideoModal from '../components/modal/VideoModal'
-import ImageModal from '../components/modal/ImageModal'
+import MediaViewer from '../components/modal/MediaViewer'
 import { applyImageUpdate, applyVideoModalUpdate } from '../common/utils'
 import { useRestoredTick } from '../common/trash'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
@@ -246,17 +245,8 @@ const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
     })
   }
 
-  const handleImageModalClose = (update) => {
-    if (update && modalImage) {
-      setImages((prev) =>
-        prev.map((img) =>
-          img.image_id !== modalImage.image_id
-            ? img
-            : applyImageUpdate(img, update),
-        ),
-      )
-    }
-    setModalImage(null)
+  const handleImageUpdate = (id, change) => {
+    setImages((prev) => prev.map((img) => (img.image_id === id ? applyImageUpdate(img, change) : img)))
   }
 
   const renderItem = (item) =>
@@ -377,26 +367,18 @@ const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
           toolbarTarget,
         )}
 
-      <VideoModal
-        open={videoModal.open}
-        onClose={() => setVideoModal({ open: false, id: null })}
+      <MediaViewer
         videoId={videoModal.id}
-        feedView={!authenticated}
-        authenticated={authenticated}
-        updateCallback={handleVideoUpdate}
-        onNext={() => stepVideo(1)}
-        onPrev={() => stepVideo(-1)}
-        onSuggestionSelect={(id) => setVideoModal({ open: true, id })}
-      />
-      <ImageModal
-        open={Boolean(modalImage)}
-        onClose={handleImageModalClose}
         image={modalImage}
         startInEditMode={modalImageEdit}
-        alertHandler={setAlert}
         authenticated={authenticated}
-        onNext={() => stepImage(1)}
-        onPrev={() => stepImage(-1)}
+        onClose={() => {
+          setVideoModal({ open: false, id: null })
+          setModalImage(null)
+        }}
+        onStep={videoModal.id ? stepVideo : stepImage}
+        onVideoUpdate={handleVideoUpdate}
+        onImageUpdate={handleImageUpdate}
       />
 
       {loading && <LoadingSpinner />}

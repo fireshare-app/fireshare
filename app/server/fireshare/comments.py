@@ -136,12 +136,24 @@ def _checked_text(user, video, value):
     return text
 
 
+def _tagged(video, value, at):
+    """The text with the time it is about in front, unless it starts with one already."""
+    text = clean_text(value)
+    if at is None or text is None:
+        return value
+    from . import moments
+    length = moments.length_of(video)
+    at = moments.clean_at(at, length)
+    return text if moments.split(text, length)[0] is not None else f'{moments.clock(at)} {text}'
+
+
 # ---------------------------------------------------------------------------
 # Comments
 # ---------------------------------------------------------------------------
 
-def add(video, user, ip, text, parent_id=None, guest_name=None):
-    """A new comment by this account, or by a guest under `guest_name`."""
+def add(video, user, ip, text, parent_id=None, guest_name=None, at=None):
+    """A new comment by this account, or by a guest under `guest_name`. `at` tags it to that
+    second of the video, which is the same as starting the text with the time (moments.py)."""
     if state_of(video) != 'on':
         raise CommentError('Comments are off for this video.', 'off', 409)
     stopped = writer_state(user, ip)
@@ -150,7 +162,7 @@ def add(video, user, ip, text, parent_id=None, guest_name=None):
     if stopped:
         raise CommentError('You can’t comment right now.', stopped['kind'], 403)
     name = live.display_name(user) if user else moderation.guest_name(guest_name)
-    text = _checked_text(user, video, text)
+    text = _checked_text(user, video, _tagged(video, text, at))
     parent = None
     if parent_id is not None:
         parent = db.session.get(VideoComment, parent_id) if isinstance(parent_id, int) else None
@@ -227,10 +239,14 @@ def _as_json(c, video, user, authors, own=()):
     out = {'id': c.id, 'parent_id': c.parent_id, 'at': _iso(c.created_at)}
     if c.deleted:
         return {**out, 'deleted': True}
+    from . import moments
     author = authors.get(c.user_id)
     role = ('guest' if c.ip else 'user') if author is None else moderation.badge(author)
     return {
         **out, 'text': c.text, 'edited': c.edited_at is not None,
+        # The second of the video it is about, when it starts with a time: such a comment
+        # is one of the video's moments.
+        'moment': moments.split(c.text, moments.length_of(video))[0] if c.parent_id is None else None,
         'name': live.display_name(author) if author else c.name,
         'username': author.username if author else None,
         'avatar_url': author.avatar_url() if author else None,

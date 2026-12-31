@@ -11,7 +11,7 @@ import CasinoIcon from '@mui/icons-material/Casino'
 import Select from 'react-select'
 import sortOptionLabel from '../components/ui/SortLabel'
 import ImageCards from '../components/cards/ImageCards'
-import ImageModal from '../components/modal/ImageModal'
+import MediaViewer from '../components/modal/MediaViewer'
 import { useRestoredTick } from '../common/trash'
 import { applyImageUpdate } from '../common/utils'
 import { ImageService } from '../services'
@@ -267,32 +267,14 @@ const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFold
     React.useMemo(() => finalImages.map((item) => ({ type: 'image', item })), [finalImages]),
   )
 
-  const handleNext = React.useCallback(() => {
+  const stepImage = (by) =>
     setModalImage((cur) => {
-      if (!cur) return cur
-      const idx = finalImages.findIndex((img) => img.image_id === cur.image_id)
-      return idx >= 0 && idx < finalImages.length - 1 ? finalImages[idx + 1] : cur
+      const at = finalImages.findIndex((img) => img.image_id === cur?.image_id)
+      return (at >= 0 && finalImages[at + by]) || cur
     })
-  }, [finalImages])
 
-  const handlePrev = React.useCallback(() => {
-    setModalImage((cur) => {
-      if (!cur) return cur
-      const idx = finalImages.findIndex((img) => img.image_id === cur.image_id)
-      return idx > 0 ? finalImages[idx - 1] : cur
-    })
-  }, [finalImages])
-
-  const handleModalClose = (update) => {
-    if (update) {
-      // Update the image in state with any changes from the modal
-      const updateImage = (img) => {
-        if (img.image_id !== modalImage.image_id) return img
-        return applyImageUpdate(img, update)
-      }
-      setImages((prev) => prev.map(updateImage))
-    }
-    setModalImage(null)
+  const handleImageUpdate = (id, change) => {
+    setImages((prev) => prev.map((img) => (img.image_id === id ? applyImageUpdate(img, change) : img)))
   }
 
   return (
@@ -389,15 +371,13 @@ const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFold
           </Box>,
           toolbarTarget,
         )}
-      <ImageModal
-        open={Boolean(modalImage)}
-        onClose={handleModalClose}
+      <MediaViewer
         image={modalImage}
         startInEditMode={modalImageEdit}
-        alertHandler={setAlert}
         authenticated={authenticated}
-        onNext={handleNext}
-        onPrev={handlePrev}
+        onClose={() => setModalImage(null)}
+        onStep={stepImage}
+        onImageUpdate={handleImageUpdate}
       />
       <Box>
         <Grid container item justifyContent="center">

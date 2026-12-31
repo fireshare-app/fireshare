@@ -7,13 +7,34 @@ import { SButton } from '../settings/SettingsUI'
 import { Avatar, LIVE_COLORS as C } from '../live/liveUi'
 import EmotePicker from '../live/EmotePicker'
 import { useEmoteCompletion } from '../live/emotes'
+import { usePlayClock } from '../../common/playClock'
+import { clock as timeText } from '../live/liveUi'
 import { refusalOf } from './useComments'
 
 export const MAX_TEXT = 1000
 
+const LEADING_TIME = /^\s*(?:\d{1,2}:)?\d{1,2}:[0-5]\d(?:\s+|$)/
+
+/** Puts the time the player is at in front of the comment, which makes it one of the video's
+ * moments. */
+function TagTime({ clock, onTag }) {
+  const second = usePlayClock(clock, Math.floor)
+  return (
+    <SButton
+      size="sm"
+      variant="ghost"
+      title="Make this comment a moment in the video"
+      onClick={() => onTag(timeText(clock.get()))}
+    >
+      Tag {timeText(second)}
+    </SButton>
+  )
+}
+
 /** The box comments are written and edited in. `who` is the avatar beside it, none while
  * editing. `onSend(text)` rejects with the server's refusal, which is shown under it with
- * the text left as it was. */
+ * the text left as it was. With `clock`, a video's play clock, a comment can be tagged with
+ * where it is. `bar` is one line with its button beside it, until it is used. */
 export default function Composer({
   who,
   size = 34,
@@ -27,6 +48,8 @@ export default function Composer({
   ready = true,
   onSend,
   onCancel,
+  clock,
+  bar,
 }) {
   const [text, setText] = React.useState(value)
   const [focus, setFocus] = React.useState(false)
@@ -60,6 +83,11 @@ export default function Composer({
     ref.current?.blur()
     onCancel?.()
   }
+  const tag = (time) => {
+    setError(null)
+    setText((t) => `${time} ${t.replace(LEADING_TIME, '')}`.slice(0, MAX_TEXT))
+    ref.current?.focus()
+  }
   const send = async () => {
     if (!text.trim() || busy || !ready) return
     setBusy(true)
@@ -77,8 +105,8 @@ export default function Composer({
     setBusy(false)
   }
   return (
-    <Box sx={{ display: 'flex', gap: '12px', alignItems: 'flex-start' }}>
-      {who && <Avatar name={who.name} src={who.avatar_url} size={size} />}
+    <Box sx={{ display: 'flex', gap: bar ? '8px' : '12px', alignItems: 'flex-start' }}>
+      {who && !bar && <Avatar name={who.name} src={who.avatar_url} size={size} />}
       <Box
         ref={box}
         sx={{ flex: 1, minWidth: 0 }}
@@ -92,6 +120,7 @@ export default function Composer({
             border: `1px solid ${error ? '#FF7A86' : open || focus ? '#3399FF' : 'rgba(255,255,255,0.16)'}`,
             bgcolor: 'rgba(255,255,255,0.04)',
             p: '9px 6px 7px 12px',
+            ...(bar && { minHeight: 40, bgcolor: '#020D1A', ...(!error && !focus && { borderColor: '#FFFFFF3D' }) }),
           }}
         >
           <Box
@@ -124,7 +153,7 @@ export default function Composer({
               bgcolor: 'transparent',
               color: '#fff',
               font: 'inherit',
-              fontSize: 14.5,
+              fontSize: bar ? 14 : 14.5,
               lineHeight: 1.45,
               '&::placeholder': { color: C.faint, opacity: 1 },
             }}
@@ -139,6 +168,7 @@ export default function Composer({
               >
                 <EmojiEmotionsOutlinedIcon sx={{ fontSize: 20 }} />
               </IconButton>
+              {clock && <TagTime clock={clock} onTag={tag} />}
               <Box sx={{ flex: 1 }} />
               {text.length > 700 && <Box sx={{ fontSize: 12, color: C.faint }}>{MAX_TEXT - text.length}</Box>}
               <SButton size="sm" variant="ghost" onClick={cancel}>
@@ -177,6 +207,11 @@ export default function Composer({
           onPick={(code) => setText((t) => `${t}${t && !/\s$/.test(t) ? ' ' : ''}${code} `.slice(0, MAX_TEXT))}
         />
       </Box>
+      {bar && !show && (
+        <SButton variant="primary" sx={{ height: 40 }} onClick={() => ref.current?.focus()}>
+          {action}
+        </SButton>
+      )}
     </Box>
   )
 }

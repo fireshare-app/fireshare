@@ -107,7 +107,8 @@ def list_comments():
 @_refusals
 def add_comment():
     body, user = _body(), _user()
-    c = comments.add(g.video, user, get_client_ip(), body.get('text'), body.get('parent_id'), body.get('name'))
+    c = comments.add(g.video, user, get_client_ip(), body.get('text'), body.get('parent_id'), body.get('name'),
+                     body.get('at'))
     _remember_own(c)
     return jsonify(comments.one_json(c, g.video, user, _own())), 201
 

@@ -26,6 +26,10 @@ const service = {
   getDetails(id) {
     return Api().get(`/api/image/details/${id}`)
   },
+  /** What surrounds it: { session, game, recording, colors }. */
+  getContext(id) {
+    return Api().get(`/api/image/${id}/context`)
+  },
   getViews(id) {
     return Api().get(`/api/image/${id}/views`)
   },
