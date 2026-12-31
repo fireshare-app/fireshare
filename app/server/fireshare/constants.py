@@ -152,8 +152,12 @@ DEFAULT_CONFIG = {
     "keep_messages_days": 0,
     # Private messages between two people, which this server can't read. They wait here until
     # they are picked up: at most this much of what one person sent, for this many days.
+    # A file may be this large, or with 0 there are none, and someone can send this much of
+    # them in a day.
     "private_messages": True,
+    "private_upload_mb": 100,
     "private_waiting_mb": 500,
+    "private_daily_mb": 1000,
     "private_keep_days": 14,
     # The address voice reaches this server on. Blank: found at the start.
     "public_ip": "",
