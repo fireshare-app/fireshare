@@ -97,6 +97,9 @@ SEND_TIMEOUT = 10
 # What is direct lasts this long after its device's connection was cut: the app comes back, and
 # the sound and the picture never went through here.
 GRACE_SECONDS = 15
+# LiveKit starts along with this, and first finds the server's public address. Not answering
+# yet is only worth a warning after this long.
+LIVEKIT_START_SECONDS = 30
 # What someone without one of these is told they may not do.
 TO = {perms.WRITE_IN_ROOMS: 'write in rooms', perms.USE_VOICE: 'use voice', perms.PRIVATE_MESSAGES: 'send private messages'}
 
@@ -172,6 +175,8 @@ class HearthService:
         self.voice = {}
         self.me = {}
         self.livekit_down = False
+        # Until when LiveKit may still be starting. None once it has answered.
+        self.livekit_starting = time.monotonic() + LIVEKIT_START_SECONDS
         self.swept = None
         # What goes from app to app, as those apps say: {(uid, 'voice' | 'share') or
         # (uid, 'watch', whose): what in_voice() has of a participant, and `room`}.
@@ -394,6 +399,8 @@ class HearthService:
                 self.where, self.needs = where, needs
                 return out
             except (hearth.LiveKitError, RuntimeError) as e:
+                if self.livekit_starting is not None and time.monotonic() < self.livekit_starting:
+                    return None
                 if not self.livekit_down:
                     logger.warning(f'Hearth: LiveKit is not answering: {e}')
                 self.livekit_down = True
@@ -481,7 +488,7 @@ class HearthService:
                 logger.error(f'Hearth: looking at voice failed: {e}')
                 voice = None
             if voice is not None:
-                self.livekit_down = False
+                self.livekit_down, self.livekit_starting = False, None
                 if voice != self.voice:
                     self.voice = voice
                     self.tell({'type': 'voice', 'voice': voice})
