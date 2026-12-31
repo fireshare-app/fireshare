@@ -7,6 +7,7 @@ import json
 from functools import wraps
 
 from flask import jsonify, request
+from flask_login import current_user
 
 from .. import env_settings, hearth, logger, private_messages
 from .. import permissions as perms
@@ -27,10 +28,15 @@ def hearth_on(f):
 
 @api.route('/api/hearth/settings', methods=['GET', 'PUT'])
 @hearth_on
-@require_perm(perms.MANAGE_ROOMS)
+@require_perm(perms.MANAGE_HEARTH, perms.MANAGE_ROOMS)
 @json_body
 def hearth_settings():
+    """The limits. Who may only manage rooms sees them, all locked: an app from before
+    manage_hearth asks for them on its page about rooms."""
+    may = current_user.can(perms.MANAGE_HEARTH)
     if request.method == 'PUT':
+        if not may:
+            return jsonify({'error': 'You don\'t have permission to change these.'}), 403
         body = request.json_body
         with open(config_file_path()) as f:
             config = json.load(f)
@@ -46,12 +52,12 @@ def hearth_settings():
                     'max_people': hearth.MAX_PEOPLE, 'max_mbps': hearth.SHARE_MBPS_MAX,
                     'voice': conf['voice'], 'screen_share': hearth.may_share(conf), 'private_messages': conf['private_messages'],
                     'private_waiting_now': private_messages.waiting_bytes(),
-                    'locked': sorted(k for k in hearth.LIMITS if f'{hearth.SECTION}.{k}' in locks)})
+                    'locked': sorted(k for k in hearth.LIMITS if not may or f'{hearth.SECTION}.{k}' in locks)})
 
 
 @api.route('/api/hearth/check', methods=['GET'])
 @hearth_on
-@require_perm(perms.MANAGE_ROOMS)
+@require_perm(perms.MANAGE_HEARTH, perms.MANAGE_ROOMS)
 def check_voice():
     """For the connection check in the app's settings, which then tries the ports itself:
     a server can't tell whether it is reached from outside. The website shows it too."""

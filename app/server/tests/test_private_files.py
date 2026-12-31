@@ -109,6 +109,15 @@ class PrivateFilesTest(FilesTestCase, RoomsTestCase):
         self.save(private_messages=False)
         self.assertEqual(set(codes(self.dev['sam'])), {404})
 
+    def test_only_with_permission_for_private_messages(self):
+        id_ = self.upload(b'x' * 100)
+        self.change_user('ana', permissions='["use_rooms", "write_in_rooms"]')
+        self.refused(self.begin(), 403, 'private_closed')
+        self.assertEqual(self.put(id_)[0], 'private_closed')
+        self.change_user('sam', permissions='["use_rooms", "write_in_rooms"]')
+        self.assertEqual({self.begin().status_code, self.part(id_, b'x').status_code, self.fetch(id_).status_code,
+                          self.got(id_).status_code}, {403})
+
     def test_there_and_gone(self):
         data = os.urandom(20 * 1000)
         id_ = self.begin(size=len(data)).json['id']

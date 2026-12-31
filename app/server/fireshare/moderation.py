@@ -117,12 +117,12 @@ def guest_name(raw):
 # Who moderates, and whom
 # ---------------------------------------------------------------------------
 
-MODERATE = (permissions.MODERATE_LIVE_CHAT, permissions.MODERATE_COMMENTS)
+MODERATE = (permissions.MODERATE_LIVE_CHAT, permissions.MODERATE_COMMENTS, permissions.MODERATE_ROOMS)
 
 
 def is_moderator(user, *may):
-    """An administrator, or an account with one of these permissions: by default, either
-    of the two for moderating."""
+    """An administrator, or an account with one of these permissions: by default, any
+    of those for moderating."""
     if user is None or getattr(user, 'disabled', False):
         return False
     return bool(user.admin) or any(user.can(p) for p in may or MODERATE)

@@ -28,6 +28,8 @@ def _private(f):
             return jsonify({'error': 'Private messages are turned off on this server.'}), 404
         if g.app_session is None:
             return jsonify({'error': 'Private messages are only in Hearth.'}), 403
+        if not current_user.can(perms.PRIVATE_MESSAGES):
+            return jsonify({'error': 'You don\'t have permission to send private messages here.'}), 403
         return f(*args, **kwargs)
     return decorated
 
@@ -68,7 +70,7 @@ def _about():
     """What the app has to know to offer private messages at all."""
     conf = hearth.settings()
     device = private_messages.device_of(g.app_session)
-    able = {i for (i,) in db.session.query(PrivateDevice.user_id).distinct()}
+    able = {u.id for u in User.query.filter(User.id.in_(db.session.query(PrivateDevice.user_id))).all() if u.can(perms.PRIVATE_MESSAGES)}
     return jsonify({
         'device': device.id if device else None,
         'keys': private_messages.keys_left(device) if device else 0,

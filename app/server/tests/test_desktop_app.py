@@ -385,7 +385,7 @@ class OwnPictureTest(DesktopTestCase):
 class InviteTest(DesktopTestCase):
     def setUp(self):
         super().setUp()
-        self.add_user('host', ['invite_people', 'upload', 'edit_own', 'use_rooms', 'edit_any', 'manage_rooms'])
+        self.add_user('host', ['invite_people', 'permanent_invites', 'upload', 'edit_own', 'use_rooms', 'edit_any', 'manage_rooms'])
         self.host = self.device('host')
 
     def invite(self, device=None, **body):
@@ -428,7 +428,7 @@ class InviteTest(DesktopTestCase):
         self.assertNotIn(made['code'], str(listed))
 
     def test_an_invite_gives_nothing_its_maker_lacks_or_may_never_give(self):
-        for permission in ('delete_own', 'edit_any', 'manage_rooms', 'invite_people', 'manage_settings', 'admin'):
+        for permission in ('delete_own', 'edit_any', 'manage_rooms', 'invite_people', 'permanent_invites', 'manage_settings', 'admin'):
             r = self.api('POST', '/api/app/invites', self.host, json={'permissions': ['upload', permission]})
             self.assertEqual(r.status_code, 403, permission)
         # Nor does an administrator's.
@@ -567,6 +567,15 @@ class InviteTest(DesktopTestCase):
         self.invite(link='crew')
         self.change_user('host', permissions='["use_rooms"]')
         self.assertEqual(self.accept('crew', 'first').status_code, 404)
+
+    def test_permanent_ones_take_a_permission_of_their_own(self):
+        made = self.invite(link='crew')['invite']['id']
+        self.change_user('host', permissions='["invite_people", "use_rooms"]')
+        self.assertEqual(self.accept('crew', 'first').status_code, 404)
+        self.assertEqual(self.api('POST', '/api/app/invites', self.host, json={'link': 'other'}).status_code, 403)
+        put = lambda on: self.api('PUT', f'/api/app/invites/{made}', self.host, json={'on': on}).status_code
+        self.assertEqual((put(False), put(True)), (200, 403))
+        self.assertEqual(self.accept(self.invite()['code'], 'second').status_code, 201)
 
     def test_others_invites_are_an_administrators_business(self):
         self.add_user('other', ['invite_people'])

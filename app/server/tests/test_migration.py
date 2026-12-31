@@ -11,7 +11,7 @@ from unittest import mock
 from apptest import AppTestCase
 
 MIGRATIONS = Path(__file__).resolve().parents[3] / 'migrations'
-BEFORE, AFTER = 'h9c0d1e2f3g4', 'w4r5s6t7u8v9'
+BEFORE, AFTER = 'h9c0d1e2f3g4', 'x5t6u7v8w9y0'
 
 
 class MigrationTest(AppTestCase):
@@ -113,6 +113,37 @@ class MigrationTest(AppTestCase):
         self.migrate('stamp', 't1o2p3q4r5s6')
         self.migrate('downgrade', 's0n1o2p3q4r5')
         self.assertEqual(self.schema(), before)
+
+    def test_nobody_loses_what_hearths_permissions_were_split_from(self):
+        import json
+        from sqlalchemy import text
+        was = {'plain': ['upload'], 'member': ['share_screen', 'upload', 'use_rooms'], 'livemod': ['moderate_live_chat'],
+               'mod': ['moderate_live_chat', 'use_rooms'], 'manager': ['invite_people', 'manage_rooms']}
+        gets = {'member': ['private_messages', 'use_voice', 'write_in_rooms'],
+                'mod': ['moderate_rooms', 'private_messages', 'use_voice', 'write_in_rooms'],
+                'manager': ['manage_hearth', 'permanent_invites']}
+        self.migrate('upgrade', 'w4r5s6t7u8v9')
+        with self.db.engine.begin() as connection:
+            for i, (name, permissions) in enumerate(was.items(), 1):
+                p = json.dumps(permissions)
+                connection.execute(text('INSERT INTO "user" (id, username, admin, permissions) VALUES (:i, :n, 0, :p)'), {'i': i, 'n': name, 'p': p})
+                connection.execute(text('INSERT INTO server_invite (id, code_hash, created_by, permissions, uses, max_uses, created_at, expires_at) '
+                                        "VALUES (:i, :n, 1, :p, 0, 1, '2026-01-01 00:00:00', '9999-01-01 00:00:00')"), {'i': i, 'n': name, 'p': p})
+            connection.execute(text('INSERT INTO "user" (id, username, admin, permissions) VALUES (8, \'none\', 1, NULL), (9, \'odd\', 0, \'x\')'))
+
+        def now(table, name):
+            with self.db.engine.connect() as connection:
+                return {n: p if n in ('none', 'odd') else json.loads(p)
+                        for n, p in connection.execute(text(f'SELECT {name}, permissions FROM "{table}"'))}
+        wanted = {name: sorted(p + gets.get(name, [])) for name, p in was.items()}
+        for _ in range(2):  # and again over what has them already
+            self.migrate('upgrade', 'x5t6u7v8w9y0')
+            self.assertEqual(now('server_invite', 'code_hash'), wanted)
+            self.assertEqual(now('user', 'username'), wanted | {'none': None, 'odd': 'x'})
+            self.migrate('stamp', 'w4r5s6t7u8v9')
+        self.migrate('stamp', 'x5t6u7v8w9y0')
+        self.migrate('downgrade', 'w4r5s6t7u8v9')
+        self.assertEqual(now('server_invite', 'code_hash'), was)
 
     def test_private_messages(self):
         names = {'private_device', 'private_key', 'private_mail', 'private_person'}

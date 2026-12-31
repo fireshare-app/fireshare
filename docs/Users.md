@@ -25,26 +25,52 @@ individual permissions.
 | `live_stream` | **Go live**: a [live streaming](./LiveStreaming.md) room and stream key of their own (unless `ENABLE_LIVE_STREAMING=false`) |
 | `moderate_live_chat` | **Moderate live chat** in every room: delete messages, time out and ban |
 | `moderate_comments` | **Moderate comments** on every video: delete comments, time out and ban. An uploader does this on their own videos without it |
-| `use_rooms` | **Use rooms** in [Hearth](./Hearth.md): read and write in text rooms, and join voice (with `ENABLE_HEARTH=true`) |
-| `share_screen` | **Share their screen** in a voice room |
-| `manage_rooms` | Make, change and delete rooms, and change their settings |
-| `invite_people` | **Invite people**: make links that create accounts, with no more than their own permissions |
+| `manage_collections` | Make, change and delete collections |
+
+### Hearth
+
+These are for [Hearth](./Hearth.md), the desktop app, with `ENABLE_HEARTH=true`.
+A permission does nothing without the one it needs.
+
+| Permission | What it allows | Needs |
+| --- | --- | --- |
+| `use_rooms` | **Use rooms**: see the rooms and who is there, and read | |
+| `write_in_rooms` | **Write in rooms**: send messages, reply and react, also in a voice room's chat | `use_rooms` |
+| `use_voice` | **Talk in voice**: join voice rooms, talk, and watch shared screens | `use_rooms` |
+| `share_screen` | **Share their screen** in a voice room | `use_voice` |
+| `private_messages` | **Private messages**: send them, and get them | `use_rooms` |
+| `moderate_rooms` | **Moderate rooms**: delete and pin messages, time out and ban, and take people out of voice | `use_rooms` |
+| `manage_rooms` | **Manage rooms**: make, rename, reorder and delete rooms, and pin messages | `use_rooms` |
+| `manage_hearth` | **Change Hearth's limits** in the app: shared screen quality, how many fit in voice, how long messages are kept | |
+| `invite_people` | **Invite people**: make links that create accounts, with no more than their own permissions, for a few days and people | |
+| `permanent_invites` | **Make permanent links**: ones that work until they are turned off | `invite_people` |
 
 Server configuration and user management are administrator-only and cannot be
 granted individually — that is what keeps "administrator" a meaningful role.
 
-### Presets
+### Levels
 
-The Add User dialog offers four presets. They are only shortcuts for ticking
-boxes; nothing about a preset is stored, so you can adjust any account freely
-afterwards.
+The Users screen offers levels, one for the library and one for Hearth. They are only
+shortcuts for ticking boxes; nothing about a level is stored, so you can adjust any
+account freely afterwards with **One by one**.
 
-| Preset | Permissions |
+| Library | Permissions |
 | --- | --- |
+| **Basic** | None: they see what is public, and can comment and react |
 | **Viewer** | `view_private` |
-| **Hearth** | `upload`, `edit_own`, `delete_own`, `use_rooms`, `share_screen` |
+| **Uploader** | `upload`, `edit_own`, `delete_own` |
 | **Contributor** | `view_private`, `upload`, `edit_own`, `delete_own`, `manage_tags` |
-| **Curator** | Contributor plus `edit_any`, `delete_any`, `manage_games`, `transcode`, `manage_library` |
+| **Curator** | Contributor plus `edit_any`, `delete_any`, `manage_games`, `transcode`, `manage_library`, `manage_collections` |
+
+| Hearth | Permissions |
+| --- | --- |
+| **No rooms** | None |
+| **Member** | `use_rooms`, `write_in_rooms`, `use_voice`, `share_screen`, `private_messages` |
+| **Moderator** | Member plus `moderate_rooms` |
+| **Manager** | Moderator plus `manage_rooms`, `manage_hearth`, `invite_people`, `permanent_invites` |
+
+The `add-user` command and `/api/admin/users` have presets for both at once: `viewer`,
+`contributor` and `curator` as above, and `hearth` for Uploader with Member.
 
 ### Upgrading an existing install
 
@@ -53,11 +79,17 @@ everything a signed-in user could do. The upgrade grants each of them the full
 Curator permission set, so nobody loses access. Narrow them afterwards if you
 want to.
 
+Hearth's permissions used to be fewer. The upgrade gives everyone with `use_rooms` also
+`write_in_rooms`, `use_voice` and `private_messages`, moderators of live chat who use
+rooms `moderate_rooms`, whoever had `manage_rooms` also `manage_hearth`, and whoever had
+`invite_people` also `permanent_invites`. Invites that are out follow the same rule. A
+script that makes accounts with `use_rooms` alone now makes ones that can only read.
+
 ## Adding users
 
 **Settings → Users → Add User** (administrators only).
 
-Choose a username, pick a preset or individual permissions, and choose how the
+Choose a username, pick levels or individual permissions, and choose how the
 person gets their password:
 
 - **Send a setup link** (recommended) — Fireshare generates a one-time link you

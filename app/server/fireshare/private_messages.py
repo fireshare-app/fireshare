@@ -241,6 +241,8 @@ def recipient(user, to_id):
     to = db.session.get(User, to_id) if type(to_id) is int else None
     if to is None or to.id == user.id or to.disabled or not to.can(perms.USE_ROOMS):
         return None, None, ('private_gone', 'They\'re no longer on this server.')
+    if not to.can(perms.PRIVATE_MESSAGES):
+        return None, None, ('private_closed', 'They can\'t get private messages here.')
     if _marked(user.id, to.id) == BLOCKED:
         return None, None, ('private_blocked', 'You blocked them.')
     how = _marked(to.id, user.id)

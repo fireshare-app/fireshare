@@ -56,6 +56,9 @@ class KeysTest(PrivateTestCase, RoomsTestCase):
             return {self.api(m, '/api/private' + p, dev, json={} if m != 'GET' else None).status_code for m, p in routes}
         self.assertEqual(codes(), {401})
         self.assertEqual(codes(self.dev['out']), {403})
+        self.change_user('mod', permissions='["use_rooms", "write_in_rooms"]')
+        self.assertEqual(codes(self.dev['mod']), {403})
+        self.assertNotIn('private', self.api('GET', '/api/app/me', self.dev['mod']).json['features'])
         self.login()  # on the website, where there are no keys
         self.assertEqual({self.client.open('/api/private' + p, method=m, json={} if m != 'GET' else None).status_code
                           for m, p in routes}, {403})
