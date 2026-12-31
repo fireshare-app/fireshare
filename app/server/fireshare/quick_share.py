@@ -151,12 +151,6 @@ def settings(config=None):
     return clean(config.get(SECTION) if isinstance(config, dict) else None)
 
 
-def only(config):
-    """Whether signed-out visitors get nothing but Quick Share, by this config."""
-    chosen = settings(config)
-    return chosen['enabled'] and chosen['only']
-
-
 def elsewhere(chosen):
     """For the pages, when only the box on approved sites takes uploads: that it does, and
     the site to send people to. The first one named in full, or None."""

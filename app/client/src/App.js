@@ -25,6 +25,8 @@ import Trash from './views/Trash'
 import Profile from './views/Profile'
 import SetupPassword from './views/SetupPassword'
 import RequestAccount from './views/RequestAccount'
+import HearthPage from './views/HearthPage'
+import Account from './views/Account'
 import Editor from './views/Editor'
 import darkTheme from './common/darkTheme'
 import { getSetting } from './common/utils'
@@ -370,8 +372,8 @@ export default function App() {
               }
             />
             {/* Live: who is streaming (/live), each streamer's room (/live/<username>) and
-                the saved streams. /live lists rooms, so "Require login to browse" sends a
-                visitor who isn't signed in to log in. A room and a saved stream are direct
+                the saved streams. /live lists rooms, so where browsing needs an account a
+                visitor who isn't signed in is sent on. A room and a saved stream are direct
                 links, like a video's: who may watch is the server's call (a private room
                 needs its link). */}
             <Route
@@ -420,6 +422,24 @@ export default function App() {
               element={
                 <AuthWrapper redirect={'/login'}>
                   <Editor />
+                </AuthWrapper>
+              }
+            />
+            {/* How to get Hearth, for people who can't use the website (Settings → Access). */}
+            <Route
+              path="/hearth"
+              element={
+                <AuthWrapper>
+                  <HearthPage />
+                </AuthWrapper>
+              }
+            />
+            {/* All there is for someone signed in to a website for administrators only. */}
+            <Route
+              path="/account"
+              element={
+                <AuthWrapper redirect={'/login'} own>
+                  <Account />
                 </AuthWrapper>
               }
             />

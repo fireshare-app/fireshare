@@ -38,7 +38,8 @@ import SnackbarAlert from '../alert/SnackbarAlert'
 import { getSetting, setSetting, uploadsAllowed } from '../../common/utils'
 import { SIDEBAR_PAGES, resolveSidebarPages } from '../../common/sidebarPages'
 import { useLiveStatus } from '../../common/liveStatus'
-import { quickShareOn, quickShareOnly } from '../../common/quickShare'
+import { quickShareOn } from '../../common/quickShare'
+import { visitorsHaveOwnPage } from '../../common/website'
 import { loadUiConfig } from '../../common/uiConfig'
 import GameScanStatus from './GameScanStatus'
 import TranscodingStatus from './TranscodingStatus'
@@ -165,6 +166,8 @@ function MainNavbar({
   authenticated,
   isAdmin,
   currentUser,
+  // Someone signed in to a website for administrators only, who is a visitor here.
+  account = null,
   permissions = [],
   can = () => false,
   accountRequestsWaiting = 0,
@@ -370,12 +373,13 @@ function MainNavbar({
       .filter((entry) => entry.key !== 'live' || liveShown)
       .filter((entry) => entry.key !== 'quick' || quickShareOn(uiConfig))
       // A signed-out visitor who followed a link here can't open the others.
-      .filter((entry) => entry.key === 'quick' || authenticated || !quickShareOnly(uiConfig))
+      .filter((entry) => entry.key === 'quick' || authenticated || !visitorsHaveOwnPage(uiConfig))
       .map((entry) => withProfile.find((p) => p.key === entry.key))
       .filter(Boolean)
     return [...content, ...withProfile.filter((p) => !p.key)]
   }, [withProfile, sidebarPages, uiConfig, liveShown, authenticated])
   const liveNow = liveStatus?.live === true
+  const loginLabel = account ? 'Your account' : 'Login'
 
   const allowedPages = orderedPages.filter((p) => {
     if (p.adminOnly && !isAdmin) return false
@@ -770,10 +774,10 @@ function MainNavbar({
               )}
             </Box>
           </LightTooltip>
-        ) : loginAllowed === false ? null : (
-          <LightTooltip arrow title={effectiveOpen ? '' : 'Login'} placement="right">
+        ) : loginAllowed === false && !account ? null : (
+          <LightTooltip arrow title={effectiveOpen ? '' : loginLabel} placement="right">
             <Box
-              onClick={() => navigate('/login')}
+              onClick={() => navigate(account ? '/account' : '/login')}
               sx={{
                 display: 'flex',
                 alignItems: 'center',
@@ -795,10 +799,14 @@ function MainNavbar({
                 transition: 'color 0.15s, border-color 0.15s, background-color 0.15s',
               }}
             >
-              <LoginIcon sx={{ fontSize: 18, flexShrink: 0 }} />
+              {account ? (
+                <PersonIcon sx={{ fontSize: 18, flexShrink: 0 }} />
+              ) : (
+                <LoginIcon sx={{ fontSize: 18, flexShrink: 0 }} />
+              )}
               {effectiveOpen && (
                 <Typography sx={{ fontSize: 13, fontWeight: 600, letterSpacing: '0.02em', userSelect: 'none' }}>
-                  Login
+                  {loginLabel}
                 </Typography>
               )}
             </Box>

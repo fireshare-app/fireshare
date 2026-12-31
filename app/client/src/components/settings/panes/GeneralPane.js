@@ -14,8 +14,7 @@ import {
   SETTINGS_COLORS as C,
 } from '../SettingsUI'
 import { plural, sizeLabel } from '../../../common/trash'
-import { addressBehind, tooManyProxies } from '../../../common/visitorAddress'
-import { ConfigService, TrashService } from '../../../services'
+import { TrashService } from '../../../services'
 import { GlobeIcon, LockIcon } from '../settingsIcons'
 
 const fieldWidth = { xs: '100%', sm: 240 }
@@ -125,64 +124,6 @@ function TrashSection({ value, onChange, savedValue }) {
   )
 }
 
-// How many proxies to look past for a visitor's address, with the address that gives this
-// browser, as the number is typed.
-function ProxiesSection({ value, onChange }) {
-  const [seen, setSeen] = React.useState(null)
-  React.useEffect(() => {
-    ConfigService.getClientAddress()
-      .then((res) => setSeen(res.data))
-      .catch(() => {})
-  }, [])
-  const count = value ?? seen?.trusted_proxies
-  const [text, setText] = React.useState('')
-  // Changed from outside the field: a discard, or a reload.
-  React.useEffect(() => {
-    if (count !== undefined) setText((current) => (current !== '' && Number(current) === count ? current : String(count)))
-  }, [count])
-  if (!seen) return null
-  const tooMany = tooManyProxies(seen, count)
-
-  return (
-    <SettingsSection
-      title="Visitor addresses"
-      description="Quick Share, comments, live chat, view counts and sign-in tell visitors apart by IP address."
-    >
-      <SettingsCard>
-        <SettingRow
-          title="Proxies in front of Fireshare"
-          description={
-            <>
-              Fireshare sees your address as <strong>{addressBehind(seen, count)}</strong>. If that’s your
-              proxy or server, raise this by one. The built-in proxy counts as 1, so with one of your own it’s 2.
-            </>
-          }
-          htmlFor="trusted-proxies"
-          setting="app_config.trusted_proxies"
-          stack
-        >
-          <TextInput
-            id="trusted-proxies"
-            type="number"
-            min={0}
-            step={1}
-            inputMode="numeric"
-            value={text}
-            onChange={(e) => {
-              setText(e.target.value)
-              const number = Number(e.target.value)
-              if (e.target.value !== '' && Number.isInteger(number) && number >= 0) onChange(number)
-            }}
-            onBlur={() => setText(String(count))}
-            sx={{ width: 84 }}
-          />
-        </SettingRow>
-      </SettingsCard>
-      {tooMany && <Note tone="warn">{tooMany}</Note>}
-    </SettingsSection>
-  )
-}
-
 export default function GeneralPane({ draft, saved, patch, setDraft }) {
   const app = draft.app_config || {}
   const ui = draft.ui_config || {}
@@ -202,7 +143,7 @@ export default function GeneralPane({ draft, saved, patch, setDraft }) {
     }))
 
   return (
-    <SettingsPage title="General" description="How this server shares media, takes uploads and greets visitors.">
+    <SettingsPage title="General" description="How this server shares media and takes uploads.">
       <SettingsSection title="Sharing & privacy">
         <SettingsCard>
           <SettingRow
@@ -221,22 +162,6 @@ export default function GeneralPane({ draft, saved, patch, setDraft }) {
               ]}
             />
           </SettingRow>
-          <SwitchRow
-            id="require-login-to-browse"
-            setting="app_config.require_login_to_browse"
-            title="Require sign-in to browse"
-            description="Direct links to a video, image or shared folder still open for anyone. Browsing pages, profiles and the RSS feed ask visitors to sign in first."
-            checked={Boolean(app.require_login_to_browse)}
-            onChange={setApp('require_login_to_browse')}
-          />
-          <SwitchRow
-            id="allow-account-requests"
-            setting="app_config.allow_account_requests"
-            title="Let people request an account"
-            description="The login page offers a form to ask for an account. Nobody can sign in with it until an administrator approves them under Users."
-            checked={Boolean(app.allow_account_requests)}
-            onChange={setApp('allow_account_requests')}
-          />
           <SettingRow
             title="Share link domain"
             description="Links you copy use this address instead of the one you're browsing from."
@@ -347,8 +272,6 @@ export default function GeneralPane({ draft, saved, patch, setDraft }) {
         savedValue={saved?.app_config?.trash_retention_days}
         onChange={setApp('trash_retention_days')}
       />
-
-      <ProxiesSection value={app.trusted_proxies} onChange={setApp('trusted_proxies')} />
 
       <SettingsSection title="Home page">
         <SettingsCard>

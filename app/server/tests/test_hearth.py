@@ -192,7 +192,8 @@ class RoomsApiTest(RoomsTestCase):
     def test_all_of_it_is_gone_while_hearth_is_unset(self):
         with mock.patch.dict(os.environ, {'ENABLE_HEARTH': ''}):
             for rule in self.app.url_map.iter_rules():
-                if rule.rule.startswith(('/api/rooms', '/api/hearth')):
+                # The website's page about getting Hearth isn't part of it: that shows while unset.
+                if rule.rule.startswith(('/api/rooms', '/api/hearth')) and rule.endpoint != 'api.hearth_page':
                     path = rule.rule.replace('<int:room_id>', '1').replace('<int:user_id>', '1')
                     for method in rule.methods - {'HEAD', 'OPTIONS'}:
                         self.assertEqual(self.api(method, path, self.dev['owner'], json={} if method != 'GET' else None).status_code,
