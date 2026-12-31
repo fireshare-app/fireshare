@@ -66,20 +66,24 @@ def _signed_in(user, status=200):
 def me_json(user, conf=None):
     conf = conf or hearth.settings()
     restriction = moderation.restriction_for(user.id, None)
+    # An app from before private_messages was a permission goes by the feature alone.
+    features = [f for f in hearth.features(conf) if f != 'private' or user.can(perms.PRIVATE_MESSAGES)]
     return {
         'id': user.id,
         **user.mention_json(),
         'admin': bool(user.admin),
         # Not the ones for what this server has turned off.
         'permissions': hearth.permissions_in(
-            perms.GRANTABLE_PERMISSIONS if user.admin else sorted(user.granted_permissions), conf),
+            perms.GRANTABLE_PERMISSIONS if user.admin else sorted(perms.working(user.granted_permissions)), conf),
         'must_change_password': bool(user.must_change_password),
         'may_invite_with': server_invites.may_give(user) if conf['invites'] and user.can(perms.INVITE_PEOPLE) else [],
-        'moderator': moderation.is_moderator(user, perms.MODERATE_LIVE_CHAT),
+        'moderator': moderation.is_moderator(user, perms.MODERATE_ROOMS),
         'restriction': restriction,
         'status': user.presence or 'online',
         # What this server can do that ones before it couldn't, for the app to offer.
-        'features': ['chat_only', 'known_files', 'reactions', 'pins', 'mentions', 'animated_pictures', 'private_uploads', 'capture', *hearth.features(conf)],
+        # room_permissions: writing, voice, private messages, the limits and permanent links
+        # are permissions of their own. Before, use_rooms, manage_rooms and invite_people had them.
+        'features': ['chat_only', 'known_files', 'reactions', 'pins', 'mentions', 'animated_pictures', 'private_uploads', 'capture', 'room_permissions', *features],
         # Whether games can be looked up here, for their names and covers.
         'steamgriddb': bool(get_steamgriddb_api_key()),
     }
@@ -385,6 +389,7 @@ def join_page():
     return _no_store(response)
 
 
+NO_PERMANENT = {'error': 'You don\'t have permission to make permanent links here.'}
 LINK_TAKEN = {'field': 'link', 'error': 'Another invite on this server ends like that already. Choose something else.'}
 INVITES_OFF = {'error': 'Invites are turned off on this server.'}
 
@@ -514,7 +519,7 @@ def server_invites_route():
         makers = {u.id: u for u in User.query.filter(User.id.in_({i.created_by for i in found})).all()} if found else {}
         return _no_store(jsonify({
             'invites': [_invite_json(i, used.get(i.id, ()), makers.get(i.created_by)) for i in found],
-            'may_give': [{'key': p, 'label': perms.PERMISSION_LABELS[p], 'default': p in server_invites.DEFAULT_PERMISSIONS}
+            'may_give': [perms.permission_json(p) | {'default': p in server_invites.DEFAULT_PERMISSIONS}
                          for p in server_invites.may_give(current_user)],
         }))
 
@@ -523,6 +528,8 @@ def server_invites_route():
     body = request.json_body
     link = None
     if body.get('link') is not None:
+        if not current_user.can(perms.PERMANENT_INVITES):
+            return jsonify(NO_PERMANENT), 403
         link = server_invites.clean_link(body['link'])
         if link is None:
             return jsonify({'field': 'link', 'error': f'The end of the link must be {server_invites.LINK_MIN}-{server_invites.LINK_MAX} letters, '
@@ -586,6 +593,8 @@ def switch_server_invite(invite_id):
     invite = _listed_invite(invite_id)
     if invite is None or not invite.link:
         return jsonify({'error': 'That invite is gone.'}), 404
+    if on and not current_user.can(perms.PERMANENT_INVITES):
+        return jsonify(NO_PERMANENT), 403
     invite.revoked_at = None if on else invite.revoked_at or datetime.utcnow()
     db.session.commit()
     logger.info(f"'{current_user.username}' turned invite {invite.id} {'on' if on else 'off'}")

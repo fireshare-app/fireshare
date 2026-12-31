@@ -319,7 +319,7 @@ export default function HearthPane({ on, draft, saved, patch, onOpenUsers }) {
           </SettingRow>
           <SettingRow
             title="Let someone in"
-            description="Accounts need the Use rooms permission, and Share their screen to share. Give them under Users."
+            description="Give accounts a level in Hearth under Users: Member for rooms, voice and private messages, or Moderator or Manager."
           >
             <SButton onClick={onOpenUsers}>Open Users</SButton>
           </SettingRow>
@@ -350,7 +350,7 @@ export default function HearthPane({ on, draft, saved, patch, onOpenUsers }) {
             id="hearth-invites"
             setting="hearth.invites"
             title="Invite links"
-            description="Whoever may invite people can make links that create an account. Off, links already sent stop working too."
+            description="Whoever has the Invite people permission can make links that create an account. Off, links already sent stop working too."
             checked={hearth.invites !== false}
             onChange={(v) => set('invites', v)}
           />

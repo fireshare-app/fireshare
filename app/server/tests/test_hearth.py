@@ -63,6 +63,10 @@ def claims(token):
     return json.loads(base64.urlsafe_b64decode(body + '=' * (-len(body) % 4)))
 
 
+# What everyone in Hearth may do, but for sharing a screen.
+MEMBER = ['use_rooms', 'write_in_rooms', 'use_voice', 'private_messages']
+
+
 class RoomsTestCase(DesktopTestCase):
     env = {'ENABLE_HEARTH': 'true'}
 
@@ -75,8 +79,8 @@ class RoomsTestCase(DesktopTestCase):
         self._patch(mock.patch.object(hearth, 'find_public_ip', return_value='198.51.100.7'))
         hearth.make_key(self.app)
         self.uid = {'owner': 1}
-        for name, permissions in (('sam', ['use_rooms', 'share_screen']), ('ana', ['use_rooms']),
-                                  ('mod', ['use_rooms', 'moderate_live_chat']), ('out', ['upload'])):
+        for name, permissions in (('sam', [*MEMBER, 'share_screen']), ('ana', MEMBER),
+                                  ('mod', [*MEMBER, 'moderate_rooms']), ('out', ['upload'])):
             self.uid[name] = self.add_user(name, permissions)
         self.dev = {name: self.device(name) for name in self.uid}
         self.text = self.make_room('general')
@@ -121,11 +125,64 @@ class RoomsApiTest(RoomsTestCase):
         self.lk.join(v, f"u{self.uid['ana']}", self.session_id('ana'))
         self.assertEqual(self.api('POST', f'/api/rooms/{v}/share', self.dev['ana']).status_code, 403)
 
+    def test_voice_takes_a_permission_of_its_own(self):
+        v, sam = self.voice, self.dev['sam']
+        self.change_user('sam', permissions='["use_rooms", "write_in_rooms", "share_screen"]')
+        for path in ('voice', 'share', 'watch'):
+            r = self.api('POST', f'/api/rooms/{v}/{path}', sam, json={})
+            self.assertEqual((r.status_code, 'permission' in r.json['error']), (403, True), path)
+        # Sharing does nothing without it, so the app isn't told of it either.
+        self.assertEqual(self.api('GET', '/api/app/me', sam).json['permissions'], ['use_rooms', 'write_in_rooms'])
+        # They can still read, there too.
+        self.assertEqual(self.api('GET', f'/api/rooms/{v}/messages', sam).status_code, 200)
+
+    def test_moderating_live_chat_is_not_moderating_rooms(self):
+        self.lk.join(self.voice, f"u{self.uid['sam']}", self.session_id('sam'))
+        kick = lambda: self.api('DELETE', f"/api/rooms/{self.voice}/voice/{self.uid['sam']}", self.dev['mod']).status_code
+        me = lambda: self.api('GET', '/api/app/me', self.dev['mod']).json['moderator']
+        self.change_user('mod', permissions=json.dumps([*MEMBER, 'moderate_live_chat']))
+        self.assertEqual((kick(), me()), (403, False))
+        self.change_user('mod', permissions=json.dumps([*MEMBER, 'moderate_rooms']))
+        self.assertEqual((kick(), me()), (200, True))
+
+    def test_the_limits_are_apart_from_the_rooms(self):
+        from fireshare import hearth
+        sam = self.dev['sam']
+        ask = lambda method, path, **body: self.api(method, path, sam, json=body or None)
+        self.change_user('sam', permissions='["use_rooms", "manage_rooms"]')
+        self.assertEqual(ask('POST', '/api/rooms', name='mine', kind='text').status_code, 201)
+        # An app from before shows them on the page about rooms: locked, and not an error.
+        self.assertEqual(ask('GET', '/api/hearth/settings').json['locked'], sorted(hearth.LIMITS))
+        self.assertEqual(ask('PUT', '/api/hearth/settings', max_people=5).status_code, 403)
+        self.change_user('sam', permissions='["use_rooms", "manage_hearth"]')
+        self.assertEqual(ask('POST', '/api/rooms', name='mine', kind='text').status_code, 403)
+        r = ask('PUT', '/api/hearth/settings', max_people=5)
+        self.assertEqual((r.status_code, r.json['settings']['max_people'], r.json['locked']), (200, 5, []))
+
+    def test_permissions_in_groups_and_levels(self):
+        from fireshare import permissions as perms
+        self.assertEqual(len(set(perms.GRANTABLE_PERMISSIONS)), len(perms.GRANTABLE_PERMISSIONS))
+        for texts in (perms.PERMISSION_LABELS, perms.PERMISSION_ABOUT):
+            self.assertEqual(set(texts), set(perms.GRANTABLE_PERMISSIONS))
+        for levels in perms.LEVELS.values():
+            for key, _, level in levels:
+                self.assertEqual(perms.working(level), set(level), key)
+        self.assertEqual(perms.working(['share_screen', 'use_rooms', 'permanent_invites', 'upload']), {'use_rooms', 'upload'})
+        self.login()
+        r = self.client.get('/api/admin/users').json
+        self.assertEqual([g['key'] for g in r['groups']], ['library', 'hearth', 'live'])
+        self.assertEqual(next(p for p in r['permissions'] if p['key'] == 'share_screen')['needs'], 'use_voice')
+        levels = {u['username']: u['levels'] for u in r['users']}
+        self.assertEqual((levels['owner'], levels['mod'], levels['out']),
+                         (None, {'library': 'none', 'hearth': None}, {'library': None, 'hearth': 'none'}))
+        for permissions, level in (([*MEMBER, 'share_screen'], 'member'), ([*MEMBER, 'share_screen', 'moderate_rooms'], 'moderator')):
+            self.assertEqual(perms.levels_of([*permissions, 'view_private', 'live_stream']), {'library': 'viewer', 'hearth': level})
+
     def test_the_hearth_preset(self):
         self.login()
         preset = next(p for p in self.client.get('/api/admin/users').json['presets'] if p['key'] == 'hearth')
         self.assertEqual(preset, {'key': 'hearth', 'label': 'Hearth', 'permissions': [
-            'upload', 'edit_own', 'delete_own', 'use_rooms', 'share_screen']})
+            'upload', 'edit_own', 'delete_own', 'use_rooms', 'write_in_rooms', 'use_voice', 'share_screen', 'private_messages']})
         r = self.client.post('/api/admin/users', json={
             'username': 'newbie', 'permissions': preset['permissions'], 'password': 'correct horse battery'})
         self.assertEqual(r.status_code, 201, r.get_data(as_text=True))
@@ -792,6 +849,25 @@ class MessagesTest(ServiceTestCase):
                         await asyncio.wait_for(ana.recv(), 5)
         self.serve(scenario)
 
+    def test_reading_without_writing(self):
+        self.change_user('ana', permissions='["use_rooms"]')
+
+        async def scenario():
+            async with self.connect('sam') as sam, self.connect('ana') as ana:
+                await self.say(sam, type='send', room=self.text, text='news')
+                first = (await self.get(ana, 'message'))['message']
+                for what in ({'type': 'send', 'room': self.text, 'text': 'hi', 'nonce': 'n'},
+                             {'type': 'react', 'id': first['id'], 'emoji': '\U0001f44d', 'on': True}):
+                    await self.say(ana, **what)
+                    no = await self.get(ana, 'error')
+                    self.assertEqual((no['code'], no['text'], no.get('nonce')),
+                                     ('forbidden', 'You don\'t have permission to write in rooms here.', what.get('nonce')))
+                # Given it, they can at once.
+                await self.off(self.change_user, 'ana', permissions='["use_rooms", "write_in_rooms"]')
+                await self.say(ana, type='send', room=self.text, text='hi')
+                self.assertEqual((await self.get(ana, 'message'))['message']['text'], 'hi')
+        self.serve(scenario)
+
     def test_moderating(self):
         async def scenario():
             async with self.connect('sam') as sam, self.connect('ana') as ana, self.connect('mod') as mod:
@@ -978,7 +1054,7 @@ class VoiceWatchTest(RoomsTestCase):
             for identity in (f'u{sam}', f'u{sam}-share', f'u{sam}-watch-00ff00ff'):
                 self.lk.join(self.voice, identity, d)
         fresh()
-        self.change_user('sam', permissions='["use_rooms"]')
+        self.change_user('sam', permissions=json.dumps(MEMBER))
         self.look()
         self.assertEqual(self.lk.removed, [(f'room-{self.voice}', f'u{sam}-share')])
         fresh()
@@ -995,7 +1071,7 @@ class VoiceWatchTest(RoomsTestCase):
         self.change_user('sam', permissions='[]')
         self.look()
         self.assertEqual(self.lk.who(self.voice), [])
-        self.change_user('sam', permissions='["use_rooms", "share_screen"]')
+        self.change_user('sam', permissions=json.dumps([*MEMBER, 'share_screen']))
         fresh()
         self.look()
         self.assertEqual(len(self.lk.who(self.voice)), 3)
@@ -1242,7 +1318,7 @@ class DirectTest(ServiceTestCase):
                 await self.enter(sam, 'sam')
                 await self.say(sam, type='share', on=True, room=self.voice)
                 await self.until(mod, lambda p: any(x['sharing'] for x in p))
-                await self.off(self.change_user, 'sam', permissions='["use_rooms"]')
+                await self.off(self.change_user, 'sam', permissions=json.dumps(MEMBER))
                 await self.get(sam, 'share_end')
                 await self.until(mod, lambda p: [x['sharing'] for x in p] == [False])
                 await self.say(sam, type='share', on=True, room=self.voice)
@@ -1251,6 +1327,22 @@ class DirectTest(ServiceTestCase):
                 self.assertEqual((await self.get(sam, 'voice_end'))['why'], 'removed')
                 await self.say(sam, type='voice', on=True, room=self.voice)
                 self.assertEqual((await self.get(sam, 'voice_end'))['why'], 'refused')
+        self.serve(scenario)
+
+    def test_voice_ends_with_the_permission_and_not_with_writing(self):
+        self.route(voice='direct')
+
+        async def scenario():
+            async with self.connect('sam') as sam, self.connect('mod') as mod:
+                await self.enter(sam, 'sam')
+                await self.off(self.change_user, 'sam', permissions='["use_rooms", "use_voice", "share_screen"]')
+                await self.say(sam, type='share', on=True, room=self.voice)
+                await self.until(mod, lambda p: any(x['sharing'] for x in p))
+                await self.off(self.change_user, 'sam', permissions='["use_rooms", "write_in_rooms", "share_screen"]')
+                self.assertEqual((await self.get(sam, 'voice_end'))['why'], 'removed')
+                await self.until(mod, lambda p: p == [])
+                await self.say(sam, type='voice', on=True, room=self.voice)
+                self.assertIn('permission', (await self.get(sam, 'voice_end'))['text'])
         self.serve(scenario)
 
     def test_a_full_room_and_a_second_device(self):

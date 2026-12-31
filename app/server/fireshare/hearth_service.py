@@ -96,6 +96,8 @@ SEND_TIMEOUT = 10
 # What is direct lasts this long after its device's connection was cut: the app comes back, and
 # the sound and the picture never went through here.
 GRACE_SECONDS = 15
+# What someone without one of these is told they may not do.
+TO = {perms.WRITE_IN_ROOMS: 'write in rooms', perms.USE_VOICE: 'use voice', perms.PRIVATE_MESSAGES: 'send private messages'}
 
 
 class Conn:
@@ -417,7 +419,7 @@ class HearthService:
 
     @staticmethod
     def _may_stay(p, room_id, user, devices, held, last):
-        if user is None or user.disabled or not user.can(perms.USE_ROOMS) or user.id in held:
+        if user is None or user.disabled or not user.can(perms.USE_VOICE) or user.id in held:
             return False
         if devices.get(p['device']) != user.id:
             return False
@@ -495,13 +497,15 @@ class HearthService:
     def _no(code, text, nonce=None):
         return {'type': 'error', 'code': code, 'text': text, **({'nonce': nonce} if nonce else {})}
 
-    def _speaker(self, conn, nonce=None):
-        """(the account, None) when it may say something now, else (None, the refusal)."""
+    def _speaker(self, conn, nonce=None, may=perms.WRITE_IN_ROOMS):
+        """(the account, None) when it may do this now, else (None, the refusal)."""
         from .models import AppSession, User
         user = db.session.get(User, conn.uid)
         session = db.session.get(AppSession, conn.device)
         if user is None or not user.can(perms.USE_ROOMS) or session is None or session.user_id != user.id:
             return None, self._no('forbidden', 'You can\'t use rooms here any more.', nonce)
+        if not user.can(may):
+            return None, self._no('forbidden', f'You don\'t have permission to {TO[may]} here.', nonce)
         restriction = moderation.restriction_for(user.id, None)
         if restriction:
             text = 'You\'re banned from chat here.' if restriction['kind'] == 'ban' else 'You\'re timed out. Try again later.'
@@ -509,7 +513,7 @@ class HearthService:
         return user, None
 
     def _words_ok(self, user, text):
-        return (moderation.is_moderator(user, perms.MODERATE_LIVE_CHAT)
+        return (moderation.is_moderator(user, perms.MODERATE_ROOMS)
                 or not moderation.blocked(text, moderation.settings()['blocked_words']))
 
     def _media(self, value):
@@ -597,7 +601,7 @@ class HearthService:
         if m is None or user is None or not user.can(perms.USE_ROOMS):
             return self._no('target', 'That message is gone.')
         if m.user_id != user.id:
-            if not moderation.is_moderator(user, perms.MODERATE_LIVE_CHAT):
+            if not moderation.is_moderator(user, perms.MODERATE_ROOMS):
                 return self._no('forbidden', 'You can only delete your own messages.')
             author = db.session.get(User, m.user_id) if m.user_id is not None else None
             if author is not None and not moderation.may_restrict_account(user, author):
@@ -643,10 +647,10 @@ class HearthService:
 
     def on_pin(self, conn, msg):
         from .models import RoomMessage
-        user, refusal = self._speaker(conn)
+        user, refusal = self._speaker(conn, may=perms.USE_ROOMS)
         if refusal:
             return refusal
-        if not (moderation.is_moderator(user, perms.MODERATE_LIVE_CHAT) or user.can(perms.MANAGE_ROOMS)):
+        if not (moderation.is_moderator(user, perms.MODERATE_ROOMS) or user.can(perms.MANAGE_ROOMS)):
             return self._no('forbidden', 'Only moderators can pin messages.')
         m, on = self._message(msg.get('id')), bool(msg.get('on'))
         if m is None:
@@ -747,7 +751,7 @@ class HearthService:
             return no('Voice goes over the server here. Join again.')
         if room is None or room.kind != 'voice' or not conf['voice']:
             return no('That room is gone.')
-        _, refusal = self._speaker(conn)
+        _, refusal = self._speaker(conn, may=perms.USE_VOICE)
         if refusal:
             return no(refusal['text'])
         if now is None or now['device'] != conn.device or now['room'] != room.id:
@@ -773,7 +777,7 @@ class HearthService:
         def no(text):
             return {'type': 'share_end', 'text': text}
         conf = hearth.settings()
-        user, refusal = self._speaker(conn)
+        user, refusal = self._speaker(conn, may=perms.USE_VOICE)
         if refusal:
             return no(refusal['text'])
         if hearth.routes()['share'] == hearth.SERVER:
@@ -823,8 +827,11 @@ class HearthService:
 
     def _private_device(self, conn):
         """The PrivateDevice this connection is of, while private messages are on."""
-        from .models import PrivateDevice
+        from .models import PrivateDevice, User
         if conn.private is None or not hearth.settings()['private_messages']:
+            return None
+        user = db.session.get(User, conn.uid)
+        if user is None or not user.can(perms.PRIVATE_MESSAGES):
             return None
         device = db.session.get(PrivateDevice, conn.private)
         return device if device is not None and (device.user_id, device.session_id) == (conn.uid, conn.device) else None
@@ -847,9 +854,11 @@ class HearthService:
             self.tell({'type': 'private_receipts', 'receipts': receipts}, only=lambda c: c.private == device_id)
 
     def on_private_ready(self, conn, msg):
-        from .models import PrivateDevice
+        from .models import PrivateDevice, User
         device = PrivateDevice.query.filter_by(session_id=conn.device, user_id=conn.uid).first()
-        if device is None or device.ed != msg.get('ed') or not hearth.settings()['private_messages']:
+        user = db.session.get(User, conn.uid)
+        if (device is None or device.ed != msg.get('ed') or not hearth.settings()['private_messages']
+                or user is None or not user.can(perms.PRIVATE_MESSAGES)):
             return self._no('private_device', 'This PC isn\'t set up for private messages here.')
         conn.private, conn.after, conn.busy = device.id, 0, False
         self._give(conn)
@@ -858,7 +867,7 @@ class HearthService:
 
     def on_private_send(self, conn, msg):
         uid = msg['id'] if isinstance(msg.get('id'), str) and len(msg['id']) <= 40 else None
-        user, refusal = self._speaker(conn, uid)
+        user, refusal = self._speaker(conn, uid, perms.PRIVATE_MESSAGES)
         if refusal:
             return refusal
         device = self._private_device(conn)
@@ -893,7 +902,7 @@ class HearthService:
         """Time out, ban, or let back: the same restriction live chat and comments keep to."""
         from .models import LiveChatRestriction, RoomMessage, User
         user = db.session.get(User, conn.uid)
-        if not moderation.is_moderator(user, perms.MODERATE_LIVE_CHAT) or not user.can(perms.USE_ROOMS):
+        if not moderation.is_moderator(user, perms.MODERATE_ROOMS) or not user.can(perms.USE_ROOMS):
             return self._no('forbidden', 'Only moderators can do that.')
         target = db.session.get(User, msg['user']) if type(msg.get('user')) is int else None
         if target is None or target.id == user.id or not moderation.may_restrict_account(user, target):

@@ -37,9 +37,9 @@ The server decides what Hearth may do there: whether it is on at all, which feat
 3. Restart with `docker compose up -d`.
 4. Open Hearth as an administrator, and add your rooms with the **+** beside **Rooms** and **Voice**.
 
-**Settings → Hearth** in the app checks the connection, best while you're in a voice room. **Settings → Hearth** on the website shows whether the voice server is running, and the public address the server finds.
+**Server settings → Limits** in the app, for administrators and whoever may change the limits, checks the connection, best while you're in a voice room. **Settings → Hearth** on the website shows whether the voice server is running, and the public address the server finds.
 
-Accounts need the **Use rooms** permission, and **Share their screen** to share. The **Hearth** preset in **Settings → Users → Add User** gives both, along with uploading and changing their own uploads. Existing accounts don't have either until you give it to them.
+Accounts need [permissions for Hearth](./Users.md#hearth). In **Settings → Users**, pick **Member** under Hearth for someone who reads, writes, talks, shares their screen and sends private messages. Existing accounts have none of these until you give them.
 
 ### Ports to forward
 
@@ -152,7 +152,7 @@ Only when a version of one can't work with the other at all does Hearth say so, 
 
 ## Settings and limits
 
-An administrator changes these in **Settings → Hearth** on the website. Anyone with the **Manage rooms** permission can also change the limits in the app, under **Settings → Hearth**. A setting whose variable is set is locked in both places, and says so.
+An administrator changes these in **Settings → Hearth** on the website. Anyone with the **Change Hearth's limits** permission can also change the limits in the app, under **Server settings → Limits**. A setting whose variable is set is locked in both places, and says so.
 
 **Features**
 
@@ -233,11 +233,11 @@ Messages are encrypted with [vodozemac](https://github.com/matrix-org/vodozemac)
 
 ## Inviting people
 
-Administrators, and accounts given the **Invite people** permission, make invite links in Hearth under **Invite people**. Whoever opens one picks a username of 5 to 20 characters and a password, and is in: there is nothing for you to approve.
+Administrators, and accounts given the **Invite people** permission, make invite links in Hearth under **Invite people**. Permanent links take **Make permanent links** too, and stop working when their maker loses it. Whoever opens one picks a username of 5 to 20 characters and a password, and is in: there is nothing for you to approve.
 
 - A temporary link works for 7 days and one account unless you choose otherwise, up to 30 days and 25 accounts.
 - A permanent link ends with a text you choose, such as `https://clips.example.com/join#our-crew`. It works for any number of people until you turn it off, and you can turn it on again. Anyone who guesses the text can join, so pick one that isn't obvious, or turn the link off while you don't need it.
-- New accounts get the **Hearth** preset: they use rooms, share their screen, upload, and edit and delete their own uploads. They don't see private media. You can pick something else for a link, and an administrator can change an account later. An invite can't give a permission its maker doesn't have, and never administrator, managing rooms, moderating, inviting, or editing or deleting other people's media.
+- New accounts are a **Member** in Hearth and an **Uploader** in the library: they use rooms and voice, share their screen, send private messages, upload, and edit and delete their own uploads. They don't see private media. You can pick something else for a link, and an administrator can change an account later. An invite can't give a permission its maker doesn't have, and never administrator, managing rooms, Hearth's limits, moderating, inviting, or editing or deleting other people's media.
 - Revoke a link in the same place. Administrators can disable the accounts it made at the same time.
 - At most 5 accounts an hour can be made from one network, with any kind of link.
 - Anyone with the link can use it, so send it only to the people it is for. The code comes after a `#` in the address, which browsers don't send to servers, so it stays out of logs.
@@ -270,7 +270,7 @@ What people upload to a room in Hearth is public, unless they pick **Private** f
 
 ## Moderation
 
-**Moderate live chat** covers rooms too. Moderators can delete messages, take someone out of voice, and time out or ban them, which also applies to live chat and comments. Blocked words apply to rooms. Moderators, and anyone who may manage rooms, can pin up to 50 messages in each room. Anyone in a room can react to messages, and mention someone with @ and their username, which notifies them.
+Accounts with the **Moderate rooms** permission can delete messages, take someone out of voice, and time out or ban them, which also applies to live chat and comments. **Moderate live chat** is a separate permission and doesn't cover rooms. Blocked words apply to rooms. Moderators, and anyone who may manage rooms, can pin up to 50 messages in each room. Anyone in a room can react to messages, and mention someone with @ and their username, which notifies them.
 
 Messages are kept until someone deletes them, or for as many days as **Keep messages for** says. Pinned ones go then too. They are stored on your server and are not end-to-end encrypted: whoever runs the server can read them.
 

@@ -94,7 +94,7 @@ DEFAULTS = {
     # The address voice reaches this server on. Blank: LiveKit finds it. Read as LiveKit starts.
     'public_ip': '',
 }
-# What someone who may manage rooms can change from the app. The rest is an administrator's,
+# What someone with manage_hearth can change from the app. The rest is an administrator's,
 # on the website.
 LIMITS = ('max_people', 'max_shares', 'share_size', 'share_fps', 'share_mbps', 'keep_messages_days',
           'private_waiting_mb', 'private_keep_days')
@@ -320,8 +320,12 @@ def permissions_in(permissions, conf):
     """An account's permissions without the ones for what is turned off, so the app doesn't
     offer it."""
     off = {perms.SHARE_SCREEN} if not may_share(conf) else set()
+    if not conf['voice']:
+        off.add(perms.USE_VOICE)
+    if not conf['private_messages']:
+        off.add(perms.PRIVATE_MESSAGES)
     if not conf['invites']:
-        off.add(perms.INVITE_PEOPLE)
+        off |= {perms.INVITE_PEOPLE, perms.PERMANENT_INVITES}
     return [p for p in permissions if p not in off]
 
 

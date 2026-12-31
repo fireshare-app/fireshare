@@ -244,6 +244,8 @@ def put(user, device, msg, conf):
     to = db.session.get(User, msg['to']) if type(msg.get('to')) is int else None
     if to is None or to.id == user.id or to.disabled or not to.can(perms.USE_ROOMS):
         return None, ('private_gone', 'They\'re no longer on this server.')
+    if not to.can(perms.PRIVATE_MESSAGES):
+        return None, ('private_closed', 'They can\'t get private messages here.')
     there = {d.id: d.user_id for d in PrivateDevice.query.filter(PrivateDevice.user_id.in_((user.id, to.id))).all()}
     # The app wrote to the PCs it knew of. When there are others by now it has to look at them
     # first, and tell whoever is writing if one is a stranger.

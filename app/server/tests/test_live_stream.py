@@ -1663,6 +1663,21 @@ class ChatRulesTest(LiveTestCase):
         self.assertIsNone(self.svc.on_mod(admin_host, {'action': 'timeout', 'id': theirs, 'seconds': 60}))
         self.assertEqual(R.query.filter_by(user_id=self.mod_uid).count(), 1)
 
+    def test_only_an_admin_bans_who_moderates_rooms_in_hearth(self):
+        """It would hold in the rooms too. In live chat they are anyone else."""
+        from fireshare import db
+        from fireshare.models import LiveChatMessage, User
+        db.session.get(User, self.user_uid).permissions = '["moderate_rooms", "use_rooms"]'
+        db.session.commit()
+        alice = self.second_room()
+        them = self.conn('user', 'U', uid=self.user_uid, ch=alice)
+        self.say(them, 'hi')
+        msg = self.last_message(room=alice)['id']
+        self.assertEqual(self.svc.on_mod(them, {'action': 'clear'})['code'], 'forbidden')
+        for who in (self.conn('host', 'alice', uid=alice, ch=alice), self.conn('mod', 'M', uid=self.mod_uid, ch=alice)):
+            self.assertEqual(self.svc.on_mod(who, {'action': 'ban', 'id': msg})['code'], 'rank')
+        self.assertIsNone(self.svc.on_mod(self.conn('admin', 'owner', uid=OWNER, ch=alice), {'action': 'ban', 'id': msg}))
+
     def test_a_streamer_lifts_only_the_restrictions_they_made(self):
         from fireshare import db
         from fireshare.models import LiveChatRestriction as R

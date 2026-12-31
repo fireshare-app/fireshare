@@ -37,7 +37,8 @@ ACCOUNTS_PER_HOUR = 5
 # library's setup, over what others say, and over who else gets in.
 NEVER_GIVEN = frozenset({
     perms.EDIT_ANY, perms.DELETE_ANY, perms.MANAGE_GAMES, perms.MANAGE_LIBRARY, perms.MANAGE_COLLECTIONS,
-    perms.MANAGE_ROOMS, perms.MODERATE_LIVE_CHAT, perms.MODERATE_COMMENTS, perms.INVITE_PEOPLE,
+    perms.MODERATE_ROOMS, perms.MANAGE_ROOMS, perms.MANAGE_HEARTH, perms.MODERATE_LIVE_CHAT, perms.MODERATE_COMMENTS,
+    perms.INVITE_PEOPLE, perms.PERMANENT_INVITES,
 })
 # What a new account gets unless the invite's maker picks otherwise.
 DEFAULT_PERMISSIONS = perms.PRESETS['hearth']
@@ -81,7 +82,7 @@ def find(code):
             or invite.expires_at <= datetime.utcnow()):
         return None, None
     maker = db.session.get(User, invite.created_by)
-    if maker is None or not maker.can(perms.INVITE_PEOPLE):
+    if maker is None or not maker.can(perms.PERMANENT_INVITES if invite.link else perms.INVITE_PEOPLE):
         return None, None
     return invite, maker
 

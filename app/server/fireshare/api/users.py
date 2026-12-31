@@ -126,9 +126,12 @@ def list_users():
         # What an account without a limit of its own gets, for the limit field.
         'default_storage_limit_bytes': default_limit,
         'default_storage_limit_pretty': user_storage.pretty_size(default_limit) if default_limit else None,
-        'permissions': [
-            {'key': k, 'label': perms.PERMISSION_LABELS[k]} for k in perms.GRANTABLE_PERMISSIONS
-        ],
+        'permissions': [perms.permission_json(k) for k in perms.GRANTABLE_PERMISSIONS],
+        'groups': [{'key': k, 'label': label} for k, label, _ in perms.PERMISSION_GROUPS],
+        'levels': {
+            name: [{'key': k, 'label': label, 'permissions': list(v)} for k, label, v in levels]
+            for name, levels in perms.LEVELS.items()
+        },
         'presets': [
             {'key': k, 'label': perms.PRESET_LABELS[k], 'permissions': list(v)}
             for k, v in perms.PRESETS.items()

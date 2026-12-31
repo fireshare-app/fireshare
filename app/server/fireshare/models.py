@@ -91,7 +91,8 @@ class User(UserMixin, db.Model):
             return True
         if permission not in perms.GRANTABLE_PERMISSIONS:
             return False  # admin-only capability, never grantable
-        return permission in self.granted_permissions
+        # Nor with only half of what it takes: sharing a screen without voice, say.
+        return permission in perms.working(self.granted_permissions)
 
     def can_modify(self, media, action):
         """Whether this user may 'edit' or 'delete' a specific Video or Image.
@@ -182,6 +183,7 @@ class User(UserMixin, db.Model):
             "permissions": granted,
             "permissions_label": perms.describe_permissions(self.admin, granted),
             "preset": perms.preset_for(granted) if not self.admin else 'admin',
+            "levels": None if self.admin else perms.levels_of(granted),
             "disabled": bool(self.disabled),
             "env_managed": bool(self.env_managed),
             "mfa_enabled": bool(self.mfa_enabled),

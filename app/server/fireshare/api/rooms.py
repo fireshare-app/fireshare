@@ -263,6 +263,8 @@ def _voice_room(room_id):
     """(room, None), or (None, a response) when this device may not go in."""
     if getattr(g, 'app_session', None) is None:
         return None, (jsonify({'error': 'Voice works in Hearth.'}), 403)
+    if not current_user.can(perms.USE_VOICE):
+        return None, (jsonify({'error': 'You don\'t have permission to use voice here.'}), 403)
     room = _room(room_id, 'voice')
     if room is None:
         return None, (jsonify({'error': GONE}), 404)
@@ -392,7 +394,7 @@ def remove_from_voice(room_id, user_id):
     """End someone's voice and sharing here: a moderator's to do to those below them, and
     anyone's to do to themselves, which also ends a share left behind."""
     if user_id != current_user.id:
-        if not moderation.is_moderator(current_user, perms.MODERATE_LIVE_CHAT):
+        if not moderation.is_moderator(current_user, perms.MODERATE_ROOMS):
             return jsonify({'error': 'Only moderators can do that.'}), 403
         target = db.session.get(User, user_id)
         if not moderation.may_restrict_account(current_user, target):
