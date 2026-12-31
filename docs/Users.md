@@ -107,6 +107,14 @@ reserved names (`admin`, `api`, `settings`, and similar) is rejected because the
 would collide with a URL or read as a system account. Accounts made before these
 limits keep the username they have.
 
+## Accounts without the website
+
+With **Settings → Access → Administrators only**, accounts are for
+[Hearth](./Hearth.md), the desktop app. On the website, someone who isn't an administrator
+can sign in only to change their password and two-factor sign-in, whatever their
+permissions. Setup links and invites work as before. See
+[Administrators only](./Security.md#administrators-only).
+
 ## Passwords
 
 Anyone can change their own password under **Settings → Security**. Changing it

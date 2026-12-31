@@ -13,7 +13,7 @@ from werkzeug.security import generate_password_hash
 
 from sqlalchemy import func
 
-from .. import access, db, logger, remote_storage, trash, util
+from .. import access, db, logger, remote_storage, trash, util, website
 from .. import env_settings, folder_rules
 from ..ip_whitelist import (address_chain, client_ip_behind, default_trusted_proxies, get_client_ip, is_ip_permitted,
                             is_proxy_count, trusted_proxies)
@@ -113,9 +113,10 @@ def get_or_update_config():
         # save can't change it, and the choice made here comes back if the variable is
         # removed. The value Settings was shown is the variable's, not the stored one.
         config = env_settings.keep_locked(config, on_disk)
-        error = _trusted_proxies_error(config)
+        error = _trusted_proxies_error(config) or website.wrong(config)
         if error:
             return Response(status=400, response=error)
+        config = website.keep_old(config)
         # A quality TRANSCODE_QUALITIES leaves out keeps its stored value, so it can't be
         # switched on here, and comes back as it was if the variable is removed.
         if isinstance(config.get('transcoding'), dict):
@@ -149,8 +150,9 @@ def get_or_update_config():
 @admin_required
 def client_address():
     """For Settings: this browser's address for each number of trusted proxies (the first
-    is for none), and the number trusted now."""
-    return jsonify({'addresses': address_chain(), 'trusted_proxies': trusted_proxies()})
+    is for none), the number trusted now, and whether LOGIN_IP_WHITELIST limits who can sign in."""
+    return jsonify({'addresses': address_chain(), 'trusted_proxies': trusted_proxies(),
+                    'login_limited': current_app.config.get('LOGIN_IP_WHITELIST') is not None})
 
 
 @api.route('/api/admin/live/cache', methods=["GET"])

@@ -9,11 +9,10 @@ from flask import Blueprint, redirect, request, Response, jsonify, current_app, 
 from flask_login import login_user, logout_user, current_user, login_required
 from werkzeug.security import generate_password_hash, check_password_hash
 from .models import User
-from . import db, claim_sentinel, quick_share
+from . import db, claim_sentinel, quick_share, website
 from . import permissions as fs_permissions
 from .api.misc import _get_local_version, _fetch_release_notes
 from .api import account_requests
-from .api.decorators import browse_requires_login
 from .ip_whitelist import login_ip_required, get_client_ip, is_ip_permitted
 from . import login_throttle
 from datetime import datetime, timezone
@@ -212,11 +211,19 @@ def _version_parts(version):
 @auth.route('/api/loggedin', methods=['GET'])
 def loggedin():
     login_allowed = is_ip_permitted(get_client_ip())
+    access, front = website.now()
+    # What this visitor gets instead of the library (website.py), or None when they can browse it.
+    closed = {'front': front, 'admins_only': access == website.ADMINS,
+              'quick_share_login': quick_share.settings()['show_login']}
     if not current_user.is_authenticated:
         return jsonify({'authenticated': False, 'login_allowed': login_allowed,
-                        'browse_requires_login': browse_requires_login(),
-                        'quick_share_only': quick_share.only(None),
-                        'quick_share_login': quick_share.settings()['show_login']})
+                        'browse_requires_login': access != website.EVERYONE, **closed})
+    if access == website.ADMINS and not current_user.admin:
+        # Signed in, but only to their own account's page: a visitor everywhere else.
+        return jsonify({'authenticated': False, 'login_allowed': login_allowed, 'browse_requires_login': True, **closed,
+                        'account': {'username': current_user.username, 'display_name': current_user.display_name,
+                                    'name': current_user.name, 'avatar_url': current_user.avatar_url(),
+                                    'must_change_password': bool(current_user.must_change_password)}})
 
     release_data = _fetch_release_notes()
     local_version = _get_local_version()

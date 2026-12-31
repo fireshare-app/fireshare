@@ -60,7 +60,7 @@ whitelist can't be bypassed by spoofing the header.
 | Clients → your reverse proxy (Traefik, NPM, Caddy, ...) → Fireshare | `2` |
 | Clients → Cloudflare → your reverse proxy → Fireshare              | `3` |
 
-Set it in the setup wizard or under **Settings → General → Visitor addresses**, which shows the address Fireshare sees for you as
+Set it in the setup wizard or under **Settings → Access → Visitor addresses**, which shows the address Fireshare sees for you as
 you change it, or with `TRUSTED_PROXIES`, which locks that setting. (`LOGIN_IP_WHITELIST_TRUSTED_PROXIES`,
 its old name, still works.) Everything that goes by a visitor's address uses it: the login whitelist, Quick
 Share limits, comments, live chat and view counts. With a login whitelist on, Settings refuses a number that
@@ -118,10 +118,33 @@ compose file or run command, then restart the container.
 
 ---
 
-## Require login to browse
+## Who can use the website
 
-**Settings → General → Require Login to Browse** keeps visitors who are not signed in
-off the pages that list your media, while every link you have shared keeps working.
+**Settings → Access** (`WEBSITE_ACCESS`) says who gets past a shared link:
+
+| Choice | Variable | Who can browse |
+| --- | --- | --- |
+| **Everyone** | `everyone` | Anyone, everything that is public |
+| **People with an account** | `accounts` | Whoever signs in |
+| **Administrators only** | `admins` | Administrators. Everyone else uses [Hearth](./Hearth.md), the desktop app |
+
+Everyone else gets the page you pick under **What everyone else sees** (`WEBSITE_FRONT_PAGE`):
+
+- **The sign-in page** (`login`).
+- **Quick Share** (`quick_share`): only the [upload page](./QuickShare.md). Offered while Quick Share is on.
+- **A page about Hearth** (`hearth`): where to get the app, and this server's address for it. Offered unless `ENABLE_HEARTH=false`. See [the Hearth page](./Hearth.md#the-page-about-hearth).
+
+If the page you picked is turned off later, the sign-in page takes its place. `/login` always
+works, whichever page is shown.
+
+These replace **Require sign-in to browse** and Quick Share's **Visitors only see Quick
+Share**. A server that used them goes on as it was, and `REQUIRE_LOGIN_TO_BROWSE` and
+`QUICK_SHARE_ONLY` still work.
+
+### What needs an account
+
+With **People with an account** or **Administrators only**, every link you have shared keeps
+working:
 
 | Visitors who are not signed in can still open | They are asked to sign in for |
 | --- | --- |
@@ -136,12 +159,30 @@ pages answer `401` to anyone not signed in. Suggestions under a video come up em
 them, so a shared video doesn't lead to the rest of the library.
 
 This only controls browsing. A private video stays private, and a password-protected
-one still asks for its password. Public uploads follow their own setting; with browsing
-locked, the upload card on the Videos page is out of reach, so turn public uploads off
-too if you don't want them.
+one still asks for its password. Public uploads to the library follow their own setting
+while visitors get the sign-in page of a server for people with an account. They are off
+where visitors get Quick Share or the page about Hearth, and with **Administrators only**.
+Turn them off yourself if you don't want them in the first case.
 
 When the [login IP whitelist](#login-ip-whitelist) hides the login page from a visitor,
 they get a short "This Fireshare is private" page instead of the login page.
+
+### Administrators only
+
+The server refuses the website's requests from everyone else, except for what is on a short
+list: shared links, Quick Share, Hearth's page and invites, signing in and asking for an account.
+A route that is not on the list is refused.
+
+- **People can still sign in** on the website, to a small page with their password, two-factor
+  sign-in and how to get Hearth. Setup links and changing a password an administrator chose work
+  as before.
+- **On shared links they count as guests**, signed in or not. They comment, react and chat only
+  where guests may.
+- **Hearth, upload tokens, the integration API and streaming from OBS** go on working. People
+  can't make a new upload token, change their live room or moderate its chat on the website.
+- **`LOGIN_IP_WHITELIST` also decides who can sign in from Hearth.** With one that lets in only
+  your own network, people elsewhere can't use the server at all.
+- **With `ENABLE_HEARTH=false`** everyone but administrators has nothing to use.
 
 ## Two-Factor Authentication (MFA)
 
@@ -288,7 +329,7 @@ Account creation, per-user permissions, password setup links, and the guardrails
 
 ## Account requests
 
-Off by default. Turn on **Settings → General → Let people request an account** (or set
+Off by default. Turn on **Settings → Access → Let people request an account** (or set
 `ALLOW_ACCOUNT_REQUESTS=true`) and the login page offers **Request an account**. People pick a username
 and password, and can add a display name, a bio and a profile picture.
 

@@ -1,39 +1,14 @@
 from functools import wraps
-from flask import current_app, Response, jsonify, request
+from flask import Response, jsonify, request
 from flask_login import current_user, login_required
 
-from .. import env_settings, quick_share
-
-
-_browse_setting_cache = {'mtime': None, 'value': None}
+from .. import website
 
 
 def browse_requires_login():
-    """True when the admin has turned on "Require login to browse", or shows visitors
-    nothing but Quick Share.
-
-    Read from config.json, re-parsed only when the file changes, because the
-    listing routes that ask run on almost every page load.
-
-    When the file can't be read (caught mid-write, or damaged) the answer is the
-    last one read, or True before any has been: a gate that opened whenever a
-    read failed would show a private library to anyone who asked at that moment.
-    A failed read isn't cached, so the next request reads the file again.
-    """
-    from ..constants import DEFAULT_CONFIG
-    default = bool(DEFAULT_CONFIG['app_config'].get('require_login_to_browse', False))
-    path = current_app.config['PATHS']['data'] / 'config.json'
-    try:
-        mtime = path.stat().st_mtime
-        if _browse_setting_cache['mtime'] != mtime:
-            config = env_settings.read_config(path)
-            app_config = config.get('app_config', {})
-            value = bool(app_config.get('require_login_to_browse', default)) or quick_share.only(config)
-            _browse_setting_cache.update(mtime=mtime, value=value)
-    except (OSError, ValueError, AttributeError):
-        last = _browse_setting_cache['value']
-        return True if last is None else last
-    return _browse_setting_cache['value']
+    """Whether the library is only for people who are signed in: the website is for people with
+    an account, or for administrators (website.py). True while the settings can't be read."""
+    return website.now()[0] != website.EVERYONE
 
 
 def browse_login_required(empty=None):

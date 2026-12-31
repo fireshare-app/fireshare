@@ -17,9 +17,9 @@ import {
   displayNameError,
 } from '../common/constants'
 
-// Asking for an account, where an administrator lets people (Settings → General). They
+// Asking for an account, where an administrator lets people (Settings → Access). They
 // approve it before it can be signed in to.
-const RequestAccount = ({ authenticated, loginAllowed }) => {
+const RequestAccount = ({ authenticated, account, loginAllowed }) => {
   const [offered, setOffered] = React.useState(null)
   const [form, setForm] = React.useState({ username: '', displayName: '', bio: '', password: '', confirm: '' })
   const [picture, setPicture] = React.useState(null)
@@ -45,7 +45,7 @@ const RequestAccount = ({ authenticated, loginAllowed }) => {
     return () => URL.revokeObjectURL(url)
   }, [picture])
 
-  if (authenticated) return <Navigate to="/" replace />
+  if (authenticated || account) return <Navigate to="/" replace />
   if (loginAllowed === false) return <Navigate to="/" replace />
   if (offered === null) return null
   if (!offered) return <Navigate to="/login" replace />

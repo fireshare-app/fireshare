@@ -7,8 +7,9 @@ import logo from '../../assets/logo.png'
 import flame from '../../assets/hearth.svg'
 import { AuthService, ConfigService, HearthService, ImageService, UserService, VideoService } from '../../services'
 import Api from '../../services/Api'
-import { copyToClipboard, getSetting, setSetting } from '../../common/utils'
-import { HEARTH_COMPOSE, HEARTH_PORTS, hearthDownloads } from '../../common/hearth'
+import { getSetting, setSetting } from '../../common/utils'
+import { HEARTH_DOCS, HEARTH_PORTS, hearthDownloads } from '../../common/hearth'
+import { ACCOUNTS, ADMINS, EVERYONE, websiteOf, withWebsite } from '../../common/website'
 import { loadUiConfig } from '../../common/uiConfig'
 import { ADMIN_CONFIG_SAVED, saveSetupState, wizardSteps } from '../../common/setupWizard'
 import { lockNote } from '../../common/settingLocks'
@@ -284,9 +285,14 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
   const [helpOpen, setHelpOpen] = React.useState(true)
   const [discordTest, setDiscordTest] = React.useState(null)
 
-  // Hearth: whether voice is on, and whether the snippet was just copied
+  // Who can use the website as saved, and what the others see ({ access, front })
+  const [website, setWebsite] = React.useState({ access: EVERYONE, front: 'login' })
+
+  // Hearth: whether the website is for administrators only, as chosen here, and whether voice
+  // and Quick Share are on
+  const [hearthOnly, setHearthOnly] = React.useState(false)
   const [hearthVoice, setHearthVoice] = React.useState(true)
-  const [snippetCopied, setSnippetCopied] = React.useState(false)
+  const [quickShare, setQuickShare] = React.useState(false)
   // Whether voice goes directly between people's PCs, which takes no ports
   const [hearthDirect, setHearthDirect] = React.useState(false)
   const checkHearth = open && initialState?.hearth === 'on'
@@ -313,7 +319,11 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
     ConfigService.getAdminConfig()
       .then((res) => {
         const config = res.data || {}
-        setPrivacy(config.app_config?.require_login_to_browse ? 'login' : 'link')
+        const saved = websiteOf(config, initialState?.hearth)
+        setWebsite(saved)
+        setPrivacy(saved.access === EVERYONE ? 'link' : 'login')
+        setHearthOnly(saved.access === ADMINS)
+        setQuickShare(config.quick_share?.enabled === true)
         setPublicUpload(Boolean(config.app_config?.allow_public_upload))
         setUploadsPublic(config.app_config?.video_defaults?.private === false)
         setCommentsOn(config.community?.comments !== false)
@@ -326,6 +336,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
         setConfigLoaded(true)
       })
       .catch((err) => console.error(err))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   React.useEffect(() => {
@@ -480,10 +491,16 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
     if (pos === 'sharing') {
       return run(async () => {
         await saveConfig((config) => {
+          // With the website for administrators only, neither was asked.
+          const now = websiteOf(config, initialState?.hearth)
+          if (now.access !== ADMINS) {
+            const chosen = { access: privacy === 'login' ? ACCOUNTS : EVERYONE, front: now.front }
+            Object.assign(config, withWebsite(config, chosen))
+            config.app_config.allow_public_upload = publicUpload
+            setWebsite(chosen)
+          }
           config.app_config = {
             ...config.app_config,
-            require_login_to_browse: privacy === 'login',
-            allow_public_upload: publicUpload,
             // One choice for videos and images, as in Settings → General.
             video_defaults: { ...config.app_config?.video_defaults, private: !uploadsPublic },
             image_defaults: { ...config.app_config?.image_defaults, private: !uploadsPublic },
@@ -530,8 +547,21 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
         completeStep()
       })
     }
-    // Nothing to save: what turns Hearth on is a variable on the container.
-    if (pos === 'hearth' || pos === 'clips') return completeStep()
+    if (pos === 'hearth') {
+      if (hearthOnly === (website.access === ADMINS)) return completeStep()
+      return run(async () => {
+        const chosen = hearthOnly
+          ? { access: ADMINS, front: 'hearth' }
+          : // Back to what the Sharing step says.
+            { access: privacy === 'login' ? ACCOUNTS : EVERYONE, front: 'login' }
+        await saveConfig((config) => {
+          Object.assign(config, withWebsite(config, chosen))
+        })
+        setWebsite(chosen)
+        completeStep()
+      })
+    }
+    if (pos === 'clips') return completeStep()
     return undefined
   }
 
@@ -819,38 +849,48 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
       </span>
     ) : null
 
-  const privacyOption = (value, title, description) => {
-    const selected = privacy === value
-    return (
-      <label
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '6px',
-          padding: 14,
-          border: `1px solid ${selected ? '#3399FF' : '#FFFFFF26'}`,
-          borderRadius: '10px',
-          background: selected ? '#3399FF14' : '#FFFFFF05',
-          cursor: locks['app_config.require_login_to_browse'] ? 'default' : 'pointer',
-          opacity: locks['app_config.require_login_to_browse'] && !selected ? 0.6 : 1,
-        }}
-      >
-        <span style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 14, fontWeight: 700 }}>
-          <input
-            type="radio"
-            name="wiz-privacy"
-            checked={selected}
-            disabled={Boolean(locks['app_config.require_login_to_browse'])}
-            onChange={() => setPrivacy(value)}
-            // Light, as in the mock: the app's dark color-scheme would grey the circle.
-            style={{ margin: 0, width: 16, height: 16, accentColor: '#3399FF', colorScheme: 'light' }}
-          />
-          {title}
-        </span>
-        <span style={{ fontSize: 13, lineHeight: 1.45, color: '#B2BAC2' }}>{description}</span>
-      </label>
-    )
-  }
+  // One of two cards to pick from.
+  const choice = ({ name, selected, disabled, onChoose, title, description }) => (
+    <label
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '6px',
+        padding: 14,
+        border: `1px solid ${selected ? '#3399FF' : '#FFFFFF26'}`,
+        borderRadius: '10px',
+        background: selected ? '#3399FF14' : '#FFFFFF05',
+        cursor: disabled ? 'default' : 'pointer',
+        opacity: disabled && !selected ? 0.6 : 1,
+      }}
+    >
+      <span style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 14, fontWeight: 700 }}>
+        <input
+          type="radio"
+          name={name}
+          checked={selected}
+          disabled={disabled}
+          onChange={onChoose}
+          // Light, as in the mock: the app's dark color-scheme would grey the circle.
+          style={{ margin: 0, width: 16, height: 16, accentColor: '#3399FF', colorScheme: 'light' }}
+        />
+        {title}
+      </span>
+      <span style={{ fontSize: 13, lineHeight: 1.45, color: '#B2BAC2' }}>{description}</span>
+    </label>
+  )
+  const legendStyle = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }
+  const choicesStyle = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }
+
+  const privacyOption = (value, title, description) =>
+    choice({
+      name: 'wiz-privacy',
+      selected: privacy === value,
+      disabled: Boolean(locks['app_config.website_access']),
+      onChoose: () => setPrivacy(value),
+      title,
+      description,
+    })
 
   const switchRow = ({ id, title, description, lock, checked, onChange, first }) => (
     <div
@@ -926,24 +966,29 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
       {eyebrow()}
       <h2 style={headingStyle}>Who can see your media?</h2>
       <p style={leadStyle(20)}>Pick what people see when they open your Fireshare.</p>
-      <fieldset style={{ border: 0, margin: '0 0 16px', padding: 0, minWidth: 0 }}>
-        <legend style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
-          Who can browse your library
-        </legend>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px' }}>
-          {privacyOption(
-            'link',
-            'Anyone with the link',
-            'Visitors can browse your public videos and images without an account.',
-          )}
-          {privacyOption(
-            'login',
-            'Members only',
-            'Shared links still open, but browsing your library needs an account.',
-          )}
-        </div>
-        <div style={{ marginTop: 8 }}>{lockLine('app_config.require_login_to_browse')}</div>
-      </fieldset>
+      {website.access === ADMINS ? (
+        <p style={{ ...leadStyle(16), color: '#E7EBF0' }}>
+          Only administrators can use the website.{' '}
+          {keys.includes('hearth') ? 'Change that in the Hearth step.' : 'Change that in Settings → Access.'}
+        </p>
+      ) : (
+        <fieldset style={{ border: 0, margin: '0 0 16px', padding: 0, minWidth: 0 }}>
+          <legend style={legendStyle}>Who can browse your library</legend>
+          <div style={choicesStyle}>
+            {privacyOption(
+              'link',
+              'Anyone with the link',
+              'Visitors can browse your public videos and images without an account.',
+            )}
+            {privacyOption(
+              'login',
+              'Members only',
+              'Shared links still open, but browsing your library needs an account.',
+            )}
+          </div>
+          <div style={{ marginTop: 8 }}>{lockLine('app_config.website_access')}</div>
+        </fieldset>
+      )}
       <div style={{ border: '1px solid #FFFFFF1A', borderRadius: '10px', marginBottom: 16 }}>
         {switchRow({
           id: 'wiz-public',
@@ -954,14 +999,15 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
           onChange: setUploadsPublic,
           first: true,
         })}
-        {switchRow({
-          id: 'wiz-up',
-          title: 'Let visitors upload media',
-          description: 'Friends can add videos and images without an account.',
-          lock: 'app_config.allow_public_upload',
-          checked: publicUpload,
-          onChange: setPublicUpload,
-        })}
+        {website.access !== ADMINS &&
+          switchRow({
+            id: 'wiz-up',
+            title: 'Let visitors upload media',
+            description: 'Friends can add videos and images without an account.',
+            lock: 'app_config.allow_public_upload',
+            checked: publicUpload,
+            onChange: setPublicUpload,
+          })}
         {commentsOn &&
           switchRow({
             id: 'wiz-guest-comments',
@@ -1313,33 +1359,28 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
   )
 
   const hearthOn = initialState?.hearth === 'on'
-  const ports = (
-    <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '6px' }}>
-      {HEARTH_PORTS.map(({ port, protocol, use }) => (
-        <li key={port} style={{ display: 'flex', gap: '12px', fontSize: 13, lineHeight: 1.45 }}>
-          <strong style={{ width: 72, flexShrink: 0, fontFamily: MONO }}>
-            {port} {protocol}
-          </strong>
-          <span style={{ color: '#B2BAC2' }}>{use}</span>
-        </li>
-      ))}
-    </ul>
+  const docsLink = (label) => (
+    <a href={`${HEARTH_DOCS}#turning-it-on`} target="_blank" rel="noopener noreferrer" style={{ color: '#66B2FF', whiteSpace: 'nowrap' }}>
+      {label}
+    </a>
   )
-  const hearthStep = (n, title, children) => (
-    <li style={{ ...bulletStyle, alignItems: 'flex-start' }}>
-      {numberBadge(n)}
-      <div style={{ flex: 1, minWidth: 0, paddingTop: 2, display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        <span>{title}</span>
-        {children}
-      </div>
-    </li>
-  )
+  const peopleLock = locks['app_config.website_access'] ? 'app_config.website_access' : 'app_config.website_front_page'
+  const peopleOption = (only, title, description) =>
+    choice({
+      name: 'wiz-people',
+      selected: hearthOnly === only,
+      disabled: Boolean(locks[peopleLock]),
+      onChoose: () => setHearthOnly(only),
+      title,
+      description,
+    })
+  const noteStyle = { margin: '10px 0 0', fontSize: 13, lineHeight: 1.45, color: '#B2BAC2' }
 
   const hearth = (
     <div>
       {eyebrow(' · Optional')}
       <h2 style={headingStyle}>{hearthOn ? 'Get Hearth' : 'Add Hearth'}</h2>
-      <p style={leadStyle(16)}>
+      <p style={leadStyle(14)}>
         Fireshare's app for Windows, Mac and Linux: text rooms, voice and screen sharing with the people on your server.
       </p>
       <div style={{ ...rowCardStyle, flexWrap: 'wrap' }}>
@@ -1365,63 +1406,40 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
           ))}
         </div>
       </div>
-      {!hearthOn ? (
-        <>
-          <p style={{ ...labelStyle, margin: '18px 0 12px' }}>Turn it on for this server</p>
-          <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            {hearthStep(
-              1,
-              'Add these lines to the ports and environment in docker-compose.yml',
-              <div style={{ position: 'relative', border: '1px solid #FFFFFF26', borderRadius: '8px', background: '#FFFFFF0D' }}>
-                <pre style={{ margin: 0, padding: '8px 12px', overflowX: 'auto', fontFamily: MONO, fontSize: 12, lineHeight: 1.45 }}>
-                  {HEARTH_COMPOSE}
-                </pre>
-                <Btn
-                  height={28}
-                  fontSize={12}
-                  sx={{ position: 'absolute', top: 6, right: 6, padding: '0 10px', background: '#041223' }}
-                  onClick={() =>
-                    copyToClipboard(HEARTH_COMPOSE).then(
-                      () => {
-                        setSnippetCopied(true)
-                        setTimeout(() => setSnippetCopied(false), 1500)
-                      },
-                      () => {},
-                    )
-                  }
-                >
-                  {snippetCopied ? 'Copied' : 'Copy'}
-                </Btn>
-              </div>,
-            )}
-            {hearthStep(
-              2,
-              <>
-                Forward ports <strong>7882 UDP</strong> and <strong>7881 TCP</strong> in your router to this server, so
-                people outside your network can join voice
-              </>,
-            )}
-            {hearthStep(3, 'Restart Fireshare. Settings → Hearth then has the rest.')}
-          </ol>
-        </>
-      ) : hearthVoice && !hearthDirect ? (
-        <>
-          <p style={{ ...labelStyle, margin: '20px 0 8px' }}>Ports to forward</p>
-          <p style={{ ...leadStyle(12), fontSize: 13 }}>
-            Voice and screen sharing need these two. Publish them on the container, and forward them in your router to
-            this server so people outside your network can join.
+      <fieldset style={{ border: 0, margin: '16px 0 0', padding: 0, minWidth: 0 }}>
+        <legend style={{ ...labelStyle, padding: 0, marginBottom: 8 }}>How will people use this server?</legend>
+        <div style={choicesStyle}>
+          {peopleOption(false, 'Website and Hearth', 'People can use either.')}
+          {peopleOption(
+            true,
+            'Hearth only',
+            'Only administrators can use the website. Everyone else sees how to get Hearth.',
+          )}
+        </div>
+        {locks[peopleLock] && <div style={{ marginTop: 8 }}>{lockLine(peopleLock)}</div>}
+        {hearthOnly && !locks[peopleLock] && (
+          <p role="status" style={{ ...noteStyle, margin: '8px 0 0' }}>
+            This replaces what you chose for who can browse and upload.
+            {quickShare && ' Quick Share stays on for everyone.'}
           </p>
-          {ports}
-          <p style={{ margin: '16px 0 0', fontSize: 13, lineHeight: 1.45, color: '#B2BAC2' }}>
-            Text rooms work without them. Limits and voice's settings are in Settings → Hearth.
-          </p>
-        </>
-      ) : (
-        <p style={{ margin: '16px 0 0', fontSize: 13, lineHeight: 1.45, color: '#B2BAC2' }}>
-          {hearthVoice ? "Voice goes directly between people's PCs" : 'Voice is turned off on this server'}, so there are no
-          ports to forward. The rest is in Settings → Hearth.
-        </p>
-      )}
+        )}
+      </fieldset>
+      <p style={{ ...labelStyle, margin: '14px 0 0' }}>Rooms and voice</p>
+      <p style={{ ...noteStyle, margin: '4px 0 0' }}>
+        {!hearthOn ? (
+          <>They need two open ports and a restart. {docsLink('How to turn them on')}</>
+        ) : hearthVoice && !hearthDirect ? (
+          <>
+            Voice and screen sharing need ports {HEARTH_PORTS.map(({ port, protocol }) => `${port} ${protocol}`).join(' and ')} open.{' '}
+            {docsLink('How to open them')}
+          </>
+        ) : (
+          <>
+            {hearthVoice ? "Voice goes directly between people's PCs" : 'Voice is turned off on this server'}, so there are
+            no ports to forward. The rest is in Settings → Hearth.
+          </>
+        )}
+      </p>
       <FieldError>{error}</FieldError>
     </div>
   )

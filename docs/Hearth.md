@@ -13,7 +13,7 @@ The server decides what Hearth may do there: whether it is on at all, which feat
 | `ENABLE_HEARTH` | What it means |
 | --- | --- |
 | `true` | On. Hearth has text rooms, voice and screen sharing, and **Settings → Hearth** has its settings. |
-| *(unset)* | Not decided yet. Signing in, browsing and uploading work in Hearth, but there are no rooms. The setup wizard and **Settings → Hearth** say how to turn it on. |
+| *(unset)* | Not decided yet. Signing in, browsing and uploading work in Hearth, but there are no rooms. **Settings → Hearth** says how to turn it on. |
 | `false` | Off. Hearth can't sign in to this server, invite links stop working, and the setup wizard and Settings don't mention it. Rooms, messages and signed-in devices are kept for when it's turned on again. |
 
 `1`, `yes` and `on` work as `true`, and `0`, `no` and `off` as `false`. Fireshare refuses to start with anything else.
@@ -110,6 +110,18 @@ The relay takes only people the server has let into a voice room, and passes the
 The server finds its public address by itself when it starts. Set **Settings → Hearth → Public IP address**, or `HEARTH_PUBLIC_IP`, when that goes wrong, for example with several public addresses. If only people on your own network use it, set it to this machine's address there (such as `192.168.1.20`).
 
 People on the same network as the server connect through your router's public address, which some routers don't allow from inside. Running the container with `network_mode: host` lets Hearth use the local address as well.
+
+## Only Hearth, without the website
+
+If people are to use your server through Hearth, close the website to everyone but administrators: pick **Hearth only** in the setup wizard, or **Administrators only** and **A page about Hearth** under **Settings → Access**. On the container that is `WEBSITE_ACCESS=admins` and `WEBSITE_FRONT_PAGE=hearth`.
+
+Links you share still open for anyone, and Quick Share stays on if it is. People can still sign in on the website to change their password and two-factor sign-in, which Hearth can't. [What else changes](./Security.md#administrators-only).
+
+### The page about Hearth
+
+It is what people see at your server's address: the server's name and picture, where to get Hearth, and the address to type into it. It has a sign-in link, **Ask for an account** if you [let people request one](./Security.md#account-requests), and a link to Quick Share if that is on.
+
+**Settings → Access → Invite link on the page** (`HEARTH_PAGE_INVITE`) puts a [permanent invite link](#inviting-people) on it. Anyone who opens your server's address can then make an account, and you don't approve them. The page stops showing the link when it is turned off or deleted, when its maker loses the permission for it, or when invite links are turned off.
 
 ## Directly, or through the server
 

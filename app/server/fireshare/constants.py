@@ -16,10 +16,15 @@ DEFAULT_CONFIG = {
     "allow_public_upload": True,
     "allow_public_folder_selection": True,
     "allow_public_game_tag": True,
-    # Visitors who are not signed in can still open a direct link to a video, an
-    # image or a shared folder, but the pages that list media (Videos, Images,
-    # Games, Tags, Folders, Collections, profiles, the RSS feed) ask them to sign
-    # in first.
+    # Who can use the website: "everyone", "accounts" or "admins", and what the others
+    # see: "login", "quick_share" or "hearth" (website.py). Direct links to a video, an
+    # image or a shared folder open for anyone either way. None: as the two settings from
+    # before say, require_login_to_browse here and quick_share.only. Saving these keeps
+    # those two in step.
+    "website_access": None,
+    "website_front_page": None,
+    # The permanent invite link the Hearth page shows, by its end. Blank: none.
+    "hearth_page_invite": "",
     "require_login_to_browse": False,
     # The login page offers a form to ask for an account. An administrator approves
     # each one under Settings > Users before it can sign in.
@@ -162,8 +167,8 @@ DEFAULT_CONFIG = {
   # are not library videos and never appear in Videos, search or folders.
   "quick_share": {
     "enabled": False,
-    # Signed-out visitors get only the upload page and a login button. Browsing the
-    # library then needs an account, whatever require_login_to_browse says.
+    # From before app_config.website_front_page, which says it now: signed-out visitors
+    # get only the upload page.
     "only": False,
     # The login button on that page. /login itself always works.
     "show_login": True,

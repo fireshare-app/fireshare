@@ -116,6 +116,15 @@ def _parse_sites(raw):
     return sites
 
 
+def _parse_invite_link(raw):
+    """The end of a permanent invite's link: "friends" for https://example.com/join#friends."""
+    from .server_invites import clean_link
+    link = clean_link(raw.rsplit('#', 1)[-1])
+    if link is None:
+        raise ValueError(f"'{raw.strip()}' is not the end of a permanent invite link")
+    return link
+
+
 def _parse_embed_css(raw):
     from .quick_share import EMBED_CSS_MAX
     css = raw.strip()
@@ -308,6 +317,11 @@ SETTINGS = (
     # General
     Setting(('app_config', 'video_defaults', 'private'), 'VIDEO_DEFAULTS_PRIVATE', parse_bool, default_only=True),
     Setting(('app_config', 'image_defaults', 'private'), 'IMAGE_DEFAULTS_PRIVATE', parse_bool, default_only=True),
+    # Who can use the website, and what the others see (website.py).
+    Setting(('app_config', 'website_access'), 'WEBSITE_ACCESS', _choice('everyone', 'accounts', 'admins')),
+    Setting(('app_config', 'website_front_page'), 'WEBSITE_FRONT_PAGE', _choice('login', 'quick_share', 'hearth')),
+    Setting(('app_config', 'hearth_page_invite'), 'HEARTH_PAGE_INVITE', _parse_invite_link),
+    # Settings before those two. Their variables still hold the new ones (_held_by_old).
     Setting(('app_config', 'require_login_to_browse'), 'REQUIRE_LOGIN_TO_BROWSE', parse_bool),
     Setting(('app_config', 'allow_account_requests'), 'ALLOW_ACCOUNT_REQUESTS', parse_bool),
     Setting(('ui_config', 'shareable_link_domain'), 'SHAREABLE_LINK_DOMAIN', _parse_text),
@@ -474,6 +488,24 @@ def _paths(setting):
     return [setting.path]
 
 
+ACCESS_PATH, FRONT_PATH = ('app_config', 'website_access'), ('app_config', 'website_front_page')
+
+
+def _held_by_old(environ=None):
+    """{path: variable} for who can use the website and what the others see, where the variable
+    of a setting they replaced holds them. The new variables win."""
+    login, quick = BY_VAR['REQUIRE_LOGIN_TO_BROWSE'].read(environ), BY_VAR['QUICK_SHARE_ONLY'].read(environ)
+    held = {}
+    if BY_VAR['WEBSITE_ACCESS'].read(environ) is None:
+        if login is not None:
+            held[ACCESS_PATH] = 'REQUIRE_LOGIN_TO_BROWSE'
+        elif quick:
+            held[ACCESS_PATH] = 'QUICK_SHARE_ONLY'
+    if quick is not None and BY_VAR['WEBSITE_FRONT_PAGE'].read(environ) is None:
+        held[FRONT_PATH] = 'QUICK_SHARE_ONLY'
+    return held
+
+
 def locks(environ=None):
     """The settings variables lock: {setting key: {'source': 'env', 'variable': name}}.
 
@@ -485,6 +517,8 @@ def locks(environ=None):
             continue
         for path in _paths(setting):
             result['.'.join(path)] = {'source': 'env', 'variable': setting.set_by(environ)}
+    for path, variable in _held_by_old(environ).items():
+        result['.'.join(path)] = {'source': 'env', 'variable': variable}
     return result
 
 
@@ -507,6 +541,12 @@ def apply(config, environ=None):
                 _set(result, ('ui_config', key), flag_value)
         else:
             _set(result, setting.path, copy.deepcopy(value))
+    # Held by an old variable, they follow from the old settings (website.read). One that asks
+    # for an account doesn't let anyone back in where it was administrators only.
+    opened = BY_VAR['REQUIRE_LOGIN_TO_BROWSE'].read(environ) is False
+    for path in _held_by_old(environ):
+        if opened or _get(result, path)[0] != 'admins':
+            _remove(result, path)
     return result
 
 

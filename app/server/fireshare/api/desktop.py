@@ -20,7 +20,7 @@ from itsdangerous import BadSignature, URLSafeTimedSerializer
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from .. import chunked_upload, db, device_tokens, env_settings, hearth, logger, login_throttle, moderation, private_messages, server_invites
+from .. import chunked_upload, db, device_tokens, env_settings, hearth, logger, login_throttle, moderation, private_messages, server_invites, website
 from .. import permissions as perms
 from ..ip_whitelist import get_client_ip, login_ip_required
 from ..jsonfile import write_json_atomic
@@ -138,6 +138,41 @@ def app_info():
                  and (hearth.key() is not None or not hearth.uses_livekit()),
         'account_requests': account_requests.enabled(config),
     }))
+
+
+def _page_invite(config):
+    """The end of the permanent link an administrator put on the Hearth page, while the page is
+    what visitors see and the link works. None otherwise."""
+    access, front = website.read(config)
+    link = (config.get('app_config') or {}).get('hearth_page_invite')
+    if access == website.EVERYONE or front != website.HEARTH or not link or not hearth.settings(config)['invites']:
+        return None
+    invite, _ = server_invites.find(link)
+    return invite.link if invite is not None else None
+
+
+@api.route('/api/hearth-page', methods=['GET'])
+def hearth_page():
+    """What the website's page about getting Hearth shows of this server. The rest the page
+    knows: its own address, and what /api/config says is on."""
+    if hearth.state() == 'off':
+        return jsonify({'error': 'Hearth is turned off on this server.'}), 404
+    config = _config()
+    return _no_store(jsonify({'name': server_name(config), 'picture': server_picture(), 'invite': _page_invite(config)}))
+
+
+def _take_off_page(link):
+    """A link that was deleted is off the Hearth page for good: someone else may choose the
+    same end for theirs."""
+    try:
+        with open(config_file_path()) as f:
+            config = json.load(f)
+        app_config = config['app_config']
+        if link and app_config.get('hearth_page_invite') == link:
+            app_config['hearth_page_invite'] = ''
+            write_json_atomic(config_file_path(), config, indent=2)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        logger.warning(f'Could not take a deleted invite off the Hearth page: {e}')
 
 
 @api.route('/api/app/capture', methods=['GET', 'PUT'])
@@ -611,7 +646,7 @@ def revoke_server_invite(invite_id):
         return jsonify({'error': 'That invite is gone.'}), 404
     invite.revoked_at = invite.revoked_at or datetime.utcnow()
     # A permanent one's end is free to be chosen again.
-    invite.link = None
+    link, invite.link = invite.link, None
     disabled = 0
     if request.args.get('accounts') == 'disable':
         if not current_user.admin:
@@ -622,6 +657,7 @@ def revoke_server_invite(invite_id):
             disabled += not user.disabled
             user.disabled = True
     db.session.commit()
+    _take_off_page(link)
     logger.info(f"'{current_user.username}' revoked invite {invite.id}" + (f' and disabled {disabled} account(s)' if disabled else ''))
     return jsonify({'revoked': True, 'disabled': disabled})
 

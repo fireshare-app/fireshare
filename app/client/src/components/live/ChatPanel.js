@@ -26,6 +26,7 @@ import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import OpenInNewOffIcon from '@mui/icons-material/OpenInNewOff'
 import { LiveStreamService } from '../../services'
 import { featureOn } from '../../common/utils'
+import { adminsOnly } from '../../common/website'
 import { Avatar, PanelButton, RoleBadge, nameColors, LIVE_COLORS as C } from './liveUi'
 import { menuPaperSx, menuItemSx } from '../settings/SettingsUI'
 import EmotePicker from './EmotePicker'
@@ -458,6 +459,7 @@ function fmtLeft(s) {
 function NicknameForm({ error, onPick }) {
   const navigate = useNavigate()
   const [name, setName] = React.useState('')
+  const signIn = !adminsOnly()
   return (
     <Box
       component="form"
@@ -467,7 +469,7 @@ function NicknameForm({ error, onPick }) {
       }}
       sx={{ display: 'flex', flexDirection: 'column', gap: '8px' }}
     >
-      <Box sx={{ fontSize: 13, color: C.muted }}>Pick a name to chat, or sign in.</Box>
+      <Box sx={{ fontSize: 13, color: C.muted }}>Pick a name to chat{signIn ? ', or sign in' : ''}.</Box>
       <Box sx={{ display: 'flex', gap: '8px' }}>
         <InputBase
           value={name}
@@ -492,12 +494,14 @@ function NicknameForm({ error, onPick }) {
         </ButtonBase>
       </Box>
       {error && <Box sx={{ fontSize: 12.5, color: C.danger }}>{error}</Box>}
-      <ButtonBase
-        onClick={() => navigate(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`)}
-        sx={{ alignSelf: 'flex-start', fontSize: 13, color: C.link, fontWeight: 600 }}
-      >
-        Sign in instead
-      </ButtonBase>
+      {signIn && (
+        <ButtonBase
+          onClick={() => navigate(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`)}
+          sx={{ alignSelf: 'flex-start', fontSize: 13, color: C.link, fontWeight: 600 }}
+        >
+          Sign in instead
+        </ButtonBase>
+      )}
     </Box>
   )
 }
@@ -575,7 +579,7 @@ function Composer({ chat, onNickname, streamerName }) {
   if (you?.role === 'guest' && !room.guests_can_chat) {
     return (
       <Box sx={{ textAlign: 'center', fontSize: 13.5, color: C.muted, py: '8px' }}>
-        Only signed-in viewers can chat right now.
+        {adminsOnly() ? 'Visitors can’t chat right now.' : 'Only signed-in viewers can chat right now.'}
       </Box>
     )
   }

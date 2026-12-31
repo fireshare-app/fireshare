@@ -26,7 +26,7 @@ import uuid
 from datetime import datetime, timedelta
 from urllib.parse import quote
 
-from . import db, features, fmp4, library_video, live_streaming as live, logger, permissions as P, util
+from . import db, features, fmp4, library_video, live_streaming as live, logger, permissions as P, util, website
 from .models import LiveBroadcast, Video
 
 # Who may clip a room's streams: accounts that can upload (and the streamer), only the
@@ -94,7 +94,8 @@ def may_clip(user, ch, live_broadcast=None):
     if who == 'me':
         return None
     if not signed_in:
-        return 'signin'
+        # Signing in to a website for administrators only gets nobody else further.
+        return None if website.admins_only() else 'signin'
     return 'yes' if user.can(P.UPLOAD) else None
 
 

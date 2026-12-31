@@ -24,8 +24,8 @@ export const SETUP_STEPS = [
  * two-factor, unless it was already done or skipped in this run, so the count an
  * administrator has seen never shrinks under them. The proxies step is left out when
  * the TRUSTED_PROXIES variable holds that setting, as there is nothing to change. The
- * Hearth step is left out when ENABLE_HEARTH is false; while it is unset, the step says how
- * to turn it on.
+ * Hearth step is left out when ENABLE_HEARTH is false; while it is unset, the step links to how
+ * its rooms are turned on.
  */
 export const wizardSteps = (state) => {
   if (!state) return SETUP_STEPS

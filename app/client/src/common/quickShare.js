@@ -9,9 +9,6 @@ const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif']
 
 export const quickShareOn = (uiConfig = getSetting('ui_config')) => uiConfig?.quick_share?.enabled === true
 
-/** Whether signed-out visitors get nothing but Quick Share. */
-export const quickShareOnly = (uiConfig = getSetting('ui_config')) => quickShareOn(uiConfig) && uiConfig.quick_share.only === true
-
 /** Whether only the upload box on other sites takes uploads, and /quick just lists the visitor's own. */
 export const quickShareEmbedOnly = (uiConfig = getSetting('ui_config')) => quickShareOn(uiConfig) && uiConfig.quick_share.embed_only === true
 

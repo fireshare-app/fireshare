@@ -61,7 +61,7 @@ from http import HTTPStatus
 from urllib.parse import parse_qs, urlsplit
 
 from . import (db, features, logger, live_announce, live_clips, live_emotes, live_ladder, live_markers, live_polls,
-               live_streaming as live, moderation, permissions, storage_usage)
+               live_streaming as live, moderation, permissions, storage_usage, website)
 from .live_edge import Edge, PUMP_SECONDS, new_pool, sweep
 
 POLL_SECONDS = 2.0
@@ -887,7 +887,8 @@ class LiveService:
         if conn.uid is None:
             return True
         user = db.session.get(User, conn.uid)
-        if user is None or user.disabled:
+        # Nor on a website that is for administrators only now: there they are a visitor.
+        if user is None or user.disabled or (not user.admin and website.admins_only()):
             conn.role = 'user'
             return False
         conn.role = live.role_for(user, live.channel_of(conn.ch))

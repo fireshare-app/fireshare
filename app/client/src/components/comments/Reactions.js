@@ -7,6 +7,7 @@ import Tooltip from '@mui/material/Tooltip'
 import AddReactionOutlinedIcon from '@mui/icons-material/AddReactionOutlined'
 import { menuPaperSx } from '../settings/SettingsUI'
 import { showToast } from '../../common/trash'
+import { adminsOnly } from '../../common/website'
 import { refusalOf } from './useComments'
 
 // The server's kinds (comments.py KINDS), in the order they are offered.
@@ -83,7 +84,7 @@ export default function Reactions({ data, signedIn, small }) {
           </ButtonBase>
         )
       })}
-      {(canReact || !signedIn) && (
+      {(canReact || (!signedIn && !adminsOnly())) && (
         <Tooltip title={canReact ? 'React' : 'Sign in to react'} disableInteractive>
           <ButtonBase
             aria-label={canReact ? 'React' : 'Sign in to react'}

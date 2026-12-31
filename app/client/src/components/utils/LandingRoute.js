@@ -34,5 +34,7 @@ export default function LandingRoute() {
   }, [target])
 
   if (target === undefined) return null
-  return <Navigate to={`${target}${location.search}`} replace />
+  // Quick Share, the one of these pages that opens for anyone, asks whether the visitor should
+  // see another (QuickShareRoute).
+  return <Navigate to={`${target}${location.search}`} state={{ landing: true }} replace />
 }

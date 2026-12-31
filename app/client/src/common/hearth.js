@@ -18,6 +18,16 @@ export const hearthDownloads = (userAgent = navigator.userAgent) => {
   return [...HEARTH_DOWNLOADS].sort((a, b) => (b.system === here) - (a.system === here))
 }
 
+/** Hearth is for computers. An iPad says it's a Mac, but no Mac has a touch screen. */
+export const onPhone = ({ userAgent, maxTouchPoints } = navigator) =>
+  /Android|iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1)
+
+/** What to type into Hearth to add this server. */
+export const serverAddress = () => window.location.origin
+
+/** A permanent invite's address, by its end. */
+export const inviteUrl = (link) => `${window.location.origin}/join#${link}`
+
 export const HEARTH_DOCS = 'https://github.com/fireshare-app/fireshare/blob/main/docs/Hearth.md'
 
 /** What voice and screen sharing need open, on the container and in the router. */

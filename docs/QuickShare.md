@@ -10,7 +10,9 @@ It is off until you turn it on under **Settings → Quick Share**, or with `ENAB
 
 **Quick Share** gets a page in the sidebar, at `/quick`. Move or hide it under **Settings → Sidebar**; put it at the top and it is the page your address opens on.
 
-With **Visitors only see Quick Share** on, someone who isn't signed in gets just the upload page, with a login button. **Show the login button** (`QUICK_SHARE_SHOW_LOGIN=false`) hides that button; you then sign in by opening `/login` yourself. Browsing your library then needs an account, and public uploads to the library are off. Links you have shared to a video, an image, a folder or a live room still open. Use this for a server that is only for quick sharing. It lasts only while Quick Share is on: turn Quick Share off and visitors can browse your library again, unless **Require sign-in to browse** is on.
+To make it all that visitors see, open **Settings → Access**, pick **People with an account** or **Administrators only**, and **Quick Share** under **What everyone else sees**. Someone who isn't signed in then gets just the upload page, with a login button. Turn **Show the login button** off (`QUICK_SHARE_SHOW_LOGIN=false`) to hide it; you then sign in by opening `/login` yourself. Public uploads to the library are off. Links you have shared to a video, an image, a folder or a live room still open. Turn Quick Share off and visitors get the sign-in page instead.
+
+Quick Share works for anyone while it is on, [whoever can use the website](./Security.md#who-can-use-the-website) and whichever page they see first. The upload box on your own sites does too.
 
 To upload, drop a file anywhere on the page, paste one, or choose one. The link appears once the upload is done. The browser that made an upload lists it under **Your uploads**, where it can be deleted. Another browser, or the same one with its data cleared, can't.
 
@@ -42,7 +44,7 @@ Nothing is transcoded, compressed or tone mapped, so people see an upload in its
 
 Bandwidth is counted as each transfer ends, so a limit can be passed by whatever is being watched at that moment. If a CDN in front of Fireshare keeps copies, what it sends itself isn't counted.
 
-People are counted by IP address (an IPv6 address by its /64 network). Behind a reverse proxy, make sure Fireshare sees the visitor's address rather than the proxy's, or everyone shares one limit: **Settings → General → Visitor addresses** shows the address it sees for you, and sets how many proxies are in front. See [How the client IP is determined](./Security.md#how-the-client-ip-is-determined).
+People are counted by IP address (an IPv6 address by its /64 network). Behind a reverse proxy, make sure Fireshare sees the visitor's address rather than the proxy's, or everyone shares one limit: **Settings → Access → Visitor addresses** shows the address it sees for you, and sets how many proxies are in front. See [How the client IP is determined](./Security.md#how-the-client-ip-is-determined).
 
 ## On your own site
 
@@ -138,7 +140,10 @@ Each setting has an [environment variable](./EnvironmentVariables.md#settings-se
 ```yaml
 environment:
   - ENABLE_QUICK_SHARE=true
-  - QUICK_SHARE_ONLY=true
+  - WEBSITE_ACCESS=accounts
+  - WEBSITE_FRONT_PAGE=quick_share
 ```
+
+`QUICK_SHARE_ONLY=true`, from before those two, still does the same.
 
 `ENABLE_QUICK_SHARE=false` keeps it off, and administrators can't turn it on. If you set `SIDEBAR_PAGES`, add `quick` to it to show the page in the sidebar.

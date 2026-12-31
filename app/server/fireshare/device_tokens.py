@@ -160,7 +160,7 @@ REFUSED_PATHS = ('/api/admin/', '/api/manual/', '/api/integration', '/api/live-s
 REFUSED = frozenset({
     'static', 'main.index', 'auth.login', 'auth.login_mfa', 'auth.logout', 'auth.loggedin',
     'api.change_own_password', 'api.request_account', 'api.check_setup_password_token', 'api.redeem_setup_password',
-    'api.join_page', 'api.image_metadata', 'api.video_metadata', 'api.profile_metadata', 'api.open_share_link',
+    'api.join_page', 'api.hearth_page', 'api.image_metadata', 'api.video_metadata', 'api.profile_metadata', 'api.open_share_link',
     'api.create_collection', 'api.update_collection', 'api.delete_collection', 'api.order_collection',
     'api.upload_collection_thumbnail', 'api.delete_collection_thumbnail', 'api.add_collection_videos',
     'api.remove_collection_video', 'api.collection_member_options', 'api.collection_video_live_playlist',
