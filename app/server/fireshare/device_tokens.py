@@ -108,6 +108,7 @@ ALLOWED = {
     'api.remove_from_voice': None, 'api.check_voice': None,
     'api.private_about': None, 'api.private_register': None, 'api.private_remove': None, 'api.private_devices': None,
     'api.private_claim': None, 'api.private_approve': None, 'api.private_who': None, 'api.private_block': None,
+    'api.private_file_begin': None, 'api.private_file': None, 'api.private_file_data': None, 'api.private_file_got': None,
     # Browsing
     'api.config': ('GET',), 'api.health': None,
     'api.get_videos': None, 'api.get_public_videos': None, 'api.get_video_dates': None,
@@ -160,7 +161,7 @@ REFUSED_PATHS = ('/api/admin/', '/api/manual/', '/api/integration', '/api/live-s
 REFUSED = frozenset({
     'static', 'main.index', 'auth.login', 'auth.login_mfa', 'auth.logout', 'auth.loggedin',
     'api.change_own_password', 'api.request_account', 'api.check_setup_password_token', 'api.redeem_setup_password',
-    'api.join_page', 'api.image_metadata', 'api.video_metadata', 'api.profile_metadata', 'api.open_share_link',
+    'api.join_page', 'api.hearth_page', 'api.image_metadata', 'api.video_metadata', 'api.profile_metadata', 'api.open_share_link',
     'api.create_collection', 'api.update_collection', 'api.delete_collection', 'api.order_collection',
     'api.upload_collection_thumbnail', 'api.delete_collection_thumbnail', 'api.add_collection_videos',
     'api.remove_collection_video', 'api.collection_member_options', 'api.collection_video_live_playlist',

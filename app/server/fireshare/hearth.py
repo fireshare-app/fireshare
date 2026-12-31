@@ -56,7 +56,7 @@ PAGE = 50
 MAX_PINS = 50
 # Different emoji on one message.
 MAX_REACTIONS = 20
-PRIVATE_WAITING_MAX, PRIVATE_KEEP_MAX = 100_000, 90
+PRIVATE_UPLOAD_MAX, PRIVATE_WAITING_MAX, PRIVATE_DAILY_MAX, PRIVATE_KEEP_MAX = 10_000, 100_000, 1_000_000, 90
 # How long a token lets someone in for. LiveKit gives those inside new ones.
 TOKEN_SECONDS = 120
 
@@ -87,17 +87,20 @@ DEFAULTS = {
     # Messages older than this many days are deleted. 0 keeps them.
     'keep_messages_days': 0,
     # Private messages (private_messages.py), which are encrypted, and wait here only until
-    # they are picked up: how much of what one person sent may wait, and for how long.
+    # they are picked up: how much of what one person sent may wait, and for how long. Files
+    # (private_files.py) also have a largest size, 0 for none at all, and a most for a day.
     'private_messages': True,
+    'private_upload_mb': 100,
     'private_waiting_mb': 500,
+    'private_daily_mb': 1000,
     'private_keep_days': 14,
     # The address voice reaches this server on. Blank: LiveKit finds it. Read as LiveKit starts.
     'public_ip': '',
 }
-# What someone who may manage rooms can change from the app. The rest is an administrator's,
+# What someone with manage_hearth can change from the app. The rest is an administrator's,
 # on the website.
 LIMITS = ('max_people', 'max_shares', 'share_size', 'share_fps', 'share_mbps', 'keep_messages_days',
-          'private_waiting_mb', 'private_keep_days')
+          'private_upload_mb', 'private_waiting_mb', 'private_daily_mb', 'private_keep_days')
 
 
 def state(environ=None):
@@ -286,7 +289,9 @@ def settings(config=None):
         'share_fps': fps if fps in SHARE_FPS else DEFAULTS['share_fps'],
         'share_mbps': _whole(raw.get('share_mbps'), 1, SHARE_MBPS_MAX, DEFAULTS['share_mbps']),
         'keep_messages_days': _whole(raw.get('keep_messages_days'), 0, 3650, DEFAULTS['keep_messages_days']),
+        'private_upload_mb': _whole(raw.get('private_upload_mb'), 0, PRIVATE_UPLOAD_MAX, DEFAULTS['private_upload_mb']),
         'private_waiting_mb': _whole(raw.get('private_waiting_mb'), 1, PRIVATE_WAITING_MAX, DEFAULTS['private_waiting_mb']),
+        'private_daily_mb': _whole(raw.get('private_daily_mb'), 1, PRIVATE_DAILY_MAX, DEFAULTS['private_daily_mb']),
         'private_keep_days': _whole(raw.get('private_keep_days'), 1, PRIVATE_KEEP_MAX, DEFAULTS['private_keep_days']),
         'public_ip': clean_ip(raw.get('public_ip')) or '',
     }
@@ -320,8 +325,12 @@ def permissions_in(permissions, conf):
     """An account's permissions without the ones for what is turned off, so the app doesn't
     offer it."""
     off = {perms.SHARE_SCREEN} if not may_share(conf) else set()
+    if not conf['voice']:
+        off.add(perms.USE_VOICE)
+    if not conf['private_messages']:
+        off.add(perms.PRIVATE_MESSAGES)
     if not conf['invites']:
-        off.add(perms.INVITE_PEOPLE)
+        off |= {perms.INVITE_PEOPLE, perms.PERMANENT_INVITES}
     return [p for p in permissions if p not in off]
 
 

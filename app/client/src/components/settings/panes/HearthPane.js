@@ -319,7 +319,7 @@ export default function HearthPane({ on, draft, saved, patch, onOpenUsers }) {
           </SettingRow>
           <SettingRow
             title="Let someone in"
-            description="Accounts need the Use rooms permission, and Share their screen to share. Give them under Users."
+            description="Give accounts a level in Hearth under Users: Member for rooms, voice and private messages, or Moderator or Manager."
           >
             <SButton onClick={onOpenUsers}>Open Users</SButton>
           </SettingRow>
@@ -350,7 +350,7 @@ export default function HearthPane({ on, draft, saved, patch, onOpenUsers }) {
             id="hearth-invites"
             setting="hearth.invites"
             title="Invite links"
-            description="Whoever may invite people can make links that create an account. Off, links already sent stop working too."
+            description="Whoever has the Invite people permission can make links that create an account. Off, links already sent stop working too."
             checked={hearth.invites !== false}
             onChange={(v) => set('invites', v)}
           />
@@ -485,8 +485,24 @@ export default function HearthPane({ on, draft, saved, patch, onOpenUsers }) {
             </SelectInput>
           </SettingRow>
           <SettingRow
+            title="Largest file in a private message"
+            description="In MB. 0 allows text only."
+            stack
+            disabled={!personal}
+            setting="hearth.private_upload_mb"
+          >
+            <NumberInput
+              label="Largest file in a private message, in MB"
+              min={0}
+              max={10000}
+              value={hearth.private_upload_mb ?? 100}
+              disabled={!personal}
+              onChange={(v) => set('private_upload_mb', v)}
+            />
+          </SettingRow>
+          <SettingRow
             title="Private messages waiting"
-            description="How much of what one person sent may wait on this server to be picked up, in MB."
+            description="How much of what one person sent may wait on this server to be picked up, in MB, files included."
             stack
             disabled={!personal}
             setting="hearth.private_waiting_mb"
@@ -498,6 +514,22 @@ export default function HearthPane({ on, draft, saved, patch, onOpenUsers }) {
               value={hearth.private_waiting_mb || 500}
               disabled={!personal}
               onChange={(v) => set('private_waiting_mb', v)}
+            />
+          </SettingRow>
+          <SettingRow
+            title="Private files in a day"
+            description="How much one person can send in files in 24 hours, in MB. A file counts once for each PC it goes to."
+            stack
+            disabled={!personal}
+            setting="hearth.private_daily_mb"
+          >
+            <NumberInput
+              label="Private files one person can send in a day, in MB"
+              min={1}
+              max={1000000}
+              value={hearth.private_daily_mb || 1000}
+              disabled={!personal}
+              onChange={(v) => set('private_daily_mb', v)}
             />
           </SettingRow>
           <SettingRow

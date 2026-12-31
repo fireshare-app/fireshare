@@ -5,6 +5,7 @@ import LockIcon from '@mui/icons-material/Lock'
 import GroupIcon from '@mui/icons-material/Group'
 import BlockIcon from '@mui/icons-material/Block'
 import { CollectionService } from '../../services'
+import { adminsOnly } from '../../common/website'
 import { collectionThumbnailUrl, placeholderGradient, pluralVideos } from './collectionAccess'
 
 const fieldSx = {
@@ -136,7 +137,9 @@ const CollectionLockScreen = ({ reason, collection, onUnlocked }) => {
             <Box>
               <Typography sx={{ fontWeight: 800, fontSize: 22, color: 'white' }}>Sign in to watch</Typography>
               <Typography sx={{ fontSize: 14, color: '#FFFFFFB3', mt: 0.5 }}>
-                This collection is only for people with an account.
+                {adminsOnly()
+                  ? 'This collection is only for people with an account, and only administrators can use this website.'
+                  : 'This collection is only for people with an account.'}
               </Typography>
             </Box>
             <Button

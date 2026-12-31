@@ -502,11 +502,11 @@ class AdministratorTest(QuickShareCase):
 class OnlyTest(QuickShareCase):
     def test_visitors_get_nothing_else(self):
         self.assertFalse(self.visitor.get('/api/loggedin').get_json()['browse_requires_login'])
-        self.assertIs(self.visitor.get('/api/loggedin').get_json()['quick_share_only'], False)
+        self.assertEqual(self.visitor.get('/api/loggedin').get_json()['front'], 'login')
         self.set('app_config', allow_public_upload=True)
         self.set(only=True)
         self.assertTrue(self.visitor.get('/api/loggedin').get_json()['browse_requires_login'])
-        self.assertIs(self.visitor.get('/api/loggedin').get_json()['quick_share_only'], True)
+        self.assertEqual(self.visitor.get('/api/loggedin').get_json()['front'], 'quick_share')
         for url in ('/api/videos/public', '/api/images/public', '/api/feed/rss'):
             self.assertEqual(self.visitor.get(url).status_code, 401, url)
         # The older upload form would get around every limit here.
@@ -517,13 +517,14 @@ class OnlyTest(QuickShareCase):
         self.assertEqual(self.visitor.get('/api/upload-folders/public').status_code, 403)
         self.assertEqual(self.visitor.get('/api/upload/image-folders/public').status_code, 403)
         config = self.visitor.get('/api/config').get_json()
-        self.assertEqual((config['quick_share'], config['allow_public_upload']), ({'enabled': True, 'only': True}, False))
+        self.assertEqual((config['quick_share'], config['allow_public_upload']), ({'enabled': True}, False))
+        self.assertEqual(config['website'], {'access': 'accounts', 'front': 'quick_share'})
         self.assertEqual(self.begin().status_code, 201)
 
     def test_it_means_nothing_while_quick_share_is_off(self):
         self.set(only=True, enabled=False)
         self.assertFalse(self.visitor.get('/api/loggedin').get_json()['browse_requires_login'])
-        self.assertIs(self.visitor.get('/api/loggedin').get_json()['quick_share_only'], False)
+        self.assertEqual(self.visitor.get('/api/loggedin').get_json()['front'], 'login')
 
 
 class PartInFlightTest(QuickShareCase):
@@ -586,7 +587,7 @@ class EmbedTest(QuickShareCase):
         told = {'embed_only': True, 'upload_site': 'https://blog.example.com'}
         info = self.visitor.get('/api/quick').get_json()
         self.assertEqual({k: info[k] for k in told}, told)
-        self.assertEqual(self.visitor.get('/api/config').get_json()['quick_share'], {'enabled': True, 'only': False, **told})
+        self.assertEqual(self.visitor.get('/api/config').get_json()['quick_share'], {'enabled': True, **told})
         for body in ({}, {'embedded': False}, {'embedded': 'yes'}):
             refused = begin(**body)
             self.assertEqual((refused.status_code, refused.get_json()['code']), (403, 'elsewhere'), body)

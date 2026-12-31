@@ -2,6 +2,7 @@ import React from 'react'
 import { Box } from '@mui/material'
 import LinkOffIcon from '@mui/icons-material/LinkOff'
 import TimerOutlinedIcon from '@mui/icons-material/TimerOutlined'
+import { adminsOnly } from '../common/website'
 import { DisableDragDrop } from '../components/utils/GlobalDragDropOverlay'
 import EmptyState from '../components/ui/EmptyState'
 
@@ -11,6 +12,7 @@ import EmptyState from '../components/ui/EmptyState'
  */
 export default function LinkEnded({ expired, videoId, authenticated }) {
   const home = { label: 'Back to home', to: '/' }
+  const canSignIn = !authenticated && !adminsOnly()
   return (
     <DisableDragDrop>
       <Box sx={{ minHeight: '100vh', display: 'grid', placeItems: 'center', px: 2 }}>
@@ -29,14 +31,14 @@ export default function LinkEnded({ expired, videoId, authenticated }) {
             icon={LinkOffIcon}
             title="This video isn’t available"
             description={
-              authenticated
-                ? 'It opens only through a link from its owner.'
-                : 'It opens only through a link from its owner. If it’s yours, sign in to watch it.'
+              canSignIn
+                ? 'It opens only through a link from its owner. If it’s yours, sign in to watch it.'
+                : 'It opens only through a link from its owner.'
             }
             primaryAction={
-              authenticated ? home : { label: 'Sign in', to: `/login?next=${encodeURIComponent(`/watch/${videoId}`)}` }
+              canSignIn ? { label: 'Sign in', to: `/login?next=${encodeURIComponent(`/watch/${videoId}`)}` } : home
             }
-            secondaryAction={authenticated ? null : home}
+            secondaryAction={canSignIn ? home : null}
             sx={{ maxWidth: 560 }}
           />
         )}

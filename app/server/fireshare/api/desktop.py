@@ -20,7 +20,7 @@ from itsdangerous import BadSignature, URLSafeTimedSerializer
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from .. import chunked_upload, db, device_tokens, env_settings, hearth, logger, login_throttle, moderation, private_messages, server_invites
+from .. import chunked_upload, db, device_tokens, env_settings, hearth, logger, login_throttle, moderation, private_messages, server_invites, website
 from .. import permissions as perms
 from ..ip_whitelist import get_client_ip, login_ip_required
 from ..jsonfile import write_json_atomic
@@ -66,20 +66,24 @@ def _signed_in(user, status=200):
 def me_json(user, conf=None):
     conf = conf or hearth.settings()
     restriction = moderation.restriction_for(user.id, None)
+    # An app from before private_messages was a permission goes by the feature alone.
+    features = [f for f in hearth.features(conf) if f != 'private' or user.can(perms.PRIVATE_MESSAGES)]
     return {
         'id': user.id,
         **user.mention_json(),
         'admin': bool(user.admin),
         # Not the ones for what this server has turned off.
         'permissions': hearth.permissions_in(
-            perms.GRANTABLE_PERMISSIONS if user.admin else sorted(user.granted_permissions), conf),
+            perms.GRANTABLE_PERMISSIONS if user.admin else sorted(perms.working(user.granted_permissions)), conf),
         'must_change_password': bool(user.must_change_password),
         'may_invite_with': server_invites.may_give(user) if conf['invites'] and user.can(perms.INVITE_PEOPLE) else [],
-        'moderator': moderation.is_moderator(user, perms.MODERATE_LIVE_CHAT),
+        'moderator': moderation.is_moderator(user, perms.MODERATE_ROOMS),
         'restriction': restriction,
         'status': user.presence or 'online',
         # What this server can do that ones before it couldn't, for the app to offer.
-        'features': ['chat_only', 'known_files', 'reactions', 'pins', 'mentions', 'animated_pictures', 'private_uploads', 'capture', *hearth.features(conf)],
+        # room_permissions: writing, voice, private messages, the limits and permanent links
+        # are permissions of their own. Before, use_rooms, manage_rooms and invite_people had them.
+        'features': ['chat_only', 'known_files', 'reactions', 'pins', 'mentions', 'animated_pictures', 'private_uploads', 'capture', 'room_permissions', *features],
         # Whether games can be looked up here, for their names and covers.
         'steamgriddb': bool(get_steamgriddb_api_key()),
     }
@@ -134,6 +138,41 @@ def app_info():
                  and (hearth.key() is not None or not hearth.uses_livekit()),
         'account_requests': account_requests.enabled(config),
     }))
+
+
+def _page_invite(config):
+    """The end of the permanent link an administrator put on the Hearth page, while the page is
+    what visitors see and the link works. None otherwise."""
+    access, front = website.read(config)
+    link = (config.get('app_config') or {}).get('hearth_page_invite')
+    if access == website.EVERYONE or front != website.HEARTH or not link or not hearth.settings(config)['invites']:
+        return None
+    invite, _ = server_invites.find(link)
+    return invite.link if invite is not None else None
+
+
+@api.route('/api/hearth-page', methods=['GET'])
+def hearth_page():
+    """What the website's page about getting Hearth shows of this server. The rest the page
+    knows: its own address, and what /api/config says is on."""
+    if hearth.state() == 'off':
+        return jsonify({'error': 'Hearth is turned off on this server.'}), 404
+    config = _config()
+    return _no_store(jsonify({'name': server_name(config), 'picture': server_picture(), 'invite': _page_invite(config)}))
+
+
+def _take_off_page(link):
+    """A link that was deleted is off the Hearth page for good: someone else may choose the
+    same end for theirs."""
+    try:
+        with open(config_file_path()) as f:
+            config = json.load(f)
+        app_config = config['app_config']
+        if link and app_config.get('hearth_page_invite') == link:
+            app_config['hearth_page_invite'] = ''
+            write_json_atomic(config_file_path(), config, indent=2)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        logger.warning(f'Could not take a deleted invite off the Hearth page: {e}')
 
 
 @api.route('/api/app/capture', methods=['GET', 'PUT'])
@@ -227,8 +266,8 @@ def app_own_picture(kind):
 @api.route('/api/app/server-picture', methods=['PUT', 'DELETE'])
 @admin_required
 def app_server_picture():
-    """The app's icon for this server, for an administrator to change. The website keeps
-    Fireshare's own."""
+    """The app's icon for this server, for an administrator to change. The page an
+    invite opens shows it too. The rest of the website keeps Fireshare's own."""
     file = _picture_file()
     if request.method == 'DELETE':
         file.unlink(missing_ok=True)
@@ -378,13 +417,14 @@ def join_page():
                         mimetype='text/html')
     response.headers['Content-Security-Policy'] = (
         f"default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; "
-        "img-src 'self'; font-src 'self'; connect-src 'self'; "
+        "img-src 'self' data:; font-src 'self'; connect-src 'self'; "
         "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
     response.headers['Referrer-Policy'] = 'no-referrer'
     response.headers['X-Content-Type-Options'] = 'nosniff'
     return _no_store(response)
 
 
+NO_PERMANENT = {'error': 'You don\'t have permission to make permanent links here.'}
 LINK_TAKEN = {'field': 'link', 'error': 'Another invite on this server ends like that already. Choose something else.'}
 INVITES_OFF = {'error': 'Invites are turned off on this server.'}
 
@@ -421,7 +461,7 @@ def look_at_invite():
     if invite is None:
         login_throttle.record_failure(ip, None)
         return jsonify({'error': BAD_INVITE}), 404
-    return _no_store(jsonify({'server': server_name(_config()), 'from': maker.name,
+    return _no_store(jsonify({'server': server_name(_config()), 'picture': server_picture(), 'from': maker.name,
                               'from_avatar': maker.avatar_url(), **_limits_json(invite),
                               'uses_left': None if invite.link else invite.max_uses - invite.uses, 'pictures': _some_pictures()}))
 
@@ -514,7 +554,7 @@ def server_invites_route():
         makers = {u.id: u for u in User.query.filter(User.id.in_({i.created_by for i in found})).all()} if found else {}
         return _no_store(jsonify({
             'invites': [_invite_json(i, used.get(i.id, ()), makers.get(i.created_by)) for i in found],
-            'may_give': [{'key': p, 'label': perms.PERMISSION_LABELS[p], 'default': p in server_invites.DEFAULT_PERMISSIONS}
+            'may_give': [perms.permission_json(p) | {'default': p in server_invites.DEFAULT_PERMISSIONS}
                          for p in server_invites.may_give(current_user)],
         }))
 
@@ -523,6 +563,8 @@ def server_invites_route():
     body = request.json_body
     link = None
     if body.get('link') is not None:
+        if not current_user.can(perms.PERMANENT_INVITES):
+            return jsonify(NO_PERMANENT), 403
         link = server_invites.clean_link(body['link'])
         if link is None:
             return jsonify({'field': 'link', 'error': f'The end of the link must be {server_invites.LINK_MIN}-{server_invites.LINK_MAX} letters, '
@@ -586,6 +628,8 @@ def switch_server_invite(invite_id):
     invite = _listed_invite(invite_id)
     if invite is None or not invite.link:
         return jsonify({'error': 'That invite is gone.'}), 404
+    if on and not current_user.can(perms.PERMANENT_INVITES):
+        return jsonify(NO_PERMANENT), 403
     invite.revoked_at = None if on else invite.revoked_at or datetime.utcnow()
     db.session.commit()
     logger.info(f"'{current_user.username}' turned invite {invite.id} {'on' if on else 'off'}")
@@ -602,7 +646,7 @@ def revoke_server_invite(invite_id):
         return jsonify({'error': 'That invite is gone.'}), 404
     invite.revoked_at = invite.revoked_at or datetime.utcnow()
     # A permanent one's end is free to be chosen again.
-    invite.link = None
+    link, invite.link = invite.link, None
     disabled = 0
     if request.args.get('accounts') == 'disable':
         if not current_user.admin:
@@ -613,6 +657,7 @@ def revoke_server_invite(invite_id):
             disabled += not user.disabled
             user.disabled = True
     db.session.commit()
+    _take_off_page(link)
     logger.info(f"'{current_user.username}' revoked invite {invite.id}" + (f' and disabled {disabled} account(s)' if disabled else ''))
     return jsonify({'revoked': True, 'disabled': disabled})
 

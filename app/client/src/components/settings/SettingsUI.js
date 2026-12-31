@@ -1,7 +1,8 @@
 import React from 'react'
 import Box from '@mui/material/Box'
 import ButtonBase from '@mui/material/ButtonBase'
-import { CheckIcon, LockIcon } from './settingsIcons'
+import Popover from '@mui/material/Popover'
+import { CheckIcon, InfoIcon, LockIcon } from './settingsIcons'
 import { lockNote, useSettingLock } from '../../common/settingLocks'
 
 // The building blocks every Settings page is made from: a page header, sections
@@ -192,6 +193,121 @@ export function LockNote({ lock, sx }) {
     >
       <LockIcon size={14} />
       <span>{lockNote(lock)}</span>
+    </Box>
+  )
+}
+
+/** More about a setting than its one line: opens on a click, a tap, or Enter, and Escape closes it. */
+export function InfoButton({ about, children }) {
+  const [anchor, setAnchor] = React.useState(null)
+  const id = React.useId()
+  return (
+    <>
+      <ButtonBase
+        aria-label={`More about ${about}`}
+        aria-expanded={Boolean(anchor)}
+        aria-controls={anchor ? id : undefined}
+        onClick={(e) => setAnchor(e.currentTarget)}
+        sx={{
+          width: 28,
+          height: 28,
+          m: '-6px',
+          borderRadius: '50%',
+          color: C.faint,
+          '&:hover': { color: '#fff' },
+          '&.Mui-focusVisible': { outline: `2px solid ${C.link}`, outlineOffset: -2 },
+        }}
+      >
+        <InfoIcon size={16} />
+      </ButtonBase>
+      <Popover
+        id={id}
+        open={Boolean(anchor)}
+        anchorEl={anchor}
+        onClose={() => setAnchor(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+        slotProps={{
+          paper: {
+            sx: {
+              mt: '6px',
+              maxWidth: 320,
+              p: '12px 14px',
+              borderRadius: '12px',
+              bgcolor: C.raised,
+              backgroundImage: 'none',
+              border: `1px solid ${C.raisedBorder}`,
+              boxShadow: '0 18px 44px rgba(0, 0, 0, 0.55)',
+              fontSize: 13,
+              lineHeight: 1.55,
+              color: C.soft,
+              '& p': { m: 0 },
+              '& p + p': { mt: '8px' },
+              '& a': settingsLinkSx,
+            },
+          },
+        }}
+      >
+        {children}
+      </Popover>
+    </>
+  )
+}
+
+/**
+ * One choice of a few, each with a line about it, as the rows of a card. Each option:
+ * { value, label, description, info }. `setting` is its key in config.json, as for SettingRow.
+ */
+export function RadioRows({ label, value, onChange, options, setting }) {
+  const lock = useSettingLock(setting)
+  const name = React.useId()
+  return (
+    <Box role="radiogroup" aria-label={label}>
+      {options.map((opt, n) => {
+        const on = opt.value === value
+        const id = `${name}-${opt.value}`
+        return (
+          <Box
+            key={opt.value}
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '12px',
+              pr: { xs: '16px', sm: '20px' },
+              borderTop: n ? `1px solid ${C.rowBorder}` : 0,
+              opacity: lock && !on ? 0.45 : 1,
+            }}
+          >
+            <Box
+              component="label"
+              htmlFor={id}
+              sx={{ flex: 1, minWidth: 0, display: 'flex', gap: '12px', pl: { xs: '16px', sm: '20px' }, py: '13px', cursor: lock ? 'default' : 'pointer' }}
+            >
+              <Box
+                component="input"
+                type="radio"
+                id={id}
+                name={name}
+                checked={on}
+                disabled={Boolean(lock)}
+                onChange={() => onChange(opt.value)}
+                sx={{ m: 0, mt: '2px', width: 16, height: 16, flexShrink: 0, accentColor: C.accent, cursor: 'inherit' }}
+              />
+              <Box sx={{ minWidth: 0 }}>
+                <Box sx={{ fontSize: 14, fontWeight: 600, lineHeight: 1.4 }}>{opt.label}</Box>
+                {opt.description && (
+                  <Box sx={{ mt: '2px', fontSize: 13, lineHeight: 1.5, color: C.muted }}>{opt.description}</Box>
+                )}
+              </Box>
+            </Box>
+            {opt.info && <InfoButton about={opt.label}>{opt.info}</InfoButton>}
+          </Box>
+        )
+      })}
+      {lock && (
+        <Box sx={{ px: { xs: '16px', sm: '20px' }, pb: '12px', pt: '6px', borderTop: `1px solid ${C.rowBorder}` }}>
+          <LockNote lock={lock} />
+        </Box>
+      )}
     </Box>
   )
 }

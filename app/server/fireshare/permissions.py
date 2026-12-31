@@ -25,31 +25,42 @@ LIVE_STREAM = 'live_stream'
 MODERATE_COMMENTS = 'moderate_comments'
 # Hearth, the desktop app (hearth.py).
 USE_ROOMS = 'use_rooms'
+WRITE_IN_ROOMS = 'write_in_rooms'
+USE_VOICE = 'use_voice'
 SHARE_SCREEN = 'share_screen'
+PRIVATE_MESSAGES = 'private_messages'
+MODERATE_ROOMS = 'moderate_rooms'
 MANAGE_ROOMS = 'manage_rooms'
+MANAGE_HEARTH = 'manage_hearth'
 # Making links that create accounts (server_invites.py).
 INVITE_PEOPLE = 'invite_people'
+PERMANENT_INVITES = 'permanent_invites'
 
-GRANTABLE_PERMISSIONS = (
-    VIEW_PRIVATE,
-    UPLOAD,
-    EDIT_OWN,
-    DELETE_OWN,
-    EDIT_ANY,
-    DELETE_ANY,
-    MANAGE_TAGS,
-    MANAGE_GAMES,
-    TRANSCODE,
-    MANAGE_LIBRARY,
-    MANAGE_COLLECTIONS,
-    MODERATE_LIVE_CHAT,
-    LIVE_STREAM,
-    MODERATE_COMMENTS,
-    USE_ROOMS,
-    SHARE_SCREEN,
-    MANAGE_ROOMS,
-    INVITE_PEOPLE,
+# In the groups they are shown in, here and in the app: (key, name, permissions).
+PERMISSION_GROUPS = (
+    ('library', 'Library', (
+        VIEW_PRIVATE, UPLOAD, EDIT_OWN, DELETE_OWN, EDIT_ANY, DELETE_ANY, MANAGE_TAGS,
+        MANAGE_GAMES, TRANSCODE, MANAGE_LIBRARY, MANAGE_COLLECTIONS, MODERATE_COMMENTS,
+    )),
+    ('hearth', 'Hearth', (
+        USE_ROOMS, WRITE_IN_ROOMS, USE_VOICE, SHARE_SCREEN, PRIVATE_MESSAGES,
+        MODERATE_ROOMS, MANAGE_ROOMS, MANAGE_HEARTH, INVITE_PEOPLE, PERMANENT_INVITES,
+    )),
+    ('live', 'Live', (LIVE_STREAM, MODERATE_LIVE_CHAT)),
 )
+
+GRANTABLE_PERMISSIONS = tuple(p for _, _, group in PERMISSION_GROUPS for p in group)
+
+# What a permission does nothing without. User.can() asks for both.
+NEEDS = {
+    WRITE_IN_ROOMS: USE_ROOMS,
+    USE_VOICE: USE_ROOMS,
+    SHARE_SCREEN: USE_VOICE,
+    PRIVATE_MESSAGES: USE_ROOMS,
+    MODERATE_ROOMS: USE_ROOMS,
+    MANAGE_ROOMS: USE_ROOMS,
+    PERMANENT_INVITES: INVITE_PEOPLE,
+}
 
 # Everything an admin can do that cannot be handed out individually. Kept as
 # named constants so route decorators read the same way as the grantable ones,
@@ -59,17 +70,36 @@ MANAGE_USERS    = 'manage_users'
 
 ADMIN_ONLY_PERMISSIONS = (MANAGE_SETTINGS, MANAGE_USERS)
 
-# UI presets. These are not persisted — the Add User dialog uses them to tick
-# boxes, and the user list labels a permission set with a preset's name when it
+# What the Users screen offers to pick at once, for the library and for Hearth apart. Not
+# persisted: an account is at the level its permissions in that group match exactly.
+HEARTH_MEMBER = (USE_ROOMS, WRITE_IN_ROOMS, USE_VOICE, SHARE_SCREEN, PRIVATE_MESSAGES)
+OWN_UPLOADS = (UPLOAD, EDIT_OWN, DELETE_OWN)
+CONTRIBUTOR = (VIEW_PRIVATE, *OWN_UPLOADS, MANAGE_TAGS)
+CURATOR = (*CONTRIBUTOR, EDIT_ANY, DELETE_ANY, MANAGE_GAMES, TRANSCODE, MANAGE_LIBRARY, MANAGE_COLLECTIONS)
+LEVELS = {
+    'library': (
+        ('none', 'Basic', ()),
+        ('viewer', 'Viewer', (VIEW_PRIVATE,)),
+        ('uploader', 'Uploader', OWN_UPLOADS),
+        ('contributor', 'Contributor', CONTRIBUTOR),
+        ('curator', 'Curator', CURATOR),
+    ),
+    'hearth': (
+        ('none', 'No rooms', ()),
+        ('member', 'Member', HEARTH_MEMBER),
+        ('moderator', 'Moderator', (*HEARTH_MEMBER, MODERATE_ROOMS)),
+        ('manager', 'Manager', (*HEARTH_MEMBER, MODERATE_ROOMS, MANAGE_ROOMS, MANAGE_HEARTH, INVITE_PEOPLE, PERMANENT_INVITES)),
+    ),
+}
+
+# Whole sets of permissions, for the add-user command, the API and new accounts from an
+# invite. These are not persisted: an account is labelled with a preset's name when it
 # matches exactly. Order matters: most privileged last.
 PRESETS = {
     'viewer': (VIEW_PRIVATE,),
-    'hearth': (UPLOAD, EDIT_OWN, DELETE_OWN, USE_ROOMS, SHARE_SCREEN),
-    'contributor': (VIEW_PRIVATE, UPLOAD, EDIT_OWN, DELETE_OWN, MANAGE_TAGS),
-    'curator': (
-        VIEW_PRIVATE, UPLOAD, EDIT_OWN, DELETE_OWN, EDIT_ANY, DELETE_ANY,
-        MANAGE_TAGS, MANAGE_GAMES, TRANSCODE, MANAGE_LIBRARY, MANAGE_COLLECTIONS,
-    ),
+    'hearth': (*OWN_UPLOADS, *HEARTH_MEMBER),
+    'contributor': CONTRIBUTOR,
+    'curator': CURATOR,
 }
 
 PRESET_LABELS = {
@@ -80,6 +110,16 @@ PRESET_LABELS = {
 }
 
 PERMISSION_LABELS = {
+    USE_ROOMS: 'Use rooms',
+    WRITE_IN_ROOMS: 'Write in rooms',
+    USE_VOICE: 'Talk in voice',
+    SHARE_SCREEN: 'Share their screen',
+    PRIVATE_MESSAGES: 'Private messages',
+    MODERATE_ROOMS: 'Moderate rooms',
+    MANAGE_ROOMS: 'Manage rooms',
+    MANAGE_HEARTH: 'Change Hearth\'s limits',
+    INVITE_PEOPLE: 'Invite people',
+    PERMANENT_INVITES: 'Make permanent links',
     VIEW_PRIVATE:   'View private media',
     UPLOAD:         'Upload',
     EDIT_OWN:       'Edit own uploads',
@@ -91,14 +131,60 @@ PERMISSION_LABELS = {
     TRANSCODE:      'Transcode',
     MANAGE_LIBRARY: 'Manage library',
     MANAGE_COLLECTIONS: 'Manage collections',
-    MODERATE_LIVE_CHAT: 'Moderate live chat',
-    LIVE_STREAM: 'Go live',
     MODERATE_COMMENTS: 'Moderate comments',
-    USE_ROOMS: 'Use rooms in Hearth',
-    SHARE_SCREEN: 'Share their screen in Hearth',
-    MANAGE_ROOMS: 'Manage rooms in Hearth',
-    INVITE_PEOPLE: 'Invite people to Hearth',
+    LIVE_STREAM: 'Go live',
+    MODERATE_LIVE_CHAT: 'Moderate live chat',
 }
+
+PERMISSION_ABOUT = {
+    USE_ROOMS: 'See the rooms and who is there, and read',
+    WRITE_IN_ROOMS: 'Send messages, reply and react',
+    USE_VOICE: 'Join voice rooms, talk and watch screens',
+    SHARE_SCREEN: 'Show a game, a window or a whole screen in voice',
+    PRIVATE_MESSAGES: 'Send them to people here, and get them',
+    MODERATE_ROOMS: 'Delete and pin messages, time out, ban, and remove from voice',
+    MANAGE_ROOMS: 'Make, rename, reorder and delete rooms',
+    MANAGE_HEARTH: 'Shared screen quality, how many fit in voice, and how long messages are kept',
+    INVITE_PEOPLE: 'Make links that create accounts, for a few days and people',
+    PERMANENT_INVITES: 'Links that work until they are turned off, and can be guessed',
+    VIEW_PRIVATE: 'Also videos and images that others keep private',
+    UPLOAD: 'Add videos and images',
+    EDIT_OWN: 'Titles, games, and who can see them',
+    DELETE_OWN: 'Only what they uploaded themselves',
+    EDIT_ANY: 'Everyone\'s, and those without an uploader',
+    DELETE_ANY: 'Everyone\'s, and those without an uploader',
+    MANAGE_TAGS: 'Make, change, delete and assign tags',
+    MANAGE_GAMES: 'Game details and artwork, custom games and folder rules',
+    TRANSCODE: 'Start and cancel transcoding',
+    MANAGE_LIBRARY: 'The File Manager and library scans',
+    MANAGE_COLLECTIONS: 'Make, change and delete collections',
+    MODERATE_COMMENTS: 'Delete comments on every video, time out and ban',
+    LIVE_STREAM: 'A live room and a stream key of their own',
+    MODERATE_LIVE_CHAT: 'Delete messages in every live chat, time out and ban',
+}
+
+
+def permission_json(key):
+    """One permission as the website and the app show it."""
+    group = next(g for g, _, keys in PERMISSION_GROUPS if key in keys)
+    return {'key': key, 'label': PERMISSION_LABELS[key], 'about': PERMISSION_ABOUT[key], 'group': group, 'needs': NEEDS.get(key)}
+
+
+def working(permissions):
+    """The ones of these that do something: with what each needs, and what that needs."""
+    held = set(permissions)
+
+    def works(p):
+        return p in held and (p not in NEEDS or works(NEEDS[p]))
+    return {p for p in held if works(p)}
+
+
+def levels_of(permissions):
+    """{'library': …, 'hearth': …}: the level these permissions are, or None for a mix of
+    their own."""
+    held = working(permissions)
+    return {group: next((key for key, _, level in LEVELS[group] if set(level) == held.intersection(own)), None)
+            for group, _, own in PERMISSION_GROUPS if group in LEVELS}
 
 
 def parse_permissions(raw):

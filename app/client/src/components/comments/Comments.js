@@ -11,6 +11,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import { loadUiConfig } from '../../common/uiConfig'
 import { SButton, TextInput, menuItemSx, menuPaperSx } from '../settings/SettingsUI'
 import { showToast } from '../../common/trash'
+import { adminsOnly } from '../../common/website'
 import { LIVE_COLORS as C, parseIso } from '../live/liveUi'
 import Comment from './Comment'
 import Composer from './Composer'
@@ -57,6 +58,7 @@ function SignIn() {
       .then((config) => setAccountRequests(Boolean(config.account_requests)))
       .catch(() => {})
   }, [])
+  const closed = adminsOnly()
   return (
     <Box
       sx={{
@@ -64,7 +66,7 @@ function SignIn() {
         alignItems: 'center',
         gap: '12px',
         flexWrap: 'wrap',
-        p: '12px 12px 12px 16px',
+        p: closed ? '12px 16px' : '12px 12px 12px 16px',
         borderRadius: '10px',
         border: `1px solid ${C.border}`,
         bgcolor: 'rgba(255,255,255,0.03)',
@@ -72,19 +74,21 @@ function SignIn() {
         color: C.muted,
       }}
     >
-      <Box sx={{ flex: '1 1 180px' }}>Sign in to comment and react.</Box>
-      {accountRequests && (
+      <Box sx={{ flex: '1 1 180px' }}>{closed ? 'Only administrators can comment here.' : 'Sign in to comment and react.'}</Box>
+      {!closed && accountRequests && (
         <SButton size="sm" onClick={() => navigate('/request-account')}>
           Request an account
         </SButton>
       )}
-      <SButton
-        size="sm"
-        variant="primary"
-        onClick={() => navigate(`/login?next=${encodeURIComponent(pathname + search)}`)}
-      >
-        Sign in
-      </SButton>
+      {!closed && (
+        <SButton
+          size="sm"
+          variant="primary"
+          onClick={() => navigate(`/login?next=${encodeURIComponent(pathname + search)}`)}
+        >
+          Sign in
+        </SButton>
+      )}
     </Box>
   )
 }
@@ -216,6 +220,8 @@ export default function Comments({ data, small, duration, onSeek }) {
   const ready = status === 'ready'
   const off = ready && state === 'off'
   const guest = !me
+  // Signing in gets nobody but an administrator further.
+  const closed = adminsOnly()
   const send = async (text, parentId) => {
     await data.add(text, { parentId, name: guest ? guestName.trim() : undefined })
     if (guest) {
@@ -287,10 +293,10 @@ export default function Comments({ data, small, duration, onSeek }) {
               note={
                 guest &&
                 (naming ? (
-                  'Comments from guests go under a name you pick. Sign in to edit or delete one later.'
+                  `Comments from guests go under a name you pick.${closed ? '' : ' Sign in to edit or delete one later.'}`
                 ) : (
                   <>
-                    Commenting as {guestName}, a guest. Sign in to edit or delete it later.{' '}
+                    Commenting as {guestName}, a guest.{closed ? '' : ' Sign in to edit or delete it later.'}{' '}
                     <Box
                       component="button"
                       type="button"
@@ -309,7 +315,11 @@ export default function Comments({ data, small, duration, onSeek }) {
             <Note
               icon={ChatBubbleOutlineIcon}
               title="No comments yet"
-              body="Say something about it. Type a time like 0:19 to link that moment."
+              body={
+                closed && stopped === 'signin'
+                  ? undefined
+                  : 'Say something about it. Type a time like 0:19 to link that moment.'
+              }
             />
           )}
           {ready && comments.map((c) => <Comment key={c.id} c={c} ctx={ctx} />)}

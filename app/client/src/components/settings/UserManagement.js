@@ -4,7 +4,6 @@ import {
   Box,
   Button,
   ButtonBase,
-  Checkbox,
   CircularProgress,
   Dialog,
   DialogActions,
@@ -29,6 +28,7 @@ import { CopyToClipboard } from 'react-copy-to-clipboard'
 import { UserService } from '../../services'
 import SnackbarAlert from '../alert/SnackbarAlert'
 import AccountRequests from './AccountRequests'
+import PermissionPicker from './PermissionPicker'
 import UserAvatar from '../user/UserAvatar'
 import { dialogPaperSx, dialogTitleSx, inputSx, helperTextSx, switchLabelSx } from '../../common/modalStyles'
 import { useMobileFullScreenDialog } from '../../common/utils'
@@ -52,7 +52,6 @@ import {
   CheckCircleIcon,
   ClockIcon,
   EyeIcon,
-  FlameIcon,
   FolderIcon,
   KeyIcon,
   LinkIcon,
@@ -163,12 +162,16 @@ const subSx = {
 }
 const smallPillSx = { height: 20, px: '7px' }
 
-const PRESET_ROLES = {
+const LIBRARY_ROLES = {
   curator: { label: 'Curator', Icon: FolderIcon },
   contributor: { label: 'Contributor', Icon: UploadIcon },
-  hearth: { label: 'Hearth', Icon: FlameIcon },
+  uploader: { label: 'Uploader', Icon: UploadIcon },
   viewer: { label: 'Viewer', Icon: EyeIcon },
+  none: { label: 'Basic', Icon: EyeIcon },
 }
+// Under it, what the account has beside the library.
+const HEARTH_ROLES = { member: 'Hearth member', moderator: 'Hearth moderator', manager: 'Hearth manager' }
+const LIVE_ROLES = { live_stream: 'Goes live', moderate_live_chat: 'Moderates live chat' }
 
 const roleSx = {
   display: 'inline-flex',
@@ -204,28 +207,28 @@ function AccessCell({ user }) {
       </>
     )
   }
-  const role = PRESET_ROLES[user.preset]
-  if (role) {
-    const { Icon, label } = role
-    return (
-      <Box component="span" sx={roleSx}>
-        <Icon />
-        {label}
-      </Box>
-    )
-  }
-  const n = (user.permissions || []).length
+  const { library, hearth } = user.levels || {}
+  const role = LIBRARY_ROLES[library]
+  const { Icon, label } = role || { Icon: SlidersIcon, label: 'Custom' }
+  const also = [
+    hearth !== 'none' && (HEARTH_ROLES[hearth] || 'Custom in Hearth'),
+    ...Object.entries(LIVE_ROLES).map(([key, text]) => user.permissions.includes(key) && text),
+  ].filter(Boolean)
   return (
     <>
       <Box
         component="span"
         title={user.permissions_label}
-        sx={{ ...roleSx, bgcolor: 'transparent', border: '1px dashed rgba(194, 224, 255, 0.3)', color: C.muted }}
+        sx={
+          role
+            ? roleSx
+            : { ...roleSx, bgcolor: 'transparent', border: '1px dashed rgba(194, 224, 255, 0.3)', color: C.muted }
+        }
       >
-        <SlidersIcon />
-        Custom
+        <Icon />
+        {label}
       </Box>
-      <Box sx={subSx}>{n === 0 ? 'No permissions' : `${n} ${n === 1 ? 'permission' : 'permissions'}`}</Box>
+      {also.length > 0 && <Box sx={{ ...subSx, whiteSpace: 'normal' }}>{also.join(' · ')}</Box>}
     </>
   )
 }
@@ -585,8 +588,8 @@ const UserManagement = ({ onRequestsLoaded }) => {
 
   const [loading, setLoading] = React.useState(true)
   const [users, setUsers] = React.useState([])
-  const [permissionList, setPermissionList] = React.useState([])
-  const [presets, setPresets] = React.useState([])
+  // What can be given to an account: the permissions, their groups, and levels of them.
+  const [access, setAccess] = React.useState({ permissions: [], groups: [], levels: {} })
   const [alert, setAlert] = React.useState({ open: false })
 
   const [menuAnchor, setMenuAnchor] = React.useState(null)
@@ -624,8 +627,7 @@ const UserManagement = ({ onRequestsLoaded }) => {
       onRequestsLoaded?.(requests.length)
       const { data } = await UserService.listUsers()
       setUsers(data.users || [])
-      setPermissionList(data.permissions || [])
-      setPresets(data.presets || [])
+      setAccess({ permissions: data.permissions || [], groups: data.groups || [], levels: data.levels || {} })
       setDefaultStorageLimit(data.default_storage_limit_pretty || null)
     } catch (err) {
       setAlert({ open: true, type: 'error', message: 'Could not load the user list.' })
@@ -657,7 +659,7 @@ const UserManagement = ({ onRequestsLoaded }) => {
   }
 
   const openAdd = () => {
-    const contributor = presets.find((p) => p.key === 'contributor')
+    const contributor = access.levels.library?.find((l) => l.key === 'contributor')
     setForm({
       username: '',
       displayName: '',
@@ -670,17 +672,6 @@ const UserManagement = ({ onRequestsLoaded }) => {
     setInviteUrl(null)
     setAddOpen(true)
   }
-
-  const activePreset = React.useMemo(() => {
-    const set = [...form.permissions].sort().join(',')
-    return presets.find((p) => [...p.permissions].sort().join(',') === set)?.key || null
-  }, [form.permissions, presets])
-
-  const togglePermission = (key) =>
-    setForm((f) => ({
-      ...f,
-      permissions: f.permissions.includes(key) ? f.permissions.filter((p) => p !== key) : [...f.permissions, key],
-    }))
 
   const addNameTooShort = form.username.length > 0 && form.username.trim().length < USERNAME_MIN
   const addDisplayNameProblem = displayNameError(form.displayName)
@@ -898,8 +889,7 @@ const UserManagement = ({ onRequestsLoaded }) => {
 
       <AccountRequests
         requests={accountRequests}
-        presets={presets}
-        permissionList={permissionList}
+        access={access}
         onAnswered={(message) => {
           setAlert({ open: true, type: 'success', message })
           load()
@@ -1044,23 +1034,34 @@ const UserManagement = ({ onRequestsLoaded }) => {
             }}
           >
             <div>
-              <strong>Viewer</strong> · watches private media.
+              <strong>Basic</strong> · sees what is public, and can comment and react.
             </div>
             <div>
-              <strong>Hearth</strong> · talks and shares their screen in Hearth, uploads, and edits their own. Doesn't
-              see private media.
+              <strong>Hearth member</strong> · reads and writes in rooms, talks, shares their screen and sends private messages.
             </div>
             <div>
-              <strong>Contributor</strong> · watches private media, uploads, and edits their own.
+              <strong>Viewer</strong> · also sees private media.
             </div>
             <div>
-              <strong>Curator</strong> · also edits anyone's media and looks after games and the library.
+              <strong>Hearth moderator</strong> · also deletes and pins messages, times out, bans, and removes people from voice.
+            </div>
+            <div>
+              <strong>Uploader</strong> · uploads, and edits and deletes their own. Doesn't see private media.
+            </div>
+            <div>
+              <strong>Hearth manager</strong> · also manages rooms, Hearth's limits and invites.
+            </div>
+            <div>
+              <strong>Contributor</strong> · sees private media, uploads, edits their own, and manages tags.
             </div>
             <div>
               <Box component="strong" sx={{ color: `${C.warn} !important` }}>
                 Administrator
               </Box>{' '}
               · can change anything, including these settings.
+            </div>
+            <div>
+              <strong>Curator</strong> · also edits anyone's media and looks after games and the library.
             </div>
           </Box>
         </Box>
@@ -1180,59 +1181,28 @@ const UserManagement = ({ onRequestsLoaded }) => {
 
               <Box>
                 <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: '#B2BAC2', mb: 1 }}>ACCESS</Typography>
-                <ToggleButtonGroup
-                  size="small"
-                  exclusive
-                  value={form.admin ? 'admin' : activePreset || 'custom'}
-                  onChange={(_, v) => {
-                    if (!v) return
-                    if (v === 'admin') return setForm((f) => ({ ...f, admin: true }))
-                    const preset = presets.find((p) => p.key === v)
-                    setForm((f) => ({
-                      ...f,
-                      admin: false,
-                      permissions: preset ? [...preset.permissions] : f.permissions,
-                    }))
-                  }}
-                  sx={{ flexWrap: 'wrap', mb: 1.5 }}
-                >
-                  {presets.map((p) => (
-                    <ToggleButton key={p.key} value={p.key}>
-                      {p.label}
-                    </ToggleButton>
-                  ))}
-                  <ToggleButton value="admin">Administrator</ToggleButton>
-                  {!form.admin && !activePreset && <ToggleButton value="custom">Custom</ToggleButton>}
-                </ToggleButtonGroup>
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={form.admin}
+                      onChange={(e) => setForm((f) => ({ ...f, admin: e.target.checked }))}
+                    />
+                  }
+                  label={<Typography sx={{ fontSize: 13.5, ...switchLabelSx }}>Administrator</Typography>}
+                  // The theme's switch has none of the padding MUI's margin makes up for.
+                  sx={{ ml: 0, mb: 1 }}
+                />
 
                 {form.admin ? (
                   <Alert severity="warning" sx={{ fontSize: 12.5 }}>
                     Administrators can do everything, including changing server settings and managing other users.
                   </Alert>
                 ) : (
-                  <Box
-                    sx={{
-                      display: 'grid',
-                      gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
-                      border: '1px solid #1E4976',
-                      borderRadius: '8px',
-                      p: 1,
-                    }}
-                  >
-                    {permissionList.map((p) => (
-                      <FormControlLabel
-                        key={p.key}
-                        control={
-                          <Checkbox
-                            size="small"
-                            checked={form.permissions.includes(p.key)}
-                            onChange={() => togglePermission(p.key)}
-                          />
-                        }
-                        label={<Typography sx={{ fontSize: 12.5 }}>{p.label}</Typography>}
-                      />
-                    ))}
-                  </Box>
+                  <PermissionPicker
+                    access={access}
+                    value={form.permissions}
+                    onChange={(permissions) => setForm((f) => ({ ...f, permissions }))}
+                  />
                 )}
               </Box>
 
@@ -1346,36 +1316,11 @@ const UserManagement = ({ onRequestsLoaded }) => {
               )}
 
               {!editUser.admin && (
-                <Box
-                  sx={{
-                    display: 'grid',
-                    gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
-                    border: '1px solid #1E4976',
-                    borderRadius: '8px',
-                    p: 1,
-                  }}
-                >
-                  {permissionList.map((p) => (
-                    <FormControlLabel
-                      key={p.key}
-                      control={
-                        <Checkbox
-                          size="small"
-                          checked={editUser.permissions.includes(p.key)}
-                          onChange={() =>
-                            setEditUser((u) => ({
-                              ...u,
-                              permissions: u.permissions.includes(p.key)
-                                ? u.permissions.filter((x) => x !== p.key)
-                                : [...u.permissions, p.key],
-                            }))
-                          }
-                        />
-                      }
-                      label={<Typography sx={{ fontSize: 12.5 }}>{p.label}</Typography>}
-                    />
-                  ))}
-                </Box>
+                <PermissionPicker
+                  access={access}
+                  value={editUser.permissions}
+                  onChange={(permissions) => setEditUser((u) => ({ ...u, permissions }))}
+                />
               )}
 
               <Box>

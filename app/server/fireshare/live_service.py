@@ -61,7 +61,7 @@ from http import HTTPStatus
 from urllib.parse import parse_qs, urlsplit
 
 from . import (db, features, logger, live_announce, live_clips, live_emotes, live_ladder, live_markers, live_polls,
-               live_streaming as live, moderation, storage_usage)
+               live_streaming as live, moderation, permissions, storage_usage, website)
 from .live_edge import Edge, PUMP_SECONDS, new_pool, sweep
 
 POLL_SECONDS = 2.0
@@ -887,7 +887,8 @@ class LiveService:
         if conn.uid is None:
             return True
         user = db.session.get(User, conn.uid)
-        if user is None or user.disabled:
+        # Nor on a website that is for administrators only now: there they are a visitor.
+        if user is None or user.disabled or (not user.admin and website.admins_only()):
             conn.role = 'user'
             return False
         conn.role = live.role_for(user, live.channel_of(conn.ch))
@@ -901,7 +902,7 @@ class LiveService:
         """The message a moderation names, if the moderator outranks its sender. A
         streamer may delete a moderator's message in their own room, but only an
         administrator times out or bans one: that holds in every room."""
-        from .models import LiveChatMessage
+        from .models import LiveChatMessage, User
         try:
             m = db.session.get(LiveChatMessage, int(message_id))
         except (TypeError, ValueError):
@@ -911,8 +912,10 @@ class LiveService:
             return None, self._refuse('target', 'That message is gone.')
         if RANK.get(m.role, 0) >= RANK[mod.role]:
             return None, self._refuse('rank', "You can't moderate that person.")
-        if (m.role == 'mod' and action != 'delete' and mod.role == 'host'
-                and live.role_for(self._account(mod)) != 'admin'):
+        # Nor who moderates the rooms in Hearth, where it holds too.
+        target = db.session.get(User, m.user_id) if action != 'delete' and m.user_id is not None else None
+        if (action != 'delete' and live.role_for(self._account(mod)) != 'admin'
+                and ((m.role == 'mod' and mod.role == 'host') or moderation.is_moderator(target, permissions.MODERATE_ROOMS))):
             return None, self._refuse('rank', "Only an administrator can time out or ban a moderator.")
         return m, None
 

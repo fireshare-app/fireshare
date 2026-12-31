@@ -609,6 +609,9 @@ def create_app(init_schedule=False, cli=False):
     # Hearth signs its requests with a device's token instead of a cookie.
     from . import device_tokens
     device_tokens.init_app(app, login_manager)
+    # After it: where only administrators can use the website, everyone else's cookies end here.
+    from . import website
+    website.init_app(app, login_manager)
 
     # blueprint for auth routes in our app
     from .auth import auth as auth_blueprint

@@ -5,7 +5,6 @@ Run from app/server, with the server's requirements installed:
     python -m unittest discover -s tests
 """
 import json
-from unittest import mock
 
 from apptest import AppTestCase
 
@@ -15,8 +14,6 @@ HALF_WRITTEN = '{"app_config": {"require_login_to_br'
 class BrowseGateTest(AppTestCase):
     def setUp(self):
         super().setUp()
-        from fireshare.api import decorators
-        self._patch(mock.patch.dict(decorators._browse_setting_cache, {'mtime': None, 'value': None}))
         self.config_path = self.data / 'config.json'
         self.good_config = json.loads(self.config_path.read_text())
         self.mtime = 1_700_000_000

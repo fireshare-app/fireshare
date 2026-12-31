@@ -19,6 +19,7 @@ import { QUICK_SHARE_ADMIN_PATH, embedCode } from '../../../common/quickShare'
 import { useSettingLock } from '../../../common/settingLocks'
 import { clean, EMBED_CSS_MAX, siteOf } from '../../../common/quickShareSettings'
 import { plural, sizeLabel } from '../../../common/trash'
+import { EVERYONE, websiteOf } from '../../../common/website'
 import { QuickShareService } from '../../../services'
 
 // A limit and its unit. 0 turns most of them off, so a field left empty goes back to the
@@ -181,9 +182,10 @@ function EmbedSection({ sites, onChange, only, onOnly, css, onCss }) {
   )
 }
 
-export default function QuickSharePane({ draft, patch }) {
+export default function QuickSharePane({ draft, patch, onOpenAccess }) {
   const navigate = useNavigate()
   const quick = clean(draft.quick_share)
+  const website = websiteOf(draft)
   const set = (key) => (value) => patch('quick_share', key, value)
   const limit = (name) => ({ name, value: quick[name], onChange: set(name) })
   const [summary, setSummary] = React.useState(null)
@@ -206,26 +208,18 @@ export default function QuickSharePane({ draft, patch }) {
           onChange={set('enabled')}
         />
         {quick.enabled && (
-          <SwitchRow
-            id="quick-share-only"
-            setting="quick_share.only"
+          <SettingRow
+            title="What visitors see first"
+            description={
+              website.access !== EVERYONE && website.front === 'quick_share'
+                ? 'Quick Share, and nothing of your library.'
+                : 'They find Quick Share at /quick. You can make it all they see.'
+            }
             nested
-            title="Visitors only see Quick Share"
-            description="Signed-out visitors get just the upload page. Browsing your library needs an account; links you’ve shared still open."
-            checked={quick.only}
-            onChange={set('only')}
-          />
-        )}
-        {quick.enabled && quick.only && (
-          <SwitchRow
-            id="quick-share-show-login"
-            setting="quick_share.show_login"
-            nested
-            title="Show the login button"
-            description="On the upload page. Without it, sign in by adding /login to this server’s address."
-            checked={quick.show_login}
-            onChange={set('show_login')}
-          />
+            stack
+          >
+            <SButton onClick={onOpenAccess}>Open Access</SButton>
+          </SettingRow>
         )}
       </SettingsCard>
       {quick.enabled && (
@@ -281,7 +275,7 @@ export default function QuickSharePane({ draft, patch }) {
               <LimitRow
                 {...limit('uploads_per_hour')}
                 title="Uploads per person"
-                description={`Counted by IP address.${summary?.address ? ` This server sees yours as ${summary.address}. If that’s wrong, set the proxies under General.` : ''}`}
+                description={`Counted by IP address.${summary?.address ? ` This server sees yours as ${summary.address}. If that’s wrong, set the proxies under Access.` : ''}`}
                 unit="an hour"
               />
               <LimitRow {...limit('storage_gb')} title="Storage for quick shares" description="New uploads stop when it’s full." unit="GB" whole={false} />

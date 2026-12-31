@@ -1,37 +1,20 @@
 import React from 'react'
-import {
-  Box,
-  Button,
-  Checkbox,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  FormControlLabel,
-  ToggleButton,
-  ToggleButtonGroup,
-  Typography,
-} from '@mui/material'
+import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from '@mui/material'
 import { UserService } from '../../services'
+import PermissionPicker from './PermissionPicker'
 import UserAvatar from '../user/UserAvatar'
 import { dialogPaperSx, dialogTitleSx } from '../../common/modalStyles'
 import { SButton, relativeTime, SETTINGS_COLORS as C } from './SettingsUI'
-
-const samePermissions = (a, b) => a.length === b.length && a.every((p) => b.includes(p))
 
 /**
  * The people waiting for an account, above the user list: approve one, choosing what
  * the account may do, or deny it. Nothing is shown while nobody waits.
  */
-export default function AccountRequests({ requests, presets, permissionList, onAnswered, onError }) {
+export default function AccountRequests({ requests, access, onAnswered, onError }) {
   const [approving, setApproving] = React.useState(null)
   const [denying, setDenying] = React.useState(null)
   const [permissions, setPermissions] = React.useState([])
   const [busy, setBusy] = React.useState(false)
-
-  // Only what signing in gives anyone, unless the administrator picks more.
-  const levels = [{ key: 'basic', label: 'Basic', permissions: [] }, ...presets]
-  const level = levels.find((l) => samePermissions(l.permissions, permissions))
 
   const answer = async (send, message) => {
     setBusy(true)
@@ -118,54 +101,12 @@ export default function AccountRequests({ requests, presets, permissionList, onA
             They can sign in right away with the password they chose. Pick what the account may do; you can change it
             later.
           </Typography>
-          <ToggleButtonGroup
-            size="small"
-            exclusive
-            aria-label="Access"
-            value={level?.key || 'custom'}
-            onChange={(_, v) => {
-              const picked = levels.find((l) => l.key === v)
-              if (picked) setPermissions([...picked.permissions])
-            }}
-            sx={{ flexWrap: 'wrap', mb: 1.5 }}
-          >
-            {levels.map((l) => (
-              <ToggleButton key={l.key} value={l.key}>
-                {l.label}
-              </ToggleButton>
-            ))}
-            {!level && <ToggleButton value="custom">Custom</ToggleButton>}
-          </ToggleButtonGroup>
-          {level?.key === 'basic' && (
+          {permissions.length === 0 && (
             <Typography sx={{ fontSize: 12.5, color: '#B2BAC2', mb: 1.5 }}>
-              Basic accounts have a profile and can comment and react. They only see what is public.
+              Without any of these, an account has a profile and can comment and react. It only sees what is public.
             </Typography>
           )}
-          <Box
-            sx={{
-              display: 'grid',
-              gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
-              border: '1px solid #1E4976',
-              borderRadius: '8px',
-              p: 1,
-            }}
-          >
-            {permissionList.map((p) => (
-              <FormControlLabel
-                key={p.key}
-                control={
-                  <Checkbox
-                    size="small"
-                    checked={permissions.includes(p.key)}
-                    onChange={() =>
-                      setPermissions((now) => (now.includes(p.key) ? now.filter((x) => x !== p.key) : [...now, p.key]))
-                    }
-                  />
-                }
-                label={<Typography sx={{ fontSize: 12.5 }}>{p.label}</Typography>}
-              />
-            ))}
-          </Box>
+          <PermissionPicker access={access} value={permissions} onChange={setPermissions} />
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setApproving(null)} disabled={busy} sx={{ color: '#B2BAC2' }}>

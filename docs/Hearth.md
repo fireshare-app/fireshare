@@ -13,7 +13,7 @@ The server decides what Hearth may do there: whether it is on at all, which feat
 | `ENABLE_HEARTH` | What it means |
 | --- | --- |
 | `true` | On. Hearth has text rooms, voice and screen sharing, and **Settings → Hearth** has its settings. |
-| *(unset)* | Not decided yet. Signing in, browsing and uploading work in Hearth, but there are no rooms. The setup wizard and **Settings → Hearth** say how to turn it on. |
+| *(unset)* | Not decided yet. Signing in, browsing and uploading work in Hearth, but there are no rooms. **Settings → Hearth** says how to turn it on. |
 | `false` | Off. Hearth can't sign in to this server, invite links stop working, and the setup wizard and Settings don't mention it. Rooms, messages and signed-in devices are kept for when it's turned on again. |
 
 `1`, `yes` and `on` work as `true`, and `0`, `no` and `off` as `false`. Fireshare refuses to start with anything else.
@@ -37,9 +37,9 @@ The server decides what Hearth may do there: whether it is on at all, which feat
 3. Restart with `docker compose up -d`.
 4. Open Hearth as an administrator, and add your rooms with the **+** beside **Rooms** and **Voice**.
 
-**Settings → Hearth** in the app checks the connection, best while you're in a voice room. **Settings → Hearth** on the website shows whether the voice server is running, and the public address the server finds.
+**Server settings → Limits** in the app, for administrators and whoever may change the limits, checks the connection, best while you're in a voice room. **Settings → Hearth** on the website shows whether the voice server is running, and the public address the server finds.
 
-Accounts need the **Use rooms** permission, and **Share their screen** to share. The **Hearth** preset in **Settings → Users → Add User** gives both, along with uploading and changing their own uploads. Existing accounts don't have either until you give it to them.
+Accounts need [permissions for Hearth](./Users.md#hearth). In **Settings → Users**, pick **Member** under Hearth for someone who reads, writes, talks, shares their screen and sends private messages. Existing accounts have none of these until you give them.
 
 ### Ports to forward
 
@@ -111,6 +111,18 @@ The server finds its public address by itself when it starts. Set **Settings →
 
 People on the same network as the server connect through your router's public address, which some routers don't allow from inside. Running the container with `network_mode: host` lets Hearth use the local address as well.
 
+## Only Hearth, without the website
+
+If people are to use your server through Hearth, close the website to everyone but administrators: pick **Hearth only** in the setup wizard, or **Administrators only** and **A page about Hearth** under **Settings → Access**. On the container that is `WEBSITE_ACCESS=admins` and `WEBSITE_FRONT_PAGE=hearth`.
+
+Links you share still open for anyone, and Quick Share stays on if it is. People can still sign in on the website to change their password and two-factor sign-in, which Hearth can't. [What else changes](./Security.md#administrators-only).
+
+### The page about Hearth
+
+It is what people see at your server's address: the server's name and picture, where to get Hearth, and the address to type into it. It has a sign-in link, **Ask for an account** if you [let people request one](./Security.md#account-requests), and a link to Quick Share if that is on.
+
+**Settings → Access → Invite link on the page** (`HEARTH_PAGE_INVITE`) puts a [permanent invite link](#inviting-people) on it. Anyone who opens your server's address can then make an account, and you don't approve them. The page stops showing the link when it is turned off or deleted, when its maker loses the permission for it, or when invite links are turned off.
+
 ## Directly, or through the server
 
 A shared screen can go straight from the PC that shares it to those who watch, and voice straight between everyone in a room. The server then only introduces the apps to each other, with a few kilobytes for each connection. Two variables decide it, read when Fireshare starts:
@@ -152,7 +164,7 @@ Only when a version of one can't work with the other at all does Hearth say so, 
 
 ## Settings and limits
 
-An administrator changes these in **Settings → Hearth** on the website. Anyone with the **Manage rooms** permission can also change the limits in the app, under **Settings → Hearth**. A setting whose variable is set is locked in both places, and says so.
+An administrator changes these in **Settings → Hearth** on the website. Anyone with the **Change Hearth's limits** permission can also change the limits in the app, under **Server settings → Limits**. A setting whose variable is set is locked in both places, and says so.
 
 **Features**
 
@@ -173,7 +185,9 @@ An administrator changes these in **Settings → Hearth** on the website. Anyone
 | `HEARTH_MAX_SHARES` | **Screens shared at once**, in every room together | `0` to `100`, `0` for no limit | `0` |
 | `HEARTH_MAX_PEOPLE` | **People in a voice room.** A room can have a lower limit of its own. | `2` to `25` | `10` |
 | `HEARTH_KEEP_MESSAGES_DAYS` | **Keep messages for** this many days. Older ones are deleted for good. | `0` to `3650`, `0` keeps them | `0` |
-| `HEARTH_MAX_PRIVATE_WAITING_MB` | **Waiting for each person**: how many MB of private messages one person sent may wait on the server | `1` to `100000` | `500` |
+| `HEARTH_MAX_PRIVATE_UPLOAD_MB` | **Largest file in a private message**, in MB | `0` to `10000`, `0` for text only | `100` |
+| `HEARTH_MAX_PRIVATE_WAITING_MB` | **Waiting for each person**: how many MB of private messages and files one person sent may wait on the server | `1` to `100000` | `500` |
+| `HEARTH_MAX_PRIVATE_DAILY_MB` | **Private files in a day**: how many MB one person can send in files in 24 hours. A file counts once for each PC it goes to. | `1` to `1000000` | `1000` |
 | `HEARTH_PRIVATE_KEEP_DAYS` | **Keep what isn't picked up** for this many days. Private messages nobody picked up are deleted then, and their sender is told. | `1` to `90` | `14` |
 
 **Server**
@@ -219,25 +233,38 @@ The built-in limit of 8 Mbps is low for 1440p and 4K, so raise the bitrate along
 
 ## Private messages
 
-Two people on the server can write to each other privately. The message is encrypted on the PC it is written on, once for each PC it goes to, and only those can open it. **Your server passes it on and can't read it**, and neither can you.
+Two people on the server can write to each other and send files privately. The message is encrypted on the PC it is written on, once for each PC it goes to, and only those can open it. **Your server passes it on and can't read it**, and neither can you.
 
 A message waits on the server until the PC it is for picks it up, and what is in it is deleted then. What nobody picks up is deleted after `HEARTH_PRIVATE_KEEP_DAYS`. The conversation itself is only on people's own PCs, encrypted there as well: it isn't in your backups, and a new PC starts without the older messages.
 
-**What you can see.** Who writes to whom, when, and about how much. That is in the database, not on a page.
+**Files.** A file is encrypted on the sender's PC before it is uploaded, and its name, type and key are inside the encrypted message. Your server stores one encrypted file, whoever it is for, in `private_files` in the processed folder. It is deleted once every PC it is for has downloaded it: those of the person it was sent to, and the sender's other ones. It is also deleted when it wasn't picked up in time, when its sender is banned, and when an upload is given up on for a day.
 
-**What still works.** Someone who is timed out or banned can't send any, and a ban deletes what they sent that is still waiting. Anyone can block someone else, who isn't told. The blocked words can't apply, since nothing on the server can read the words.
+Hearth downloads files by itself and keeps them encrypted on the PC. Nothing opens by itself, and your server can't scan them for viruses, as it can't read them.
+
+These limits are counted by the server, not by the app:
+
+- **The largest file**: `HEARTH_MAX_PRIVATE_UPLOAD_MB`. `MAX_UPLOAD_SIZE_GB` holds as well.
+- **What waits**: `HEARTH_MAX_PRIVATE_WAITING_MB`, from the start of an upload. A PC that is hardly ever on keeps its files waiting.
+- **What someone sends in a day**: `HEARTH_MAX_PRIVATE_DAILY_MB`. A 100 MB file to someone with two PCs counts as 200 MB, because each one downloads it. Parts that are sent again after a lost connection count again.
+- **The server's storage**: files that wait count towards `STORAGE_LIMIT_GB`, and none are taken when the disk is almost full.
+
+Both people need a version of Hearth that has files. An older one shows a message that says to update.
+
+**What you can see.** Who writes to whom, when, about how much, and which PCs have picked it up. Files are padded, so their size isn't exact either. That is in the database, not on a page.
+
+**What still works.** Someone who is timed out or banned can't send any messages or files, and a ban deletes what they sent that is still waiting. Anyone can block someone else, who isn't told. The blocked words can't apply, since nothing on the server can read the words.
 
 **New PCs.** Each PC has keys of its own. Someone who signs in on a second one approves it from the first, and the people they write to go on without noticing. A PC that turns up without that gets nothing until whoever writes has checked it is really theirs, because it could also be somebody who got into the account. Two people can compare a code in Hearth to be sure that nobody is in between, and that includes the server.
 
-Messages are encrypted with [vodozemac](https://github.com/matrix-org/vodozemac), the Matrix project's implementation of Olm.
+Messages are encrypted with [vodozemac](https://github.com/matrix-org/vodozemac), the Matrix project's implementation of Olm. Files are encrypted with XChaCha20-Poly1305 in the STREAM construction, from [RustCrypto](https://github.com/RustCrypto).
 
 ## Inviting people
 
-Administrators, and accounts given the **Invite people** permission, make invite links in Hearth under **Invite people**. Whoever opens one picks a username of 5 to 20 characters and a password, and is in: there is nothing for you to approve.
+Administrators, and accounts given the **Invite people** permission, make invite links in Hearth under **Invite people**. Permanent links take **Make permanent links** too, and stop working when their maker loses it. Whoever opens one picks a username of 5 to 20 characters and a password, and is in: there is nothing for you to approve.
 
 - A temporary link works for 7 days and one account unless you choose otherwise, up to 30 days and 25 accounts.
 - A permanent link ends with a text you choose, such as `https://clips.example.com/join#our-crew`. It works for any number of people until you turn it off, and you can turn it on again. Anyone who guesses the text can join, so pick one that isn't obvious, or turn the link off while you don't need it.
-- New accounts get the **Hearth** preset: they use rooms, share their screen, upload, and edit and delete their own uploads. They don't see private media. You can pick something else for a link, and an administrator can change an account later. An invite can't give a permission its maker doesn't have, and never administrator, managing rooms, moderating, inviting, or editing or deleting other people's media.
+- New accounts are a **Member** in Hearth and an **Uploader** in the library: they use rooms and voice, share their screen, send private messages, upload, and edit and delete their own uploads. They don't see private media. You can pick something else for a link, and an administrator can change an account later. An invite can't give a permission its maker doesn't have, and never administrator, managing rooms, Hearth's limits, moderating, inviting, or editing or deleting other people's media.
 - Revoke a link in the same place. Administrators can disable the accounts it made at the same time.
 - At most 5 accounts an hour can be made from one network, with any kind of link.
 - Anyone with the link can use it, so send it only to the people it is for. The code comes after a `#` in the address, which browsers don't send to servers, so it stays out of logs.
@@ -270,7 +297,7 @@ What people upload to a room in Hearth is public, unless they pick **Private** f
 
 ## Moderation
 
-**Moderate live chat** covers rooms too. Moderators can delete messages, take someone out of voice, and time out or ban them, which also applies to live chat and comments. Blocked words apply to rooms. Moderators, and anyone who may manage rooms, can pin up to 50 messages in each room. Anyone in a room can react to messages, and mention someone with @ and their username, which notifies them.
+Accounts with the **Moderate rooms** permission can delete messages, take someone out of voice, and time out or ban them, which also applies to live chat and comments. **Moderate live chat** is a separate permission and doesn't cover rooms. Blocked words apply to rooms. Moderators, and anyone who may manage rooms, can pin up to 50 messages in each room. Anyone in a room can react to messages, and mention someone with @ and their username, which notifies them.
 
 Messages are kept until someone deletes them, or for as many days as **Keep messages for** says. Pinned ones go then too. They are stored on your server and are not end-to-end encrypted: whoever runs the server can read them.
 

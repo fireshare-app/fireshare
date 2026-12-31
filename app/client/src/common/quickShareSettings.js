@@ -1,7 +1,6 @@
 // What a server starts with (constants.py DEFAULT_CONFIG has the same).
 const DEFAULTS = {
   enabled: false,
-  only: false,
   show_login: true,
   accept: 'both',
   max_size_mb: 250,

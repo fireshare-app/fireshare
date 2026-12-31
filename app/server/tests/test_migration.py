@@ -11,7 +11,7 @@ from unittest import mock
 from apptest import AppTestCase
 
 MIGRATIONS = Path(__file__).resolve().parents[3] / 'migrations'
-BEFORE, AFTER = 'h9c0d1e2f3g4', 'v3q4r5s6t7u8'
+BEFORE, AFTER = 'h9c0d1e2f3g4', 'x5t6u7v8w9y0'
 
 
 class MigrationTest(AppTestCase):
@@ -59,7 +59,7 @@ class MigrationTest(AppTestCase):
         # What it touched is as the models say, column by column.
         columns, indexes = self.schema()
         changed = [t for t in columns if columns[t] != before[0].get(t)]
-        self.assertEqual(len(changed), 33)
+        self.assertEqual(len(changed), 35)
         for name in changed:
             table = self.db.metadata.tables[name]
             self.assertEqual(set(columns[name]), {c.name for c in table.columns}, name)
@@ -114,8 +114,40 @@ class MigrationTest(AppTestCase):
         self.migrate('downgrade', 's0n1o2p3q4r5')
         self.assertEqual(self.schema(), before)
 
+    def test_nobody_loses_what_hearths_permissions_were_split_from(self):
+        import json
+        from sqlalchemy import text
+        was = {'plain': ['upload'], 'member': ['share_screen', 'upload', 'use_rooms'], 'livemod': ['moderate_live_chat'],
+               'mod': ['moderate_live_chat', 'use_rooms'], 'manager': ['invite_people', 'manage_rooms']}
+        gets = {'member': ['private_messages', 'use_voice', 'write_in_rooms'],
+                'mod': ['moderate_rooms', 'private_messages', 'use_voice', 'write_in_rooms'],
+                'manager': ['manage_hearth', 'permanent_invites']}
+        self.migrate('upgrade', 'w4r5s6t7u8v9')
+        with self.db.engine.begin() as connection:
+            for i, (name, permissions) in enumerate(was.items(), 1):
+                p = json.dumps(permissions)
+                connection.execute(text('INSERT INTO "user" (id, username, admin, permissions) VALUES (:i, :n, 0, :p)'), {'i': i, 'n': name, 'p': p})
+                connection.execute(text('INSERT INTO server_invite (id, code_hash, created_by, permissions, uses, max_uses, created_at, expires_at) '
+                                        "VALUES (:i, :n, 1, :p, 0, 1, '2026-01-01 00:00:00', '9999-01-01 00:00:00')"), {'i': i, 'n': name, 'p': p})
+            connection.execute(text('INSERT INTO "user" (id, username, admin, permissions) VALUES (8, \'none\', 1, NULL), (9, \'odd\', 0, \'x\')'))
+
+        def now(table, name):
+            with self.db.engine.connect() as connection:
+                return {n: p if n in ('none', 'odd') else json.loads(p)
+                        for n, p in connection.execute(text(f'SELECT {name}, permissions FROM "{table}"'))}
+        wanted = {name: sorted(p + gets.get(name, [])) for name, p in was.items()}
+        for _ in range(2):  # and again over what has them already
+            self.migrate('upgrade', 'x5t6u7v8w9y0')
+            self.assertEqual(now('server_invite', 'code_hash'), wanted)
+            self.assertEqual(now('user', 'username'), wanted | {'none': None, 'odd': 'x'})
+            self.migrate('stamp', 'w4r5s6t7u8v9')
+        self.migrate('stamp', 'x5t6u7v8w9y0')
+        self.migrate('downgrade', 'w4r5s6t7u8v9')
+        self.assertEqual(now('server_invite', 'code_hash'), was)
+
     def test_private_messages(self):
         names = {'private_device', 'private_key', 'private_mail', 'private_person'}
+        files = {'files', 'file', 'fetched', 'ix_private_mail_file'}  # came later
         self.migrate('upgrade', 'r9m0n1o2p3q4')
         before = self.schema()
         self.migrate('upgrade', 's0n1o2p3q4r5')
@@ -124,8 +156,8 @@ class MigrationTest(AppTestCase):
         self.assertTrue(columns['user']['private_from'])
         for name in names:
             table = self.db.metadata.tables[name]
-            self.assertEqual(columns[name], {c.name: c.nullable for c in table.c}, name)
-            self.assertEqual(indexes[name], {i.name for i in table.indexes}, name)
+            self.assertEqual(columns[name], {c.name: c.nullable for c in table.c if c.name not in files}, name)
+            self.assertEqual(indexes[name], {i.name for i in table.indexes} - files, name)
             inspector = self.db.inspect(self.db.engine)
             self.assertEqual({(k['constrained_columns'][0], k['referred_table'], k['options'].get('ondelete'))
                               for k in inspector.get_foreign_keys(name)},
@@ -137,6 +169,32 @@ class MigrationTest(AppTestCase):
         self.migrate('upgrade', 's0n1o2p3q4r5')
         self.assertEqual(self.schema(), (columns, indexes))
         self.migrate('downgrade', 'r9m0n1o2p3q4')
+        self.assertEqual(self.schema(), before)
+
+    def test_files_in_private_messages(self):
+        self.migrate('upgrade', 'v3q4r5s6t7u8')
+        before = self.schema()
+        run = lambda sql: self.db.session.execute(self.db.text(sql))
+        run("INSERT INTO private_device (user_id, name, curve, ed, sig, fallback, approvals, created_at, seen_at) "
+            "VALUES (1, 'PC', 'c', 'e', 's', '{}', '[]', '2026-01-01', '2026-01-01')")
+        run("INSERT INTO private_mail (to_device, to_user, from_user, from_device, uid, kind, body, size, state, created_at) "
+            "VALUES (1, 1, 1, 1, 'u', 0, 'b', 1, 'waiting', '2026-01-01')")
+        self.db.session.commit()
+        for _ in range(2):  # and over tables that are so already
+            self.migrate('upgrade', 'w4r5s6t7u8v9')
+            columns, indexes = self.schema()
+            for name in ('private_device', 'private_mail', 'private_file', 'private_traffic'):
+                table = self.db.metadata.tables[name]
+                self.assertEqual(columns[name], {c.name: c.nullable for c in table.c}, name)
+                self.assertEqual(indexes[name], {i.name for i in table.indexes}, name)
+            self.migrate('stamp', 'v3q4r5s6t7u8')
+        self.assertEqual(run('SELECT files FROM private_device').all(), [(0,)])
+        self.assertEqual(run('SELECT file, fetched FROM private_mail').all(), [(None, 0)])
+        # A number is still never given out twice.
+        self.assertIn('AUTOINCREMENT', run("SELECT sql FROM sqlite_master WHERE name = 'private_mail'").scalar())
+        self.db.session.remove()
+        self.migrate('stamp', 'w4r5s6t7u8v9')
+        self.migrate('downgrade', 'v3q4r5s6t7u8')
         self.assertEqual(self.schema(), before)
 
     def test_the_settings_of_game_capture(self):

@@ -2,8 +2,8 @@ import React from 'react'
 import { Box, Typography } from '@mui/material'
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined'
 
-// Shown in place of a page that lists media when "Require login to browse" is on
-// and this visitor's IP is not allowed to log in, so sending them to the login
+// Shown in place of a page that lists media when browsing needs an
+// account and this visitor's IP is not allowed to log in, so sending them to the login
 // page would only bounce them back. Direct links still open as normal.
 const PrivateInstance = () => (
   <Box

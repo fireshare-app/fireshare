@@ -18,6 +18,7 @@ import { loadUiConfig } from '../common/uiConfig'
 import { ADMIN_CONFIG_SAVED, restartSetup } from '../common/setupWizard'
 import { SIDEBAR_PAGES } from '../common/sidebarPages'
 import { SettingLocksContext } from '../common/settingLocks'
+import { websiteOf } from '../common/website'
 import { changedPaths, rebase, sortChanges, withPaths } from '../common/settingsAutosave'
 import { SaveBar, SaveStatus, SETTINGS_COLORS as C } from '../components/settings/SettingsUI'
 import { SettingsNav, SettingsMenuList } from '../components/settings/SettingsNav'
@@ -27,6 +28,7 @@ import {
   DiskIcon,
   FlameIcon,
   FolderIcon,
+  GlobeIcon,
   KeyIcon,
   LayersIcon,
   MessageIcon,
@@ -40,6 +42,7 @@ import {
   WrenchIcon,
 } from '../components/settings/settingsIcons'
 import GeneralPane from '../components/settings/panes/GeneralPane'
+import AccessPane from '../components/settings/panes/AccessPane'
 import QuickSharePane from '../components/settings/panes/QuickSharePane'
 import SidebarPane from '../components/settings/panes/SidebarPane'
 import IntegrationsPane from '../components/settings/panes/IntegrationsPane'
@@ -67,6 +70,7 @@ const GROUPS = [
     label: 'Server',
     items: [
       { key: 'general', label: 'General', icon: SlidersIcon, admin: true },
+      { key: 'access', label: 'Access', icon: GlobeIcon, admin: true },
       { key: 'users', label: 'Users', icon: UsersIcon, admin: true },
       { key: 'storage', label: 'Storage', icon: DiskIcon, admin: true },
       { key: 'sidebar', label: 'Sidebar', icon: PanelLeftIcon, admin: true },
@@ -119,15 +123,25 @@ const SECTION_TAB = {
   quick_share: 'quick',
   hearth: 'hearth',
 }
-const APP_TAB = { game_suggestions: 'integrations', ignored_suggestion_games: 'integrations' }
+const APP_TAB = {
+  game_suggestions: 'integrations',
+  ignored_suggestion_games: 'integrations',
+  website: 'access',
+  hearth_page_invite: 'access',
+  allow_account_requests: 'access',
+  trusted_proxies: 'access',
+}
 const LEGACY_SIDEBAR_FLAGS = new Set(SIDEBAR_PAGES.map((p) => p.legacyFlag))
 const NO_LOCKS = {}
+const ACCESS_SHORT = { everyone: 'Everyone', accounts: 'Accounts', admins: 'Administrators' }
 
 // One choice can write several keys: the sidebar order writes the list and each
-// legacy flag, the default visibility writes videos and images. Count it once.
+// legacy flag, the default visibility writes videos and images, and who can use the website
+// is always saved with what the others see. Count it once.
 const logicalChange = ([section, key, ...rest]) => {
   if (section === 'ui_config' && (key === 'sidebar_pages' || LEGACY_SIDEBAR_FLAGS.has(key))) return 'ui_config.sidebar'
   if (section === 'app_config' && (key === 'video_defaults' || key === 'image_defaults')) return 'app_config.privacy'
+  if (section === 'app_config' && (key === 'website_access' || key === 'website_front_page')) return 'app_config.website'
   return [section, key, ...rest].join('.')
 }
 
@@ -135,6 +149,7 @@ const tabForChange = (change) => {
   const [section, key] = change.split('.')
   if (section === 'ui_config') return UI_TAB[key] || (key === 'sidebar' ? 'sidebar' : 'general')
   if (section === 'app_config' && APP_TAB[key]) return APP_TAB[key]
+  if (section === 'quick_share' && key === 'show_login') return 'access'
   return SECTION_TAB[section] || 'general'
 }
 
@@ -147,22 +162,28 @@ const payloadText = (config) => {
   return payload ? JSON.stringify(payload, null, 2) : ''
 }
 
-/** The width of an element, kept current as it resizes. */
-function useWidth(ref) {
+/**
+ * The width of the page area (<main>) an element is in, kept current as it resizes. It counts
+ * the padding and the scrollbar, which differ between the two layouts chosen by this width:
+ * without them, each layout would measure a width that calls for the other, back and forth.
+ */
+function usePageWidth(ref) {
   const [width, setWidth] = React.useState(null)
   React.useLayoutEffect(() => {
-    if (!ref.current) return undefined
-    setWidth(ref.current.getBoundingClientRect().width)
-    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width))
-    observer.observe(ref.current)
+    const page = ref.current?.closest('main')
+    if (!page) return undefined
+    const measure = () => setWidth(page.offsetWidth)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(page, { box: 'border-box' })
     return () => observer.disconnect()
   }, [ref])
   return width
 }
 
-// Below this the menu and a page don't fit side by side, so Settings becomes a
-// list you tap into, as on a phone.
-const SIDE_BY_SIDE_MIN = 860
+// In a page area narrower than this the menu and a page don't fit side by side, so
+// Settings becomes a list you tap into, as on a phone.
+const SIDE_BY_SIDE_MIN = 940
 
 const Settings = ({ isAdmin, currentUser, can = () => false }) => {
   const [alert, setAlert] = React.useState({ open: false })
@@ -189,8 +210,8 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
   const [requestsWaiting, setRequestsWaiting] = React.useState(0)
 
   const shellRef = React.useRef(null)
-  const shellWidth = useWidth(shellRef)
-  const listMode = shellWidth !== null && shellWidth < SIDE_BY_SIDE_MIN
+  const pageWidth = usePageWidth(shellRef)
+  const listMode = pageWidth !== null && pageWidth < SIDE_BY_SIDE_MIN
 
   // Plain booleans rather than `can` itself: `can` is rebuilt on every
   // AuthWrapper render, so depending on it would refetch constantly and
@@ -582,6 +603,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
         : menuCounts.users !== undefined
           ? { value: String(menuCounts.users) }
           : null,
+      access: config ? { value: ACCESS_SHORT[websiteOf(config).access] } : null,
       quick: config ? { value: config.quick_share?.enabled ? 'On' : 'Off' } : null,
       integrations: config && connected ? { value: `${connected} on` } : null,
       hearth: { value: hearth === 'on' ? 'On' : 'Not set up' },
@@ -601,10 +623,12 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
     switch (activeTab) {
       case 'general':
         return configLoaded && <GeneralPane {...paneProps} saved={config} />
+      case 'access':
+        return configLoaded && <AccessPane {...paneProps} hearth={hearth} />
       case 'sidebar':
         return configLoaded && <SidebarPane {...paneProps} />
       case 'quick':
-        return configLoaded && <QuickSharePane {...paneProps} />
+        return configLoaded && <QuickSharePane {...paneProps} onOpenAccess={() => goTo('access')} />
       case 'integrations':
         return (
           configLoaded && (
@@ -732,7 +756,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
           color: '#fff',
         }}
       >
-        {shellWidth === null ? null : listMode ? (
+        {pageWidth === null ? null : listMode ? (
           activeTab ? (
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
               <ButtonBase

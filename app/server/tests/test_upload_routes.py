@@ -160,6 +160,8 @@ class PublicVideoUploadTest(_UploadTest):
         self.scan_video.assert_not_called()
 
     def test_a_damaged_config_is_refused(self):
+        # Read once while it was whole. Before that the website is closed to visitors altogether.
+        self.client.get('/api/config')
         self.break_config()
         self.assertEqual(self.send_whole('/api/upload/public').status_code, 400)
         self.assertEqual(self.send_chunked('/api/uploadChunked/public', name_in_form=False).status_code, 400)
