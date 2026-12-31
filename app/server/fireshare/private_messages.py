@@ -3,7 +3,8 @@
 They are encrypted on the PC that sends them, for each PC that is to read them, and this
 server has none of the keys (the app's crates/core/src/private). What is here is a mailbox:
 a copy waits for the PC it is for, and what is in it is deleted as soon as that PC says it has
-it. What the server does see is who writes to whom, when, and about how much.
+it. What the server does see is who writes to whom, when, and about how much. A file that
+comes with a message is in private_files.py.
 
 A PC (PrivateDevice) registers its public keys, some to use once and one for when those have
 run out. It is the app's own and not the sign-in's: an AppSession ends with every change of
@@ -17,7 +18,7 @@ import json
 import re
 from datetime import datetime, timedelta
 
-from . import db, device_tokens, hearth
+from . import db, device_tokens, hearth, private_files
 from . import permissions as perms
 from .failure_throttle import FailureThrottle
 
@@ -42,10 +43,12 @@ BODY_RE = re.compile(r'^[A-Za-z0-9+/]+\Z')
 UID_RE = re.compile(r'^[0-9a-f]{32}\Z')
 
 # What becomes of a copy. `held` never goes out: who it was for has blocked who sent it, who
-# isn't told so.
-WAITING, HELD, TAKEN, EXPIRED = 'waiting', 'held', 'taken', 'expired'
+# isn't told so. `fetching`: the PC has the message, and not yet the file that is with it.
+WAITING, HELD, FETCHING, TAKEN, EXPIRED = 'waiting', 'held', 'fetching', 'taken', 'expired'
 EVERYONE, KNOWN = 'everyone', 'known'
 BLOCKED, ALLOWED = 'blocked', 'allowed'
+
+FULL = 'Too much of what you sent hasn\'t been picked up yet. Try again once some of it was.'
 
 
 def _text(value, pattern):
@@ -91,7 +94,7 @@ def register(session, body):
         device = PrivateDevice(user_id=session.user_id, curve=curve, ed=ed, created_at=now, approvals='[]')
         db.session.add(device)
     device.session_id, device.name, device.sig, device.seen_at = session.id, session.name, sig, now
-    device.fallback = json.dumps(fallback)
+    device.fallback, device.files = json.dumps(fallback), body.get('files') is True
     db.session.flush()
     have = {k for (k,) in db.session.query(PrivateKey.key_id).filter_by(device_id=device.id)}
     for key in once[:max(0, MAX_ONE_TIME - len(have))]:
@@ -148,14 +151,18 @@ def approve(by, device, sig):
 
 def forget_devices(condition):
     """Take these PCs off, with their keys and what waits for them. The caller commits."""
-    from .models import PrivateDevice, PrivateKey, PrivateMail
+    from .models import PrivateDevice, PrivateFile, PrivateKey, PrivateMail
     ids = [i for (i,) in db.session.query(PrivateDevice.id).filter(condition).all()]
     if ids:
+        # What they were to download, and what they were still sending.
+        files = {f for (f,) in db.session.query(PrivateMail.file).filter(PrivateMail.to_device.in_(ids), PrivateMail.file.isnot(None))}
+        private_files.drop(db.and_(PrivateFile.from_device.in_(ids), PrivateFile.state == private_files.UPLOADING))
         PrivateKey.query.filter(PrivateKey.device_id.in_(ids)).delete(synchronize_session=False)
         # Receipts of what they sent have nobody left to go to.
         PrivateMail.query.filter(db.or_(PrivateMail.to_device.in_(ids), db.and_(
             PrivateMail.from_device.in_(ids), PrivateMail.state.in_((TAKEN, EXPIRED))))).delete(synchronize_session=False)
         PrivateDevice.query.filter(PrivateDevice.id.in_(ids)).delete(synchronize_session=False)
+        private_files.settle(files)
     return len(ids)
 
 
@@ -168,8 +175,9 @@ def signed_out(session):
 def forget_account(user_id):
     """Before an account goes: account_rows deletes what names it, and the one-time keys name
     only the PC."""
-    from .models import PrivateDevice
+    from .models import PrivateDevice, PrivateFile
     forget_devices(PrivateDevice.user_id == user_id)
+    private_files.drop(db.or_(PrivateFile.from_user == user_id, PrivateFile.to_user == user_id))
 
 
 # ---------------------------------------------------------------------------
@@ -226,41 +234,61 @@ def _copies(value):
     return out
 
 
+def recipient(user, to_id):
+    """(who it is for, how they marked `user`, None), or (None, None, (code, why not)). That
+    they blocked `user` isn't among the reasons: nobody is told."""
+    from .models import User
+    to = db.session.get(User, to_id) if type(to_id) is int else None
+    if to is None or to.id == user.id or to.disabled or not to.can(perms.USE_ROOMS):
+        return None, None, ('private_gone', 'They\'re no longer on this server.')
+    if not to.can(perms.PRIVATE_MESSAGES):
+        return None, None, ('private_closed', 'They can\'t get private messages here.')
+    if _marked(user.id, to.id) == BLOCKED:
+        return None, None, ('private_blocked', 'You blocked them.')
+    how = _marked(to.id, user.id)
+    if to.private_from == KNOWN and how is None:
+        return None, None, ('private_closed', 'They only take private messages from people they\'ve written to.')
+    return to, how, None
+
+
 def waiting_bytes(user_id=None):
+    """What waits to be picked up, files included."""
     from .models import PrivateMail
     q = db.session.query(db.func.coalesce(db.func.sum(PrivateMail.size), 0)).filter(PrivateMail.state.in_((WAITING, HELD)))
-    return int((q.filter(PrivateMail.from_user == user_id) if user_id is not None else q).scalar())
+    return int((q.filter(PrivateMail.from_user == user_id) if user_id is not None else q).scalar()) + private_files.stored_bytes(user_id)
 
 
 def put(user, device, msg, conf):
     """Put the copies of one message where they wait. (the PCs they are for, None), or
     (None, (code, what is wrong)). Sending the same again changes nothing, so an app that
-    doesn't know whether it arrived does that."""
-    from .models import PrivateDevice, PrivateMail, User
+    doesn't know whether it arrived does that. `file` is the upload it sends, and `more` says
+    that other copies of it follow."""
+    from .models import PrivateDevice, PrivateMail
     uid, copies = _text(msg.get('id'), UID_RE), _copies(msg.get('copies'))
     seen = msg.get('seen')
     if uid is None or copies is None or not isinstance(seen, list) or not all(type(i) is int for i in seen):
         return None, ('private', 'That message could not be read.')
-    to = db.session.get(User, msg['to']) if type(msg.get('to')) is int else None
-    if to is None or to.id == user.id or to.disabled or not to.can(perms.USE_ROOMS):
-        return None, ('private_gone', 'They\'re no longer on this server.')
-    if not to.can(perms.PRIVATE_MESSAGES):
-        return None, ('private_closed', 'They can\'t get private messages here.')
-    there = {d.id: d.user_id for d in PrivateDevice.query.filter(PrivateDevice.user_id.in_((user.id, to.id))).all()}
+    file_id = msg.get('file')
+    if file_id is not None and _text(file_id, UID_RE) is None:
+        return None, ('private', 'That message could not be read.')
+    to, how, wrong = recipient(user, msg.get('to'))
+    if wrong:
+        return None, wrong
+    pcs = {d.id: d for d in PrivateDevice.query.filter(PrivateDevice.user_id.in_((user.id, to.id))).all()}
+    there = {i: d.user_id for i, d in pcs.items()}
     # The app wrote to the PCs it knew of. When there are others by now it has to look at them
     # first, and tell whoever is writing if one is a stranger.
     if set(there) != set(seen) | {device.id} or not set(copies) <= set(there) or device.id in copies:
         return None, ('private_devices', 'Someone\'s PCs changed. Try again.')
-    if _marked(user.id, to.id) == BLOCKED:
-        return None, ('private_blocked', 'You blocked them.')
-    how = _marked(to.id, user.id)
-    if to.private_from == KNOWN and how is None:
-        return None, ('private_closed', 'They only take private messages from people they\'ve written to.')
     known = {d for (d,) in db.session.query(PrivateMail.to_device).filter_by(uid=uid, from_device=device.id)}
     new = [c for i, c in copies.items() if i not in known]
     most = conf['private_waiting_mb'] * 1024 * 1024
     if waiting_bytes(user.id) + sum(len(c['body']) + ROW_BYTES for c in new) > most:
-        return None, ('private_full', 'Too much of what you sent hasn\'t been picked up yet. Try again once some of it was.')
+        return None, ('private_full', FULL)
+    file = private_files.to_send(device, to, file_id, uid) if file_id else None
+    # With no copy left to put here it may well be gone: everyone has it.
+    if file_id and file is None and new:
+        return None, ('private_file', 'That file is no longer on the server.')
     if user.private_from == KNOWN and _marked(user.id, to.id) is None:
         mark(user.id, to.id, ALLOWED)
     now = datetime.utcnow()
@@ -269,8 +297,14 @@ def put(user, device, msg, conf):
         db.session.add(PrivateMail(
             to_device=c['device'], to_user=there[c['device']], from_user=user.id, from_device=device.id, uid=uid, kind=c['kind'],
             # Nobody will read it, so it isn't kept either.
-            body='' if held else c['body'], size=len(c['body']) + ROW_BYTES, state=HELD if held else WAITING, created_at=now))
+            body='' if held else c['body'], size=len(c['body']) + ROW_BYTES, state=HELD if held else WAITING, created_at=now,
+            # A PC that can't take files gets the message alone, which then says so.
+            file=file.id if file and pcs[c['device']].files else None, fetched=0))
+    if file:
+        private_files.sent(file, uid, msg.get('more') is True)
     db.session.commit()
+    if file:
+        private_files.settle([file_id])
     return {c['device'] for c in new}, None
 
 
@@ -286,13 +320,16 @@ def _whole_numbers(value, most=500):
 
 def take(device_id, ids):
     """This PC has these: what was in them goes now. The sender is told, which its other copies
-    of what it wrote itself need not be."""
+    of what it wrote itself need not be. With a file, that is once the PC has that as well
+    (private_files.got)."""
     from .models import PrivateMail
     rows = PrivateMail.query.filter(PrivateMail.id.in_(_whole_numbers(ids)), PrivateMail.to_device == device_id,
                                     PrivateMail.state == WAITING).all()
     senders = set()
     for m in rows:
-        if m.to_user == m.from_user:
+        if m.file is not None:
+            m.state, m.body, m.size = FETCHING, '', 0
+        elif m.to_user == m.from_user:
             db.session.delete(m)
         else:
             m.state, m.body, m.size = TAKEN, '', 0
@@ -308,6 +345,13 @@ def receipts_for(device_id, limit=500):
     return [{'n': m.id, 'id': m.uid, 'device': m.to_device, 'is': m.state} for m in rows]
 
 
+def files_taken(device_ids):
+    """{receipt: the PC that sent it}, of the messages with a file that arrived in full."""
+    from .models import PrivateMail
+    return dict(db.session.query(PrivateMail.id, PrivateMail.from_device).filter(
+        PrivateMail.from_device.in_(device_ids), PrivateMail.state == TAKEN, PrivateMail.file.isnot(None)).all()) if device_ids else {}
+
+
 def told(device_id, ids):
     """The sender knows what became of these, so nothing of them is left."""
     from .models import PrivateMail
@@ -318,9 +362,10 @@ def told(device_id, ids):
 
 def drop_from(user_id):
     """What someone sent that nobody has yet, for when they are banned. The caller commits."""
-    from .models import PrivateMail
-    PrivateMail.query.filter(PrivateMail.from_user == user_id, PrivateMail.state.in_((WAITING, HELD))).delete(
+    from .models import PrivateFile, PrivateMail
+    PrivateMail.query.filter(PrivateMail.from_user == user_id, PrivateMail.state.in_((WAITING, HELD, FETCHING))).delete(
         synchronize_session=False)
+    private_files.drop(PrivateFile.from_user == user_id)
 
 
 def sweep(conf=None):
@@ -328,7 +373,7 @@ def sweep(conf=None):
     from .models import AppSession, PrivateDevice, PrivateMail
     conf, now = conf or hearth.settings(), datetime.utcnow()
     old = now - timedelta(days=conf['private_keep_days'])
-    late = PrivateMail.query.filter(PrivateMail.state.in_((WAITING, HELD)), PrivateMail.created_at < old)
+    late = PrivateMail.query.filter(PrivateMail.state.in_((WAITING, HELD, FETCHING)), PrivateMail.created_at < old)
     late.filter(PrivateMail.to_user == PrivateMail.from_user).delete(synchronize_session=False)
     gone = late.update({'state': EXPIRED, 'body': '', 'size': 0}, synchronize_session=False)
     # Nobody came back to hear of these.
@@ -345,4 +390,5 @@ def sweep(conf=None):
     if left:
         forget_devices(PrivateDevice.id.in_(left))
     db.session.commit()
+    private_files.sweep(now)
     return gone

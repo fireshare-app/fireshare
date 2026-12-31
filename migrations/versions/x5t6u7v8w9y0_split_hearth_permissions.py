@@ -5,7 +5,7 @@ moderate_live_chat, Hearth's limits of manage_rooms, and permanent links of invi
 Every account, and every invite that makes accounts, keeps what it had.
 
 Revision ID: x5t6u7v8w9y0
-Revises: v3q4r5s6t7u8
+Revises: w4r5s6t7u8v9
 Create Date: 2026-12-30 21:00:00.000000
 
 """
@@ -17,7 +17,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision = 'x5t6u7v8w9y0'
-down_revision = 'v3q4r5s6t7u8'
+down_revision = 'w4r5s6t7u8v9'
 branch_labels = None
 depends_on = None
 

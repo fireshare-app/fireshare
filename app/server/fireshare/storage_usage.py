@@ -6,7 +6,8 @@ disk and in the S3 bucket together when the S3 tier is on. Uploads that would ta
 limit are refused with 507. The limit is in GiB (1024**3 bytes), the same unit
 the disk indicator in the sidebar shows, so a limit of 1024 reads as "1.0 TB".
 
-Quick shares (quick_share.py) count too.
+Quick shares (quick_share.py) count too, and so do the encrypted files that wait in private
+messages (private_files.py).
 
 Walking a large library takes a while, so the total is cached for a minute.
 The cache is a small file in the data directory that every gunicorn worker
@@ -39,7 +40,7 @@ _MIN_REFRESH_SECONDS = 10
 _STATE_FILE = 'storage_usage.json'
 # Every figure _measure returns. A cache without one of them was saved by a version
 # that didn't count it, before an upgrade, and is measured again.
-_USAGE_KEYS = frozenset({'videos_bytes', 'derived_bytes', 'images_bytes', 'vods_bytes', 'quick_bytes',
+_USAGE_KEYS = frozenset({'videos_bytes', 'derived_bytes', 'images_bytes', 'vods_bytes', 'quick_bytes', 'private_bytes',
                          'remote_bytes', 'used_bytes'})
 _lock = threading.Lock()
 # Used only when the shared file can't be opened.
@@ -149,6 +150,7 @@ def _remote_sizes():
 
 
 def _measure():
+    from . import private_files
     paths = current_app.config['PATHS']
     videos = folder_size(paths['video'])
     # The editor's files are made from the videos too, and are counted with the rest.
@@ -164,6 +166,8 @@ def _measure():
     remote_quick = _remote_quick_bytes()
     quick = folder_size(paths['processed'] / 'quick_share') + remote_quick
     vods, remote_vods = _vod_bytes()
+    # With all of what is still being uploaded, which has its room already.
+    private = private_files.stored_bytes()
     remote += remote_vods + remote_quick
     return {
         'videos_bytes': videos,
@@ -173,9 +177,11 @@ def _measure():
         'vods_bytes': vods,
         # What people without an account uploaded (quick_share.py).
         'quick_bytes': quick,
+        # Encrypted files that wait in private messages (private_files.py).
+        'private_bytes': private,
         # Of the total, how much is in the S3 bucket rather than on local disk.
         'remote_bytes': remote,
-        'used_bytes': videos + derived + images + vods + quick,
+        'used_bytes': videos + derived + images + vods + quick + private,
     }
 
 

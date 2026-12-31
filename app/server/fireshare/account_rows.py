@@ -26,7 +26,7 @@ def _references():
                          UploadToken, LiveChannel, LiveBroadcast, LiveChatMessage, LiveChatRestriction,
                          EditRender, VideoComment, VideoReaction, ShareLink, LiveMarker, LivePoll,
                          LivePollVote, AppCapture, AppSession, ServerInvite, ServerInviteUse, RoomMessage, RoomReaction, RoomRead,
-                         PrivateDevice, PrivateMail, PrivatePerson)
+                         PrivateDevice, PrivateFile, PrivateMail, PrivatePerson, PrivateTraffic)
     return [
         # Media and collections outlive whoever added them, with nobody named.
         (Video.uploaded_by, CLEAR),
@@ -72,11 +72,14 @@ def _references():
         (RoomMessage.user_id, CLEAR),
         (RoomReaction.user_id, DELETE),
         (RoomRead.user_id, DELETE),
-        # The keys of its PCs, and the private messages to and from it that wait. Its PCs'
+        # The keys of its PCs, and the private messages and files to and from it that wait. Its PCs'
         # one-time keys go before (private_messages.forget_account).
         (PrivateDevice.user_id, DELETE),
         (PrivateMail.to_user, DELETE),
         (PrivateMail.from_user, DELETE),
+        (PrivateFile.from_user, DELETE),
+        (PrivateFile.to_user, DELETE),
+        (PrivateTraffic.user_id, DELETE),
         (PrivatePerson.user_id, DELETE),
         (PrivatePerson.other_id, DELETE),
     ]

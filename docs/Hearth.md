@@ -173,7 +173,9 @@ An administrator changes these in **Settings → Hearth** on the website. Anyone
 | `HEARTH_MAX_SHARES` | **Screens shared at once**, in every room together | `0` to `100`, `0` for no limit | `0` |
 | `HEARTH_MAX_PEOPLE` | **People in a voice room.** A room can have a lower limit of its own. | `2` to `25` | `10` |
 | `HEARTH_KEEP_MESSAGES_DAYS` | **Keep messages for** this many days. Older ones are deleted for good. | `0` to `3650`, `0` keeps them | `0` |
-| `HEARTH_MAX_PRIVATE_WAITING_MB` | **Waiting for each person**: how many MB of private messages one person sent may wait on the server | `1` to `100000` | `500` |
+| `HEARTH_MAX_PRIVATE_UPLOAD_MB` | **Largest file in a private message**, in MB | `0` to `10000`, `0` for text only | `100` |
+| `HEARTH_MAX_PRIVATE_WAITING_MB` | **Waiting for each person**: how many MB of private messages and files one person sent may wait on the server | `1` to `100000` | `500` |
+| `HEARTH_MAX_PRIVATE_DAILY_MB` | **Private files in a day**: how many MB one person can send in files in 24 hours. A file counts once for each PC it goes to. | `1` to `1000000` | `1000` |
 | `HEARTH_PRIVATE_KEEP_DAYS` | **Keep what isn't picked up** for this many days. Private messages nobody picked up are deleted then, and their sender is told. | `1` to `90` | `14` |
 
 **Server**
@@ -219,17 +221,30 @@ The built-in limit of 8 Mbps is low for 1440p and 4K, so raise the bitrate along
 
 ## Private messages
 
-Two people on the server can write to each other privately. The message is encrypted on the PC it is written on, once for each PC it goes to, and only those can open it. **Your server passes it on and can't read it**, and neither can you.
+Two people on the server can write to each other and send files privately. The message is encrypted on the PC it is written on, once for each PC it goes to, and only those can open it. **Your server passes it on and can't read it**, and neither can you.
 
 A message waits on the server until the PC it is for picks it up, and what is in it is deleted then. What nobody picks up is deleted after `HEARTH_PRIVATE_KEEP_DAYS`. The conversation itself is only on people's own PCs, encrypted there as well: it isn't in your backups, and a new PC starts without the older messages.
 
-**What you can see.** Who writes to whom, when, and about how much. That is in the database, not on a page.
+**Files.** A file is encrypted on the sender's PC before it is uploaded, and its name, type and key are inside the encrypted message. Your server stores one encrypted file, whoever it is for, in `private_files` in the processed folder. It is deleted once every PC it is for has downloaded it: those of the person it was sent to, and the sender's other ones. It is also deleted when it wasn't picked up in time, when its sender is banned, and when an upload is given up on for a day.
 
-**What still works.** Someone who is timed out or banned can't send any, and a ban deletes what they sent that is still waiting. Anyone can block someone else, who isn't told. The blocked words can't apply, since nothing on the server can read the words.
+Hearth downloads files by itself and keeps them encrypted on the PC. Nothing opens by itself, and your server can't scan them for viruses, as it can't read them.
+
+These limits are counted by the server, not by the app:
+
+- **The largest file**: `HEARTH_MAX_PRIVATE_UPLOAD_MB`. `MAX_UPLOAD_SIZE_GB` holds as well.
+- **What waits**: `HEARTH_MAX_PRIVATE_WAITING_MB`, from the start of an upload. A PC that is hardly ever on keeps its files waiting.
+- **What someone sends in a day**: `HEARTH_MAX_PRIVATE_DAILY_MB`. A 100 MB file to someone with two PCs counts as 200 MB, because each one downloads it. Parts that are sent again after a lost connection count again.
+- **The server's storage**: files that wait count towards `STORAGE_LIMIT_GB`, and none are taken when the disk is almost full.
+
+Both people need a version of Hearth that has files. An older one shows a message that says to update.
+
+**What you can see.** Who writes to whom, when, about how much, and which PCs have picked it up. Files are padded, so their size isn't exact either. That is in the database, not on a page.
+
+**What still works.** Someone who is timed out or banned can't send any messages or files, and a ban deletes what they sent that is still waiting. Anyone can block someone else, who isn't told. The blocked words can't apply, since nothing on the server can read the words.
 
 **New PCs.** Each PC has keys of its own. Someone who signs in on a second one approves it from the first, and the people they write to go on without noticing. A PC that turns up without that gets nothing until whoever writes has checked it is really theirs, because it could also be somebody who got into the account. Two people can compare a code in Hearth to be sure that nobody is in between, and that includes the server.
 
-Messages are encrypted with [vodozemac](https://github.com/matrix-org/vodozemac), the Matrix project's implementation of Olm.
+Messages are encrypted with [vodozemac](https://github.com/matrix-org/vodozemac), the Matrix project's implementation of Olm. Files are encrypted with XChaCha20-Poly1305 in the STREAM construction, from [RustCrypto](https://github.com/RustCrypto).
 
 ## Inviting people
 

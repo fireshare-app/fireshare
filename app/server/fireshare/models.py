@@ -1692,9 +1692,11 @@ class PrivateDevice(db.Model):
     approvals  = db.Column(db.Text, nullable=False, default='[]')
     created_at = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
     seen_at    = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+    # Whether its app can take files (private_files.py).
+    files      = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
 
     def json(self):
-        return {'id': self.id, 'curve': self.curve, 'ed': self.ed, 'sig': self.sig,
+        return {'id': self.id, 'curve': self.curve, 'ed': self.ed, 'sig': self.sig, 'files': self.files,
                 'approvals': json.loads(self.approvals), 'created_at': self.created_at.isoformat() + 'Z'}
 
     def __repr__(self):
@@ -1731,9 +1733,43 @@ class PrivateMail(db.Model):
     kind        = db.Column(db.Integer, nullable=False)
     body        = db.Column(db.Text, nullable=False)
     size        = db.Column(db.Integer, nullable=False)
-    # waiting, held, taken or expired
+    # waiting, held, fetching, taken or expired
     state       = db.Column(db.String(8), nullable=False)
     created_at  = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow, index=True)
+    # The PrivateFile that comes with it, for a PC that can take it, and how many bytes of that
+    # were downloaded for this copy.
+    file        = db.Column(db.String(32), nullable=True, index=True)
+    fetched     = db.Column(db.BigInteger, nullable=False, default=0, server_default='0')
+
+
+class PrivateFile(db.Model):
+    """An encrypted file in private messages (private_files.py). It goes, with its row, once
+    every PC it is for has it."""
+    __tablename__ = "private_file"
+
+    id          = db.Column(db.String(32), primary_key=True)
+    from_user   = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
+    from_device = db.Column(db.Integer, nullable=False)
+    to_user     = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
+    # The PrivateMail.uid of the message that sent it.
+    uid         = db.Column(db.String(32), nullable=True)
+    # Encrypted and padded.
+    size        = db.Column(db.BigInteger, nullable=False)
+    # What it was counted as in its sender's day.
+    cost        = db.Column(db.BigInteger, nullable=False)
+    # uploading, sent or held
+    state       = db.Column(db.String(10), nullable=False)
+    created_at  = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+    active_at   = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+
+
+class PrivateTraffic(db.Model):
+    """How much someone sent in files in private messages, by the hour, for the limit on a day."""
+    __tablename__ = "private_traffic"
+
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
+    hour    = db.Column(db.DateTime(), primary_key=True)
+    bytes   = db.Column(db.BigInteger, nullable=False)
 
 
 class PrivatePerson(db.Model):

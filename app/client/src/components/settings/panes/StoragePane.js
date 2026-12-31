@@ -156,6 +156,7 @@ export default function StoragePane() {
     ['Images', library.images_bytes],
     ['Saved live streams', library.vods_bytes],
     ...(library.quick_bytes ? [['Quick shares', library.quick_bytes]] : []),
+    ...(library.private_bytes ? [['Files in private messages', library.private_bytes]] : []),
     ['Posters, transcodes and trash', library.derived_bytes],
   ]
   const delay = cloud?.offload_delay_minutes
