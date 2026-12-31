@@ -227,8 +227,8 @@ def app_own_picture(kind):
 @api.route('/api/app/server-picture', methods=['PUT', 'DELETE'])
 @admin_required
 def app_server_picture():
-    """The app's icon for this server, for an administrator to change. The website keeps
-    Fireshare's own."""
+    """The app's icon for this server, for an administrator to change. The page an
+    invite opens shows it too. The rest of the website keeps Fireshare's own."""
     file = _picture_file()
     if request.method == 'DELETE':
         file.unlink(missing_ok=True)
@@ -378,7 +378,7 @@ def join_page():
                         mimetype='text/html')
     response.headers['Content-Security-Policy'] = (
         f"default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; "
-        "img-src 'self'; font-src 'self'; connect-src 'self'; "
+        "img-src 'self' data:; font-src 'self'; connect-src 'self'; "
         "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
     response.headers['Referrer-Policy'] = 'no-referrer'
     response.headers['X-Content-Type-Options'] = 'nosniff'
@@ -421,7 +421,7 @@ def look_at_invite():
     if invite is None:
         login_throttle.record_failure(ip, None)
         return jsonify({'error': BAD_INVITE}), 404
-    return _no_store(jsonify({'server': server_name(_config()), 'from': maker.name,
+    return _no_store(jsonify({'server': server_name(_config()), 'picture': server_picture(), 'from': maker.name,
                               'from_avatar': maker.avatar_url(), **_limits_json(invite),
                               'uses_left': None if invite.link else invite.max_uses - invite.uses, 'pictures': _some_pictures()}))
 
