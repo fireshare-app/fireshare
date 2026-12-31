@@ -41,7 +41,8 @@ Messages from the app are JSON objects with a "type":
   watch  {on, user}                    whose screen is watched directly
   signal {to, data}                    to the app someone in the same voice room is in it with
   private_ready {ed}                   this device takes private messages, with these keys
-  private_send {id, to, seen, copies: [{device, kind, body}]}
+  private_send {id, to, seen, copies: [{device, kind, body}], file?, more?}   file: an upload it
+                                       sends. more: other copies of it follow
   private_got  {mail}                  has them, so they go from here
   private_told {receipts}              knows what became of them
 To the app:
@@ -60,7 +61,7 @@ To the app:
   voice_end {why, text}                removed, elsewhere, or refused
   share_end {text}                     what is shared directly has to stop
   share_need {server}                  whether someone needs it to come over this server too
-  private  {mail: [{n, id, user, device, kind, body, at}]}   what waits for this device
+  private  {mail: [{n, id, user, device, kind, body, at, file}]}   what waits for this device
   private_sent {id}                    it waits here now for whom it is for
   private_receipts {receipts: [{n, id, device, is}]}         taken, or expired
   private_devices {}                   the PCs of this account changed
@@ -184,6 +185,8 @@ class HearthService:
         self.soon = asyncio.Event()
         # {uid: its PCs that take private messages, and what was said of them}, as last looked.
         self.pcs = {}
+        # The receipts of files that were passed on already.
+        self.fetched = set()
 
     # -- what there is ----------------------------------------------------
 
@@ -276,6 +279,7 @@ class HearthService:
             self.people = people
             self.tell({'type': 'people', 'people': people})
         self._look_at_pcs()
+        self._look_at_files()
 
     def _look_at_pcs(self):
         """Tell someone's own PCs when another is added, approved or gone."""
@@ -283,13 +287,20 @@ class HearthService:
         uids = {c.uid for c in self.conns if c.private is not None}
         now = {uid: [] for uid in uids}
         if uids:
-            for uid, *about in db.session.query(PrivateDevice.user_id, PrivateDevice.id, PrivateDevice.approvals).filter(
+            for uid, *about in db.session.query(PrivateDevice.user_id, PrivateDevice.id, PrivateDevice.approvals, PrivateDevice.files).filter(
                     PrivateDevice.user_id.in_(uids)).order_by(PrivateDevice.id).all():
                 now[uid].append(about)
         for uid in uids:
             if uid in self.pcs and self.pcs[uid] != now[uid]:
                 self.tell({'type': 'private_devices'}, only=lambda c, uid=uid: c.uid == uid and c.private is not None)
         self.pcs = now
+
+    def _look_at_files(self):
+        """Tell who sent a file that a PC has it now, which that said to Flask."""
+        found = private_messages.files_taken({c.private for c in self.conns if c.private is not None})
+        for device_id in {d for n, d in found.items() if n not in self.fetched}:
+            self._tell_receipts(device_id)
+        self.fetched = set(found)
 
     def _direct_now(self):
         """What is direct, without what belongs to devices that have been gone a while."""
@@ -845,7 +856,7 @@ class HearthService:
             conn.busy, conn.after = True, mail[-1].id
             payload = {'type': 'private', 'mail': [
                 {'n': m.id, 'id': m.uid, 'user': m.from_user, 'device': m.from_device, 'kind': m.kind, 'body': m.body,
-                 'at': m.created_at.isoformat() + 'Z'} for m in mail]}
+                 'at': m.created_at.isoformat() + 'Z', 'file': m.file} for m in mail]}
             self.tell(payload, only=lambda c: c is conn)
 
     def _tell_receipts(self, device_id):

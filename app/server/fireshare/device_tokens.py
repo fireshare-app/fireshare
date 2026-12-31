@@ -108,6 +108,7 @@ ALLOWED = {
     'api.remove_from_voice': None, 'api.check_voice': None,
     'api.private_about': None, 'api.private_register': None, 'api.private_remove': None, 'api.private_devices': None,
     'api.private_claim': None, 'api.private_approve': None, 'api.private_who': None, 'api.private_block': None,
+    'api.private_file_begin': None, 'api.private_file': None, 'api.private_file_data': None, 'api.private_file_got': None,
     # Browsing
     'api.config': ('GET',), 'api.health': None,
     'api.get_videos': None, 'api.get_public_videos': None, 'api.get_video_dates': None,

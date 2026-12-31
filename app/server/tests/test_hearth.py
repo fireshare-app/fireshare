@@ -232,7 +232,8 @@ class RoomsApiTest(RoomsTestCase):
                      json={'max_people': 900, 'max_shares': -1, 'share_size': '99p', 'share_fps': 61, 'share_mbps': 'x',
                            'keep_messages_days': -4, 'other': 1})
         self.assertEqual(r.json['settings'], {'max_people': 25, 'max_shares': 0, 'share_size': '1080p', 'share_fps': 60,
-                                              'share_mbps': 8, 'keep_messages_days': 0, 'private_waiting_mb': 500, 'private_keep_days': 14})
+                                              'share_mbps': 8, 'keep_messages_days': 0, 'private_upload_mb': 100, 'private_waiting_mb': 500,
+                                              'private_daily_mb': 1000, 'private_keep_days': 14})
         with open(self.data / 'config.json') as f:
             self.assertNotIn('other', json.load(f)['hearth'])
 

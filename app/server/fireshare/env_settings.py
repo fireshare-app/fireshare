@@ -382,7 +382,9 @@ SETTINGS = (
     Setting(('hearth', 'share_mbps'), 'HEARTH_SHARE_MAX_MBPS', _number(1, 50)),
     Setting(('hearth', 'keep_messages_days'), 'HEARTH_KEEP_MESSAGES_DAYS', _number(0, 3650)),
     Setting(('hearth', 'private_messages'), 'HEARTH_PRIVATE_MESSAGES', parse_bool),
+    Setting(('hearth', 'private_upload_mb'), 'HEARTH_MAX_PRIVATE_UPLOAD_MB', _number(0, 10_000)),
     Setting(('hearth', 'private_waiting_mb'), 'HEARTH_MAX_PRIVATE_WAITING_MB', _number(1, 100_000)),
+    Setting(('hearth', 'private_daily_mb'), 'HEARTH_MAX_PRIVATE_DAILY_MB', _number(1, 1_000_000)),
     Setting(('hearth', 'private_keep_days'), 'HEARTH_PRIVATE_KEEP_DAYS', _number(1, 90)),
     Setting(('hearth', 'public_ip'), 'HEARTH_PUBLIC_IP', _parse_ip),
     # Live streaming (ENABLE_LIVE_STREAMING). Each streamer sets their own room's
