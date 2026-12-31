@@ -1,11 +1,11 @@
 import React, { useCallback } from 'react'
-import { motion } from 'framer-motion'
-import { Box, Grid } from '@mui/material'
+import { Box } from '@mui/material'
 import { applyVideoModalUpdate } from '../../common/utils'
 import SnackbarAlert from '../alert/SnackbarAlert'
 import VideoModal from '../modal/VideoModal'
 import LibraryEmptyState from '../ui/LibraryEmptyState'
 import CompactVideoCard from './CompactVideoCard'
+import Waterfall from './Waterfall'
 
 const PAGE_SIZE = 48
 
@@ -79,6 +79,11 @@ const VideoCards = ({
     return () => observer.disconnect()
   }, [vids.length])
 
+  const shown = React.useMemo(
+    () => (vids || []).slice(0, visibleCount).map((item) => ({ type: 'video', item })),
+    [vids, visibleCount],
+  )
+
   return (
     <Box>
       <VideoModal
@@ -110,37 +115,25 @@ const VideoCards = ({
       {(!vids || vids.length === 0) && (loadingIcon || emptyState || <LibraryEmptyState kind="video" />)}
       {vids && vids.length !== 0 && (
         <>
-          <Box
-            sx={{
-              display: 'grid',
-              width: '100%',
-              gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${size}px), 1fr))`,
-              gap: 2,
-            }}
-          >
-            {vids.slice(0, visibleCount).map((v, index) => (
-              <motion.div
-                key={v.path + v.video_id}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.3, delay: Math.min(index % PAGE_SIZE, 12) * 0.04 }}
-              >
-                <CompactVideoCard
-                  video={v}
-                  openVideoHandler={openVideo}
-                  alertHandler={memoizedHandleAlert}
-                  authenticated={authenticated}
-                  editMode={editMode}
-                  selected={selectedVideos.has(v.video_id)}
-                  onSelect={onVideoSelect}
-                  onRemoveFromView={handleDelete}
-                  onUpdate={handleUpdate}
-                  removeOnMove={removeOnMove}
-                  hideUploader={hideUploader}
-                />
-              </motion.div>
-            ))}
-          </Box>
+          <Waterfall
+            items={shown}
+            minColumn={size}
+            renderItem={({ item: v }) => (
+              <CompactVideoCard
+                video={v}
+                openVideoHandler={openVideo}
+                alertHandler={memoizedHandleAlert}
+                authenticated={authenticated}
+                editMode={editMode}
+                selected={selectedVideos.has(v.video_id)}
+                onSelect={onVideoSelect}
+                onRemoveFromView={handleDelete}
+                onUpdate={handleUpdate}
+                removeOnMove={removeOnMove}
+                hideUploader={hideUploader}
+              />
+            )}
+          />
           <div ref={sentinelRef} style={{ height: 1 }} />
         </>
       )}

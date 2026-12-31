@@ -1,11 +1,10 @@
 import React from 'react'
-import { motion } from 'framer-motion'
-import { Box } from '@mui/material'
 import { applyImageUpdate, applyVideoModalUpdate } from '../../common/utils'
 import ImageModal from '../modal/ImageModal'
 import VideoModal from '../modal/VideoModal'
-import CompactImageCard from './CompactImageCard'
 import CompactVideoCard from './CompactVideoCard'
+import MasonryImageCard from './MasonryImageCard'
+import Waterfall from './Waterfall'
 
 const PAGE_SIZE = 48
 
@@ -33,7 +32,7 @@ export const listMedia = (videos, images, sortOrder, searchText) => {
 }
 
 /**
- * Videos and images together in one grid, with the modals they open in: a game's page
+ * Videos and images together in one waterfall, with the modals they open in: a game's page
  * and a tag's page.
  *
  * media: from listMedia, memoized.
@@ -77,6 +76,8 @@ const MediaGrid = ({
 
   const videos = React.useMemo(() => media.filter((m) => m.type === 'video').map((m) => m.item), [media])
   const images = React.useMemo(() => media.filter((m) => m.type === 'image').map((m) => m.item), [media])
+
+  const shown = React.useMemo(() => media.slice(0, visibleCount), [media, visibleCount])
 
   const stepVideo = (by) => {
     const next = videos[videos.findIndex((v) => v.video_id === videoId) + by]
@@ -127,22 +128,14 @@ const MediaGrid = ({
         onNext={nextImage}
         onPrev={prevImage}
       />
-      {children?.(media.slice(0, visibleCount), { openVideo: setVideoId, openImage })}
-      <Box
-        sx={{
-          display: 'grid',
-          gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${cardSize}px), 1fr))`,
-          gap: 2,
-        }}
-      >
-        {(children ? [] : media).slice(0, visibleCount).map(({ type, item }, index) => (
-          <motion.div
-            key={type === 'video' ? `v-${item.video_id}` : `i-${item.image_id}`}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.3, delay: Math.min(index % PAGE_SIZE, 12) * 0.04 }}
-          >
-            {type === 'video' ? (
+      {children ? (
+        children(shown, { openVideo: setVideoId, openImage })
+      ) : (
+        <Waterfall
+          items={shown}
+          minColumn={cardSize}
+          renderItem={({ type, item }) =>
+            type === 'video' ? (
               <CompactVideoCard
                 video={item}
                 openVideoHandler={setVideoId}
@@ -154,10 +147,9 @@ const MediaGrid = ({
                 onRemoveFromView={(id) => setVideos((prev) => prev.filter((v) => v.video_id !== id))}
                 onUpdate={updateVideo}
                 removeOnMove={removeOnMove}
-                showTypeIndicator
               />
             ) : (
-              <CompactImageCard
+              <MasonryImageCard
                 image={item}
                 openImageHandler={openImage}
                 alertHandler={alertHandler}
@@ -168,10 +160,10 @@ const MediaGrid = ({
                 onRemoveFromView={(id) => setImages((prev) => prev.filter((i) => i.image_id !== id))}
                 showTypeIndicator
               />
-            )}
-          </motion.div>
-        ))}
-      </Box>
+            )
+          }
+        />
+      )}
       <div ref={sentinelRef} style={{ height: 1 }} />
     </>
   )

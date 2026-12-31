@@ -5,6 +5,7 @@ import Select from 'react-select'
 import sortOptionLabel from '../components/ui/SortLabel'
 import CompactVideoCard from '../components/cards/CompactVideoCard'
 import MasonryImageCard from '../components/cards/MasonryImageCard'
+import Waterfall from '../components/cards/Waterfall'
 import VideoModal from '../components/modal/VideoModal'
 import ImageModal from '../components/modal/ImageModal'
 import { applyImageUpdate, applyVideoModalUpdate } from '../common/utils'
@@ -32,17 +33,11 @@ const TYPE_OPTIONS = [
   { value: 'image', label: 'Photos' },
 ]
 
-const GAP = 12
-// CompactVideoCard is a 16:9 poster plus an info block (title, game and meta
-// rows with their padding) that renders at roughly this height. The estimate
-// only decides which column a card lands in, so a few pixels either way is fine.
-const VIDEO_INFO_HEIGHT = 90
-
 // The moment a piece of media is "from": when a clip was recorded when the
 // filename says so, otherwise when it appeared; an image's created_at already
 // prefers the capture date from its metadata.
 const dateOf = (item) => {
-  const raw = item.kind === 'video' ? item.raw.recorded_at || item.raw.created_at : item.raw.created_at
+  const raw = item.type === 'video' ? item.item.recorded_at || item.item.created_at : item.item.created_at
   return raw ? new Date(raw) : null
 }
 
@@ -67,7 +62,7 @@ function dayLabel(date) {
 }
 
 const countLabel = (items) => {
-  const videos = items.filter((i) => i.kind === 'video').length
+  const videos = items.filter((i) => i.type === 'video').length
   const photos = items.length - videos
   return [
     videos > 0 && `${videos} ${videos === 1 ? 'video' : 'videos'}`,
@@ -75,79 +70,6 @@ const countLabel = (items) => {
   ]
     .filter(Boolean)
     .join(' · ')
-}
-
-const estimateHeight = (item, columnWidth) => {
-  if (item.kind === 'video') return Math.round((columnWidth * 9) / 16) + VIDEO_INFO_HEIGHT
-  const w = item.raw.info?.width
-  const h = item.raw.info?.height
-  return Math.round(w && h ? (columnWidth * h) / w : (columnWidth * 9) / 16)
-}
-
-// Mounts its card once it comes within reach of the viewport. Until then a box
-// of the estimated height holds the column's shape so the layout does not jump.
-function LazyCard({ height, children }) {
-  const ref = React.useRef()
-  const [active, setActive] = React.useState(false)
-  React.useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setActive(true)
-          observer.disconnect()
-        }
-      },
-      { rootMargin: '800px' },
-    )
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [])
-  return (
-    <div
-      ref={ref}
-      style={{
-        minHeight: active ? undefined : height,
-        borderRadius: 12,
-        backgroundColor: active ? 'transparent' : 'rgba(30, 60, 130, 0.12)',
-      }}
-    >
-      {active && children}
-    </div>
-  )
-}
-
-// The waterfall: each card drops into the shortest column so far, ties going to
-// the leftmost, so a run of equal 16:9 videos reads left to right like the grid
-// on the Videos page while photos of any shape still pack tightly.
-function Waterfall({ items, columnCount, columnWidth, renderItem }) {
-  const columns = React.useMemo(() => {
-    const heights = new Array(columnCount).fill(0)
-    const cols = Array.from({ length: columnCount }, () => [])
-    items.forEach((item) => {
-      let c = 0
-      for (let k = 1; k < columnCount; k++) if (heights[k] < heights[c] - 0.5) c = k
-      const height = estimateHeight(item, columnWidth)
-      cols[c].push({ item, height })
-      heights[c] += height + GAP
-    })
-    return cols
-  }, [items, columnCount, columnWidth])
-
-  return (
-    <Box sx={{ display: 'flex', gap: `${GAP}px`, alignItems: 'flex-start' }}>
-      {columns.map((col, index) => (
-        <Box key={index} sx={{ display: 'flex', flexDirection: 'column', gap: `${GAP}px`, width: columnWidth, flexShrink: 0 }}>
-          {col.map(({ item, height }) => (
-            <LazyCard key={`${item.kind}:${item.id}`} height={height}>
-              {renderItem(item)}
-            </LazyCard>
-          ))}
-        </Box>
-      ))}
-    </Box>
-  )
 }
 
 const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
@@ -163,8 +85,6 @@ const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
   const [videoModal, setVideoModal] = React.useState({ open: false, id: null })
   const [modalImage, setModalImage] = React.useState(null)
   const [modalImageEdit, setModalImageEdit] = React.useState(false)
-  const [width, setWidth] = React.useState(0)
-  const containerRef = React.useRef()
   const countRef = React.useRef(0)
   const theme = useTheme()
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'))
@@ -236,46 +156,35 @@ const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uploadTick])
 
-  React.useEffect(() => {
-    const el = containerRef.current
-    if (!el) return
-    const observer = new ResizeObserver(([entry]) => {
-      const w = entry?.contentRect?.width || 0
-      if (w) setWidth(w)
-    })
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [loading])
-
   const items = React.useMemo(
     () => [
-      ...videos.map((v) => ({ kind: 'video', id: v.video_id, raw: v })),
-      ...images.map((i) => ({ kind: 'image', id: i.image_id, raw: i })),
+      ...videos.map((v) => ({ type: 'video', item: v })),
+      ...images.map((i) => ({ type: 'image', item: i })),
     ],
     [videos, images],
   )
 
-  const allMedia = React.useMemo(() => items.map((item) => item.raw), [items])
+  const allMedia = React.useMemo(() => items.map((item) => item.item), [items])
   const { options: tagOptions, selected: tagFilter, setSelected: handleTagChange } = useTagFilter(allMedia)
 
   const displayItems = React.useMemo(() => {
     const matches = mediaSearch(searchText)
 
     const filtered = items.filter((item) => {
-      if (typeFilter.value !== 'all' && item.kind !== typeFilter.value) return false
-      if (privacyFilter.value !== 'all' && item.raw.info?.private !== (privacyFilter.value === 'private')) return false
-      return hasAllTags(item.raw, tagFilter) && matches(item.raw)
+      if (typeFilter.value !== 'all' && item.type !== typeFilter.value) return false
+      if (privacyFilter.value !== 'all' && item.item.info?.private !== (privacyFilter.value === 'private')) return false
+      return hasAllTags(item.item, tagFilter) && matches(item.item)
     })
 
     return filtered.sort((a, b) => {
       switch (sortOrder.value) {
         case 'most_views':
-          return (b.raw.view_count || 0) - (a.raw.view_count || 0)
+          return (b.item.view_count || 0) - (a.item.view_count || 0)
         case 'least_views':
-          return (a.raw.view_count || 0) - (b.raw.view_count || 0)
+          return (a.item.view_count || 0) - (b.item.view_count || 0)
         case 'name_asc':
         case 'name_desc': {
-          const cmp = (a.raw.info?.title || '').toLowerCase().localeCompare((b.raw.info?.title || '').toLowerCase())
+          const cmp = (a.item.info?.title || '').toLowerCase().localeCompare((b.item.info?.title || '').toLowerCase())
           return sortOrder.value === 'name_asc' ? cmp : -cmp
         }
         default: {
@@ -307,13 +216,8 @@ const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
     return out
   }, [displayItems, sortOrder])
 
-  // A phone gets one full-width column, the same as every other page.
-  const minColumn = cardSize || 300
-  const columnCount = width && !isMobile ? Math.max(1, Math.floor((width + GAP) / (minColumn + GAP))) : 1
-  const columnWidth = width ? Math.floor((width - GAP * (columnCount - 1)) / columnCount) : minColumn
-
-  const videoList = React.useMemo(() => displayItems.filter((i) => i.kind === 'video').map((i) => i.raw), [displayItems])
-  const imageList = React.useMemo(() => displayItems.filter((i) => i.kind === 'image').map((i) => i.raw), [displayItems])
+  const videoList = React.useMemo(() => displayItems.filter((i) => i.type === 'video').map((i) => i.item), [displayItems])
+  const imageList = React.useMemo(() => displayItems.filter((i) => i.type === 'image').map((i) => i.item), [displayItems])
 
   const handleAlert = React.useCallback((a) => setAlert(a), [])
   const openVideo = React.useCallback((id) => setVideoModal({ open: true, id }), [])
@@ -356,9 +260,9 @@ const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
   }
 
   const renderItem = (item) =>
-    item.kind === 'video' ? (
+    item.type === 'video' ? (
       <CompactVideoCard
-        video={item.raw}
+        video={item.item}
         openVideoHandler={openVideo}
         alertHandler={handleAlert}
         authenticated={authenticated}
@@ -367,7 +271,7 @@ const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
       />
     ) : (
       <MasonryImageCard
-        image={item.raw}
+        image={item.item}
         openImageHandler={openImage}
         alertHandler={handleAlert}
         authenticated={authenticated}
@@ -497,35 +401,28 @@ const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
 
       {loading && <LoadingSpinner />}
       {!loading && (
-        <Box ref={containerRef} sx={{ width: '100%' }}>
+        <Box sx={{ width: '100%' }}>
           {groups.length === 0 &&
             (items.length === 0 ? (
               <LibraryEmptyState kind="media" authenticated={authenticated} can={can} ownUploadsOnly={ownUploadsOnly} />
             ) : (
               <NoResults query={searchText} />
             ))}
-          {width > 0 && (
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-              {groups.map((group) => (
-                <Box key={group.key} component="section" sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-                  {group.label && (
-                    <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.25, px: { xs: 0.5, sm: 0 } }}>
-                      <Typography component="h2" sx={{ m: 0, fontSize: 18, fontWeight: 700, color: '#E7EBF0' }}>
-                        {group.label}
-                      </Typography>
-                      <Typography sx={{ fontSize: 13, color: '#B2BAC2' }}>{countLabel(group.items)}</Typography>
-                    </Box>
-                  )}
-                  <Waterfall
-                    items={group.items}
-                    columnCount={columnCount}
-                    columnWidth={columnWidth}
-                    renderItem={renderItem}
-                  />
-                </Box>
-              ))}
-            </Box>
-          )}
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+            {groups.map((group) => (
+              <Box key={group.key} component="section" sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+                {group.label && (
+                  <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.25, px: { xs: 0.5, sm: 0 } }}>
+                    <Typography component="h2" sx={{ m: 0, fontSize: 18, fontWeight: 700, color: '#E7EBF0' }}>
+                      {group.label}
+                    </Typography>
+                    <Typography sx={{ fontSize: 13, color: '#B2BAC2' }}>{countLabel(group.items)}</Typography>
+                  </Box>
+                )}
+                <Waterfall items={group.items} minColumn={cardSize} renderItem={renderItem} />
+              </Box>
+            ))}
+          </Box>
         </Box>
       )}
     </>
