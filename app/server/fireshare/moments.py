@@ -5,8 +5,10 @@ that starts with a time ("3:48 that dodge") is one too, under its writer's name.
 only ever the comment: nothing is kept for it, so editing or deleting the comment is all it
 takes to change it, and comments from before there were moments count as well. Replies don't.
 
-Times are seconds of the video as it plays, as the times in comments are. One past the end,
-after the video was cut shorter, is left out.
+Times are seconds of the video as it plays, as the times in comments are. The time of one that
+was added is kept as a second of the original, so it follows what it is about when the video is
+cut, and is left out while that part is. A comment's is only what it says, and is left out when
+it is past the end.
 """
 import re
 from datetime import datetime
@@ -57,7 +59,8 @@ def clean_at(value, length=None):
         raise MomentError('Send the time in seconds.')
     if length and value > length:
         raise MomentError(f'The video ends at {clock(length)}.')
-    return round(float(value), 2)
+    at = round(float(value), 2)
+    return min(at, length) if length else at
 
 
 def _clean_text(value):
@@ -73,11 +76,23 @@ def may_edit(user, video):
     return user is not None and user.can_modify(video, 'edit')
 
 
+def _shown_at(moment, video, length):
+    """Where the moment is in the video as it plays, or None when that part was cut."""
+    at = video.info.played_at(moment.at) if video.info is not None else moment.at
+    if at is None or (length and at > length + 0.01):
+        return None
+    return min(round(at, 2), length) if length else round(at, 2)
+
+
+def _original_at(video, at):
+    return video.info.original_at(at) if video.info is not None else at
+
+
 def add(video, user, at, text):
     if VideoMoment.query.filter_by(video_id=video.video_id).count() >= MAX_PER_VIDEO:
         raise MomentError(f'A video takes {MAX_PER_VIDEO} moments at most.')
-    m = VideoMoment(video_id=video.video_id, at=clean_at(at, length_of(video)), text=_clean_text(text),
-                    user_id=user.id, created_at=datetime.utcnow())
+    m = VideoMoment(video_id=video.video_id, at=_original_at(video, clean_at(at, length_of(video))),
+                    text=_clean_text(text), user_id=user.id, created_at=datetime.utcnow())
     db.session.add(m)
     db.session.commit()
     return m
@@ -86,7 +101,11 @@ def add(video, user, at, text):
 def change(moment, video, values):
     """Change what is in values: `at`, `text` or both."""
     if 'at' in values:
-        moment.at = clean_at(values['at'], length_of(video))
+        length = length_of(video)
+        at = clean_at(values['at'], length)
+        # The one it has, sent back with other words, is left exactly as it is.
+        if at != _shown_at(moment, video, length):
+            moment.at = _original_at(video, at)
     if 'text' in values:
         moment.text = _clean_text(values['text'])
     db.session.commit()
@@ -105,15 +124,17 @@ def _json(kind, row, at, text, author, name, can_edit):
 
 
 def one_json(moment, video, user):
+    """The moment as in the list. Its `at` is None while its part of the video is cut."""
     author = db.session.get(User, moment.user_id) if moment.user_id is not None else None
-    return _json('video', moment, moment.at, moment.text, author, None, may_edit(user, video))
+    at = _shown_at(moment, video, length_of(video))
+    return _json('video', moment, at, moment.text, author, None, may_edit(user, video))
 
 
 def of(video, user, own=()):
     """Every moment of the video, in the order they come. `own` is as in comments.page."""
     length = length_of(video)
-    found = [(m, m.at, m.text) for m in VideoMoment.query.filter_by(video_id=video.video_id)
-             if not length or m.at <= length]
+    added = [(m, _shown_at(m, video, length), m.text) for m in VideoMoment.query.filter_by(video_id=video.video_id)]
+    found = [f for f in added if f[1] is not None]
     if comments.state_of(video) == 'on':
         first = db.func.substr(VideoComment.text, 1, 1)
         said = (VideoComment.query.filter_by(video_id=video.video_id, parent_id=None, deleted=False)

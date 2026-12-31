@@ -6,8 +6,9 @@ Only what this visitor would find in the library's own lists is named. Someone w
 link to a private video learns nothing here about the rest, and nobody does who would have to
 sign in to browse.
 """
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import lru_cache
+from itertools import accumulate
 from pathlib import Path
 
 from flask import current_app
@@ -55,6 +56,19 @@ def _id(media):
 def _length(media):
     seconds = media.info.duration if isinstance(media, Video) and media.info else None
     return timedelta(seconds=seconds or 0)
+
+
+def _began(media):
+    """When a recording began, or an image was taken. A video is dated by its file's time when
+    neither the file nor its name says, and a recorder last writes to a file as it stops. That
+    date has the fraction of a second the others don't, or is the time the scan found on it.
+    One made here (source_kind) is dated by what it was made from."""
+    when = _when(media)
+    if not isinstance(media, Video) or media.source_kind:
+        return when
+    of_file = when.microsecond or (
+        media.scan_mtime_ns and abs((when - datetime.fromtimestamp(media.scan_mtime_ns / 1e9)).total_seconds()) < 0.01)
+    return when - _length(media) if of_file else when
 
 
 def _game_ids(media):
@@ -110,10 +124,15 @@ def session_of(media):
               if not (type(m) is type(media) and m.id == media.id) and m.info is not None and _open(m)]
     around = sorted([*around, media], key=lambda m: (_when(m), _id(m)))
     here = next(i for i, m in enumerate(around) if m is media)
+    # The last end up to each one, and the first start from it on: what came right before can be
+    # over long before a recording it was taken during is.
+    starts = [_began(m) for m in around]
+    ended = list(accumulate((s + _length(m) for s, m in zip(starts, around)), max))
+    begins = list(accumulate(reversed(starts), min))[::-1]
     first = last = here
-    while first > 0 and _when(around[first]) - (_when(around[first - 1]) + _length(around[first - 1])) <= BREAK:
+    while first > 0 and begins[first] - ended[first - 1] <= BREAK:
         first -= 1
-    while last < len(around) - 1 and _when(around[last + 1]) - (_when(around[last]) + _length(around[last])) <= BREAK:
+    while last < len(around) - 1 and begins[last + 1] - ended[last] <= BREAK:
         last += 1
     if last - first + 1 > MOST:
         first = max(first, min(here - MOST // 2, last - MOST + 1))
@@ -157,37 +176,21 @@ def collections_of(video):
     return out
 
 
-def _played_at(info, at):
-    """Where second `at` of the recording is in what plays of it, or None when it was cut."""
-    if not info.has_crop:
-        return at
-    edit = info.edit_spec
-    if edit is None:
-        start = info.start_time or 0
-        return at - start if at >= start and (info.end_time is None or at <= info.end_time) else None
-    begins = 0
-    for i, segment in enumerate(edit['segments']):
-        if not segment.get('source') and segment['in'] <= at <= segment['out']:
-            return begins + (at - segment['in']) / segment.get('speed', 1)
-        begins += video_edit._length(segment)
-        if i < len(edit['transitions']):
-            begins -= edit['transitions'][i]['duration']
-    return None
-
-
 def recording_of(image):
     """The video that was being recorded when this image was taken, and where in it: {id,
-    title, at, width, height}. A video's date is taken for when its recording began."""
+    title, at, width, height}."""
     when = image.created_at
     if when is None or not _may_browse():
         return None
-    videos = (Video.query.join(VideoInfo)
-              .filter(*_listed(Video, VideoInfo), _together(Video, image, _game_ids(image)),
-                      Video.recorded_at.between(when - LONGEST, when), VideoInfo.duration.isnot(None))
-              .order_by(Video.recorded_at.desc()).limit(_LOOK).all())
+    near = (Video.query.join(VideoInfo)
+            .filter(*_listed(Video, VideoInfo), _together(Video, image, _game_ids(image)), VideoInfo.duration.isnot(None)))
+    videos = near.filter(Video.recorded_at.between(when - LONGEST, when)).order_by(Video.recorded_at.desc()).limit(_LOOK).all()
+    # Dated by when they ended.
+    videos += (near.filter(Video.recorded_at > when, Video.recorded_at <= when + LONGEST)
+               .order_by(Video.recorded_at).limit(_LOOK).all())
     for video in videos:
-        offset = (when - video.recorded_at).total_seconds()
-        at = _played_at(video.info, offset) if offset <= video.info.duration and _open(video) else None
+        offset = (when - _began(video)).total_seconds()
+        at = video.info.played_at(offset) if 0 <= offset <= video.info.duration and _open(video) else None
         if at is not None:
             item = _item(video)
             return {**{k: item[k] for k in ('id', 'title', 'width', 'height')}, 'at': round(at, 2)}

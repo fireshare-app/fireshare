@@ -91,6 +91,7 @@ const VideoModal = ({ item, authenticated, alertHandler, onClose, onStep, onVisi
   const render = useVideoRender(id)
   const comments = useComments(id)
   const moments = useMoments(id, comments)
+  const { reload: reloadMoments } = moments
   // Signed-in accounts also keep their place on the server, so collections show
   // what they have watched on any device.
   const watchReporter = useWatchReporter(id, duration, Boolean(authenticated))
@@ -173,7 +174,8 @@ const VideoModal = ({ item, authenticated, alertHandler, onClose, onStep, onVisi
       .catch(() => {})
     loadEditState()
     loadContext()
-  }, [renderingId, id, loadEditState, loadContext])
+    reloadMoments()
+  }, [renderingId, id, loadEditState, loadContext, reloadMoments])
 
   const handlePrivacyChange = async () => {
     try {

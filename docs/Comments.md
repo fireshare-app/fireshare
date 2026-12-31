@@ -11,7 +11,7 @@ A video's moments are marked on its seek bar and listed beside it. Choosing one 
 - **Comments** that start with a time, such as `3:48 that dodge should not have worked`. In the window a video opens in, **Tag 3:48** puts the time the player is at in front of the comment. The moment changes when its comment is edited, and goes when it is deleted. Replies aren't moments.
 - **Whoever may edit the video**, with **Add at 3:48** beside the list. These don't need comments to be on.
 
-A video holds up to 200 added moments, of up to 100 characters each. One past the end of the video, after it is cut shorter, isn't shown.
+A video holds up to 200 added moments, of up to 100 characters each. One you add stays on the same part of the recording when the video is cut, and isn't shown while that part is cut out. The time in a comment stays as it was written, and one past the end isn't shown.
 
 ### In the API
 

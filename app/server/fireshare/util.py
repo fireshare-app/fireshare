@@ -2897,12 +2897,14 @@ def _extract_date_from_metadata(file_path: Path):
             # Try both original case and lowercase
             value = tags.get(tag) or tags.get(tag.upper()) or tags.get(tag.lower())
             if value:
-                # Try parsing various date formats
+                # Every other date here (a filename's, a file's own time, a photo's) is in
+                # the server's time zone, so one that names its zone, as creation_time does
+                # (UTC), is turned to that.
+                zone = re.search(r'(?<=:\d{2})(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})$', value)
+                clean_value = value[:zone.start(1)] if zone else value
                 date_formats = [
-                    '%Y-%m-%dT%H:%M:%S.%fZ',  # ISO format with microseconds
-                    '%Y-%m-%dT%H:%M:%SZ',      # ISO format
-                    '%Y-%m-%dT%H:%M:%S.%f',    # ISO without Z
-                    '%Y-%m-%dT%H:%M:%S',       # ISO without Z or microseconds
+                    '%Y-%m-%dT%H:%M:%S.%f',    # ISO format with microseconds
+                    '%Y-%m-%dT%H:%M:%S',       # ISO format
                     '%Y-%m-%d %H:%M:%S',       # Standard datetime
                     '%Y-%m-%d',                # Date only
                     '%Y:%m:%d %H:%M:%S',       # EXIF style
@@ -2910,10 +2912,14 @@ def _extract_date_from_metadata(file_path: Path):
                 
                 for fmt in date_formats:
                     try:
-                        # Handle timezone offset (e.g., +00:00)
-                        clean_value = re.sub(r'[+-]\d{2}:\d{2}$', '', value)
                         parsed = datetime.strptime(clean_value, fmt)
                         if 2000 <= parsed.year <= datetime.now().year + 1:
+                            if zone:
+                                offset = datetime.strptime(zone.group(1), '%z').tzinfo
+                                parsed = parsed.replace(tzinfo=offset).astimezone().replace(tzinfo=None)
+                            # To the second: a fraction is how a file's own time is told
+                            # apart (media_context._began).
+                            parsed = parsed.replace(microsecond=0)
                             logger.debug(f"Extracted date {parsed} from metadata tag '{tag}'")
                             return parsed
                     except ValueError:

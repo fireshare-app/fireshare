@@ -59,6 +59,8 @@ function PlayerEffects({
   const onTimeUpdateRef = useRef(onTimeUpdate)
   const onReadyRef = useRef(onReady)
   const startTimeApplied = useRef(false)
+  // Whether the player has been where it was to start, or was sent somewhere else.
+  const startTimeOver = useRef(false)
   const readyFired = useRef(false)
 
   useEffect(() => {
@@ -86,7 +88,11 @@ function PlayerEffects({
       play: () => store.play?.(),
       pause: () => store.pause?.(),
       seek: (time) => {
-        if (mediaRef.current) mediaRef.current.currentTime = time
+        if (!mediaRef.current) return
+        // Where someone chose to go comes before where the video was to start.
+        startTimeApplied.current = true
+        startTimeOver.current = true
+        mediaRef.current.currentTime = time
       },
       el: () => mediaRef.current,
     }),
@@ -172,9 +178,16 @@ function PlayerEffects({
     }
     media.addEventListener('canplay', handleCanPlay, { once: true })
 
+    // Once it has been there, someone may move on along the seek bar before playing it.
+    const handleSeeked = () => {
+      if (startTimeApplied.current) startTimeOver.current = true
+    }
+    media.addEventListener('seeked', handleSeeked)
+
     // Final safety net: if autoplay fires before canplay (e.g. the browser starts
     // playing before our listeners run), seek on the first play event too.
     const handlePlay = () => {
+      if (startTimeOver.current) return
       if (!startTimeApplied.current || Math.abs(media.currentTime - startTime) > SEEK_TOLERANCE_SECONDS) {
         applySeek()
       }
@@ -185,6 +198,7 @@ function PlayerEffects({
       media.removeEventListener('loadedmetadata', handleLoaded)
       media.removeEventListener('canplay', handleCanPlay)
       media.removeEventListener('play', handlePlay)
+      media.removeEventListener('seeked', handleSeeked)
     }
   }, [media, startTime, exactStart])
 

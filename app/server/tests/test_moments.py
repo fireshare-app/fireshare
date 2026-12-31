@@ -94,6 +94,42 @@ class EditorsMomentsTest(MomentsTestCase):
             db.session.commit()
         self.assertEqual(self.listed_moments(), [(5, 'kept', 'editor')])
 
+    def test_they_follow_what_they_are_about(self):
+        import json
+        ids = [self.mark('editor', at, text)['id'] for at, text in ((5, 'early'), (20.5, 'late'))]
+
+        def cut(**info):
+            from fireshare import db
+            from fireshare.models import VideoInfo
+            with self.app.app_context():
+                row = VideoInfo.query.filter_by(video_id=self.video).one()
+                for name, value in {'has_crop': True, 'start_time': None, 'end_time': None, 'edit': None, **info}.items():
+                    setattr(row, name, value)
+                db.session.commit()
+            return [(at, text) for at, text, _ in self.listed_moments()]
+        self.assertEqual(cut(start_time=10, end_time=25), [(10.5, 'late')])
+        # One that is cut can be changed, and is still where it was.
+        r = self.as_('editor').put(f'/api/moments/{ids[0]}', json={'text': 'the start'}).get_json()
+        self.assertEqual((r['at'], r['text']), (None, 'the start'))
+        # One added now is about what plays there now, and so is a new time.
+        self.mark('editor', 2, 'added')
+        self.as_('editor').put(f'/api/moments/{ids[1]}', json={'at': 11, 'text': 'late'})
+        self.assertEqual(cut(has_crop=False), [(5, 'the start'), (12, 'added'), (21, 'late')])
+        edit = {'segments': [{'in': 18, 'out': 28, 'speed': 2}, {'in': 0, 'out': 10}],
+                'transitions': [{'type': 'fade', 'duration': 1}], 'audio': None}
+        self.assertEqual(cut(edit=json.dumps(edit)), [(1.5, 'late'), (9, 'the start')])
+        self.mark('editor', 4, 'in the second')
+        self.assertEqual(cut(has_crop=False)[0], (0, 'in the second'))
+
+    def test_at_the_very_end(self):
+        from fireshare import db
+        from fireshare.models import VideoInfo
+        with self.app.app_context():
+            VideoInfo.query.filter_by(video_id=self.video).one().duration = 29.126
+            db.session.commit()
+        self.mark('editor', 29.126, 'the end')
+        self.assertEqual(self.listed_moments(), [(29.126, 'the end', 'editor')])
+
     def test_a_password_keeps_them(self):
         from fireshare import db
         from fireshare.models import VideoInfo

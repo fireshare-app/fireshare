@@ -1,5 +1,6 @@
 import React, { useCallback } from 'react'
 import { Box } from '@mui/material'
+import useStep, { videoIdOf } from '../../common/useStep'
 import { applyVideoModalUpdate } from '../../common/utils'
 import SnackbarAlert from '../alert/SnackbarAlert'
 import MediaViewer from '../modal/MediaViewer'
@@ -65,6 +66,8 @@ const VideoCards = ({
     const sentinel = sentinelRef.current
     if (!sentinel) return
 
+    // Looked at again after each page: one that is still in view, as in a very large window,
+    // would not be reported a second time.
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) {
@@ -76,12 +79,14 @@ const VideoCards = ({
 
     observer.observe(sentinel)
     return () => observer.disconnect()
-  }, [vids.length])
+  }, [vids.length, visibleCount])
 
   const shown = React.useMemo(
     () => (vids || []).slice(0, visibleCount).map((item) => ({ type: 'video', item })),
     [vids, visibleCount],
   )
+
+  const videoAt = useStep(vids, videoIdOf, videoModal.id)
 
   return (
     <Box>
@@ -90,7 +95,7 @@ const VideoCards = ({
         authenticated={authenticated}
         onClose={onModalClose}
         onStep={(by) => {
-          const next = vids[vids.findIndex((v) => v.video_id === videoModal.id) + by]
+          const next = videoAt(by)
           if (next) openVideo(next.video_id)
         }}
         onVideoUpdate={handleUpdate}

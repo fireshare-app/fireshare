@@ -1,4 +1,5 @@
 import React from 'react'
+import useStep, { imageIdOf, videoIdOf } from '../../common/useStep'
 import { applyImageUpdate, applyVideoModalUpdate } from '../../common/utils'
 import MediaViewer from '../modal/MediaViewer'
 import CompactVideoCard from './CompactVideoCard'
@@ -63,6 +64,8 @@ const MediaGrid = ({
   React.useEffect(() => {
     const sentinel = sentinelRef.current
     if (!sentinel) return
+    // Looked at again after each page: one that is still in view, as in a very large window,
+    // would not be reported a second time.
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) setVisibleCount((prev) => Math.min(prev + PAGE_SIZE, media.length))
@@ -71,22 +74,20 @@ const MediaGrid = ({
     )
     observer.observe(sentinel)
     return () => observer.disconnect()
-  }, [media.length])
+  }, [media.length, visibleCount])
 
   const videos = React.useMemo(() => media.filter((m) => m.type === 'video').map((m) => m.item), [media])
   const images = React.useMemo(() => media.filter((m) => m.type === 'image').map((m) => m.item), [media])
 
   const shown = React.useMemo(() => media.slice(0, visibleCount), [media, visibleCount])
 
+  const videoAt = useStep(videos, videoIdOf, videoId)
+  const imageAt = useStep(images, imageIdOf, image?.image_id)
   const stepVideo = (by) => {
-    const next = videos[videos.findIndex((v) => v.video_id === videoId) + by]
+    const next = videoAt(by)
     if (next) setVideoId(next.video_id)
   }
-
-  const stepImage = React.useCallback(
-    (by) => setImage((cur) => cur && (images[images.findIndex((i) => i.image_id === cur.image_id) + by] || cur)),
-    [images],
-  )
+  const stepImage = (by) => setImage(imageAt(by) || image)
 
   const openImage = React.useCallback((opened, options) => {
     setImage(opened)

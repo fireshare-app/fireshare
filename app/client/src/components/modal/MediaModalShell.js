@@ -46,6 +46,15 @@ export const rowBoxSx = {
 
 export default function MediaModalShell({ open, onClose, children }) {
   const moving = React.useRef(null)
+  const handleClick = (e) => {
+    // A click anywhere beside the window closes it.
+    if (e.target === e.currentTarget || e.target === moving.current) onClose()
+    // So does following a link in it: it can lead to the page underneath, or to one that is
+    // drawn by the same view and would leave the window open over it.
+    const link = e.currentTarget.contains(e.target) && e.target.closest('a[href]')
+    const here = link && link.target !== '_blank' && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
+    if (here) onClose()
+  }
   return (
     <Modal
       open={open}
@@ -53,12 +62,7 @@ export default function MediaModalShell({ open, onClose, children }) {
       disableAutoFocus
       slotProps={{ backdrop: { sx: { backgroundColor: 'rgba(0, 0, 0, 0.7)' } } }}
     >
-      {/* A click anywhere beside the window closes it. */}
-      <div
-        className="mm-window"
-        tabIndex={-1}
-        onClick={(e) => (e.target === e.currentTarget || e.target === moving.current) && onClose()}
-      >
+      <div className="mm-window" tabIndex={-1} onClick={handleClick}>
         <motion.div
           ref={moving}
           initial={{ opacity: 0, y: 20 }}
@@ -168,7 +172,8 @@ const pictureOf = (item) => (item.type === 'video' ? getPosterUrl(item.id) : get
 // A tile keeps the shape of what it opens, within reason.
 const tileShape = (item) => Math.min(2.4, Math.max(9 / 16, aspectRatioOf(item)))
 
-/** What else was recorded and captured around the same time, in order. */
+/** What else was recorded and captured around the same time, in order. Without `onVisit` it
+ * only shows them. */
 export function SessionStrip({ session, id, onVisit }) {
   const now = React.useRef(null)
   React.useEffect(() => {
@@ -194,6 +199,7 @@ export function SessionStrip({ session, id, onVisit }) {
               aria-current={current || undefined}
               aria-label={`${item.type === 'video' ? 'Video' : 'Image'}, ${item.title}, ${timeOf(item.at)}`}
               title={item.title}
+              disabled={!onVisit && !current}
               onClick={() => !current && onVisit({ type: item.type, id: item.id })}
             >
               <span

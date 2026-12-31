@@ -3,7 +3,7 @@ import { MomentService } from '../../services'
 
 const EMPTY = { moments: [], canAdd: false }
 
-/** A video's moments, and what can be done with them. `comments` is useComments': one that
+/** A video's moments, what can be done with them, and `reload`, for when it was cut. `comments` is useComments': one that
  * starts with a time is a moment too, so a change to those reads the list again. */
 export default function useMoments(videoId, comments) {
   const [data, setData] = React.useState(EMPTY)
@@ -39,5 +39,5 @@ export default function useMoments(videoId, comments) {
     }),
     [videoId, load],
   )
-  return { ...data, ...actions }
+  return { ...data, ...actions, reload: load }
 }

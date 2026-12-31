@@ -12,6 +12,7 @@ import ImageCards from '../components/cards/ImageCards'
 import MediaViewer from '../components/modal/MediaViewer'
 import { applyImageUpdate } from '../common/utils'
 import { useRestoredTick } from '../common/trash'
+import useStep, { imageIdOf } from '../common/useStep'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
 import EmptyState, { NoResults } from '../components/ui/EmptyState'
 import NotFound from './NotFound'
@@ -91,11 +92,8 @@ const FolderView = ({ authenticated, cardSize, searchText }) => {
     setMedia((prev) => prev.map((img) => (img.image_id === id ? applyImageUpdate(img, change) : img)))
   }
 
-  const stepImage = (by) =>
-    setModalImage((cur) => {
-      const at = filteredMedia.findIndex((img) => img.image_id === cur?.image_id)
-      return (at >= 0 && filteredMedia[at + by]) || cur
-    })
+  const imageAt = useStep(filteredMedia, imageIdOf, modalImage?.image_id)
+  const stepImage = (by) => setModalImage(imageAt(by) || modalImage)
 
   if (loading) return <LoadingSpinner />
 

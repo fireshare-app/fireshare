@@ -35,6 +35,7 @@
 .mm .th{position:relative;display:block;height:78px;border-radius:7px;background:#04101F center/cover no-repeat}
 .mm .tile.now .th{box-shadow:0 0 0 2px #041223,0 0 0 4px #3399FF}
 .mm .tile:hover .th{filter:brightness(1.12)}
+.mm .tile:disabled{opacity:.4;cursor:default}
 .mm .when{display:block;margin-top:7px;font-size:12px;line-height:16px;color:#B2BAC2;white-space:nowrap}
 .mm .tile.now .when{color:#fff;font-weight:600}
 .mm .panel .eve{padding:0;border:0}

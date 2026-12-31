@@ -386,6 +386,26 @@ class VideoInfo(db.Model):
         end = self.end_time if self.end_time is not None else self.duration
         return end - start
 
+    def played_at(self, at):
+        """Where second `at` of the original is in what plays of it, or None when it was cut."""
+        if not self.has_crop:
+            return at
+        edit = self.edit_spec
+        if edit:
+            return video_edit.played_at(edit, at)
+        start = self.start_time or 0
+        return at - start if at >= start and (self.end_time is None or at <= self.end_time) else None
+
+    def original_at(self, at):
+        """The second of the original that plays at `at`: played_at the other way."""
+        if not self.has_crop:
+            return at
+        edit = self.edit_spec
+        if edit:
+            return video_edit.original_at(edit, at)
+        at += self.start_time or 0
+        return at if self.end_time is None else min(at, self.end_time)
+
     @property
     def played_size(self):
         """The (width, height) of what plays: the original's, unless an edit gave the
@@ -1321,8 +1341,8 @@ class VideoComment(db.Model):
 
 
 class VideoMoment(db.Model):
-    """A moment an editor marked in a video (moments.py). at is in seconds of the video as
-    it plays."""
+    """A moment an editor marked in a video (moments.py). at is in seconds of the original,
+    so it stays on what it is about however the video is cut."""
     __tablename__ = "video_moment"
 
     id         = db.Column(db.Integer, primary_key=True)

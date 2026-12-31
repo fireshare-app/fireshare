@@ -45,6 +45,7 @@ import { BIO_MAX, DISPLAY_NAME_MAX, displayNameError } from '../common/constants
 import { dialogTitleSx, inputSx, helperTextSx } from '../common/modalStyles'
 import { applyImageUpdate, uploadsAllowed, useMobileFullScreenDialog } from '../common/utils'
 import { useRestoredTick } from '../common/trash'
+import useStep, { imageIdOf } from '../common/useStep'
 
 /** Short "how long ago" label for the profile subtext. */
 const relativeTime = (iso) => {
@@ -208,11 +209,8 @@ const Profile = ({ authenticated, can }) => {
     setModalImageEdit(Boolean(options?.edit))
   }, [])
 
-  const stepImage = (by) =>
-    setModalImage((cur) => {
-      const at = (images || []).findIndex((img) => img.image_id === cur?.image_id)
-      return (at >= 0 && images[at + by]) || cur
-    })
+  const imageAt = useStep(images, imageIdOf, modalImage?.image_id)
+  const stepImage = (by) => setModalImage(imageAt(by) || modalImage)
 
   const handleImageUpdate = (id, change) => {
     setImages((prev) => (prev || []).map((img) => (img.image_id === id ? applyImageUpdate(img, change) : img)))

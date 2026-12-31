@@ -9,6 +9,7 @@ import Waterfall from '../components/cards/Waterfall'
 import MediaViewer from '../components/modal/MediaViewer'
 import { applyImageUpdate, applyVideoModalUpdate } from '../common/utils'
 import { useRestoredTick } from '../common/trash'
+import useStep, { imageIdOf, videoIdOf } from '../common/useStep'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
 import LibraryEmptyState from '../components/ui/LibraryEmptyState'
 import { NoResults } from '../components/ui/EmptyState'
@@ -231,19 +232,13 @@ const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
     setVideos((prev) => prev.map((v) => applyVideoModalUpdate(v, update)))
   }
 
-  const stepVideo = (direction) => {
-    const index = videoList.findIndex((v) => v.video_id === videoModal.id)
-    const next = videoList[index + direction]
+  const videoAt = useStep(videoList, videoIdOf, videoModal.id)
+  const imageAt = useStep(imageList, imageIdOf, modalImage?.image_id)
+  const stepVideo = (by) => {
+    const next = videoAt(by)
     if (next) setVideoModal({ open: true, id: next.video_id })
   }
-
-  const stepImage = (direction) => {
-    setModalImage((current) => {
-      if (!current) return current
-      const index = imageList.findIndex((i) => i.image_id === current.image_id)
-      return imageList[index + direction] || current
-    })
-  }
+  const stepImage = (by) => setModalImage(imageAt(by) || modalImage)
 
   const handleImageUpdate = (id, change) => {
     setImages((prev) => prev.map((img) => (img.image_id === id ? applyImageUpdate(img, change) : img)))

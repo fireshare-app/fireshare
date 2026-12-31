@@ -657,7 +657,8 @@ const ImageModal = ({ item, authenticated, alertHandler, onClose, onStep, onVisi
       info={details.info}
       id={id}
       session={context.session}
-      onVisit={onVisit}
+      // What was typed would go with the image, as with the arrow keys.
+      onVisit={editMode ? null : onVisit}
       stage={stage}
       panel={
         <MediaPanel

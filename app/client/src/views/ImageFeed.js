@@ -13,6 +13,7 @@ import sortOptionLabel from '../components/ui/SortLabel'
 import ImageCards from '../components/cards/ImageCards'
 import MediaViewer from '../components/modal/MediaViewer'
 import { useRestoredTick } from '../common/trash'
+import useStep, { imageIdOf } from '../common/useStep'
 import { applyImageUpdate } from '../common/utils'
 import { ImageService } from '../services'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
@@ -267,11 +268,8 @@ const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFold
     React.useMemo(() => finalImages.map((item) => ({ type: 'image', item })), [finalImages]),
   )
 
-  const stepImage = (by) =>
-    setModalImage((cur) => {
-      const at = finalImages.findIndex((img) => img.image_id === cur?.image_id)
-      return (at >= 0 && finalImages[at + by]) || cur
-    })
+  const imageAt = useStep(finalImages, imageIdOf, modalImage?.image_id)
+  const stepImage = (by) => setModalImage(imageAt(by) || modalImage)
 
   const handleImageUpdate = (id, change) => {
     setImages((prev) => prev.map((img) => (img.image_id === id ? applyImageUpdate(img, change) : img)))

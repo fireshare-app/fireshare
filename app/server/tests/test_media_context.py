@@ -116,6 +116,17 @@ class SessionTest(ContextTestCase):
         self.video('after', 200)
         self.assertEqual(self.session('after'), ['stream', 'after'])
 
+    def test_what_was_taken_during_a_long_recording(self):
+        self.video('before', -60)
+        self.video('stream', 0, duration=4 * 3600)
+        self.image('early', 5)
+        self.image('late', 180)
+        self.video('after', 350)
+        night = ['before', 'stream', 'early', 'late', 'after']
+        self.assertEqual(self.session('late', kind='image'), night)
+        self.assertEqual(self.session('early', kind='image'), night)
+        self.assertEqual(self.session('after'), night)
+
     def test_only_the_nearest(self):
         from unittest import mock
         from fireshare import media_context
@@ -194,6 +205,23 @@ class RecordingTest(ContextTestCase):
         self.assertEqual(self.context('shot', kind='image')['recording'],
                          {'id': key('run'), 'title': 'run', 'width': 1920, 'height': 1080, 'at': 120})
         self.assertIsNone(self.context('after', kind='image')['recording'])
+
+    def test_a_video_dated_by_its_files_time(self):
+        # It was written last as the recording ended, twenty minutes in.
+        self.video('run', 20, duration=1200)
+        self.image('during', 5)
+        self.image('after', 21)
+        self.assertIsNone(self.context('during', kind='image')['recording'])
+        from fireshare import db
+        from fireshare.models import Video
+        ended = NIGHT + timedelta(minutes=20)
+        for values in ({'scan_mtime_ns': int(ended.timestamp() * 1e9)},
+                       {'scan_mtime_ns': None, 'recorded_at': ended.replace(microsecond=250000)}):
+            with self.app.app_context():
+                Video.query.filter_by(video_id=key('run')).update(values)
+                db.session.commit()
+            self.assertAlmostEqual(self.context('during', kind='image')['recording']['at'], 300, delta=0.5)
+            self.assertIsNone(self.context('after', kind='image')['recording'])
 
     def test_a_cut_moves_it(self):
         self.video('cut', 0, duration=600, has_crop=True, start_time=100, end_time=300)
