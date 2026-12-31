@@ -147,22 +147,28 @@ const payloadText = (config) => {
   return payload ? JSON.stringify(payload, null, 2) : ''
 }
 
-/** The width of an element, kept current as it resizes. */
-function useWidth(ref) {
+/**
+ * The width of the page area (<main>) an element is in, kept current as it resizes. It counts
+ * the padding and the scrollbar, which differ between the two layouts chosen by this width:
+ * without them, each layout would measure a width that calls for the other, back and forth.
+ */
+function usePageWidth(ref) {
   const [width, setWidth] = React.useState(null)
   React.useLayoutEffect(() => {
-    if (!ref.current) return undefined
-    setWidth(ref.current.getBoundingClientRect().width)
-    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width))
-    observer.observe(ref.current)
+    const page = ref.current?.closest('main')
+    if (!page) return undefined
+    const measure = () => setWidth(page.offsetWidth)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(page, { box: 'border-box' })
     return () => observer.disconnect()
   }, [ref])
   return width
 }
 
-// Below this the menu and a page don't fit side by side, so Settings becomes a
-// list you tap into, as on a phone.
-const SIDE_BY_SIDE_MIN = 860
+// In a page area narrower than this the menu and a page don't fit side by side, so
+// Settings becomes a list you tap into, as on a phone.
+const SIDE_BY_SIDE_MIN = 940
 
 const Settings = ({ isAdmin, currentUser, can = () => false }) => {
   const [alert, setAlert] = React.useState({ open: false })
@@ -189,8 +195,8 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
   const [requestsWaiting, setRequestsWaiting] = React.useState(0)
 
   const shellRef = React.useRef(null)
-  const shellWidth = useWidth(shellRef)
-  const listMode = shellWidth !== null && shellWidth < SIDE_BY_SIDE_MIN
+  const pageWidth = usePageWidth(shellRef)
+  const listMode = pageWidth !== null && pageWidth < SIDE_BY_SIDE_MIN
 
   // Plain booleans rather than `can` itself: `can` is rebuilt on every
   // AuthWrapper render, so depending on it would refetch constantly and
@@ -732,7 +738,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
           color: '#fff',
         }}
       >
-        {shellWidth === null ? null : listMode ? (
+        {pageWidth === null ? null : listMode ? (
           activeTab ? (
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
               <ButtonBase
