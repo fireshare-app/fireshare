@@ -545,6 +545,10 @@ def livekit_config(app=None, environ=None):
         'udp_port': LIVEKIT_UDP_PORT, 'tcp_port': LIVEKIT_TCP_PORT,
         'allow_tcp_fallback': True,
         'use_external_ip': True,
+        # LiveKit sends itself a packet at the address it found, and doesn't listen until that
+        # arrives or this runs out. Many routers never let it back in, and LiveKit then uses the
+        # address all the same. One that arrives does so in milliseconds; LiveKit's own is 5s.
+        'external_ip_validation_timeout': '1s',
         # The machine's own address too, for people on the same network. In a container
         # that is only useful with host networking.
         'advertise_internal_ip': True,
