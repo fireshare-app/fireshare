@@ -60,7 +60,7 @@ export default function HearthPage({ authenticated, account, loginAllowed }) {
       : loginAllowed
         ? { to: '/login', label: config.website?.access === 'admins' ? 'Administrator sign-in' : 'Sign in' }
         : null
-  const mayAsk = config.account_requests && loginAllowed && !authenticated && !account
+  const signup = loginAllowed && !authenticated && !account ? signupLabel(config.account_signup) : null
   const quick = config.quick_share?.enabled
 
   return (
@@ -153,11 +153,11 @@ export default function HearthPage({ authenticated, account, loginAllowed }) {
           >
             <GetHearth main={!page.invite} />
           </Box>
-          {(mayAsk || quick) && (
+          {(signup || quick) && (
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: '14px' }}>
-              {mayAsk && (
+              {signup && (
                 <SButton component={RouterLink} to="/request-account" sx={{ flex: '1 1 180px', height: 44 }}>
-                  Ask for an account
+                  {signup}
                 </SButton>
               )}
               {quick && (

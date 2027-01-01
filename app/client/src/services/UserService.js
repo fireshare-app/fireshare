@@ -77,7 +77,7 @@ class UserService {
     return Api().post('/api/account/setup-password', { token, password })
   }
 
-  // --- Asking for an account (unauthenticated) ---
+  // --- Creating an account, or asking for one (unauthenticated) ---
   requestAccount({ file, ...details }) {
     const data = new FormData()
     Object.entries(details).forEach(([key, value]) => data.append(key, value))
@@ -97,6 +97,18 @@ class UserService {
   }
   denyAccountRequest(id) {
     return Api().delete(`/api/admin/account-requests/${id}`)
+  }
+  /** Every request from one address. */
+  denyAccountRequestsFrom(ip) {
+    return Api().delete('/api/admin/account-requests', { params: { ip } })
+  }
+  /** The accounts people created from one address, and the requests from it. */
+  disableSignupsFrom(ip) {
+    return Api().post('/api/admin/account-signups/disable', { ip })
+  }
+  /** What accounts people create themselves can be given. */
+  getSignupPermissions() {
+    return Api().get('/api/admin/signup-permissions')
   }
   listUsers() {
     return Api().get('/api/admin/users')

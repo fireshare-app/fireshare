@@ -100,7 +100,7 @@ ALLOWED = {
     'api.app_info': None, 'api.app_login': None, 'api.app_login_mfa': None, 'api.app_me': None,
     'api.app_server_name': None, 'api.app_server_picture': None, 'api.app_own_picture': None,
     'api.app_capture': None, 'api.app_logout': None, 'api.app_sessions': None, 'api.app_end_session': None,
-    'api.look_at_invite': None, 'api.accept_invite': None,
+    'api.look_at_invite': None, 'api.accept_invite': None, 'api.app_signup': None, 'api.app_signup_check': None,
     'api.server_invites': None, 'api.revoke_server_invite': None, 'api.switch_server_invite': None,
     'api.list_rooms': None, 'api.create_room': None, 'api.change_room': None, 'api.order_rooms': None,
     'api.hearth_settings': None,
@@ -197,7 +197,8 @@ def allows(endpoint, method):
 
 
 # What the app asks before it has a token. With ENABLE_HEARTH=false these are refused too.
-SIGNING_IN = frozenset({'api.app_login', 'api.app_login_mfa', 'api.look_at_invite', 'api.accept_invite'})
+SIGNING_IN = frozenset({'api.app_login', 'api.app_login_mfa', 'api.look_at_invite', 'api.accept_invite',
+                        'api.app_signup', 'api.app_signup_check'})
 
 
 def init_app(app, login_manager):

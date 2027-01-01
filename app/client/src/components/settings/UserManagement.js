@@ -599,6 +599,8 @@ const UserManagement = ({ onRequestsLoaded }) => {
   const [editUser, setEditUser] = React.useState(null)
   const [passwordUser, setPasswordUser] = React.useState(null)
   const [deleteUser, setDeleteUser] = React.useState(null)
+  // The address whose accounts are all to be disabled.
+  const [disableFrom, setDisableFrom] = React.useState(null)
   const [inviteUrl, setInviteUrl] = React.useState(null)
   const [busy, setBusy] = React.useState(false)
 
@@ -618,12 +620,16 @@ const UserManagement = ({ onRequestsLoaded }) => {
   const [requireChange, setRequireChange] = React.useState(true)
 
   const [accountRequests, setAccountRequests] = React.useState([])
+  // What an administrator starts from when approving one.
+  const [defaultPermissions, setDefaultPermissions] = React.useState([])
 
   const load = React.useCallback(async () => {
     setLoading(true)
     try {
-      const requests = (await UserService.listAccountRequests()).data.requests || []
+      const asked = (await UserService.listAccountRequests()).data
+      const requests = asked.requests || []
       setAccountRequests(requests)
+      setDefaultPermissions(asked.default_permissions || [])
       onRequestsLoaded?.(requests.length)
       const { data } = await UserService.listUsers()
       setUsers(data.users || [])
@@ -811,6 +817,22 @@ const UserManagement = ({ onRequestsLoaded }) => {
     setBusy(false)
   }
 
+  const sameAddress = (ip) => users.filter((u) => ip && u.signup_ip === ip && !u.admin && !u.disabled)
+
+  const confirmDisableFrom = async () => {
+    setBusy(true)
+    try {
+      const { data } = await UserService.disableSignupsFrom(disableFrom)
+      const n = data.disabled.length
+      setDisableFrom(null)
+      await load()
+      setAlert({ open: true, type: 'warning', message: `${n} account${n === 1 ? ' is' : 's are'} disabled and signed out.` })
+    } catch (err) {
+      fail(err, 'Could not disable those accounts.')
+    }
+    setBusy(false)
+  }
+
   const closeMenu = () => {
     setMenuAnchor(null)
     setMenuUser(null)
@@ -889,6 +911,7 @@ const UserManagement = ({ onRequestsLoaded }) => {
 
       <AccountRequests
         requests={accountRequests}
+        defaultPermissions={defaultPermissions}
         access={access}
         onAnswered={(message) => {
           setAlert({ open: true, type: 'success', message })
@@ -1131,6 +1154,14 @@ const UserManagement = ({ onRequestsLoaded }) => {
             icon={<BanIcon />}
             label={menuUser?.profile_only ? 'Hide profile' : 'Disable account'}
             onClick={() => setDisabled(menuUser, true)}
+          />
+        )}
+        {sameAddress(menuUser?.signup_ip).length > 1 && (
+          <MenuAction
+            action="address"
+            icon={<BanIcon />}
+            label={`Disable all ${sameAddress(menuUser.signup_ip).length} from this address…`}
+            onClick={() => setDisableFrom(menuUser.signup_ip)}
           />
         )}
         <MenuAction
@@ -1457,6 +1488,35 @@ const UserManagement = ({ onRequestsLoaded }) => {
           </Button>
           <Button onClick={confirmDelete} color="error" variant="contained" disabled={busy}>
             {busy ? 'Deleting…' : deleteUser?.profile_only ? 'Delete profile' : 'Delete account'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* ---------- Everyone from one address ---------- */}
+      <Dialog
+        open={Boolean(disableFrom)}
+        onClose={() => !busy && setDisableFrom(null)}
+        fullWidth
+        maxWidth="xs"
+        PaperProps={{ sx: dialogPaperSx }}
+      >
+        <DialogTitle sx={dialogTitleSx}>Disable everyone from {disableFrom}?</DialogTitle>
+        <DialogContent>
+          <DialogContentText sx={{ fontSize: 13.5, color: '#B2BAC2' }}>
+            These accounts were created from the same address:{' '}
+            {sameAddress(disableFrom)
+              .map((u) => `@${u.username}`)
+              .join(', ')}
+            . They are signed out and can’t sign in, and requests waiting from there are denied. You can enable each one
+            again.
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDisableFrom(null)} disabled={busy} sx={{ color: '#B2BAC2' }}>
+            Cancel
+          </Button>
+          <Button onClick={confirmDisableFrom} color="error" variant="contained" disabled={busy}>
+            {busy ? 'Disabling…' : 'Disable accounts'}
           </Button>
         </DialogActions>
       </Dialog>

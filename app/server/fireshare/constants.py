@@ -26,9 +26,17 @@ DEFAULT_CONFIG = {
     # The permanent invite link the Hearth page shows, by its end. Blank: none.
     "hearth_page_invite": "",
     "require_login_to_browse": False,
-    # The login page offers a form to ask for an account. An administrator approves
-    # each one under Settings > Users before it can sign in.
+    # Who can create an account: "off" (administrators and invites only), "approval" (an
+    # administrator answers each one under Settings > Users) or "open" (signup.py). None: as
+    # allow_account_requests says, the setting from before, which saving this keeps in step.
+    "account_signup": None,
     "allow_account_requests": False,
+    # What an account made that way may do, and while it is open, how many one address can
+    # make in how many days, and how many there can be in an hour, before they wait.
+    "signup_permissions": ["use_rooms", "write_in_rooms", "use_voice"],
+    "signup_per_address": 1,
+    "signup_days": 7,
+    "signup_per_hour": 20,
     "public_upload_folder_name": "public uploads",
     "admin_upload_folder_name": "uploads",
     # How much each account's uploads may take up, in GiB, unless a limit is set on

@@ -112,7 +112,12 @@ Every setting on the Settings pages (the ones Fireshare keeps in `data/config.js
 | `WEBSITE_FRONT_PAGE` | `app_config.website_front_page` | Access → What everyone else sees | `login`, `quick_share` or `hearth`. One that is turned off is the sign-in page | `login` | locks |
 | `HEARTH_PAGE_INVITE` | `app_config.hearth_page_invite` | Access → Invite link on the page | the end of a permanent invite link, e.g. `our-crew`. [See Docs](./Hearth.md#the-page-about-hearth) | *(empty)* | locks |
 | `REQUIRE_LOGIN_TO_BROWSE` | `app_config.require_login_to_browse` | Access → Who can use the website | true / false. From before `WEBSITE_ACCESS`, which wins. `true` is `accounts`, and `false` is `everyone` | `false` | locks |
-| `ALLOW_ACCOUNT_REQUESTS` | `app_config.allow_account_requests` | Access → Let people request an account | true / false. [See Docs](./Security.md#account-requests) | `false` | locks |
+| `ACCOUNT_SIGNUP` | `app_config.account_signup` | Access → New accounts | `off`, `approval` (you approve each one) or `open` (right away). [See Docs](./Security.md#new-accounts) | `off` | locks |
+| `SIGNUP_PERMISSIONS` | `app_config.signup_permissions` | Access → What they can do | [permission names](./Users.md) with commas between them, or `none` | `use_rooms,write_in_rooms,use_voice` | locks |
+| `SIGNUP_PER_ADDRESS` | `app_config.signup_per_address` | Access → Accounts from one address | 1 to 100. More wait for you | `1` | locks |
+| `SIGNUP_DAYS` | `app_config.signup_days` | Access → Counted over this many days | 1 to 365 | `7` | locks |
+| `SIGNUP_PER_HOUR` | `app_config.signup_per_hour` | Access → New accounts in an hour, from everywhere | 1 to 1000. After that everyone waits for you | `20` | locks |
+| `ALLOW_ACCOUNT_REQUESTS` | `app_config.allow_account_requests` | Access → New accounts | true / false. From before `ACCOUNT_SIGNUP`, which wins. `true` is `approval`, and `false` is `off` | `false` | locks |
 | `SHAREABLE_LINK_DOMAIN` | `ui_config.shareable_link_domain` | General → Share link domain | an address, e.g. `clips.example.com` | *(empty)* | locks |
 | `SHOW_ADMIN_UPLOAD` | `ui_config.show_admin_upload` | General → Show the upload card | true / false | `true` | locks |
 | `ADMIN_UPLOAD_FOLDER_NAME` | `app_config.admin_upload_folder_name` | General → Upload folder | a folder name (no `/`) | `uploads` | locks |

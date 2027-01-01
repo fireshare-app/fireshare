@@ -8,7 +8,7 @@ from flask import current_app, jsonify, request, Response, render_template, redi
 from flask_login import login_required, current_user
 from sqlalchemy import func, text
 
-from .. import access, db, logger, moderation, quick_share, storage_usage, upload_limits, website
+from .. import access, db, logger, moderation, quick_share, signup, storage_usage, upload_limits, website
 from ..models import Image, ImageView, Video, VideoInfo, VideoView
 from ..cli import send_discord_webhook, send_generic_webhook, fill_webhook_placeholders, GENERIC_WEBHOOK_SAMPLE_VALUES
 from . import api
@@ -117,8 +117,9 @@ def config():
     public_config["allow_public_game_tag"] = config.get("app_config", {}).get("allow_public_game_tag", False)
     public_config["allow_public_upload"] = (config.get("app_config", {}).get("allow_public_upload", False)
                                             and website.shows_visitors_library(config))
-    # Whether the login page offers a form to ask for an account.
-    public_config["account_requests"] = config.get("app_config", {}).get("allow_account_requests") is True
+    # Whether the login page offers a form for an account: "off", "approval" or "open" (signup.py).
+    public_config["account_signup"] = signup.mode(config)
+    public_config["account_requests"] = public_config["account_signup"] != signup.OFF
     # Who can use the website, and what the others see (website.py).
     access, front = website.read(config)
     public_config["website"] = {"access": access, "front": front}

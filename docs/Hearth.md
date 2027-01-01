@@ -118,7 +118,7 @@ Links you share still open for anyone, and Quick Share stays on if it is. People
 
 ### The page about Hearth
 
-It is what people see at your server's address: the server's name and picture, where to get Hearth, and the address to type into it. It has a sign-in link, **Ask for an account** if you [let people request one](./Security.md#account-requests), and a link to Quick Share if that is on.
+It is what people see at your server's address: the server's name and picture, where to get Hearth, and the address to type into it. It has a sign-in link, a link to get an account if you [let people do that](./Security.md#new-accounts), and a link to Quick Share if that is on.
 
 **Settings → Access → Invite link on the page** (`HEARTH_PAGE_INVITE`) puts a [permanent invite link](#inviting-people) on it. Anyone who opens your server's address can then make an account, and you don't approve them. The page stops showing the link when it is turned off or deleted, when its maker loses the permission for it, or when invite links are turned off.
 
@@ -267,6 +267,8 @@ Administrators, and accounts given the **Invite people** permission, make invite
 - New accounts are a **Member** in Hearth and an **Uploader** in the library: they use rooms and voice, share their screen, send private messages, upload, and edit and delete their own uploads. They don't see private media. You can pick something else for a link, and an administrator can change an account later. An invite can't give a permission its maker doesn't have, and never administrator, managing rooms, Hearth's limits, moderating, inviting, or editing or deleting other people's media.
 - Revoke a link in the same place. Administrators can disable the accounts it made at the same time.
 - At most 5 accounts an hour can be made from one network, with any kind of link.
+
+**Without an invite.** You can also let people create an account themselves, right away or after you approve it, under [**Settings → Access → New accounts**](./Security.md#new-accounts). Hearth then offers **New account** to anyone who types your server's address. Someone you have to approve sees that they're waiting, and is signed in by itself once you do. This needs a version of Hearth newer than 0.0.6-beta. Older ones can only sign in.
 - Anyone with the link can use it, so send it only to the people it is for. The code comes after a `#` in the address, which browsers don't send to servers, so it stays out of logs.
 
 `LOGIN_IP_WHITELIST` applies to invites and to signing in from the app.

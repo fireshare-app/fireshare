@@ -13,6 +13,7 @@ import {
   SwitchRow,
   TextInput,
 } from '../SettingsUI'
+import SignupSection from '../SignupSection'
 import { clean } from '../../../common/quickShareSettings'
 import { inviteUrl } from '../../../common/hearth'
 import { withoutScheme } from '../../../common/quickShare'
@@ -21,7 +22,7 @@ import { ACCOUNTS, ADMINS, EVERYONE, websiteOf, withWebsite } from '../../../com
 import { ConfigService, HearthService } from '../../../services'
 
 // Settings › Access: who can use the website, and what everyone else sees at its address
-// (server: website.py), who may ask for an account, and how visitors' addresses are read.
+// (server: website.py), who can create an account, and how visitors' addresses are read.
 
 // How many proxies to look past for a visitor's address, with the address that gives this
 // browser, as the number is typed.
@@ -271,18 +272,7 @@ export default function AccessPane({ draft, patch, setDraft, hearth }) {
         </SettingsSection>
       )}
 
-      <SettingsSection title="New accounts">
-        <SettingsCard>
-          <SwitchRow
-            id="allow-account-requests"
-            setting="app_config.allow_account_requests"
-            title="Let people request an account"
-            description="You approve each one under Users before it works."
-            checked={Boolean(app.allow_account_requests)}
-            onChange={setApp('allow_account_requests')}
-          />
-        </SettingsCard>
-      </SettingsSection>
+      <SignupSection draft={draft} setApp={setApp} openWebsite={access === ACCOUNTS} />
 
       <ProxiesSection seen={seen} value={app.trusted_proxies} onChange={setApp('trusted_proxies')} />
     </SettingsPage>

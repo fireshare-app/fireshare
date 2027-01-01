@@ -1498,6 +1498,10 @@ class AccountRequest(db.Model):
     avatar       = db.Column(db.LargeBinary, nullable=True)   # re-encoded WebP
     ip           = db.Column(db.String(64), nullable=False, index=True)
     created_at   = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+    # Why it waits though the server is open to anyone (signup.reason_to_wait).
+    reason       = db.Column(db.String(16), nullable=True)
+    # What Hearth signs in with once it is approved: the sha256 (signup.new_claim).
+    claim_hash   = db.Column(db.String(64), nullable=True, index=True)
 
     def json(self):
         """For the administrators' list. Never leaves an admin route."""
@@ -1509,8 +1513,26 @@ class AccountRequest(db.Model):
             'avatar_url': (f'/api/admin/account-requests/{self.id}/avatar?t={int(self.created_at.timestamp())}'
                            if self.avatar else None),
             'ip': self.ip,
+            'reason': self.reason,
             'created_at': self.created_at.isoformat(),
         }
+
+
+class AccountSignup(db.Model):
+    """An account someone created themselves, and the address it was from (signup.py). It
+    outlives the account for a while, without it, so whoever was deleted isn't right back in."""
+    __tablename__ = "account_signup"
+
+    id            = db.Column(db.Integer, primary_key=True)
+    user_id       = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True, index=True)
+    ip            = db.Column(db.String(64), nullable=False, index=True)
+    created_at    = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow, index=True)
+    approved      = db.Column(db.Boolean, nullable=False, default=False)  # by an administrator
+    removed_at    = db.Column(db.DateTime(), nullable=True)
+    # While Hearth still waits to be signed in to it.
+    claim_hash    = db.Column(db.String(64), nullable=True, index=True)
+    claim_until   = db.Column(db.DateTime(), nullable=True)
+    password_mark = db.Column(db.String(16), nullable=True)
 
 
 class QuickShare(db.Model):
