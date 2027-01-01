@@ -40,7 +40,7 @@ def read(config):
         access = ACCOUNTS if old or (quick['enabled'] and quick['only']) else EVERYONE
     if front not in FRONTS:
         front = QUICK_SHARE if quick['only'] else LOGIN
-    if (front == QUICK_SHARE and not quick['enabled']) or (front == HEARTH and hearth.state() == 'off'):
+    if (front == QUICK_SHARE and not quick['enabled']) or (front == HEARTH and hearth.refused()):
         front = LOGIN
     return access, front
 

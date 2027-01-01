@@ -372,7 +372,9 @@ SETTINGS = (
     Setting(('community', 'comments'), 'COMMENTS_ENABLED', parse_bool),
     Setting(('community', 'guests_can_comment'), 'GUESTS_CAN_COMMENT', parse_bool),
     Setting(('community', 'blocked_words'), 'BLOCKED_WORDS', _parse_name_list),
-    # Hearth, the desktop app (ENABLE_HEARTH, see hearth.py)
+    # Hearth, the desktop app (hearth.py). ENABLE_HEARTH=false does more than turn the switch
+    # off: the app is refused, and Settings has no such page.
+    Setting(('hearth', 'enabled'), 'ENABLE_HEARTH', parse_bool),
     Setting(('hearth', 'server_name'), 'HEARTH_SERVER_NAME', _parse_server_name),
     Setting(('hearth', 'voice'), 'HEARTH_VOICE', parse_bool),
     Setting(('hearth', 'screen_share'), 'HEARTH_SCREEN_SHARE', parse_bool),
@@ -435,13 +437,6 @@ def validate(environ=None):
             setting.read(environ)
         except ValueError as e:
             errors.append(f'{setting.set_by(environ)}: {e}')
-    # Not a setting, but a typo here would quietly leave Hearth neither on nor off.
-    switch = (os.environ if environ is None else environ).get('ENABLE_HEARTH') or ''
-    if switch.strip():
-        try:
-            parse_bool(switch)
-        except ValueError as e:
-            errors.append(f'ENABLE_HEARTH: {e}')
     from .hearth import route_errors, turn_errors
     return errors + route_errors(environ) + turn_errors(environ)
 

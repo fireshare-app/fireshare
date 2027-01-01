@@ -138,8 +138,10 @@ DEFAULT_CONFIG = {
     # "bucket" (segments played from the S3 bucket; needs S3_BUCKET).
     "delivery": "direct",
   },
-  # Hearth, the desktop app (ENABLE_HEARTH, see hearth.py).
+  # Hearth, the desktop app (hearth.py).
   "hearth": {
+    # Whether it has rooms, voice and screen sharing. ENABLE_HEARTH decides where it is set.
+    "enabled": False,
     # What Hearth calls this server. Blank: SHARE_SITE_NAME. The website never shows it.
     "server_name": "",
     # What it has. Without voice there is no screen sharing either.
