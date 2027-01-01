@@ -49,7 +49,7 @@ function Note({ icon: Icon, title, body, action }) {
   )
 }
 
-function SignIn() {
+function SignIn({ collection }) {
   const navigate = useNavigate()
   const { pathname, search } = useLocation()
   const [accountRequests, setAccountRequests] = React.useState(false)
@@ -75,7 +75,11 @@ function SignIn() {
       }}
     >
       <Box sx={{ flex: '1 1 180px' }}>
-        {closed ? 'Only administrators can comment here.' : 'Sign in to comment and react.'}
+        {closed
+          ? 'Only administrators can comment here.'
+          : collection
+            ? 'Sign in to comment.'
+            : 'Sign in to comment and react.'}
       </Box>
       {!closed && accountRequests && (
         <SButton size="sm" onClick={() => navigate('/request-account')}>
@@ -106,7 +110,7 @@ const span = (seconds) => {
 }
 
 /** In the writing box's place for someone timed out or banned. */
-function Stopped({ stopped, onOver }) {
+function Stopped({ stopped, onOver, collection }) {
   const [, tick] = React.useState(0)
   const until = stopped.until ? parseIso(stopped.until).getTime() : null
   const left = until === null ? null : (until - Date.now()) / 1000
@@ -133,7 +137,7 @@ function Stopped({ stopped, onOver }) {
     >
       {left === null
         ? 'You’re banned from commenting. You can still read.'
-        : `You’re timed out for ${span(Math.max(1, left))}. You can still read and react.`}
+        : `You’re timed out for ${span(Math.max(1, left))}. You can still read${collection ? '' : ' and react'}.`}
     </Box>
   )
 }
@@ -208,8 +212,8 @@ const Skeleton = ({ size }) =>
 /** A video's comments. `data` is useComments'; `onSeek(seconds)` moves the player to
  * a time in a comment, and `clock` is its play clock, for tagging one. `small` is the video
  * window's panel, whose tab is the heading: the comments scroll, and writing one stays under
- * them. */
-export default function Comments({ data, small, duration, onSeek, clock }) {
+ * them. `collection` is for the ones a video has in a collection, which aren't its own. */
+export default function Comments({ data, small, duration, onSeek, clock, collection }) {
   const [replying, setReplying] = React.useState(null)
   const [guestName, setGuestName] = React.useState(() => localStorage.getItem(GUEST_NAME) || '')
   const [naming, setNaming] = React.useState(!guestName)
@@ -247,6 +251,7 @@ export default function Comments({ data, small, duration, onSeek, clock }) {
   const ctx = {
     data,
     small,
+    collection,
     me: who,
     names,
     duration,
@@ -259,9 +264,9 @@ export default function Comments({ data, small, duration, onSeek, clock }) {
 
   const writing =
     stopped === 'signin' ? (
-      <SignIn />
+      <SignIn collection={collection} />
     ) : stopped ? (
-      <Stopped stopped={stopped} onOver={data.allowAgain} />
+      <Stopped stopped={stopped} onOver={data.allowAgain} collection={collection} />
     ) : (
       <Composer
         who={who}
@@ -311,9 +316,16 @@ export default function Comments({ data, small, duration, onSeek, clock }) {
   const list = (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: small ? '18px' : '22px', color: '#fff' }}>
       {!small && (
-        <Box sx={{ display: 'flex', alignItems: 'center' }}>
-          <Box component="h2" sx={{ m: 0, flex: 1, fontSize: 17, fontWeight: 700 }}>
-            {ready && !off && total > 0 ? `${total.toLocaleString()} comment${total === 1 ? '' : 's'}` : 'Comments'}
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Box component="h2" sx={{ m: 0, fontSize: 17, fontWeight: 700 }}>
+              {ready && !off && total > 0 ? `${total.toLocaleString()} comment${total === 1 ? '' : 's'}` : 'Comments'}
+            </Box>
+            {collection && !off && (
+              <Box sx={{ mt: '3px', fontSize: 13, color: C.muted }}>
+                Only in this collection, apart from the video’s own comments.
+              </Box>
+            )}
           </Box>
           {!off && total > 1 && <SortButton sort={sort} onSort={data.setSort} />}
         </Box>
@@ -321,8 +333,8 @@ export default function Comments({ data, small, duration, onSeek, clock }) {
       {off ? (
         <Note
           icon={CommentsDisabledOutlinedIcon}
-          title="Comments are off for this video"
-          body="People can still react to it."
+          title={collection ? 'Comments are off in this collection' : 'Comments are off for this video'}
+          body={collection ? undefined : 'People can still react to it.'}
         />
       ) : status === 'failed' ? (
         <Note
@@ -342,7 +354,11 @@ export default function Comments({ data, small, duration, onSeek, clock }) {
               body={
                 closed && stopped === 'signin'
                   ? undefined
-                  : 'Say something about it. Start with a time like 0:19 to mark that moment.'
+                  : `Say something about it. ${
+                      collection
+                        ? 'A time like 0:19 becomes a link to that moment.'
+                        : 'Start with a time like 0:19 to mark that moment.'
+                    }`
               }
             />
           )}

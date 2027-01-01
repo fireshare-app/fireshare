@@ -9,6 +9,7 @@ import { AudioMenuContext } from './AudioMenu'
 import { MomentCaption, PlayerMomentsContext } from './PlayerMoments'
 import PlayerNote from './PlayerNote'
 import { SourceMenuContext } from './SourceMenu'
+import { TheaterContext } from './TheaterButton'
 import useAudioTrack from './useAudioTrack'
 import usePlayableSources from './usePlayableSources'
 
@@ -524,6 +525,8 @@ const PlayerWithSources = ({
   audio,
   // { moments, clock, duration }: shown on the seek bar and over the picture.
   moments = null,
+  // { on, toggle }, memoized: a button for a page that can give the player more room.
+  theater = null,
   onTimeUpdate,
   onReady,
   startTime,
@@ -635,11 +638,22 @@ const PlayerWithSources = ({
       <SourceMenuContext.Provider value={sourceMenu}>
         <AudioMenuContext.Provider value={audioMenu}>
           <PlayerMomentsContext.Provider value={moments}>
-            <VideoSkin className={className} style={containerStyle}>
-              {active?.hls && !NATIVE_HLS ? (
-                <Suspense fallback={null}>
-                  <HlsTsVideo
-                    key="hls"
+            <TheaterContext.Provider value={theater}>
+              <VideoSkin className={className} style={containerStyle}>
+                {active?.hls && !NATIVE_HLS ? (
+                  <Suspense fallback={null}>
+                    <HlsTsVideo
+                      key="hls"
+                      src={activeSrc}
+                      autoPlay={autoplay}
+                      playsInline={playsinline}
+                      loop={loop}
+                      muted={muted}
+                      preload={preload}
+                    />
+                  </Suspense>
+                ) : (
+                  <Video
                     src={activeSrc}
                     autoPlay={autoplay}
                     playsInline={playsinline}
@@ -647,23 +661,14 @@ const PlayerWithSources = ({
                     muted={muted}
                     preload={preload}
                   />
-                </Suspense>
-              ) : (
-                <Video
-                  src={activeSrc}
-                  autoPlay={autoplay}
-                  playsInline={playsinline}
-                  loop={loop}
-                  muted={muted}
-                  preload={preload}
-                />
-              )}
-              {/* The skin's Space works while the player has focus. This one covers the rest of
+                )}
+                {/* The skin's Space works while the player has focus. This one covers the rest of
                 the page; it stands down for a key the skin's own shortcut already took. */}
-              <Hotkey keys="Space" action="togglePaused" target="document" />
-              <MomentCaption />
-              {note && <PlayerNote busy={note.busy}>{note.text}</PlayerNote>}
-            </VideoSkin>
+                <Hotkey keys="Space" action="togglePaused" target="document" />
+                <MomentCaption />
+                {note && <PlayerNote busy={note.busy}>{note.text}</PlayerNote>}
+              </VideoSkin>
+            </TheaterContext.Provider>
           </PlayerMomentsContext.Provider>
         </AudioMenuContext.Provider>
       </SourceMenuContext.Provider>

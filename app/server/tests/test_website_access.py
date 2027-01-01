@@ -485,7 +485,7 @@ class RouteListTest(WebsiteCase):
         get_videos get_videos_by_date lift_restriction link_image_game link_video_to_game list_collections list_moderators
         list_restrictions list_streamers list_streams mark_live mark_vod move_image move_video nginx_video_auth_admin order_collection
         public_upload_video public_upload_videoChunked regenerate_live_stream_key regenerate_room_link reject_game_suggestion
-        remove_collection_video remove_image_tag remove_tag_from_video restrict_commenter revert_edit revoke_server_invite rss_feed
+        remove_collection_video remove_image_tag remove_tag_from_video restrict_collection_commenter restrict_commenter revert_edit revoke_server_invite rss_feed
         server_invites set_link_access share_links start_render storage switch_server_invite test_discord_webhook test_webhook
         tonemap_capabilities tonemap_frames tonemap_preview unlink_image_game unlink_video_from_game update_collection update_folder
         update_image_details update_own_profile update_room update_tag update_vod upload_collection_thumbnail upload_custom_poster

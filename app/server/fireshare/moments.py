@@ -135,7 +135,7 @@ def of(video, user, own=()):
     length = length_of(video)
     added = [(m, _shown_at(m, video, length), m.text) for m in VideoMoment.query.filter_by(video_id=video.video_id)]
     found = [f for f in added if f[1] is not None]
-    if comments.state_of(video) == 'on':
+    if comments.state_of(comments.VideoPlace(video)) == 'on':
         first = db.func.substr(VideoComment.text, 1, 1)
         said = (VideoComment.query.filter_by(video_id=video.video_id, parent_id=None, deleted=False)
                 .filter(first.between('0', '9')).order_by(VideoComment.id).limit(MAX_COMMENTS))

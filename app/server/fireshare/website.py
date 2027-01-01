@@ -153,6 +153,8 @@ VISITORS = {
     'api.collection_video_watch': None, 'api.collection_video_unlock': None, 'api.collection_media_nginx_auth': None,
     'api.collection_video_live_playlist': None, 'api.collection_video_live_media_playlist': None,
     'api.collection_video_live_segment': None,
+    'api.list_collection_comments': None, 'api.add_collection_comment': None,
+    'api.edit_collection_comment': None, 'api.delete_collection_comment': None,
     # To a live room or a saved stream, with chat where guests may
     'api.live_stream_status': None, 'api.ask_for_quality': None, 'api.chat_ticket': None,
     'api.get_vod': None, 'api.get_vod_chat': None, 'api.vod_video': None, 'api.vod_poster': None,

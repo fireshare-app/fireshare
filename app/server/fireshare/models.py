@@ -924,6 +924,8 @@ class Collection(db.Model):
     # 0 = no uploaded thumbnail, so the first video added stands in. Bumped on
     # each upload so clients can cache the file and still pick up a change.
     thumbnail_version = db.Column(db.Integer, nullable=False, default=0, server_default='0')
+    # Nobody comments on its videos here. Their own pages have their own switch.
+    comments_off = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
     created_by  = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True, index=True)
     created_at  = db.Column(db.DateTime())
     updated_at  = db.Column(db.DateTime())
@@ -1338,6 +1340,30 @@ class VideoComment(db.Model):
 
     def __repr__(self):
         return "<VideoComment {} on {}>".format(self.id, self.video_id)
+
+
+class CollectionComment(db.Model):
+    """A comment under a video in one collection, or a reply to one. They are shown only
+    there, and never with the video's own (VideoComment), which is why they have a table of
+    their own."""
+    __tablename__ = "collection_comment"
+    __table_args__ = (db.Index("ix_collection_comment_place", "collection_id", "video_id"),)
+
+    id            = db.Column(db.Integer, primary_key=True)
+    collection_id = db.Column(db.Integer, db.ForeignKey("collection.id"), nullable=False)
+    video_id      = db.Column(db.String(32), db.ForeignKey("video.video_id"), nullable=False, index=True)
+    # The rest is as in VideoComment.
+    parent_id     = db.Column(db.Integer, db.ForeignKey("collection_comment.id"), nullable=True, index=True)
+    user_id       = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True, index=True)
+    name          = db.Column(db.String(64), nullable=False)
+    ip            = db.Column(db.String(64), nullable=True)
+    text          = db.Column(db.String(2000), nullable=False)
+    created_at    = db.Column(db.DateTime(), nullable=False, default=datetime.utcnow)
+    edited_at     = db.Column(db.DateTime(), nullable=True)
+    deleted       = db.Column(db.Boolean, nullable=False, default=False, server_default="0")
+
+    def __repr__(self):
+        return "<CollectionComment {} on {} in {}>".format(self.id, self.video_id, self.collection_id)
 
 
 class VideoMoment(db.Model):
@@ -1842,7 +1868,7 @@ def _end_app_sessions(_mapper, connection, user):
 # one for good clears these (trash.purge), and while it is in the trash their rows are
 # hidden along with it. A test fails when a table with such a column is missing.
 VIDEO_ROWS = (VideoInfo, VideoGameLink, VideoTagLink, CollectionVideo, VideoWatch, VideoView,
-              VideoComment, VideoMoment, VideoReaction, ShareLink)
+              VideoComment, CollectionComment, VideoMoment, VideoReaction, ShareLink)
 IMAGE_ROWS = (ImageInfo, ImageGameLink, ImageTagLink, ImageView)
 
 # Set in the session's info while trashed rows are wanted (trash.included).

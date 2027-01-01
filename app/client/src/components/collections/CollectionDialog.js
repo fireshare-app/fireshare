@@ -26,6 +26,7 @@ import { CollectionService } from '../../services'
 import { useMobileFullScreenDialog } from '../../common/utils'
 import { dialogTitleSx, helperTextSx, inputSx, labelSx } from '../../common/modalStyles'
 import AssetCropField from '../game/AssetCropField'
+import { SettingSwitch } from '../settings/SettingsUI'
 import UserAvatar from '../user/UserAvatar'
 import { ACCESS_MODES, collectionThumbnailUrl } from './collectionAccess'
 
@@ -63,6 +64,7 @@ const CollectionDialog = ({ open, collection, onClose, onSaved, onDeleted }) => 
   const [memberOptions, setMemberOptions] = React.useState(null)
   const [thumbnail, setThumbnail] = React.useState(null)
   const [removeThumbnail, setRemoveThumbnail] = React.useState(false)
+  const [comments, setComments] = React.useState(true)
   const [saving, setSaving] = React.useState(false)
   const [error, setError] = React.useState(null)
   const [confirmDelete, setConfirmDelete] = React.useState(false)
@@ -78,6 +80,7 @@ const CollectionDialog = ({ open, collection, onClose, onSaved, onDeleted }) => 
     setMembers(collection?.members || [])
     setThumbnail(null)
     setRemoveThumbnail(false)
+    setComments(!collection?.comments_off)
     setSaving(false)
     setError(null)
     setConfirmDelete(false)
@@ -98,7 +101,7 @@ const CollectionDialog = ({ open, collection, onClose, onSaved, onDeleted }) => 
 
   const handleSave = async () => {
     if (!canSave) return
-    const body = { title: title.trim(), description, access }
+    const body = { title: title.trim(), description, access, comments_off: !comments }
     if (access === 'password' && password) body.password = password
     if (access === 'users') {
       body.audience = audience
@@ -346,6 +349,18 @@ const CollectionDialog = ({ open, collection, onClose, onSaved, onDeleted }) => 
               )}
             </Box>
           )}
+
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+            <Box sx={{ flex: 1 }}>
+              <Typography component="label" htmlFor="collection-comments" sx={{ ...labelSx, mb: 0 }}>
+                Comments
+              </Typography>
+              <Typography sx={{ ...helperTextSx, fontSize: 12, mt: 0.25 }}>
+                On each video, in this collection only. The ones on a video’s own page are separate.
+              </Typography>
+            </Box>
+            <SettingSwitch id="collection-comments" checked={comments} onChange={setComments} disabled={saving} />
+          </Box>
 
           <Divider sx={{ borderColor: '#FFFFFF14' }} />
 
