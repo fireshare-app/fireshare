@@ -24,7 +24,8 @@ const PasswordModal = ({ open, onClose, videoId, onUnlocked }) => {
       await VideoService.unlockVideo(videoId, password)
       onUnlocked(videoId)
     } catch (err) {
-      setError(err.response?.status === 403 ? 'Incorrect password.' : 'An error occurred. Please try again.')
+      const messages = { 403: 'Incorrect password.', 429: 'Too many attempts. Try again in a few minutes.' }
+      setError(messages[err.response?.status] || 'An error occurred. Please try again.')
       setLoading(false)
     }
   }

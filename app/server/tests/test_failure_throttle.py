@@ -110,7 +110,7 @@ class RouteTest(AppTestCase):
         subprocess.run(
             [sys.executable, '-c',
              'import sys\nfrom fireshare import failure_throttle, login_throttle\n'
-             'from fireshare.api import collection, upload_tokens\n'
+             'from fireshare.api import collection, upload_tokens, video\n'
              'failure_throttle._store_dir = lambda: sys.argv[1]\n' + code, self.tmp],
             cwd=SERVER_DIR, check=True, capture_output=True, timeout=60)
 
@@ -142,6 +142,39 @@ class RouteTest(AppTestCase):
         self.assertThrottled(self.client.post(url, json={'password': 'right'}))
         # A collection's failures do not lock anyone out of signing in.
         self.login()
+
+    def test_video_password(self):
+        # GHSA-5rh4-jch5-g8p5
+        from fireshare import db
+        from fireshare.models import VideoInfo
+        from werkzeug.security import generate_password_hash
+        locked, other = (self.add_video(name.encode(), f'a/{name}.mp4') for name in ('locked', 'other'))
+        with self.app.app_context():
+            VideoInfo.query.update({'password_hash': generate_password_hash('right', method='pbkdf2:sha256')})
+            db.session.commit()
+        self.elsewhere('for _ in range(5): video._unlock_throttle.record_failure('
+                       f'video._unlock_limits("127.0.0.1", "{locked}"))')
+        url = f'/api/video/{locked}/unlock'
+        # Anything that isn't the password counts, not only a wrong one.
+        for body in ({'password': 'wrong'}, {'password': 'wrong'}, {'password': ''}, {'password': 1}, {}):
+            self.assertEqual(self.client.post(url, json=body).status_code, 403, body)
+        self.assertThrottled(self.client.post(url, json={'password': 'right'}))
+        self.assertFalse(self.client.get(f'/api/video/details/{locked}').get_json()['info']['session_unlocked'])
+        # Another video still opens, and signing in is not locked.
+        self.assertEqual(self.client.post(f'/api/video/{other}/unlock', json={'password': 'right'}).status_code, 200)
+        self.login()
+
+    def test_video_passwords_have_a_ceiling_across_videos(self):
+        from fireshare import db
+        from fireshare.models import VideoInfo
+        from werkzeug.security import generate_password_hash
+        locked = self.add_video(b'locked', 'a/locked.mp4')
+        with self.app.app_context():
+            VideoInfo.query.update({'password_hash': generate_password_hash('right', method='pbkdf2:sha256')})
+            db.session.commit()
+        self.elsewhere('for n in range(30): video._unlock_throttle.record_failure('
+                       'video._unlock_limits("127.0.0.1", f"video{n}"))')
+        self.assertThrottled(self.client.post(f'/api/video/{locked}/unlock', json={'password': 'right'}))
 
     def test_upload_token(self):
         self.login()
