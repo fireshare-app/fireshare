@@ -421,9 +421,10 @@ function MainNavbar({
     [registerUploadCard, registerImageUploadCard],
   )
 
-  // Load pending folder suggestions on mount
+  // Load pending folder suggestions on mount, for those who can act on them
+  const canManageGames = can('manage_games')
   React.useEffect(() => {
-    if (!authenticated) return
+    if (!canManageGames) return
 
     const loadPendingSuggestions = async () => {
       try {
@@ -439,7 +440,7 @@ function MainNavbar({
     }
 
     loadPendingSuggestions()
-  }, [authenticated])
+  }, [canManageGames])
 
   // Game scan complete handler
   const handleGameScanComplete = React.useCallback(async (data) => {
@@ -449,6 +450,7 @@ function MainNavbar({
       message: data.total > 0 ? `Game scan complete! Check remaining suggestions in My Videos.` : 'Game scan complete!',
     })
 
+    if (!canManageGames) return
     await new Promise((resolve) => setTimeout(resolve, 500))
 
     try {
@@ -461,7 +463,7 @@ function MainNavbar({
     } catch (err) {
       console.error('Error fetching folder suggestions:', err)
     }
-  }, [])
+  }, [canManageGames])
 
   const handleFolderSuggestionApplied = (folderName, gameName, videoCount) => {
     setAlert({
