@@ -31,13 +31,14 @@ from sqlalchemy import and_, false, func, or_, true
 from sqlalchemy.orm import joinedload
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from .. import access, db, logger, trash, upload_body
+from .. import access, comments, db, logger, trash, upload_body
 from .. import permissions as P
 from ..failure_throttle import FailureThrottle
 from ..models import (
     COLLECTION_ACCESS_MODES,
     COLLECTION_AUDIENCES,
     Collection,
+    CollectionComment,
     CollectionMember,
     CollectionVideo,
     User,
@@ -336,6 +337,7 @@ def collection_json(collection, state=None, video_count=0, first_link=None, incl
         'access': collection.access,
         'audience': collection.audience if collection.access == 'users' else None,
         'manual_order': bool(collection.manual_order),
+        'comments_off': bool(collection.comments_off),
         'video_count': video_count,
         'thumbnail_url': _thumbnail_url(collection, first_link),
         'has_custom_thumbnail': bool(collection.thumbnail_version),
@@ -545,6 +547,8 @@ def _videos_json(collection, links):
     # How far this account has got through each one; anonymous visitors keep
     # that in their browser.
     watches = watch_states(current_user.id, ids) if current_user.is_authenticated else {}
+    # Comments made here. Those on each video's own page are not for this page to show.
+    talked = comments.collection_counts(collection) if comments.state_of_collection(collection) == 'on' else {}
     manage = can_manage_collections()
     result = []
     for link in links:
@@ -563,6 +567,7 @@ def _videos_json(collection, links):
             'uploader': video.uploader.mention_json() if video.uploader else None,
             'info': info,
             'view_count': views.get(video.video_id, 0),
+            'comment_count': talked.get(video.video_id, 0),
             'watch': watches.get(video.video_id),
             # Only those who see withheld links get them, flagged so the page can say
             # the public no longer sees it.
@@ -621,6 +626,11 @@ def apply_settings(collection, data, creating=False):
 
     if 'description' in data:
         collection.description = _clean_description(data.get('description'))
+
+    if 'comments_off' in data:
+        if not isinstance(data['comments_off'], bool):
+            raise SettingsError('comments_off must be true or false.')
+        collection.comments_off = data['comments_off']
 
     if creating or 'access' in data:
         access = data.get('access', 'private')
@@ -818,6 +828,7 @@ def delete_collection(uuid):
     # By query: the collection was loaded without them, so its own cascade misses them.
     with trash.included():
         CollectionVideo.query.filter_by(collection_id=collection.id).delete(synchronize_session=False)
+        CollectionComment.query.filter_by(collection_id=collection.id).delete(synchronize_session=False)
     db.session.expire(collection, ['links'])
     db.session.delete(collection)
     db.session.commit()

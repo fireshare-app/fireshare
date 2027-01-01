@@ -33,18 +33,20 @@ import { CopyToClipboard } from 'react-copy-to-clipboard'
 
 import { LiveStreamService, UserService } from '../services'
 import PastStreams from '../components/live/PastStreams'
+import { CARD_WIDTH } from '../components/cards/Waterfall'
 import VideoCards from '../components/cards/VideoCards'
 import ImageCards from '../components/cards/ImageCards'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
 import EmptyState from '../components/ui/EmptyState'
 import NotFound from './NotFound'
 import { useUploadPicker } from '../components/ui/LibraryEmptyState'
-import ImageModal from '../components/modal/ImageModal'
+import MediaViewer from '../components/modal/MediaViewer'
 import UserAvatar, { gradientFor } from '../components/user/UserAvatar'
 import { BIO_MAX, DISPLAY_NAME_MAX, displayNameError } from '../common/constants'
 import { dialogTitleSx, inputSx, helperTextSx } from '../common/modalStyles'
 import { applyImageUpdate, uploadsAllowed, useMobileFullScreenDialog } from '../common/utils'
 import { useRestoredTick } from '../common/trash'
+import useStep, { imageIdOf } from '../common/useStep'
 
 /** Short "how long ago" label for the profile subtext. */
 const relativeTime = (iso) => {
@@ -208,29 +210,11 @@ const Profile = ({ authenticated, can }) => {
     setModalImageEdit(Boolean(options?.edit))
   }, [])
 
-  const handleImageNext = React.useCallback(() => {
-    setModalImage((cur) => {
-      if (!cur || !images) return cur
-      const i = images.findIndex((img) => img.image_id === cur.image_id)
-      return i >= 0 && i < images.length - 1 ? images[i + 1] : cur
-    })
-  }, [images])
+  const imageAt = useStep(images, imageIdOf, modalImage?.image_id)
+  const stepImage = (by) => setModalImage(imageAt(by) || modalImage)
 
-  const handleImagePrev = React.useCallback(() => {
-    setModalImage((cur) => {
-      if (!cur || !images) return cur
-      const i = images.findIndex((img) => img.image_id === cur.image_id)
-      return i > 0 ? images[i - 1] : cur
-    })
-  }, [images])
-
-  const handleImageModalClose = (update) => {
-    if (update && modalImage) {
-      setImages((prev) =>
-        (prev || []).map((img) => (img.image_id !== modalImage.image_id ? img : applyImageUpdate(img, update))),
-      )
-    }
-    setModalImage(null)
+  const handleImageUpdate = (id, change) => {
+    setImages((prev) => (prev || []).map((img) => (img.image_id === id ? applyImageUpdate(img, change) : img)))
   }
 
   const openEdit = () => {
@@ -365,15 +349,13 @@ const Profile = ({ authenticated, can }) => {
         {alert.message}
       </SnackbarAlert>
 
-      <ImageModal
-        open={Boolean(modalImage)}
-        onClose={handleImageModalClose}
+      <MediaViewer
         image={modalImage}
         startInEditMode={modalImageEdit}
-        alertHandler={setAlert}
         authenticated={authenticated}
-        onNext={handleImageNext}
-        onPrev={handleImagePrev}
+        onClose={() => setModalImage(null)}
+        onStep={stepImage}
+        onImageUpdate={handleImageUpdate}
       />
 
       <input
@@ -685,9 +667,8 @@ const Profile = ({ authenticated, can }) => {
           ) : (
             <VideoCards
               videos={videos}
-              feedView={!authenticated}
               authenticated={authenticated}
-              size={300}
+              size={CARD_WIDTH}
               hideUploader
               emptyState={
                 <EmptyState
@@ -720,7 +701,7 @@ const Profile = ({ authenticated, can }) => {
               images={images}
               authenticated={authenticated}
               feedView={!authenticated}
-              size={300}
+              size={CARD_WIDTH}
               onImageOpen={handleImageOpen}
               hideUploader
               emptyState={

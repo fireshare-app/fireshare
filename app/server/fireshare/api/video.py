@@ -22,7 +22,8 @@ from sqlalchemy.sql import text
 
 from .. import access, audio_tracks, db, logger, util, remote_storage, video_edit, editor_files, worker_hold
 from .. import env_settings, folder_rules, live_clips, upload_body, upload_limits
-from ..ip_whitelist import get_viewer_ip
+from ..failure_throttle import FailureThrottle
+from ..ip_whitelist import get_client_ip, get_viewer_ip
 from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, FolderRule, Collection, CollectionVideo, ShareLink
 from .. import permissions as P
 from ..transcode_qualities import allowed_heights, enabled_heights
@@ -45,7 +46,7 @@ from .helpers import (
     video_view_counts,
     viewer_sees_private,
 )
-from .decorators import require_perm, browse_login_required
+from .decorators import require_perm, browse_login_required, json_body
 
 
 def _download_name():
@@ -1624,16 +1625,41 @@ def _audio_extract(video, track=None):
     return audio_path
 
 
+# Wrong video passwords, limited as a collection's are: each address gets a few tries
+# per video and a ceiling across all of them. Counted apart from the other throttles,
+# so a mistyped video password can't lock anyone out of signing in.
+_UNLOCK_MAX_PER_VIDEO = 10
+_UNLOCK_MAX_PER_ADDRESS = 30
+
+_unlock_throttle = FailureThrottle('video_password')
+
+
+def _unlock_limits(ip, video_id):
+    return ((f'ip:{ip}', _UNLOCK_MAX_PER_ADDRESS), (f'video:{ip}|{video_id}', _UNLOCK_MAX_PER_VIDEO))
+
+
 @api.route('/api/video/<video_id>/unlock', methods=['POST'])
+@json_body
 def unlock_video(video_id):
     video_info = VideoInfo.query.filter_by(video_id=video_id).first()
     if not video_info or not video_info.password_hash:
         return jsonify({"error": "Video is not password protected"}), 400
-    submitted = (request.json or {}).get('password', '')
-    if check_password_hash(video_info.password_hash, submitted):
-        access.remember_unlock(video_id)
-        return jsonify({"unlocked": True})
-    return jsonify({"error": "Incorrect password"}), 403
+
+    # The hash check is skipped while blocked, so a blocked caller learns nothing
+    # from the right password and costs no pbkdf2 work.
+    limits = _unlock_limits(get_client_ip(), video_id)
+    wait = _unlock_throttle.retry_after(limits)
+    if wait:
+        response = jsonify({"error": "Too many attempts. Try again in a few minutes."})
+        response.headers['Retry-After'] = str(wait)
+        return response, 429
+
+    submitted = request.json_body.get('password')
+    if not isinstance(submitted, str) or not check_password_hash(video_info.password_hash, submitted):
+        _unlock_throttle.record_failure(limits)
+        return jsonify({"error": "Incorrect password"}), 403
+    access.remember_unlock(video_id)
+    return jsonify({"unlocked": True})
 
 
 @api.route('/api/video/nginx-auth-admin')

@@ -15,17 +15,20 @@ from .. import permissions as P
 from . import api
 
 
-from .helpers import image_tags, image_view_counts, in_library, video_tags, video_view_counts, viewer_sees_private
+from .helpers import (
+    image_games, image_tags, image_view_counts, in_library, video_games, video_tags, video_view_counts, viewer_sees_private,
+)
 from .decorators import require_perm, browse_login_required
 
 def _video_summaries(videos):
     ids = [v.video_id for v in videos]
-    views, tags = video_view_counts(ids), video_tags(ids)
+    views, tags, games = video_view_counts(ids), video_tags(ids), video_games(ids)
     result = []
     for v in videos:
         vjson = v.json()
         vjson["view_count"] = views.get(v.video_id, 0)
         vjson["tags"] = tags.get(v.video_id, [])
+        vjson.update(games[v.video_id])
         if vjson.get("info", {}).get("has_password"):
             vjson["info"]["session_unlocked"] = access.session_unlocked(v.video_id)
         result.append(vjson)
@@ -34,12 +37,13 @@ def _video_summaries(videos):
 
 def _image_summaries(images):
     ids = [img.image_id for img in images]
-    views, tags = image_view_counts(ids), image_tags(ids)
+    views, tags, games = image_view_counts(ids), image_tags(ids), image_games(ids)
     result = []
     for img in images:
         j = img.json()
         j['view_count'] = views.get(img.image_id, 0)
         j['tags'] = tags.get(img.image_id, [])
+        j['game'] = games.get(img.image_id)
         result.append(j)
     return result
 

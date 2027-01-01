@@ -236,7 +236,7 @@ export default function Comment({ c, thread, ctx }) {
                       flexShrink: 0,
                     }}
                   >
-                    Uploader
+                    {ctx.collection ? 'Creator' : 'Uploader'}
                   </Box>
                 )}
                 <Box

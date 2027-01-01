@@ -1,42 +1,68 @@
 import React from 'react'
-import { Box, IconButton, Tooltip, Typography } from '@mui/material'
-import { keyframes } from '@mui/system'
-import MoreVertIcon from '@mui/icons-material/MoreVert'
-import LockIcon from '@mui/icons-material/Lock'
-import CheckCircleIcon from '@mui/icons-material/CheckCircle'
+import { Link } from 'react-router-dom'
 import { getCollectionPosterUrl, toHHMMSS } from '../../common/utils'
-import { PAGE_SM, PAGE_WIDE } from './pageWidth'
+import { plural } from '../../common/trash'
+import './collection.css'
 
-const bounce = keyframes`
-  0%, 100% { transform: scaleY(0.35); }
-  50% { transform: scaleY(1); }
-`
-
-// Three bars that bob while a video plays, the usual "now playing" mark.
-export const NowPlayingBars = ({ size = 14, color = '#66B2FF' }) => (
-  <Box sx={{ display: 'inline-flex', alignItems: 'flex-end', gap: '2px', height: size }}>
-    {[0, 0.25, 0.5].map((delay) => (
-      <Box
-        key={delay}
-        sx={{
-          width: Math.max(2, Math.round(size / 5)),
-          height: '100%',
-          bgcolor: color,
-          borderRadius: '1px',
-          transformOrigin: 'bottom',
-          animation: `${bounce} 0.9s ease-in-out ${delay}s infinite`,
-        }}
-      />
-    ))}
-  </Box>
+// Drawn here and not taken from MUI: a list can have hundreds of rows.
+const Dots = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <circle cx="12" cy="5.5" r="1.8" />
+    <circle cx="12" cy="12" r="1.8" />
+    <circle cx="12" cy="18.5" r="1.8" />
+  </svg>
+)
+const Check = () => (
+  <svg
+    width="17"
+    height="17"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.4"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    role="img"
+    aria-label="Watched"
+  >
+    <path d="M5 12.5l4.5 4.5L19 7.5" />
+  </svg>
+)
+const Lock = ({ size }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <rect x="5" y="10.5" width="14" height="9.5" rx="2" />
+    <path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" />
+  </svg>
+)
+// Still: bars that move have the browser draw the whole page again at every refresh of the
+// screen, for as long as it is open.
+const Playing = () => (
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" role="img" aria-label="Now playing">
+    <rect x="2" y="7" width="3" height="7" rx="1" />
+    <rect x="6.5" y="2" width="3" height="12" rx="1" />
+    <rect x="11" y="5" width="3" height="9" rx="1" />
+  </svg>
 )
 
 export const videoDate = (video) => video.recorded_at || video.created_at
 
+// Made once: making one costs more than the rest of a row.
+const dateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+
 export const formatVideoDate = (video) => {
   const iso = videoDate(video)
-  if (!iso) return null
-  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+  const at = iso && new Date(iso)
+  return at && !isNaN(at) ? dateFormat.format(at) : null
 }
 
 // "12 min left", "40 sec left": what remains of a video started but not finished.
@@ -50,338 +76,119 @@ export const formatRemaining = (seconds) => {
   return rest ? `${hours} hr ${rest} min left` : `${hours} hr left`
 }
 
-const clampSx = (lines) => ({
-  display: '-webkit-box',
-  WebkitLineClamp: lines,
-  WebkitBoxOrient: 'vertical',
-  overflow: 'hidden',
-})
-
 /**
- * One video in a collection, as a full-width row of the collection page and of
- * the list with the player. `inPlayer` is for that list, a narrow column on a wide page. `uuid` is the collection's: the video is named by its
- * `id` in the collection, never by its own id.
+ * One video in a collection, in the list on its page and in the one with its player. `uuid`
+ * is the collection's: the video is named by its `id` in the collection, never by its own id.
  *
- * `progress` is the viewer's { watched, fraction } (see getWatchState): a watched
- * video is checked off and dimmed, one in progress shows how much is left.
+ * `watched` and `fraction` are how far this viewer is with it (see getWatchState).
  *
  * `access` is the collection's. Those who manage it never need a video's own
  * password, so a lock badge tells them where visitors are still asked for one
  * (the server's `asks_password`).
+ *
+ * Kept as it is while nothing it is given changes, so give it nothing made anew for every
+ * render: a click in a long list would draw all of it again.
  */
-const CollectionVideoRow = ({
+const CollectionVideoRow = React.memo(function CollectionVideoRow({
   uuid,
   video,
   index,
+  comments = video.comment_count || 0,
   nowPlaying = false,
-  progress = null,
-  onClick,
+  watched = false,
+  fraction = 0,
   onMenu,
   dragHandle = null,
   access,
-  inPlayer = false,
-}) => {
-  // What changes in the column beside the player.
-  const beside = (sx) => (inPlayer ? { [PAGE_WIDE]: sx } : {})
+}) {
   const [posterBroken, setPosterBroken] = React.useState(false)
   const info = video.info || {}
+  const title = info.title || 'Untitled'
   const locked = info.has_password && !info.session_unlocked
-  const asksPassword = Boolean(video.asks_password) && !locked
+  const gone = video.available === false
   const date = formatVideoDate(video)
-  const views = video.view_count ?? 0
-  const finished = Boolean(progress?.watched)
-  const fraction = finished ? 1 : progress?.fraction || 0
-  // Dimmed only in the list: the playing one stays bright even if seen before.
-  const dimmed = finished && !nowPlaying
-  const remaining =
-    !finished && fraction > 0 && info.duration > 0 ? formatRemaining(info.duration * (1 - fraction)) : null
+  const far = watched ? 1 : fraction
+  const remaining = !watched && far > 0 && info.duration > 0 ? formatRemaining(info.duration * (1 - far)) : null
+  const look = [nowPlaying ? 'now' : watched && 'seen', gone && 'gone', dragHandle && 'held'].filter(Boolean)
 
   return (
-    <Box
-      onClick={onClick}
-      data-collection-video={video.id}
-      sx={{
-        position: 'relative',
-        display: 'flex',
-        alignItems: 'center',
-        gap: 2,
-        p: 1.25,
-        borderRadius: '12px',
-        cursor: onClick ? 'pointer' : 'default',
-        bgcolor: nowPlaying ? '#3399FF1F' : 'transparent',
-        border: '1px solid',
-        borderColor: nowPlaying ? '#3399FF66' : 'transparent',
-        opacity: video.available === false ? 0.5 : 1,
-        transition: 'background-color 0.15s ease',
-        '&:hover': { bgcolor: nowPlaying ? '#3399FF29' : '#FFFFFF0D' },
-        '&:hover .row-menu': { opacity: 1 },
-        ...beside({ gap: 1.25, p: 0.75, flexShrink: 0 }),
-      }}
-    >
+    <div className={['cl-row', ...look].join(' ')} data-collection-video={video.id}>
       {dragHandle}
-      <Typography
-        sx={{
-          width: 28,
-          flexShrink: 0,
-          textAlign: 'center',
-          fontSize: 14,
-          fontWeight: 600,
-          color: nowPlaying ? '#66B2FF' : '#FFFFFF66',
-          display: 'none',
-          [PAGE_SM]: { display: 'block' },
-          ...beside({ width: 20, fontSize: 12.5 }),
-        }}
-      >
-        {nowPlaying ? (
-          <NowPlayingBars />
-        ) : finished ? (
-          <CheckCircleIcon titleAccess="Watched" sx={{ fontSize: 20, color: 'white', verticalAlign: 'middle' }} />
-        ) : (
-          index + 1
-        )}
-      </Typography>
-      <Box
-        sx={{
-          position: 'relative',
-          flexShrink: 0,
-          width: 136,
-          [PAGE_SM]: { width: 220 },
-          ...beside({ width: 128 }),
-          aspectRatio: '16 / 9',
-          borderRadius: '8px',
-          overflow: 'hidden',
-          bgcolor: '#000',
-          border: '1px solid #FFFFFF14',
-        }}
-      >
+      <span className="cl-n">{nowPlaying ? <Playing /> : watched ? <Check /> : index + 1}</span>
+      <div className="cl-pic">
         {!posterBroken && (
-          <Box
-            component="img"
+          <img
             src={getCollectionPosterUrl(uuid, video.id)}
             alt=""
             loading="lazy"
+            decoding="async"
+            draggable={false}
             onError={() => setPosterBroken(true)}
-            sx={{
-              width: '100%',
-              height: '100%',
-              objectFit: 'cover',
-              display: 'block',
-              filter: dimmed ? 'brightness(0.45) saturate(0.6)' : 'none',
-              transition: 'filter 0.2s ease',
-            }}
           />
         )}
-        {dimmed && !locked && (
-          <Box
-            sx={{
-              position: 'absolute',
-              top: 4,
-              left: 4,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 0.4,
-              px: 0.6,
-              py: 0.1,
-              borderRadius: '4px',
-              bgcolor: '#FFFFFFF2',
-              color: '#041223',
-              fontSize: 10.5,
-              fontWeight: 800,
-              letterSpacing: '0.06em',
-              textTransform: 'uppercase',
-              lineHeight: '18px',
-            }}
-          >
-            <CheckCircleIcon sx={{ fontSize: 12 }} /> Watched
-          </Box>
-        )}
         {locked && (
-          <Box
-            sx={{
-              position: 'absolute',
-              inset: 0,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              bgcolor: '#00000080',
-              backdropFilter: 'blur(4px)',
-            }}
-          >
-            <LockIcon sx={{ color: 'white', fontSize: 26 }} />
-          </Box>
+          <span className="lock" title="This video has its own password">
+            <Lock size={22} />
+          </span>
         )}
-        {asksPassword && (
-          <Tooltip
+        {video.asks_password && !locked && (
+          <span
+            className="asks"
+            onClick={(e) => e.currentTarget.closest('.cl-row').querySelector('.cl-open')?.click()}
+            role="img"
+            aria-label="Visitors need this video’s own password"
             title={
               access === 'password'
                 ? 'Visitors still need this video’s own password. The collection’s password doesn’t open it, because whoever added it can’t edit it.'
                 : 'Visitors need this video’s own password.'
             }
           >
-            <Box
-              role="img"
-              aria-label="Visitors need this video’s own password"
-              sx={{
-                position: 'absolute',
-                top: 4,
-                right: 4,
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                width: 22,
-                height: 20,
-                borderRadius: '4px',
-                bgcolor: '#000000CC',
-                color: 'white',
-              }}
-            >
-              <LockIcon sx={{ fontSize: 13 }} />
-            </Box>
-          </Tooltip>
-        )}
-        {/* A phone has no number column for the playing bars, so they go here. */}
-        {nowPlaying && (
-          <Box
-            sx={{
-              position: 'absolute',
-              inset: 0,
-              display: 'flex',
-              [PAGE_SM]: { display: 'none' },
-              alignItems: 'center',
-              justifyContent: 'center',
-              bgcolor: '#00000080',
-            }}
-          >
-            <NowPlayingBars size={18} color="white" />
-          </Box>
-        )}
-        {info.duration > 0 && (
-          <Box
-            sx={{
-              position: 'absolute',
-              right: 4,
-              bottom: fraction > 0 ? 7 : 4,
-              px: 0.5,
-              borderRadius: '4px',
-              bgcolor: '#000000CC',
-              color: 'white',
-              fontSize: 11,
-              fontWeight: 600,
-              lineHeight: '18px',
-            }}
-          >
-            {toHHMMSS(info.duration)}
-          </Box>
-        )}
-        {fraction > 0 && (
-          <Box sx={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 3, bgcolor: '#FFFFFF33' }}>
-            <Box
-              sx={{
-                width: `${Math.round(fraction * 100)}%`,
-                height: '100%',
-                bgcolor: finished ? 'white' : '#FF3729',
-              }}
-            />
-          </Box>
-        )}
-      </Box>
-      <Box sx={{ flex: 1, minWidth: 0 }}>
-        {nowPlaying && (
-          <Typography
-            sx={{
-              fontSize: 11,
-              fontWeight: 800,
-              letterSpacing: '0.08em',
-              textTransform: 'uppercase',
-              color: '#66B2FF',
-              mb: 0.25,
-            }}
-          >
-            Now playing
-          </Typography>
-        )}
-        <Typography
-          sx={{
-            ...clampSx(2),
-            fontWeight: 700,
-            fontSize: 14.5,
-            [PAGE_SM]: { fontSize: 16 },
-            ...beside({ fontSize: 13.5 }),
-            lineHeight: 1.35,
-            color: dimmed ? '#FFFFFF99' : 'white',
-            wordBreak: 'break-word',
-          }}
-        >
-          {info.title || 'Untitled'}
-        </Typography>
-        <Box
-          sx={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 0.75,
-            mt: 0.4,
-            color: '#FFFFFF80',
-            fontSize: 13,
-            flexWrap: 'wrap',
-            ...beside({ fontSize: 12, gap: 0.5 }),
-          }}
-        >
-          {date && <span>{date}</span>}
-          {date && <span>·</span>}
-          <span>
-            {views.toLocaleString()} {views === 1 ? 'view' : 'views'}
+            <Lock size={12} />
           </span>
-          {remaining && (
-            <>
-              <span>·</span>
-              <Box component="span" sx={{ color: '#FF8A80' }}>
-                {remaining}
-              </Box>
-            </>
-          )}
-          {video.available === false && <span>· File missing</span>}
-          {/* Made private after it was added, so this public collection keeps it from visitors. */}
-          {video.withheld && <span>· Made private, hidden from visitors</span>}
-        </Box>
-        {info.description && (
-          <Typography
-            sx={{
-              ...clampSx(2),
-              mt: 0.5,
-              fontSize: 13,
-              color: '#FFFFFF99',
-              lineHeight: 1.5,
-              ...beside({ display: 'none' }),
-            }}
-          >
-            {info.description}
-          </Typography>
         )}
-      </Box>
+        {info.duration > 0 && <span className={far > 0 ? 'len up' : 'len'}>{toHHMMSS(info.duration)}</span>}
+        {far > 0 && (
+          <span className="far">
+            <i style={{ width: `${Math.round(far * 100)}%` }} />
+          </span>
+        )}
+      </div>
+      <div className="cl-words">
+        {gone || dragHandle ? (
+          <span className="cl-title">{title}</span>
+        ) : (
+          <Link
+            className="cl-title cl-open"
+            to={{ search: `?v=${encodeURIComponent(video.id)}` }}
+            aria-current={nowPlaying || undefined}
+          >
+            {title}
+          </Link>
+        )}
+        <div className="cl-meta">
+          {date && <span>{date}</span>}
+          <span>{plural(video.view_count ?? 0, 'view')}</span>
+          {comments > 0 && <span>{plural(comments, 'comment')}</span>}
+          {remaining && <span className="left">{remaining}</span>}
+          {gone && <span className="warn">File missing</span>}
+          {/* Made private after it was added, so this public collection keeps it from visitors. */}
+          {video.withheld && <span className="warn">Made private, hidden from visitors</span>}
+        </div>
+        {info.description && <div className="cl-note">{info.description}</div>}
+      </div>
       {onMenu && (
-        <IconButton
-          className="row-menu"
-          size="small"
-          onClick={(e) => {
-            e.stopPropagation()
-            onMenu(e.currentTarget)
-          }}
-          aria-label="Video options"
-          sx={{
-            alignSelf: 'center',
-            color: '#FFFFFF80',
-            opacity: { xs: 1, md: 0 },
-            // A touch screen can't hover to reveal it, whatever its width.
-            '@media (hover: none)': { opacity: 1 },
-            transition: 'opacity 0.15s ease',
-            '&:hover': { color: 'white' },
-          }}
+        <button
+          type="button"
+          className="cl-more"
+          aria-label={`Options for ${title}`}
+          aria-haspopup="menu"
+          onClick={(e) => onMenu(e.currentTarget, video)}
         >
-          <MoreVertIcon fontSize="small" />
-        </IconButton>
+          <Dots />
+        </button>
       )}
-    </Box>
+    </div>
   )
-}
+})
 
 export default CollectionVideoRow

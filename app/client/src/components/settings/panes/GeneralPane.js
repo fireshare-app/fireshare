@@ -16,6 +16,7 @@ import {
 import { plural, sizeLabel } from '../../../common/trash'
 import { TrashService } from '../../../services'
 import { GlobeIcon, LockIcon } from '../settingsIcons'
+import DateCardPicker from '../DateCardPicker'
 
 const fieldWidth = { xs: '100%', sm: 240 }
 
@@ -275,6 +276,11 @@ export default function GeneralPane({ draft, saved, patch, setDraft }) {
 
       <SettingsSection title="Home page">
         <SettingsCard>
+          <DateCardPicker
+            setting="ui_config.home_date_cards"
+            value={ui.home_date_cards}
+            onChange={setUi('home_date_cards')}
+          />
           <SwitchRow
             id="home-own-uploads-only"
             setting="ui_config.home_own_uploads_only"

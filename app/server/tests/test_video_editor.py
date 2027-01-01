@@ -88,6 +88,7 @@ class EditListTests(unittest.TestCase):
     def test_track_names(self):
         self.assertEqual(video_edit.track_label({'tags': {'title': 'Discord'}}, 2), 'Discord')
         self.assertEqual(video_edit.track_label({'tags': {'handler_name': 'SoundHandler'}}, 1), 'Track 2')
+        self.assertEqual(video_edit.track_label({'tags': {'handler_name': 'OBS Audio Handler'}}, 0), 'Track 1')
 
     def test_the_render_joins_with_xfade_and_acrossfade(self):
         spec = video_edit.normalize(edit((0, 4), (5, 9), transitions=[{'type': 'wipeleft', 'duration': 1}],

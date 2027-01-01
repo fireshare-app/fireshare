@@ -24,7 +24,7 @@ DELETE = 'delete'
 def _references():
     from .models import (Video, Image, Collection, CollectionVideo, CollectionMember, VideoWatch,
                          UploadToken, LiveChannel, LiveBroadcast, LiveChatMessage, LiveChatRestriction,
-                         EditRender, VideoComment, VideoReaction, ShareLink, LiveMarker, LivePoll,
+                         EditRender, VideoComment, CollectionComment, VideoMoment, VideoReaction, ShareLink, LiveMarker, LivePoll,
                          LivePollVote, AppCapture, AppSession, ServerInvite, ServerInviteUse, RoomMessage, RoomReaction, RoomRead,
                          PrivateDevice, PrivateFile, PrivateMail, PrivatePerson, PrivateTraffic)
     return [
@@ -57,6 +57,8 @@ def _references():
         # Comments keep the name they were sent under. Reactions go, and so do the
         # share links it made: nobody would be left to know of them or revoke them.
         (VideoComment.user_id, CLEAR),
+        (CollectionComment.user_id, CLEAR),
+        (VideoMoment.user_id, CLEAR),
         (VideoReaction.user_id, DELETE),
         (ShareLink.created_by, DELETE),
         # Markers, polls and votes belong to the stream.

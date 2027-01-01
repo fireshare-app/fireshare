@@ -249,5 +249,8 @@ class TagMediaTest(TagTestCase):
         for name, videos in listings.items():
             with self.subTest(name):
                 self.assertEqual({v['video_id']: (v['game_id'], v['game_name']) for v in videos}, expected)
+                # The whole game too, as it is asked for alone.
+                asked = {v: self.client.get(f'/api/videos/{v}/game').json for v in expected}
+                self.assertEqual({v['video_id']: v['game'] for v in videos}, asked)
         in_game = self.client.get('/api/games/1234/videos').json
         self.assertEqual([(v['game_id'], v['game_name']) for v in in_game], [expected[linked]])

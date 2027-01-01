@@ -341,6 +341,32 @@ def output_duration(edit):
     return max(sum(_length(s) for s in edit['segments']) - sum(t['duration'] for t in edit['transitions']), 0.0)
 
 
+def played_at(edit, at):
+    """Where second `at` of the original is in the rendered edit, or None when it was cut.
+    The first place, when the edit plays it more than once."""
+    begins = 0
+    for i, segment in enumerate(edit['segments']):
+        if not segment.get('source') and segment['in'] <= at <= segment['out']:
+            return begins + (at - segment['in']) / segment.get('speed', 1)
+        begins += _length(segment)
+        if i < len(edit['transitions']):
+            begins -= edit['transitions'][i]['duration']
+    return None
+
+
+def original_at(edit, at):
+    """The second of the original that the rendered edit plays at `at`. Where a transition
+    shows two at once, the one it goes to."""
+    begins, last = 0, len(edit['segments']) - 1
+    for i, segment in enumerate(edit['segments']):
+        after = begins + _length(segment)
+        if i < last:
+            after -= edit['transitions'][i]['duration']
+        if at < after or i == last:
+            return min(segment['in'] + max(at - begins, 0) * segment.get('speed', 1), segment['out'])
+        begins = after
+
+
 def is_crop(edit):
     """Whether the edit is a plain crop: one segment of the original, playing its audio,
     with nothing done to the picture."""
@@ -404,7 +430,7 @@ def dump(edit):
 
 # Handler names muxers write on their own, which name no track.
 _GENERIC_HANDLERS = ('soundhandler', 'sound handler', 'audio', 'core media audio', 'applehandler',
-                     'iso media file produced by google inc.')
+                     'obs audio handler', 'iso media file produced by google inc.')
 
 
 def track_label(stream, index):

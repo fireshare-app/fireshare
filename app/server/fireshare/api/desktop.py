@@ -83,7 +83,9 @@ def me_json(user, conf=None):
         # What this server can do that ones before it couldn't, for the app to offer.
         # room_permissions: writing, voice, private messages, the limits and permanent links
         # are permissions of their own. Before, use_rooms, manage_rooms and invite_people had them.
-        'features': ['chat_only', 'known_files', 'reactions', 'pins', 'mentions', 'animated_pictures', 'private_uploads', 'capture', 'room_permissions', *features],
+        # moments: /api/video/<id>/moments, and `at` with a new comment. media_context:
+        # /api/video/<id>/context and /api/image/<id>/context.
+        'features': ['chat_only', 'known_files', 'reactions', 'pins', 'mentions', 'animated_pictures', 'private_uploads', 'capture', 'room_permissions', 'moments', 'media_context', *features],
         # Whether games can be looked up here, for their names and covers.
         'steamgriddb': bool(get_steamgriddb_api_key()),
     }

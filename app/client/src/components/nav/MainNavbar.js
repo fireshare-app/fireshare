@@ -1,5 +1,6 @@
 import * as React from 'react'
 
+import { CARD_WIDTH } from '../cards/Waterfall'
 import Box from '@mui/material/Box'
 import Divider from '@mui/material/Divider'
 import Drawer from '@mui/material/Drawer'
@@ -74,7 +75,6 @@ const UPLOAD_LABEL_SX = {
   lineHeight: 1.4,
 }
 const minimizedDrawerWidth = 57
-const CARD_SIZE = 300
 
 // Pages that have no controls of their own in the top bar. On desktop the app
 // bar and the spacer that reserves room for it are both dropped, so the content
@@ -421,9 +421,10 @@ function MainNavbar({
     [registerUploadCard, registerImageUploadCard],
   )
 
-  // Load pending folder suggestions on mount
+  // Load pending folder suggestions on mount, for those who can act on them
+  const canManageGames = can('manage_games')
   React.useEffect(() => {
-    if (!authenticated) return
+    if (!canManageGames) return
 
     const loadPendingSuggestions = async () => {
       try {
@@ -439,7 +440,7 @@ function MainNavbar({
     }
 
     loadPendingSuggestions()
-  }, [authenticated])
+  }, [canManageGames])
 
   // Game scan complete handler
   const handleGameScanComplete = React.useCallback(async (data) => {
@@ -449,6 +450,7 @@ function MainNavbar({
       message: data.total > 0 ? `Game scan complete! Check remaining suggestions in My Videos.` : 'Game scan complete!',
     })
 
+    if (!canManageGames) return
     await new Promise((resolve) => setTimeout(resolve, 500))
 
     try {
@@ -461,7 +463,7 @@ function MainNavbar({
     } catch (err) {
       console.error('Error fetching folder suggestions:', err)
     }
-  }, [])
+  }, [canManageGames])
 
   const handleFolderSuggestionApplied = (folderName, gameName, videoCount) => {
     setAlert({
@@ -822,6 +824,7 @@ function MainNavbar({
       {page !== '/login' && page !== '/request-account' && page !== '/watch' && showTopBar && (
         <AppBar
           position="fixed"
+          className="dims"
           open={open}
           sx={{ backgroundColor: '#0A1929D0' }}
         >
@@ -931,6 +934,7 @@ function MainNavbar({
           <IconDrawer
             ref={drawerRef}
             variant="permanent"
+            PaperProps={{ className: 'dims' }}
             sx={{ display: { xs: 'none', sm: 'block' } }}
             open={open}
           >
@@ -977,7 +981,8 @@ function MainNavbar({
           permissions,
           can,
           searchText,
-          cardSize: CARD_SIZE,
+          cardSize: CARD_WIDTH,
+          dateCards: uiConfig.home_date_cards,
           selectedFolder: effectiveFolder,
           onFolderChange: handleFolderChange,
           onFoldersLoaded: handleFoldersLoaded,

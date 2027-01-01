@@ -1,22 +1,16 @@
 import React from 'react'
 import { useNavigate } from 'react-router-dom'
-import { motion, AnimatePresence } from 'framer-motion'
-import { Box, Typography, IconButton, Skeleton, Tooltip } from '@mui/material'
-import UploaderMention from '../user/UploaderMention'
 import LockIcon from '@mui/icons-material/Lock'
 import LinkIcon from '@mui/icons-material/Link'
 import VisibilityIcon from '@mui/icons-material/Visibility'
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
-import MoreVertIcon from '@mui/icons-material/MoreVert'
 import EditIcon from '@mui/icons-material/Edit'
 import ContentCutIcon from '@mui/icons-material/ContentCut'
-import VideocamIcon from '@mui/icons-material/Videocam'
-import MediaTypeBadge from './MediaTypeBadge'
+import DriveFileRenameOutlineIcon from '@mui/icons-material/DriveFileRenameOutline'
 import UpdateDetailsModal from '../modal/UpdateDetailsModal'
 import SlowMotionVideoIcon from '@mui/icons-material/SlowMotionVideo'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import FolderIcon from '@mui/icons-material/Folder'
-import CloseIcon from '@mui/icons-material/Close'
 import DownloadIcon from '@mui/icons-material/Download'
 import {
   copyLink,
@@ -29,25 +23,28 @@ import {
   getVideoUrl,
   getMediaVersion,
   getSetting,
-  getPosterUrl,
   getGameAssetUrl,
+  mediaTitle,
   uploadErrorReason,
 } from '../../common/utils'
 import { deleteMedia } from '../../common/trash'
 import { GameService, VideoService, ConfigService } from '../../services'
 import MoveMediaModal from '../modal/MoveMediaModal'
 import PasswordModal from '../modal/PasswordModal'
-import CardMenu from './CardMenu'
-import SelectionCheckbox from './SelectionCheckbox'
+import MediaCard, { CardChip } from './MediaCard'
+import CardPicture from './CardPicture'
+import { cardRatio, clampRatio } from './Waterfall'
 import RenderBadge from '../renders/RenderBadge'
-import CheckIcon from '@mui/icons-material/Check'
 import BlockIcon from '@mui/icons-material/Block'
 import _ from 'lodash'
 
 const PURL = getPublicWatchUrl()
-const POSTER_VERSION = Date.now()
-const APP_ORIGIN = window.location.origin
+const fillStyle = { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', display: 'block' }
 
+// What a video is called while it has no title: its file's name.
+const filenameOf = (video) => mediaTitle({ path: video.path })
+
+/** A video's card: its poster at the video's own shape, playing while it is hovered. */
 const CompactVideoCard = ({
   video,
   openVideoHandler,
@@ -60,56 +57,25 @@ const CompactVideoCard = ({
   // Told what was edited here, as the video modal's updateCallback is, so the list has it too.
   onUpdate,
   removeOnMove = false,
-  showTypeIndicator = false,
   hideUploader = false,
 }) => {
   const [intVideo, setIntVideo] = React.useState(video)
   const [hover, setHover] = React.useState(false)
-  const [thumbnailHover, setThumbnailHover] = React.useState(false)
   const [game, setGame] = React.useState(video.game || null)
-  const [gameReady, setGameReady] = React.useState(!!video.game)
   const [privateView, setPrivateView] = React.useState(video.info?.private)
-  const [title, setTitle] = React.useState(
-    video.info?.title ||
-      (video.path
-        ? video.path
-            .split('/')
-            .pop()
-            .replace(/\.[^/.]+$/, '')
-        : 'Untitled'),
-  )
+  const [title, setTitle] = React.useState(mediaTitle(video))
   const [description, setDescription] = React.useState(video.info?.description || '')
-  const [menuAnchorEl, setMenuAnchorEl] = React.useState(null)
   const navigate = useNavigate()
   const [moveModalOpen, setMoveModalOpen] = React.useState(false)
   const [detailsOpen, setDetailsOpen] = React.useState(false)
-  // The URL of a game icon that didn't load: not every game has one.
-  const [failedIcon, setFailedIcon] = React.useState(null)
-  const menuOpen = Boolean(menuAnchorEl)
   const [gameSuggestion, setGameSuggestion] = React.useState(null)
-  const [showSuggestion, setShowSuggestion] = React.useState(true)
   const [suggestionLoading, setSuggestionLoading] = React.useState(false)
   const [suggestionIcon, setSuggestionIcon] = React.useState(null)
-  const [editingTitle, setEditingTitle] = React.useState(false)
-  const [titleDraft, setTitleDraft] = React.useState(title)
-  const [imgLoaded, setImgLoaded] = React.useState(false)
-  const [imgRetryKey, setImgRetryKey] = React.useState(0)
-  const retryTimeoutRef = React.useRef(null)
-  const retryCountRef = React.useRef(0)
-  const MAX_THUMBNAIL_RETRIES = 20
-  const [localTags, setLocalTags] = React.useState(video.tags || [])
+  const [covered, setCovered] = React.useState(false)
+  // The poster's shape, when that isn't the one the video is listed with.
+  const [posterRatio, setPosterRatio] = React.useState(null)
   const [passwordModalOpen, setPasswordModalOpen] = React.useState(false)
   const [unlockedLocally, setUnlockedLocally] = React.useState(video.info?.session_unlocked || false)
-  const [titleHover, setTitleHover] = React.useState(false)
-  const [titleOverflowAmount, setTitleOverflowAmount] = React.useState(0)
-  const titleRef = React.useRef(null)
-
-  React.useEffect(() => {
-    if (!titleHover) return
-    const el = titleRef.current
-    if (!el) return
-    setTitleOverflowAmount(Math.max(0, el.scrollWidth - el.clientWidth))
-  }, [titleHover, title])
 
   const uiConfig = getSetting('ui_config')
   const canTagGames = authenticated || uiConfig?.allow_public_game_tag
@@ -172,55 +138,36 @@ const CompactVideoCard = ({
   const previousVideo = previousVideoRef.current
   if (!_.isEqual(video, previousVideo) && !_.isEqual(video, intVideo)) {
     setIntVideo(video)
-    setTitle(
-      video.info?.title ||
-        (video.path
-          ? video.path
-              .split('/')
-              .pop()
-              .replace(/\.[^/.]+$/, '')
-          : 'Untitled'),
-    )
+    setTitle(mediaTitle(video))
     setDescription(video.info?.description || '')
-    setLocalTags(video.tags || [])
+    // The page may have been drawn with what it listed last, before asking again.
+    setPrivateView(video.info?.private)
     if (video.game !== undefined) setGame(video.game || null)
     if (video.video_id !== previousVideo?.video_id) {
-      setImgLoaded(false)
-      setImgRetryKey(0)
-      retryCountRef.current = 0
-      clearTimeout(retryTimeoutRef.current)
+      setCovered(false)
+      setPosterRatio(null)
     }
   }
   React.useEffect(() => {
     previousVideoRef.current = video
   })
 
-  React.useEffect(() => {
-    return () => clearTimeout(retryTimeoutRef.current)
-  }, [])
-
-  const handleThumbnailLoad = () => {
-    setImgLoaded(true)
-    clearTimeout(retryTimeoutRef.current)
-    retryCountRef.current = 0
-  }
-
-  const handleThumbnailError = () => {
-    if (retryCountRef.current >= MAX_THUMBNAIL_RETRIES) return
-    retryCountRef.current += 1
-    retryTimeoutRef.current = setTimeout(() => {
-      setImgRetryKey((k) => k + 1)
-    }, 4000)
+  const handlePosterSize = (width, height) => {
+    // A video filmed on an upright phone can be stored sideways, with a note to turn it.
+    // It is listed as wide, but its poster, like the video, comes out tall.
+    const info = video.info || {}
+    const known = info.width && info.height
+    if (!known || width > height !== info.width > info.height) setPosterRatio(clampRatio(width / height))
   }
 
   React.useEffect(() => {
-    if (video.game) return
+    // A list says which game it is, or null for none.
+    if (video.game !== undefined) return
     GameService.getVideoGame(video.video_id)
       .then((response) => {
         if (response.data) setGame(response.data)
       })
       .catch(() => {})
-      .finally(() => setGameReady(true))
   }, [video.video_id, video.game])
 
   const gameRef = React.useRef(game)
@@ -241,7 +188,8 @@ const CompactVideoCard = ({
   const suggestionFetchedRef = React.useRef(false)
   React.useEffect(() => {
     const el = cardRef.current
-    if (!el) return
+    // One with a game has none suggested.
+    if (!el || video.game) return
     if (suggestionFetchedRef.current) return
 
     const fetchSuggestion = () => {
@@ -251,7 +199,6 @@ const CompactVideoCard = ({
         .then((response) => {
           if (response.data) {
             setGameSuggestion(response.data)
-            setShowSuggestion(true)
             if (response.data.steamgriddb_id) {
               GameService.getGameAssets(response.data.steamgriddb_id)
                 .then((assets) => {
@@ -275,7 +222,7 @@ const CompactVideoCard = ({
     )
     observer.observe(el)
     return () => observer.disconnect()
-  }, [video.video_id])
+  }, [video.video_id, video.game])
 
   const handleSuggestionAccept = async () => {
     setSuggestionLoading(true)
@@ -291,7 +238,6 @@ const CompactVideoCard = ({
       await VideoService.rejectGameSuggestion(video.video_id)
       const gameResponse = await GameService.getVideoGame(video.video_id)
       if (gameResponse.data) setGame(gameResponse.data)
-      setShowSuggestion(false)
       setGameSuggestion(null)
     } catch (err) {
       console.error('Failed to accept game suggestion:', err)
@@ -308,8 +254,7 @@ const CompactVideoCard = ({
     setSuggestionLoading(true)
     try {
       await VideoService.rejectGameSuggestion(video.video_id)
-      setShowSuggestion(false)
-      setTimeout(() => setGameSuggestion(null), 300)
+      setGameSuggestion(null)
     } catch (err) {
       console.error('Failed to reject game suggestion:', err)
       setSuggestionLoading(false)
@@ -322,8 +267,7 @@ const CompactVideoCard = ({
     try {
       await GameService.ignoreSuggestedGame(gameSuggestion.game_name)
       await VideoService.rejectGameSuggestion(video.video_id)
-      setShowSuggestion(false)
-      setTimeout(() => setGameSuggestion(null), 300)
+      setGameSuggestion(null)
       alertHandler?.({
         type: 'info',
         message: `${gameSuggestion.game_name} won't be suggested again. Settings → Integrations lists the games left out.`,
@@ -353,17 +297,6 @@ const CompactVideoCard = ({
     setHover(false)
   }
 
-  const handleMouseDown = (e) => {
-    if (editMode && e.shiftKey) {
-      // Keep shift-click range selection from extending the native text selection
-      e.preventDefault()
-      return
-    }
-    if (e.button === 1) {
-      window.open(`${PURL}${video.video_id}`, '_blank')
-    }
-  }
-
   const handlePrivacyChange = async (e) => {
     e?.stopPropagation()
     try {
@@ -379,22 +312,12 @@ const CompactVideoCard = ({
     }
   }
 
-  const gameName = game?.name || ''
-  const viewCount = video.view_count || 0
-
-  const filenameFallback = video.path
-    ? video.path
-        .split('/')
-        .pop()
-        .replace(/\.[^/.]+$/, '')
-    : 'Untitled'
-
   const refreshVideoDetails = async () => {
     try {
       const refreshed = (await VideoService.getDetails(video.video_id)).data
       setIntVideo(refreshed)
       setPrivateView(refreshed.info?.private)
-      setTitle(refreshed.info?.title || filenameFallback)
+      setTitle(mediaTitle(refreshed))
       setDescription(refreshed.info?.description || '')
     } catch (_) {}
   }
@@ -428,14 +351,12 @@ const CompactVideoCard = ({
     setTitle(update.title)
     setDescription(update.description)
     setGame(update.game)
-    setLocalTags(update.tags)
     setIntVideo((v) => applyVideoUpdate(v, update))
     onUpdate?.({ id: video.video_id, details: update })
   }
 
-  const handleTitleSave = async () => {
-    setEditingTitle(false)
-    const trimmed = titleDraft.trim() || filenameFallback
+  const handleRename = async (name) => {
+    const trimmed = name.trim() || filenameOf(video)
     if (trimmed === title) return
     setTitle(trimmed)
     try {
@@ -447,18 +368,75 @@ const CompactVideoCard = ({
     }
   }
 
+  const shareUrl = `${PURL}${video.video_id}`
+  const copy = () => copyLink(shareUrl, alertHandler)
+  const suggesting = Boolean(canTagGames && gameSuggestion && !game)
+
+  const menuItems = [
+    { label: 'Edit details', Icon: EditIcon, requiresAuth: true, onClick: () => setDetailsOpen(true) },
+    { label: 'Rename', Icon: DriveFileRenameOutlineIcon, requiresAuth: true, rename: true },
+    {
+      label: 'Edit video',
+      Icon: ContentCutIcon,
+      requiresAuth: true,
+      onClick: () => navigate(`/edit/${video.video_id}`),
+    },
+    {
+      label: 'Transcode',
+      Icon: SlowMotionVideoIcon,
+      requiresAuth: true,
+      hidden: !getSetting('ui_config')?.transcoding_enabled,
+      onClick: handleTranscode,
+    },
+    { label: 'Copy Link', Icon: LinkIcon, onClick: copy },
+    { label: 'Move...', Icon: FolderIcon, requiresAuth: true, onClick: () => setMoveModalOpen(true) },
+    {
+      label: privateView ? 'Make public' : 'Make private',
+      Icon: privateView ? VisibilityIcon : VisibilityOffIcon,
+      requiresAuth: true,
+      onClick: handlePrivacyChange,
+    },
+    {
+      label: downloadLabel(video.extension),
+      Icon: DownloadIcon,
+      // A password-protected video downloads only once it is unlocked.
+      hidden: isLocked,
+      onClick: () =>
+        downloadFile(getVideoUrl(video.video_id, 'original', video.extension), downloadName(title, video.extension)),
+    },
+    {
+      label: `Never suggest ${gameSuggestion?.game_name}`,
+      Icon: BlockIcon,
+      requiresAuth: true,
+      hidden: !suggesting || suggestionLoading,
+      onClick: handleSuggestionIgnore,
+    },
+    {
+      label: 'Move to trash',
+      Icon: DeleteOutlineIcon,
+      danger: true,
+      requiresAuth: true,
+      onClick: async () => {
+        const gone = await deleteMedia([{ type: 'video', id: video.video_id, title, chatOnly: video.info?.chat_only }])
+        if (gone.length > 0) onRemoveFromView?.(video.video_id)
+      },
+    },
+  ]
+
   return (
     <>
-      <PasswordModal
-        open={passwordModalOpen}
-        onClose={() => setPasswordModalOpen(false)}
-        videoId={video.video_id}
-        onUnlocked={() => {
-          setUnlockedLocally(true)
-          setPasswordModalOpen(false)
-          openVideoHandler(video.video_id)
-        }}
-      />
+      {passwordModalOpen && (
+        <PasswordModal
+          open
+          onClose={() => setPasswordModalOpen(false)}
+          videoId={video.video_id}
+          onUnlocked={() => {
+            setUnlockedLocally(true)
+            setPasswordModalOpen(false)
+            openVideoHandler(video.video_id)
+          }}
+        />
+      )}
       {detailsOpen && (
         <UpdateDetailsModal
           open
@@ -473,633 +451,88 @@ const CompactVideoCard = ({
           alertHandler={alertHandler}
         />
       )}
-      <MoveMediaModal
-        open={moveModalOpen}
-        mediaType="video"
-        onClose={(result, newFolder) => {
-          setMoveModalOpen(false)
-          if (result === 'move') {
-            if (removeOnMove) {
-              onRemoveFromView?.(video.video_id)
-            } else {
-              const filename = intVideo.path.split('/').pop()
-              setIntVideo((v) => ({ ...v, path: `${newFolder}/${filename}` }))
+      {moveModalOpen && (
+        <MoveMediaModal
+          open
+          mediaType="video"
+          onClose={(result, newFolder) => {
+            setMoveModalOpen(false)
+            if (result === 'move') {
+              if (removeOnMove) {
+                onRemoveFromView?.(video.video_id)
+              } else {
+                const filename = intVideo.path.split('/').pop()
+                setIntVideo((v) => ({ ...v, path: `${newFolder}/${filename}` }))
+              }
             }
-          }
-        }}
-        media={intVideo}
-        alertHandler={alertHandler}
-      />
-
-      <Box
-        sx={{
-          width: '100%',
-          height: '100%',
-          bgcolor: '#00000066',
-          borderRadius: { xs: 0, sm: '12px' },
-          overflow: 'hidden',
-          position: 'relative',
-          display: 'flex',
-          flexDirection: 'column',
-          opacity: gameReady ? 1 : 0,
-          transition: 'opacity 0.15s ease',
-        }}
-      >
-        {selected && (
-          <Box
-            sx={{
-              position: 'absolute',
-              inset: 0,
-              border: '2px solid #2684FF',
-              borderRadius: { xs: 0, sm: '12px' },
-              zIndex: 10,
-              pointerEvents: 'none',
-            }}
-          />
-        )}
-        {/* Thumbnail */}
-        <Box ref={cardRef} sx={{ aspectRatio: '16 / 9', overflow: 'hidden', position: 'relative' }}>
-          <Skeleton
-            variant="rectangular"
-            animation="wave"
-            width="100%"
-            height="100%"
-            sx={{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              opacity: imgLoaded ? 0 : 1,
-              transition: 'opacity 0.8s ease',
-              bgcolor: 'rgba(30, 60, 130, 0.4)',
-            }}
-          />
-          <motion.div
-            style={{ position: 'absolute', inset: 0, cursor: 'pointer' }}
-            onClick={(e) => {
-              if (editMode) {
-                onSelect?.(video.video_id, e.shiftKey)
-                return
-              }
-              if (isLocked) {
-                setPasswordModalOpen(true)
-                return
-              }
-              openVideoHandler(video.video_id)
-            }}
-            onMouseEnter={(e) => {
-              setThumbnailHover(true)
-              debouncedMouseEnter(e)
-            }}
-            onMouseLeave={() => {
-              setThumbnailHover(false)
-              handleMouseLeave()
-            }}
-            onMouseDown={handleMouseDown}
-          >
-            <img
-              src={getPosterUrl(video.video_id, imgRetryKey > 0 ? `${POSTER_VERSION}-${imgRetryKey}` : POSTER_VERSION)}
-              alt=""
-              onLoad={handleThumbnailLoad}
-              onError={handleThumbnailError}
-              style={{
-                width: '100%',
-                height: '100%',
-                objectFit: 'cover',
-                display: 'block',
-                opacity: imgLoaded ? 1 : 0,
-                transition: 'opacity 0.8s ease, filter 0.3s ease, transform 0.3s ease',
-              }}
-            />
-
-            <video
-              ref={videoRef}
-              style={{
-                position: 'absolute',
-                top: 0,
-                left: 0,
-                width: '100%',
-                height: '100%',
-                objectFit: 'cover',
-                opacity: hover ? 1 : 0,
-                transition: hover ? 'opacity 1.5s ease-in' : 'none',
-                pointerEvents: 'none',
-              }}
-              playsInline
-              disablePictureInPicture
-            />
-
-            {/* Lock overlay — centered, fades on hover */}
-            {video.info?.has_password && (
-              <Box
-                sx={{
-                  position: 'absolute',
-                  inset: 0,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  pointerEvents: 'none',
-                  zIndex: 2,
-                  opacity: thumbnailHover ? 0 : 1,
-                  transition: 'opacity 0.2s ease-in-out',
-                }}
-              >
-                <LockIcon
-                  sx={{
-                    fontSize: 40,
-                    color: 'rgba(255,255,255,0.75)',
-                    filter: 'drop-shadow(0 2px 6px rgba(0,0,0,0.9))',
-                  }}
-                />
-              </Box>
-            )}
-
-            {/* While an edit of it renders */}
-            {!editMode && <RenderBadge videoId={video.video_id} />}
-
-            {/* Duration badge */}
-            <Box
-              sx={{
-                position: 'absolute',
-                bottom: 8,
-                right: 8,
-                bgcolor: '#000000BF',
-                borderRadius: '4px',
-                px: 0.75,
-                py: 0.25,
-              }}
-            >
-              <Typography
-                sx={{
-                  fontWeight: 600,
-                  fontSize: 14,
-                  color: 'white',
-                  fontFamily: 'monospace',
-                }}
-              >
-                {toHHMMSS(video.info?.duration)}
-              </Typography>
-            </Box>
-
-            {/* Views badge - bottom left, hides on hover to give way to copy link */}
-            <Box
-              sx={{
-                position: 'absolute',
-                bottom: 8,
-                left: 8,
-                bgcolor: '#000000BF',
-                borderRadius: '4px',
-                px: 0.75,
-                py: 0.25,
-                opacity: thumbnailHover ? 0 : 1,
-                transition: 'opacity 0.2s ease-in-out',
-              }}
-            >
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                <Typography sx={{ fontWeight: 600, fontSize: 14, color: 'white', fontFamily: 'monospace' }}>
-                  {viewCount}
-                </Typography>
-                {privateView ? (
-                  <VisibilityOffIcon sx={{ fontSize: 18, color: '#FF6B6B' }} aria-label="private" />
-                ) : (
-                  <VisibilityIcon sx={{ fontSize: 18, color: 'white' }} />
-                )}
-              </Box>
-            </Box>
-
-            {showTypeIndicator && <MediaTypeBadge Icon={VideocamIcon} label="Video" hidden={thumbnailHover} />}
-
-            {/* Copy link button - shows on hover */}
-            <Box
-              sx={{
-                position: 'absolute',
-                top: 8,
-                right: 8,
-                opacity: thumbnailHover ? 1 : 0,
-                transition: 'opacity 0.2s ease-in-out',
-              }}
-            >
-              <IconButton
-                sx={{
-                  bgcolor: '#000000BF',
-                  '&:hover': {
-                    background: '#2684FF88',
-                  },
-                }}
-                aria-label="copy link"
-                size="small"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  copyLink(`${PURL}${video.video_id}`, alertHandler)
-                }}
-              >
-                <LinkIcon sx={{ color: 'white', fontSize: 24 }} />
-              </IconButton>
-            </Box>
-
-            {/* Visibility toggle button - shows on hover when authenticated */}
-            {authenticated && (
-              <Box
-                sx={{
-                  position: 'absolute',
-                  bottom: 8,
-                  left: 8,
-                  opacity: thumbnailHover ? 1 : 0,
-                  transition: 'opacity 0.2s ease-in-out',
-                }}
-              >
-                <IconButton
-                  sx={{
-                    bgcolor: '#000000BF',
-                    '&:hover': {
-                      background: privateView ? '#FF232360' : '#2684FF88',
-                    },
-                  }}
-                  aria-label="toggle visibility"
-                  size="small"
-                  onClick={handlePrivacyChange}
-                >
-                  {privateView ? (
-                    <VisibilityOffIcon sx={{ color: '#FF6B6B', fontSize: 24 }} />
-                  ) : (
-                    <VisibilityIcon sx={{ color: 'white', fontSize: 24 }} />
-                  )}
-                </IconButton>
-              </Box>
-            )}
-          </motion.div>
-
-          <SelectionCheckbox
-            editMode={editMode}
-            selected={selected}
-            onToggle={onSelect && ((shiftKey) => onSelect(video.video_id, shiftKey))}
-          />
-
-          {/* Game detection suggestion bar, across the top of the thumbnail. Hidden in
-              edit mode, where a click on the card selects it; when the card can be
-              selected, its left end leaves room for the checkbox. */}
-          <AnimatePresence>
-            {canTagGames && gameSuggestion && showSuggestion && !editMode && (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.25 }}
-                style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 2 }}
-              >
-                <Box
-                  sx={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    pl: onSelect ? 7 : 2,
-                    pr: 2,
-                    py: 1.25,
-                    bgcolor: '#0b132b99',
-                    backdropFilter: 'blur(4px)',
-                  }}
-                >
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
-                    {suggestionIcon && (
-                      <img
-                        src={suggestionIcon}
-                        alt=""
-                        style={{ width: 30, height: 30, borderRadius: '4px', flexShrink: 0, objectFit: 'cover' }}
-                      />
-                    )}
-                    <Typography
-                      sx={{
-                        fontSize: 15,
-                        color: '#FFFFFFD9',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      Game Detected: <strong>{gameSuggestion.game_name}</strong>
-                    </Typography>
-                  </Box>
-                  <Box sx={{ display: 'flex', gap: 0.75, flexShrink: 0 }}>
-                    <IconButton
-                      size="small"
-                      aria-label={`Set the game to ${gameSuggestion.game_name}`}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        handleSuggestionAccept()
-                      }}
-                      disabled={suggestionLoading}
-                      sx={{
-                        color: '#4caf50',
-                        bgcolor: '#4CAF501A',
-                        '&:hover': { bgcolor: '#4CAF5033' },
-                        width: 34,
-                        height: 34,
-                      }}
-                    >
-                      <CheckIcon sx={{ fontSize: 20 }} />
-                    </IconButton>
-                    <IconButton
-                      size="small"
-                      aria-label="Dismiss this suggestion"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        handleSuggestionReject()
-                      }}
-                      disabled={suggestionLoading}
-                      sx={{
-                        color: '#f44336',
-                        bgcolor: '#F443361A',
-                        '&:hover': { bgcolor: '#F4433633' },
-                        width: 34,
-                        height: 34,
-                      }}
-                    >
-                      <CloseIcon sx={{ fontSize: 20 }} />
-                    </IconButton>
-                    {authenticated && (
-                      <Tooltip title={`Never suggest ${gameSuggestion.game_name}`}>
-                        <IconButton
-                          size="small"
-                          aria-label={`Never suggest ${gameSuggestion.game_name}`}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            handleSuggestionIgnore()
-                          }}
-                          disabled={suggestionLoading}
-                          sx={{
-                            color: '#FFFFFFAA',
-                            bgcolor: '#FFFFFF14',
-                            '&:hover': { bgcolor: '#FFFFFF29' },
-                            width: 34,
-                            height: 34,
-                          }}
-                        >
-                          <BlockIcon sx={{ fontSize: 18 }} />
-                        </IconButton>
-                      </Tooltip>
-                    )}
-                  </Box>
-                </Box>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </Box>
-
-        {/* Info section below thumbnail */}
-        <Box
-          onMouseEnter={() => setTitleHover(true)}
-          onMouseLeave={() => setTitleHover(false)}
-          sx={{
-            display: 'flex',
-            alignItems: 'stretch',
-            flex: 1,
-            mt: 1.5,
-            px: 1.5,
-            pb: 1.5,
-            gap: 1.5,
           }}
-        >
-          {/* Game icon — space reserved while it loads so the layout doesn't shift, and given back when the game has none */}
-          {game && game.icon_url !== failedIcon && (
-            <Box
-              component={game.icon_url ? 'a' : 'div'}
-              href={game.icon_url ? `${APP_ORIGIN}/games/${game.steamgriddb_id}` : undefined}
-              onClick={game.icon_url ? (e) => e.stopPropagation() : undefined}
-              sx={{ flexShrink: 0, lineHeight: 0, alignSelf: 'flex-start', width: 40, height: 40 }}
-            >
-              {game.icon_url && (
-                <img
-                  src={game.icon_url}
-                  alt={game.name}
-                  onLoad={(e) => {
-                    e.currentTarget.style.opacity = 1
-                  }}
-                  onError={() => setFailedIcon(game.icon_url)}
-                  style={{
-                    width: 40,
-                    height: 40,
-                    objectFit: 'contain',
-                    display: 'block',
-                    opacity: 0,
-                    transition: 'opacity 0.15s ease',
-                  }}
-                />
-              )}
-            </Box>
-          )}
-
-          {/* Text info */}
-          <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-            {/* Title */}
-            {editingTitle ? (
-              <input
-                autoFocus
-                value={titleDraft}
-                onChange={(e) => setTitleDraft(e.target.value)}
-                onBlur={handleTitleSave}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') e.target.blur()
-                  if (e.key === 'Escape') {
-                    setTitleDraft(title)
-                    setEditingTitle(false)
-                  }
-                }}
-                onClick={(e) => e.stopPropagation()}
-                style={{
-                  width: '100%',
-                  background: '#FFFFFF1F',
-                  border: 'none',
-                  borderRadius: '4px',
-                  outline: 'none',
-                  color: 'white',
-                  fontWeight: 700,
-                  fontSize: 16,
-                  lineHeight: 1.3,
-                  padding: '2px 4px',
-                  boxSizing: 'border-box',
-                  fontFamily: 'inherit',
-                }}
-              />
-            ) : (
-              <Typography
-                ref={titleRef}
-                onDoubleClick={
-                  authenticated
-                    ? (e) => {
-                        e.stopPropagation()
-                        setTitleDraft(title)
-                        setEditingTitle(true)
-                      }
-                    : undefined
-                }
-                sx={{
-                  fontWeight: 700,
-                  fontSize: 16,
-                  lineHeight: 1.3,
-                  color: 'white',
-                  overflow: 'hidden',
-                  textOverflow: titleHover && titleOverflowAmount > 0 ? 'clip' : 'ellipsis',
-                  whiteSpace: 'nowrap',
-                  ...(authenticated && {
-                    cursor: 'text',
-                    borderRadius: '4px',
-                    px: '4px',
-                    mx: '-4px',
-                    transition: 'background 0.15s',
-                    '&:hover': { background: '#FFFFFF1F' },
-                  }),
-                }}
-              >
-                {titleHover && titleOverflowAmount > 0 ? (
-                  <Box
-                    component="span"
-                    sx={{
-                      display: 'inline-block',
-                      whiteSpace: 'nowrap',
-                      animation: `title-marquee-${video.video_id} 6s ease-in-out infinite`,
-                      [`@keyframes title-marquee-${video.video_id}`]: {
-                        '0%, 10%': { transform: 'translateX(0)' },
-                        '45%, 55%': { transform: `translateX(-${titleOverflowAmount}px)` },
-                        '90%, 100%': { transform: 'translateX(0)' },
-                      },
-                    }}
-                  >
-                    {title}
-                  </Box>
-                ) : (
-                  title
-                )}
-              </Typography>
-            )}
-
-            {/* Game name + tag chips on same row */}
-            {gameName && (
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mt: 0.25 }}>
-                <Typography
-                  component={game?.steamgriddb_id ? 'a' : 'span'}
-                  href={game?.steamgriddb_id ? `${APP_ORIGIN}/games/${game.steamgriddb_id}` : undefined}
-                  onClick={game?.steamgriddb_id ? (e) => e.stopPropagation() : undefined}
-                  sx={{
-                    fontSize: 14,
-                    color: '#FFFFFFB3',
-                    flex: 1,
-                    minWidth: 0,
-                    display: 'block',
-                    textDecoration: 'none',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                    ...(game?.steamgriddb_id && {
-                      '&:hover': { color: '#3399FF', textDecoration: 'underline' },
-                    }),
-                  }}
-                >
-                  {gameName}
-                </Typography>
-              </Box>
-            )}
-
-            {/* Bottom meta row: recorded date and the uploader byline. Sharing one
-                row keeps card height identical whether or not media has an owner. */}
-            {(video.recorded_at || (intVideo.uploader && !hideUploader)) && (
-              <Box
-                sx={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 1,
-                  mt: 'auto',
-                  pt: 0.5,
-                  minWidth: 0,
-                }}
-              >
-                {video.recorded_at && (
-                  <Typography sx={{ fontSize: 14, color: '#FFFFFF80', flexShrink: 0 }}>
-                    {new Date(video.recorded_at).toLocaleDateString('en-US', {
-                      month: 'short',
-                      day: 'numeric',
-                      year: 'numeric',
-                    })}
-                  </Typography>
-                )}
-                {!hideUploader && <UploaderMention uploader={intVideo.uploader} sx={{ ml: 'auto' }} />}
-              </Box>
-            )}
-          </Box>
-
-          {/* 3-dot menu toggle */}
-          <IconButton
-            size="small"
-            aria-label="More actions"
-            onClick={(e) => {
-              e.stopPropagation()
-              setMenuAnchorEl(e.currentTarget)
-            }}
-            sx={{
-              alignSelf: 'flex-start',
-              color: menuOpen ? 'primary.main' : '#FFFFFF59',
-              transition: 'color 0.2s',
-              p: 0.5,
-              mt: 0.25,
-            }}
-          >
-            <MoreVertIcon sx={{ fontSize: 24 }} />
-          </IconButton>
-        </Box>
-
-        <CardMenu
-          anchorEl={menuAnchorEl}
-          onClose={() => setMenuAnchorEl(null)}
-          authenticated={authenticated}
-          items={[
-            { label: 'Edit details', Icon: EditIcon, requiresAuth: true, onClick: () => setDetailsOpen(true) },
-            {
-              label: 'Edit video',
-              Icon: ContentCutIcon,
-              requiresAuth: true,
-              onClick: () => navigate(`/edit/${video.video_id}`),
-            },
-            {
-              label: 'Transcode',
-              Icon: SlowMotionVideoIcon,
-              requiresAuth: true,
-              hidden: !getSetting('ui_config')?.transcoding_enabled,
-              onClick: handleTranscode,
-            },
-            { label: 'Copy Link', Icon: LinkIcon, onClick: () => copyLink(`${PURL}${video.video_id}`, alertHandler) },
-            { label: 'Move...', Icon: FolderIcon, requiresAuth: true, onClick: () => setMoveModalOpen(true) },
-            {
-              label: privateView ? 'Make public' : 'Make private',
-              Icon: privateView ? VisibilityIcon : VisibilityOffIcon,
-              requiresAuth: true,
-              onClick: handlePrivacyChange,
-            },
-            {
-              label: downloadLabel(video.extension),
-              Icon: DownloadIcon,
-              // A password-protected video downloads only once it is unlocked.
-              hidden: isLocked,
-              onClick: () =>
-                downloadFile(
-                  getVideoUrl(video.video_id, 'original', video.extension),
-                  downloadName(title, video.extension),
-                ),
-            },
-            {
-              label: 'Move to trash',
-              Icon: DeleteOutlineIcon,
-              danger: true,
-              requiresAuth: true,
-              onClick: async () => {
-                const gone = await deleteMedia([
-                  { type: 'video', id: video.video_id, title, chatOnly: video.info?.chat_only },
-                ])
-                if (gone.length > 0) onRemoveFromView?.(video.video_id)
-              },
-            },
-          ]}
+          media={intVideo}
+          alertHandler={alertHandler}
         />
-      </Box>
+      )}
+
+      <MediaCard
+        cardRef={cardRef}
+        title={title}
+        ratio={posterRatio || cardRatio(video.info)}
+        covered={covered}
+        game={game}
+        suggestion={
+          suggesting && {
+            name: gameSuggestion.game_name,
+            iconUrl: suggestionIcon,
+            busy: suggestionLoading,
+            onAccept: handleSuggestionAccept,
+            onReject: handleSuggestionReject,
+          }
+        }
+        viewCount={video.view_count || 0}
+        date={intVideo.recorded_at}
+        uploader={hideUploader ? null : intVideo.uploader}
+        privateView={privateView}
+        authenticated={authenticated}
+        chips={
+          <>
+            {video.info?.has_password && <CardChip Icon={LockIcon}>Password</CardChip>}
+            <CardChip>{toHHMMSS(video.info?.duration)}</CardChip>
+          </>
+        }
+        // While an edit of it renders
+        badge={<RenderBadge videoId={video.video_id} />}
+        onOpen={() => (isLocked ? setPasswordModalOpen(true) : openVideoHandler(video.video_id))}
+        shareUrl={shareUrl}
+        onCopy={copy}
+        onTogglePrivacy={handlePrivacyChange}
+        onEdit={() => setDetailsOpen(true)}
+        onRename={handleRename}
+        menuItems={menuItems}
+        editMode={editMode}
+        selected={selected}
+        onSelect={onSelect && ((shiftKey) => onSelect(video.video_id, shiftKey))}
+        onMouseEnter={debouncedMouseEnter}
+        onMouseLeave={handleMouseLeave}
+      >
+        <CardPicture
+          key={video.video_id}
+          type="video"
+          id={video.video_id}
+          onSize={handlePosterSize}
+          onShown={() => setCovered(true)}
+        />
+        <video
+          ref={videoRef}
+          style={{
+            ...fillStyle,
+            opacity: hover ? 1 : 0,
+            transition: hover ? 'opacity 1.5s ease-in' : 'none',
+            pointerEvents: 'none',
+          }}
+          playsInline
+          disablePictureInPicture
+        />
+      </MediaCard>
     </>
   )
 }
 
-export default CompactVideoCard
+export default React.memo(CompactVideoCard)

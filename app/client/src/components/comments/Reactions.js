@@ -45,7 +45,7 @@ export default function Reactions({ data, signedIn, small }) {
   const { pathname, search } = useLocation()
   const navigate = useNavigate()
   const [anchor, setAnchor] = React.useState(null)
-  if (data.status !== 'ready') return <Box sx={{ height: small ? 30 : 34 }} />
+  if (data.status !== 'ready') return <Box sx={{ height: small ? 32 : 34 }} />
   const { reactions, canReact } = data
   const toggle = (kind) => {
     setAnchor(null)
@@ -53,7 +53,7 @@ export default function Reactions({ data, signedIn, small }) {
       showToast({ severity: 'error', message: refusalOf(e, 'Your reaction couldn’t be saved. Try again.').text }),
     )
   }
-  const size = small ? { height: 30, px: '9px', fontSize: 12.5 } : {}
+  const size = small ? { height: 32, fontSize: 13 } : {}
   return (
     <Box role="group" aria-label="Reactions" sx={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
       {REACTIONS.filter(([kind]) => reactions[kind]?.[0] > 0).map(([kind, emoji, label]) => {
@@ -96,7 +96,7 @@ export default function Reactions({ data, signedIn, small }) {
               ...pillSx,
               ...size,
               px: 0,
-              width: small ? 30 : 34,
+              width: small ? 40 : 34,
               color: anchor ? '#fff' : '#FFFFFFB3',
               bgcolor: anchor ? '#FFFFFF1F' : pillSx.bgcolor,
             }}

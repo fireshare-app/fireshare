@@ -84,10 +84,10 @@ const useImageCardActions = ({ image, alertHandler, openImageHandler, onRemoveFr
     },
   ]
 
-  const modals = (
+  const modals = moveModalOpen && (
     <>
       <MoveMediaModal
-        open={moveModalOpen}
+        open
         mediaType="image"
         media={{ ...image, path }}
         alertHandler={alertHandler}

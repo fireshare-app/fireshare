@@ -1,4 +1,4 @@
-"""Comments and reactions under videos (comments.py), and the list of who is timed out or
+"""Comments and reactions under videos, on their own pages and in collections (comments.py), and the list of who is timed out or
 banned, which they share with live chat."""
 from functools import wraps
 
@@ -7,8 +7,10 @@ from flask_login import current_user
 
 from .. import access, comments, db, live_streaming as live, moderation
 from ..ip_whitelist import get_client_ip
-from ..models import LiveChatRestriction, Video, VideoComment
+from ..models import LiveChatRestriction, Video
 from . import api
+from .collection import link_unlocked
+from .collection_media import _open
 
 
 def _user():
@@ -17,21 +19,23 @@ def _user():
 
 # A guest has no account to own a comment, so their browser's session remembers the ones
 # it wrote: they can edit and delete those until the session ends or they clear cookies.
-_GUEST_COMMENTS = 'guest_comments'
+# The two kinds are numbered apart, so each is remembered apart.
+_GUEST_COMMENTS = {comments.VideoPlace: 'guest_comments', comments.CollectionPlace: 'guest_collection_comments'}
 _GUEST_COMMENTS_KEPT = 100
 
 
 def _own():
-    """The ids of the comments this browser wrote as a guest; none for an account."""
+    """The ids of the comments of this kind that this browser wrote as a guest; none for an
+    account."""
     if current_user.is_authenticated:
         return frozenset()
-    kept = session.get(_GUEST_COMMENTS)
+    kept = session.get(_GUEST_COMMENTS[type(g.place)])
     return frozenset(n for n in kept if isinstance(n, int)) if isinstance(kept, list) else frozenset()
 
 
 def _remember_own(comment):
     if comment.user_id is None:
-        session[_GUEST_COMMENTS] = (sorted(_own()) + [comment.id])[-_GUEST_COMMENTS_KEPT:]
+        session[_GUEST_COMMENTS[type(g.place)]] = (sorted(_own()) + [comment.id])[-_GUEST_COMMENTS_KEPT:]
 
 
 def _refusals(f):
@@ -57,23 +61,49 @@ def _find(video_id):
 
 
 def _on_video(f):
-    """g.video from the address, for people who may watch it."""
+    """g.video and g.place from the address, for people who may watch it."""
     @wraps(f)
     def decorated(video_id, *args, **kwargs):
         g.video, refused = _find(video_id)
-        return refused or f(*args, **kwargs)
+        if refused:
+            return refused
+        g.place = comments.VideoPlace(g.video)
+        return f(*args, **kwargs)
+    return decorated
+
+
+def _in_collection(f):
+    """g.place from the address of a video in a collection, and g.comment from that of a
+    comment under it, for people who may watch it there. The video goes by its link's id, as
+    everything a collection's page asks for does (collection_media.py)."""
+    @wraps(f)
+    def decorated(uuid, link_id, comment_id=None):
+        link, refused = _open(uuid, link_id)
+        if refused:
+            return refused
+        if not link_unlocked(link):
+            return Response(status=403)
+        g.place = comments.CollectionPlace(link)
+        if comment_id is not None:
+            g.comment = g.place.model.query.filter_by(id=comment_id, deleted=False, **g.place.keys).first()
+            if g.comment is None:
+                return Response(status=404)
+        return f()
     return decorated
 
 
 def _on_comment(f):
-    """g.comment and g.video from a comment's id, for people who may watch the video."""
+    """g.comment and g.place from a comment's id, for people who may watch the video."""
     @wraps(f)
     def decorated(comment_id, *args, **kwargs):
-        g.comment = db.session.get(VideoComment, comment_id)
+        g.comment = db.session.get(comments.VideoPlace.model, comment_id)
         if g.comment is None or g.comment.deleted:
             return Response(status=404)
-        g.video, refused = _find(g.comment.video_id)
-        return refused or f(*args, **kwargs)
+        video, refused = _find(g.comment.video_id)
+        if refused:
+            return refused
+        g.place = comments.VideoPlace(video)
+        return f(*args, **kwargs)
     return decorated
 
 
@@ -82,51 +112,83 @@ def _body():
     return body if isinstance(body, dict) else {}
 
 
-@api.route('/api/video/<video_id>/comments')
-@_on_video
-def list_comments():
-    """A page of a video's comments, and with the first one everything the page needs:
-    the reactions, how many comments there are, and what this visitor may do."""
-    user, ip, video = _user(), get_client_ip(), g.video
-    state = comments.state_of(video)
+def _page():
+    """A page of a place's comments, and with the first one what the page needs to know:
+    how many there are, and what this visitor may do."""
+    user, place = _user(), g.place
+    state = comments.state_of(place)
     after = request.args.get('after', type=int)
     out = {'state': state, 'comments': [], 'more': False}
     if state == 'on':
-        out['comments'], out['more'] = comments.page(video, user, request.args.get('sort') == 'oldest', after, _own())
-        out['total'] = comments.count(video.video_id)
-        out['stopped'] = comments.writer_state(user, ip)
+        out['comments'], out['more'] = comments.page(place, user, request.args.get('sort') == 'oldest', after, _own())
+        out['total'] = comments.count(place)
+        out['stopped'] = comments.writer_state(user, get_client_ip())
     if after is None:
         out['me'] = {'name': live.display_name(user), 'avatar_url': user.avatar_url()} if user else None
-        out['reactions'] = comments.reactions(video.video_id, user, ip)
+    return out, after is None
+
+
+@api.route('/api/video/<video_id>/comments')
+@_on_video
+def list_comments():
+    """A page of a video's comments, and with the first one its reactions."""
+    out, first = _page()
+    if first:
+        user, ip = _user(), get_client_ip()
+        out['reactions'] = comments.reactions(g.video.video_id, user, ip)
         out['can_react'] = comments.may_react(user, ip)
     return jsonify(out)
+
+
+def _add():
+    body, user = _body(), _user()
+    c = comments.add(g.place, user, get_client_ip(), body.get('text'), body.get('parent_id'), body.get('name'),
+                     body.get('at'))
+    _remember_own(c)
+    return jsonify(comments.one_json(c, g.place, user, _own())), 201
+
+
+def _edit():
+    comments.edit(g.comment, g.place, _user(), _body().get('text'), get_client_ip(), _own())
+    return jsonify(comments.one_json(g.comment, g.place, _user(), _own()))
+
+
+def _delete():
+    if not comments.may_delete(_user(), g.comment, g.place, comments.author_of(g.comment), _own()):
+        return Response(status=403, response="You can't delete that comment.")
+    comments.remove(g.comment)
+    return Response(status=204)
+
+
+def _restrict():
+    body, user = _body(), _user()
+    if not comments.may_restrict(user, g.comment, g.place, comments.author_of(g.comment)):
+        raise comments.CommentError("You can't moderate that person.", 'rank', 403)
+    seconds = None if body.get('ban') is True else body.get('seconds')
+    if body.get('ban') is not True and seconds not in comments.TIMEOUTS:
+        raise comments.CommentError('Unknown timeout.')
+    r, removed = comments.restrict(g.comment, g.place, user, seconds)
+    return jsonify({'id': r.id, 'removed': removed})
 
 
 @api.route('/api/video/<video_id>/comments', methods=['POST'])
 @_on_video
 @_refusals
 def add_comment():
-    body, user = _body(), _user()
-    c = comments.add(g.video, user, get_client_ip(), body.get('text'), body.get('parent_id'), body.get('name'))
-    _remember_own(c)
-    return jsonify(comments.one_json(c, g.video, user, _own())), 201
+    return _add()
 
 
 @api.route('/api/comments/<int:comment_id>', methods=['PUT'])
 @_on_comment
 @_refusals
 def edit_comment():
-    comments.edit(g.comment, g.video, _user(), _body().get('text'), get_client_ip(), _own())
-    return jsonify(comments.one_json(g.comment, g.video, _user(), _own()))
+    return _edit()
 
 
 @api.route('/api/comments/<int:comment_id>', methods=['DELETE'])
 @_on_comment
 def delete_comment():
-    if not comments.may_delete(_user(), g.comment, g.video, comments.author_of(g.comment), _own()):
-        return Response(status=403, response="You can't delete that comment.")
-    comments.remove(g.comment)
-    return Response(status=204)
+    return _delete()
 
 
 @api.route('/api/comments/<int:comment_id>/restrict', methods=['POST'])
@@ -134,14 +196,45 @@ def delete_comment():
 @_refusals
 def restrict_commenter():
     """Time out ({seconds}) or ban ({ban: true}) a comment's writer, here and in live chat."""
-    body, user = _body(), _user()
-    if not comments.may_restrict(user, g.comment, g.video, comments.author_of(g.comment)):
-        raise comments.CommentError("You can't moderate that person.", 'rank', 403)
-    seconds = None if body.get('ban') is True else body.get('seconds')
-    if body.get('ban') is not True and seconds not in comments.TIMEOUTS:
-        raise comments.CommentError('Unknown timeout.')
-    r, removed = comments.restrict(g.comment, user, seconds)
-    return jsonify({'id': r.id, 'removed': removed})
+    return _restrict()
+
+
+# The same in a collection: only for those who may open the video there, and never on the
+# video's own page.
+_COLLECTION = '/api/collections/<uuid>/videos/<link_id>/comments'
+
+
+@api.route(_COLLECTION)
+@_in_collection
+def list_collection_comments():
+    return jsonify(_page()[0])
+
+
+@api.route(_COLLECTION, methods=['POST'])
+@_in_collection
+@_refusals
+def add_collection_comment():
+    return _add()
+
+
+@api.route(f'{_COLLECTION}/<int:comment_id>', methods=['PUT'])
+@_in_collection
+@_refusals
+def edit_collection_comment():
+    return _edit()
+
+
+@api.route(f'{_COLLECTION}/<int:comment_id>', methods=['DELETE'])
+@_in_collection
+def delete_collection_comment():
+    return _delete()
+
+
+@api.route(f'{_COLLECTION}/<int:comment_id>/restrict', methods=['POST'])
+@_in_collection
+@_refusals
+def restrict_collection_commenter():
+    return _restrict()
 
 
 @api.route('/api/video/<video_id>/reactions', methods=['PUT'])

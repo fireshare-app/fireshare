@@ -294,16 +294,17 @@ def get_user_videos(username):
     if 'views' not in sort:
         query = query.order_by(text(sort))
 
-    from .helpers import video_tags, video_view_counts
+    from .helpers import video_games, video_tags, video_view_counts
 
     videos = query.all()
     ids = [v.video_id for v in videos]
-    views, tags = video_view_counts(ids), video_tags(ids)
+    views, tags, games = video_view_counts(ids), video_tags(ids), video_games(ids)
     videos_json = []
     for v in videos:
         vjson = v.json()
         vjson['view_count'] = views.get(v.video_id, 0)
         vjson['tags'] = tags.get(v.video_id, [])
+        vjson.update(games[v.video_id])
         if vjson.get('info', {}).get('has_password'):
             vjson['info']['session_unlocked'] = access.session_unlocked(v.video_id)
         videos_json.append(vjson)
