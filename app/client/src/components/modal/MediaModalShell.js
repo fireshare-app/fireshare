@@ -80,10 +80,12 @@ export default function MediaModalShell({ open, onClose, children }) {
 /** The window itself, sized for media of `info`'s shape. `panel` is a MediaPanel. */
 export function MediaFrame({ label, info, stage, session, id, onVisit, panel }) {
   const tall = isTall(info)
-  const below = session && !tall
+  const below = Boolean(session && !tall)
+  // The window makes room for a strip that comes after it has opened.
+  const [late] = React.useState(!below)
   return (
     <div
-      className={`mm${tall ? ' tall' : ''}${below ? ' stripped' : ''}`}
+      className={`mm${tall ? ' tall' : ''}${below ? ' stripped' : ''}${late ? ' late' : ''}`}
       role="dialog"
       aria-modal="true"
       aria-label={label}

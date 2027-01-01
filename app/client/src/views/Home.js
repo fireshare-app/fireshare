@@ -1,14 +1,25 @@
 import React from 'react'
 import ReactDOM from 'react-dom'
-import { Box, ToggleButton, ToggleButtonGroup, Typography, useMediaQuery, useTheme } from '@mui/material'
+import _ from 'lodash'
+import { Box, ToggleButton, ToggleButtonGroup, useMediaQuery, useTheme } from '@mui/material'
 import Select from 'react-select'
 import sortOptionLabel from '../components/ui/SortLabel'
 import CompactVideoCard from '../components/cards/CompactVideoCard'
 import MasonryImageCard from '../components/cards/MasonryImageCard'
+import { cardPictureUrl } from '../components/cards/CardPicture'
+import DateCard, {
+  dateCardRatio,
+  dateCardStyle,
+  dateColor,
+  dayKey,
+} from '../components/cards/DateCard'
+import Spotlight from '../components/cards/Spotlight'
 import Waterfall from '../components/cards/Waterfall'
 import MediaViewer from '../components/modal/MediaViewer'
 import { applyImageUpdate, applyVideoModalUpdate } from '../common/utils'
 import { useRestoredTick } from '../common/trash'
+import { keepList, lastList, mergeList } from '../common/lastLists'
+import useStartAtTop from '../common/useStartAtTop'
 import useStep, { imageIdOf, videoIdOf } from '../common/useStep'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
 import LibraryEmptyState from '../components/ui/LibraryEmptyState'
@@ -41,42 +52,14 @@ const dateOf = (item) => {
   return raw ? new Date(raw) : null
 }
 
-const dayKey = (date) =>
-  date ? `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}` : 'undated'
-
-function dayLabel(date) {
-  if (!date) return 'No date'
-  const now = new Date()
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const startOfDay = new Date(date.getFullYear(), date.getMonth(), date.getDate())
-  const daysAgo = Math.round((startOfToday - startOfDay) / 86400000)
-  if (daysAgo === 0) return 'Today'
-  if (daysAgo === 1) return 'Yesterday'
-  if (daysAgo > 1 && daysAgo < 7) {
-    return date.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })
-  }
-  if (date.getFullYear() === now.getFullYear()) {
-    return date.toLocaleDateString('en-US', { month: 'long', day: 'numeric' })
-  }
-  return date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
-}
-
-const countLabel = (items) => {
-  const videos = items.filter((i) => i.type === 'video').length
-  const photos = items.length - videos
-  return [
-    videos > 0 && `${videos} ${videos === 1 ? 'video' : 'videos'}`,
-    photos > 0 && `${photos} ${photos === 1 ? 'photo' : 'photos'}`,
-  ]
-    .filter(Boolean)
-    .join(' · ')
-}
-
-const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
-  const [videos, setVideos] = React.useState([])
-  const [images, setImages] = React.useState([])
-  const [ownUploadsOnly, setOwnUploadsOnly] = React.useState(false)
-  const [loading, setLoading] = React.useState(true)
+const Home = ({ authenticated, can, searchText, cardSize, dateCards, uploadTick }) => {
+  useStartAtTop()
+  const page = authenticated ? 'home' : 'public-home'
+  const [last] = React.useState(() => lastList(page))
+  const [videos, setVideos] = React.useState(last?.videos || [])
+  const [images, setImages] = React.useState(last?.images || [])
+  const [ownUploadsOnly, setOwnUploadsOnly] = React.useState(Boolean(last?.ownUploadsOnly))
+  const [loading, setLoading] = React.useState(!last)
   const [alert, setAlert] = React.useState({ open: false })
   const [typeFilter, setTypeFilter] = React.useState(TYPE_OPTIONS[0])
   const [sortOrder, setSortOrder] = React.useState(SORT_OPTIONS[0])
@@ -85,6 +68,7 @@ const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
   const [videoModal, setVideoModal] = React.useState({ open: false, id: null })
   const [modalImage, setModalImage] = React.useState(null)
   const [modalImageEdit, setModalImageEdit] = React.useState(false)
+  const [columnCount, setColumnCount] = React.useState(0)
   const countRef = React.useRef(0)
   const theme = useTheme()
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'))
@@ -110,15 +94,19 @@ const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
     }
   }, [authenticated])
 
+  const showFetched = React.useCallback(({ videos: v, images: i, ownUploadsOnly: own }) => {
+    setVideos((prev) => mergeList(prev, v, videoIdOf, _.isEqual))
+    setImages((prev) => mergeList(prev, i, imageIdOf, _.isEqual))
+    setOwnUploadsOnly(own)
+  }, [])
+
   React.useEffect(() => {
     let cancelled = false
-    setLoading(true)
+    setLoading(!lastList(page))
     fetchAll()
-      .then(({ videos: v, images: i, ownUploadsOnly: own }) => {
+      .then((fetched) => {
         if (cancelled) return
-        setVideos(v)
-        setImages(i)
-        setOwnUploadsOnly(own)
+        showFetched(fetched)
         setLoading(false)
       })
       .catch((err) => {
@@ -129,7 +117,11 @@ const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
     return () => {
       cancelled = true
     }
-  }, [fetchAll, restoredTick])
+  }, [fetchAll, showFetched, page, restoredTick])
+
+  React.useEffect(() => {
+    if (!loading) keepList(page, { videos, images, ownUploadsOnly })
+  }, [loading, page, videos, images, ownUploadsOnly])
 
   // An upload is indexed by a background process, so the new file is not in
   // the database when the upload response arrives. Poll until the count grows.
@@ -140,12 +132,10 @@ const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
     const interval = setInterval(() => {
       attempts++
       fetchAll()
-        .then(({ videos: v, images: i, ownUploadsOnly: own }) => {
-          if (v.length + i.length > countRef.current || attempts >= 8) {
+        .then((fetched) => {
+          if (fetched.videos.length + fetched.images.length > countRef.current || attempts >= 8) {
             clearInterval(interval)
-            setVideos(v)
-            setImages(i)
-            setOwnUploadsOnly(own)
+            showFetched(fetched)
           }
         })
         .catch(() => {
@@ -196,25 +186,44 @@ const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
     })
   }, [items, searchText, typeFilter, privacyFilter, sortOrder, tagFilter])
 
-  // Day headers only make sense on a chronological sort. Sorted by views or
-  // name the feed is one continuous waterfall.
-  const groups = React.useMemo(() => {
+  // In the order of their dates, each day starts with a card of its own. Sorted by views or
+  // name there are no days.
+  const dateStyle = dateCardStyle(dateCards)
+  const { entries, groups } = React.useMemo(() => {
     if (sortOrder.value !== 'newest' && sortOrder.value !== 'oldest') {
-      return displayItems.length ? [{ key: 'all', label: null, items: displayItems }] : []
+      return { entries: displayItems, groups: new Set() }
     }
-    const out = []
-    let current = null
+    const days = []
     displayItems.forEach((item) => {
       const date = dateOf(item)
       const key = dayKey(date)
-      if (!current || current.key !== key) {
-        current = { key, label: dayLabel(date), items: [] }
-        out.push(current)
-      }
-      current.items.push(item)
+      if (days[days.length - 1]?.key !== key) days.push({ key, date, items: [] })
+      days[days.length - 1].items.push(item)
     })
-    return out
-  }, [displayItems, sortOrder])
+    const pictures = new Map(
+      days.filter((day) => day.date).map(({ key, items: [{ type, item }] }) => [
+        key,
+        cardPictureUrl(type, type === 'video' ? item.video_id : item.image_id),
+      ]),
+    )
+    return {
+      groups: new Set(days.map((day) => day.key)),
+      entries: days.flatMap(({ key, date, items: ofDay }, i) => [
+        {
+          type: 'date',
+          key: `date:${key}`,
+          group: key,
+          ratio: (columns) => dateCardRatio(dateStyle, columns === 1),
+          date,
+          items: ofDay,
+          days: pictures,
+          // From the oldest on, so that a new day leaves the others theirs.
+          color: dateColor(sortOrder.value === 'newest' ? days.length - 1 - i : i),
+        },
+        ...ofDay.map((item) => ({ ...item, group: key })),
+      ]),
+    }
+  }, [displayItems, sortOrder, dateStyle])
 
   const videoList = React.useMemo(() => displayItems.filter((i) => i.type === 'video').map((i) => i.item), [displayItems])
   const imageList = React.useMemo(() => displayItems.filter((i) => i.type === 'image').map((i) => i.item), [displayItems])
@@ -228,9 +237,10 @@ const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
   const removeVideo = React.useCallback((id) => setVideos((prev) => prev.filter((v) => v.video_id !== id)), [])
   const removeImage = React.useCallback((id) => setImages((prev) => prev.filter((i) => i.image_id !== id)), [])
 
-  const handleVideoUpdate = (update) => {
-    setVideos((prev) => prev.map((v) => applyVideoModalUpdate(v, update)))
-  }
+  const handleVideoUpdate = React.useCallback(
+    (update) => setVideos((prev) => prev.map((v) => applyVideoModalUpdate(v, update))),
+    [],
+  )
 
   const videoAt = useStep(videoList, videoIdOf, videoModal.id)
   const imageAt = useStep(imageList, imageIdOf, modalImage?.image_id)
@@ -244,26 +254,40 @@ const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
     setImages((prev) => prev.map((img) => (img.image_id === id ? applyImageUpdate(img, change) : img)))
   }
 
-  const renderItem = (item) =>
-    item.type === 'video' ? (
-      <CompactVideoCard
-        video={item.item}
-        openVideoHandler={openVideo}
-        alertHandler={handleAlert}
-        authenticated={authenticated}
-        onRemoveFromView={removeVideo}
-        onUpdate={handleVideoUpdate}
-      />
-    ) : (
-      <MasonryImageCard
-        image={item.item}
-        openImageHandler={openImage}
-        alertHandler={handleAlert}
-        authenticated={authenticated}
-        onRemoveFromView={removeImage}
-        showTypeIndicator
-      />
-    )
+  // Only changed by what the cards show, so that opening one draws none of them again.
+  const renderItem = React.useCallback(
+    (item, columns) =>
+      item.type === 'date' ? (
+        <DateCard
+          style={dateStyle}
+          date={item.date}
+          items={item.items}
+          days={item.days}
+          color={item.color}
+          across={columns === 1}
+          group={item.group}
+        />
+      ) : item.type === 'video' ? (
+        <CompactVideoCard
+          video={item.item}
+          openVideoHandler={openVideo}
+          alertHandler={handleAlert}
+          authenticated={authenticated}
+          onRemoveFromView={removeVideo}
+          onUpdate={handleVideoUpdate}
+        />
+      ) : (
+        <MasonryImageCard
+          image={item.item}
+          openImageHandler={openImage}
+          alertHandler={handleAlert}
+          authenticated={authenticated}
+          onRemoveFromView={removeImage}
+          showTypeIndicator
+        />
+      ),
+    [authenticated, handleAlert, handleVideoUpdate, dateStyle, openImage, openVideo, removeImage, removeVideo],
+  )
 
   const mobileFilters = [
     {
@@ -364,6 +388,7 @@ const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
 
       <MediaViewer
         videoId={videoModal.id}
+        videos={videoList}
         image={modalImage}
         startInEditMode={modalImageEdit}
         authenticated={authenticated}
@@ -379,27 +404,16 @@ const Home = ({ authenticated, can, searchText, cardSize, uploadTick }) => {
       {loading && <LoadingSpinner />}
       {!loading && (
         <Box sx={{ width: '100%' }}>
-          {groups.length === 0 &&
+          {entries.length === 0 &&
             (items.length === 0 ? (
               <LibraryEmptyState kind="media" authenticated={authenticated} can={can} ownUploadsOnly={ownUploadsOnly} />
             ) : (
               <NoResults query={searchText} />
             ))}
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-            {groups.map((group) => (
-              <Box key={group.key} component="section" sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-                {group.label && (
-                  <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.25, px: { xs: 0.5, sm: 0 } }}>
-                    <Typography component="h2" sx={{ m: 0, fontSize: 18, fontWeight: 700, color: '#E7EBF0' }}>
-                      {group.label}
-                    </Typography>
-                    <Typography sx={{ fontSize: 13, color: '#B2BAC2' }}>{countLabel(group.items)}</Typography>
-                  </Box>
-                )}
-                <Waterfall items={group.items} minColumn={cardSize} renderItem={renderItem} />
-              </Box>
-            ))}
-          </Box>
+          {/* In one column it is plain which date a card comes under. */}
+          <Spotlight groups={groups} off={columnCount === 1}>
+            <Waterfall items={entries} minColumn={cardSize} renderItem={renderItem} onColumns={setColumnCount} />
+          </Spotlight>
         </Box>
       )}
     </>

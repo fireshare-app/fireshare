@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle } from '@mui/material'
 import './videoEditCards.css'
 import { fmt, fmtAbout, fmtShort, jobProgress, jobSecondsLeft, layout } from '../editor/editModel'
-import { andList, codecName, fmtBytes } from '../editor/ui'
+import { andList, codecName, fmtBytes, trackSub } from '../editor/ui'
 import { stepTitle } from '../editor/RenderPanels'
 import { TONEMAP_LABELS } from './TonemapCompareModal'
 import { dialogPaperSx, dialogTitleSx } from '../../common/modalStyles'
@@ -106,79 +106,107 @@ export const EditSummary = ({ info, state, rendering, onRevert }) => {
   )
 }
 
-/** Every audio track by name: "Game and Microphone, 2 tracks". */
-const trackNames = (names) => {
-  if (!names.length) return 'None'
-  return names.length === 1 ? names[0] : `${andList(names)}, ${names.length} tracks`
+/** The audio in words and, where it needs saying, how many tracks that is. A track the recording
+ * never named says what it is instead: "Stereo, AAC 160 kb/s". */
+const audioOf = (names, tracks) => {
+  if (!names.length) return ['None']
+  const count = names.length > 1 && `${names.length} tracks`
+  if (names.every((name, i) => name === `Track ${i + 1}`))
+    return [count || (tracks[0] && trackSub(tracks[0]).replace(' · ', ', ')) || '1 track']
+  return [andList(names), count]
 }
 
-/** One line on the video's file, "1440p, 60 fps, 412 MB", that opens into the rest. `file` is
- * from its context, and `state` the editor's, for those who can edit it. */
+// A long name breaks after one of its separators, not in the middle of a word.
+const FileName = ({ name }) =>
+  name.match(/[^_\- ]*[_\- ]?/g).map((part, i) => (
+    <React.Fragment key={i}>
+      {i > 0 && <wbr />}
+      {part}
+    </React.Fragment>
+  ))
+
+/** The video's file: one line with the most of it, "1440p, 60 fps, 160 MB", that opens into
+ * the rest. `file` is from its context, and `state` the editor's, for those who can edit it. */
 export const FileFacts = ({ info = {}, extension, file, state }) => {
   const [open, setOpen] = React.useState(false)
   const id = React.useId()
-  // Its rows are the last thing in the panel, so opening it brings them into view.
-  const listRef = React.useRef(null)
+  // It is the last thing in the panel, so opening it brings it into view.
+  const cardRef = React.useRef(null)
   React.useEffect(() => {
-    if (open) listRef.current?.scrollIntoView({ block: 'nearest' })
+    if (open) cardRef.current?.scrollIntoView({ block: 'nearest' })
   }, [open])
   const source = state?.source
   const width = source?.width || file?.width || info.width
   const height = source?.height || file?.height || info.height
   const fps = Math.round(source?.fps || file?.framerate || info.framerate || 0)
   const codec = source?.codec || file?.codec
-  const size = file?.size || source?.size
-  const line = [linesOf(width, height), fps > 0 && `${fps} fps`, size && fmtBytes(size)].filter(Boolean).join(', ')
+  const size = fmtBytes(file?.size || source?.size)
+  const line = [linesOf(width, height), fps > 0 && `${fps} fps`, size].filter(Boolean).join(', ')
   if (!line) return null
 
   const playsSdr = info.is_hdr && info.has_sdr
-  const heights =
-    state && [...new Set([height, ...(state.heights || []).filter((h) => h < height)])].sort((a, b) => b - a)
+  const heights = state
+    ? [...new Set([height, ...(state.heights || []).filter((h) => h < height)])].sort((a, b) => b - a)
+    : []
   const playsCodec = state && (info.has_crop || playsSdr ? 'H.264' : codecName(source?.codec))
-  const aspect = aspectName(width, height)
+  const tracks = state?.audio_tracks || []
   const audio =
     file?.audio &&
-    (info.has_crop && state ? audioSummary(state.edit.audio, state.audio_tracks || []) : trackNames(file.audio))
+    (info.has_crop && tracks.length > 1 ? [audioSummary(state.edit.audio, tracks)] : audioOf(file.audio, tracks))
+  // [label, value, what to add to it in a quieter voice]
   const facts = [
-    ['Resolution', width && height && `${width} × ${height}${aspect ? `, ${aspect}` : ''}`],
+    ['Resolution', width && height && `${width} × ${height}`, aspectName(width, height)],
     ['Frame rate', fps > 0 && `${fps} fps`],
-    ['Video', codec && codecName(codec) + (source?.bit_depth > 8 ? `, ${source.bit_depth}-bit` : '')],
+    ['Video format', codecName(codec), source?.bit_depth > 8 && `${source.bit_depth}-bit`],
     [
-      info.hdr_format === 'hlg' ? 'HLG' : 'HDR',
-      info.is_hdr &&
-        (playsSdr
-          ? `Plays as SDR${info.tonemap ? `, ${TONEMAP_LABELS[info.tonemap] || info.tonemap}` : ''}`
-          : 'Plays as HDR'),
+      'Dynamic range',
+      info.is_hdr && (info.hdr_format === 'hlg' ? 'HLG' : 'HDR'),
+      playsSdr && `plays as SDR${info.tonemap ? `, ${TONEMAP_LABELS[info.tonemap] || info.tonemap}` : ''}`,
     ],
-    ['Audio', audio],
-    ['Plays as', playsCodec && heights.length > 0 && `${playsCodec}, ${heights.map((h) => `${h}p`).join(', ')}`],
-    ['File', file?.name || (extension && extension.replace(/^\./, '').toUpperCase())],
+    ['Audio', ...(audio || [])],
+    ['Viewers get', playsCodec !== codecName(codec) && playsCodec],
+    [
+      'Qualities',
+      heights.length > 1 && (
+        <span className="tags">
+          {heights.map((h) => (
+            <span key={h}>{h}p</span>
+          ))}
+        </span>
+      ),
+    ],
+    ['File size', size],
+    ['File type', !file?.name && extension && extension.replace(/^\./, '').toUpperCase()],
   ].filter(([, value]) => value)
   return (
-    <div>
-      <button
-        type="button"
-        className={open ? 'file open' : 'file'}
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setOpen((o) => !o)}
-      >
-        {line}
-        <span className="tw">
-          <ChevronIcon size={16} />
-        </span>
+    <section ref={cardRef} className="file" aria-label="File details">
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)}>
+        <b>File details</b>
+        {!open && <span className="t">{line}</span>}
+        <ChevronIcon size={16} />
       </button>
       {open && (
-        <dl ref={listRef} className="facts" id={id}>
-          {facts.map(([name, value]) => (
-            <React.Fragment key={name}>
+        <dl id={id}>
+          {facts.map(([name, value, more]) => (
+            <div key={name}>
               <dt>{name}</dt>
-              <dd>{value}</dd>
-            </React.Fragment>
+              <dd>
+                {value}
+                {more && <small>{more}</small>}
+              </dd>
+            </div>
           ))}
+          {file?.name && (
+            <div className="whole">
+              <dt>File name</dt>
+              <dd>
+                <FileName name={file.name} />
+              </dd>
+            </div>
+          )}
         </dl>
       )}
-    </div>
+    </section>
   )
 }
 

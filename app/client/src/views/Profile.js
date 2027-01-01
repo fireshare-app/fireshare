@@ -33,6 +33,7 @@ import { CopyToClipboard } from 'react-copy-to-clipboard'
 
 import { LiveStreamService, UserService } from '../services'
 import PastStreams from '../components/live/PastStreams'
+import { CARD_WIDTH } from '../components/cards/Waterfall'
 import VideoCards from '../components/cards/VideoCards'
 import ImageCards from '../components/cards/ImageCards'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
@@ -667,7 +668,7 @@ const Profile = ({ authenticated, can }) => {
             <VideoCards
               videos={videos}
               authenticated={authenticated}
-              size={300}
+              size={CARD_WIDTH}
               hideUploader
               emptyState={
                 <EmptyState
@@ -700,7 +701,7 @@ const Profile = ({ authenticated, can }) => {
               images={images}
               authenticated={authenticated}
               feedView={!authenticated}
-              size={300}
+              size={CARD_WIDTH}
               onImageOpen={handleImageOpen}
               hideUploader
               emptyState={

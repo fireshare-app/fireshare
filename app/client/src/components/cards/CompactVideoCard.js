@@ -23,7 +23,6 @@ import {
   getVideoUrl,
   getMediaVersion,
   getSetting,
-  getPosterUrl,
   getGameAssetUrl,
   mediaTitle,
   uploadErrorReason,
@@ -33,13 +32,13 @@ import { GameService, VideoService, ConfigService } from '../../services'
 import MoveMediaModal from '../modal/MoveMediaModal'
 import PasswordModal from '../modal/PasswordModal'
 import MediaCard, { CardChip } from './MediaCard'
+import CardPicture from './CardPicture'
 import { cardRatio, clampRatio } from './Waterfall'
 import RenderBadge from '../renders/RenderBadge'
 import BlockIcon from '@mui/icons-material/Block'
 import _ from 'lodash'
 
 const PURL = getPublicWatchUrl()
-const POSTER_VERSION = Date.now()
 const fillStyle = { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', display: 'block' }
 
 // What a video is called while it has no title: its file's name.
@@ -72,11 +71,7 @@ const CompactVideoCard = ({
   const [gameSuggestion, setGameSuggestion] = React.useState(null)
   const [suggestionLoading, setSuggestionLoading] = React.useState(false)
   const [suggestionIcon, setSuggestionIcon] = React.useState(null)
-  const [imgLoaded, setImgLoaded] = React.useState(false)
-  const [imgRetryKey, setImgRetryKey] = React.useState(0)
-  const retryTimeoutRef = React.useRef(null)
-  const retryCountRef = React.useRef(0)
-  const MAX_THUMBNAIL_RETRIES = 20
+  const [covered, setCovered] = React.useState(false)
   // The poster's shape, when that isn't the one the video is listed with.
   const [posterRatio, setPosterRatio] = React.useState(null)
   const [passwordModalOpen, setPasswordModalOpen] = React.useState(false)
@@ -145,47 +140,29 @@ const CompactVideoCard = ({
     setIntVideo(video)
     setTitle(mediaTitle(video))
     setDescription(video.info?.description || '')
+    // The page may have been drawn with what it listed last, before asking again.
+    setPrivateView(video.info?.private)
     if (video.game !== undefined) setGame(video.game || null)
     if (video.video_id !== previousVideo?.video_id) {
-      setImgLoaded(false)
+      setCovered(false)
       setPosterRatio(null)
-      setImgRetryKey(0)
-      retryCountRef.current = 0
-      clearTimeout(retryTimeoutRef.current)
     }
   }
   React.useEffect(() => {
     previousVideoRef.current = video
   })
 
-  React.useEffect(() => {
-    return () => clearTimeout(retryTimeoutRef.current)
-  }, [])
-
-  const handleThumbnailLoad = (e) => {
+  const handlePosterSize = (width, height) => {
     // A video filmed on an upright phone can be stored sideways, with a note to turn it.
     // It is listed as wide, but its poster, like the video, comes out tall.
-    const { naturalWidth, naturalHeight } = e.currentTarget
     const info = video.info || {}
     const known = info.width && info.height
-    if (naturalWidth && naturalHeight && (!known || naturalWidth > naturalHeight !== info.width > info.height)) {
-      setPosterRatio(clampRatio(naturalWidth / naturalHeight))
-    }
-    setImgLoaded(true)
-    clearTimeout(retryTimeoutRef.current)
-    retryCountRef.current = 0
-  }
-
-  const handleThumbnailError = () => {
-    if (retryCountRef.current >= MAX_THUMBNAIL_RETRIES) return
-    retryCountRef.current += 1
-    retryTimeoutRef.current = setTimeout(() => {
-      setImgRetryKey((k) => k + 1)
-    }, 4000)
+    if (!known || width > height !== info.width > info.height) setPosterRatio(clampRatio(width / height))
   }
 
   React.useEffect(() => {
-    if (video.game) return
+    // A list says which game it is, or null for none.
+    if (video.game !== undefined) return
     GameService.getVideoGame(video.video_id)
       .then((response) => {
         if (response.data) setGame(response.data)
@@ -211,7 +188,8 @@ const CompactVideoCard = ({
   const suggestionFetchedRef = React.useRef(false)
   React.useEffect(() => {
     const el = cardRef.current
-    if (!el) return
+    // One with a game has none suggested.
+    if (!el || video.game) return
     if (suggestionFetchedRef.current) return
 
     const fetchSuggestion = () => {
@@ -244,7 +222,7 @@ const CompactVideoCard = ({
     )
     observer.observe(el)
     return () => observer.disconnect()
-  }, [video.video_id])
+  }, [video.video_id, video.game])
 
   const handleSuggestionAccept = async () => {
     setSuggestionLoading(true)
@@ -447,16 +425,18 @@ const CompactVideoCard = ({
 
   return (
     <>
-      <PasswordModal
-        open={passwordModalOpen}
-        onClose={() => setPasswordModalOpen(false)}
-        videoId={video.video_id}
-        onUnlocked={() => {
-          setUnlockedLocally(true)
-          setPasswordModalOpen(false)
-          openVideoHandler(video.video_id)
-        }}
-      />
+      {passwordModalOpen && (
+        <PasswordModal
+          open
+          onClose={() => setPasswordModalOpen(false)}
+          videoId={video.video_id}
+          onUnlocked={() => {
+            setUnlockedLocally(true)
+            setPasswordModalOpen(false)
+            openVideoHandler(video.video_id)
+          }}
+        />
+      )}
       {detailsOpen && (
         <UpdateDetailsModal
           open
@@ -471,29 +451,31 @@ const CompactVideoCard = ({
           alertHandler={alertHandler}
         />
       )}
-      <MoveMediaModal
-        open={moveModalOpen}
-        mediaType="video"
-        onClose={(result, newFolder) => {
-          setMoveModalOpen(false)
-          if (result === 'move') {
-            if (removeOnMove) {
-              onRemoveFromView?.(video.video_id)
-            } else {
-              const filename = intVideo.path.split('/').pop()
-              setIntVideo((v) => ({ ...v, path: `${newFolder}/${filename}` }))
+      {moveModalOpen && (
+        <MoveMediaModal
+          open
+          mediaType="video"
+          onClose={(result, newFolder) => {
+            setMoveModalOpen(false)
+            if (result === 'move') {
+              if (removeOnMove) {
+                onRemoveFromView?.(video.video_id)
+              } else {
+                const filename = intVideo.path.split('/').pop()
+                setIntVideo((v) => ({ ...v, path: `${newFolder}/${filename}` }))
+              }
             }
-          }
-        }}
-        media={intVideo}
-        alertHandler={alertHandler}
-      />
+          }}
+          media={intVideo}
+          alertHandler={alertHandler}
+        />
+      )}
 
       <MediaCard
         cardRef={cardRef}
         title={title}
         ratio={posterRatio || cardRatio(video.info)}
-        loaded={imgLoaded}
+        covered={covered}
         game={game}
         suggestion={
           suggesting && {
@@ -530,12 +512,12 @@ const CompactVideoCard = ({
         onMouseEnter={debouncedMouseEnter}
         onMouseLeave={handleMouseLeave}
       >
-        <img
-          src={getPosterUrl(video.video_id, imgRetryKey > 0 ? `${POSTER_VERSION}-${imgRetryKey}` : POSTER_VERSION)}
-          alt=""
-          onLoad={handleThumbnailLoad}
-          onError={handleThumbnailError}
-          style={{ ...fillStyle, opacity: imgLoaded ? 1 : 0, transition: 'opacity 0.8s ease' }}
+        <CardPicture
+          key={video.video_id}
+          type="video"
+          id={video.video_id}
+          onSize={handlePosterSize}
+          onShown={() => setCovered(true)}
         />
         <video
           ref={videoRef}
@@ -553,4 +535,4 @@ const CompactVideoCard = ({
   )
 }
 
-export default CompactVideoCard
+export default React.memo(CompactVideoCard)

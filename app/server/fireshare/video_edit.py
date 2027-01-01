@@ -430,7 +430,7 @@ def dump(edit):
 
 # Handler names muxers write on their own, which name no track.
 _GENERIC_HANDLERS = ('soundhandler', 'sound handler', 'audio', 'core media audio', 'applehandler',
-                     'iso media file produced by google inc.')
+                     'obs audio handler', 'iso media file produced by google inc.')
 
 
 def track_label(stream, index):

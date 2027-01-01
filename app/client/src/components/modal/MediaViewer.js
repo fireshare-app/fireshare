@@ -1,6 +1,5 @@
 import React from 'react'
 import { GameService, ImageService, TagService, VideoService } from '../../services'
-import { getImageApiUrl, getImageUrl } from '../../common/utils'
 import SnackbarAlert from '../alert/SnackbarAlert'
 import ImageModal from './ImageModal'
 import MediaModalShell from './MediaModalShell'
@@ -15,49 +14,43 @@ const orNull = (request) =>
 /** What surrounds a video or image, or as much as is known when that can't be had. */
 const contextOf = async (service, id, gameOf) => (await orNull(service.getContext(id))) || { game: await gameOf() }
 
-const loadVideo = async ({ id, start }) => {
+const loadVideo = async ({ id }) => {
   const [details, context, tags] = await Promise.all([
     VideoService.getDetails(id).then((res) => res.data),
     contextOf(VideoService, id, () => orNull(GameService.getVideoGame(id))),
     orNull(TagService.getVideoTags(id)),
   ])
-  return { type: 'video', id, start, details, context, tags: tags || [] }
+  return { details, context, tags: tags || [] }
 }
 
-/** The address the full image loads from. nginx serves the WebP as a plain file, with no
- * fallback, so an image without one is asked of the API, which sends the original. */
-const pictureUrl = (id) =>
-  new Promise((resolve) => {
-    const url = getImageUrl(id)
-    const img = new window.Image()
-    img.onload = () => resolve(url)
-    img.onerror = () => resolve(getImageApiUrl(id))
-    img.src = url
-  })
-// Going from one to the next doesn't wait longer than this for a large image.
-const PATIENCE_MS = 700
-const wait = (ms, value) => new Promise((resolve) => setTimeout(() => resolve(value), ms))
-
-const loadImage = async ({ id, image }, hurry) => {
-  const url = pictureUrl(id)
-  const [details, context, src] = await Promise.all([
+const loadImage = async ({ id, listed }) => {
+  const [details, context] = await Promise.all([
     ImageService.getDetails(id).then(
       (res) => res.data,
       (err) => {
-        if (image) return image
+        if (listed) return listed
         throw err
       },
     ),
-    contextOf(ImageService, id, async () => image?.game || null),
-    hurry ? Promise.race([url, wait(PATIENCE_MS, getImageUrl(id))]) : url,
+    contextOf(ImageService, id, async () => listed?.game || null),
   ])
-  return { type: 'image', id, details, context, src }
+  return { details, context }
+}
+
+/** What the page's list has of it, which is enough for the window to open with. Going on from
+ * `shown`, it is enough within the same session: to or from another the window changes size,
+ * which it does once, when everything is here. */
+const known = ({ id, listed }, shown) => {
+  const session = shown?.context.session
+  if (!listed || (shown && !session?.items.some((item) => item.id === id))) return null
+  return { details: listed, context: { game: listed.game, session }, tags: listed.tags || [] }
 }
 
 /**
  * The window that a page's videos and images open in.
  *
- * The page says which is open: `videoId`, or `image` (one from its list). From there, what
+ * The page says which is open: `videoId`, with the `videos` it lists, or `image` (one from its
+ * list). It opens at once with what the list has, and the rest joins it. From there, what
  * else was recorded that evening, and the video an image was taken during, open in the same
  * window, whether the page lists them or not; `onStep(1 or -1)` goes on through the page's
  * own list. `onVideoUpdate({ id, … })` and `onImageUpdate(id, change)` say what was changed,
@@ -65,6 +58,7 @@ const loadImage = async ({ id, image }, hurry) => {
  */
 export default function MediaViewer({
   videoId,
+  videos,
   image,
   startInEditMode,
   authenticated,
@@ -76,7 +70,7 @@ export default function MediaViewer({
   const [alert, setAlert] = React.useState({ open: false, type: 'info', message: '' })
   // Where the visitor went from the one the page opened.
   const [visit, setVisit] = React.useState(null)
-  // What is in the window: the last one asked for whose details are here.
+  // What is in the window: the last one asked for of which something is known.
   const [shown, setShown] = React.useState(null)
 
   const imageId = image?.image_id
@@ -86,8 +80,10 @@ export default function MediaViewer({
   const target = React.useMemo(() => {
     if (!opened) return null
     if (visit) return visit
-    return videoId ? { type: 'video', id: videoId } : { type: 'image', id: imageId, image, edit: startInEditMode }
-    // By id: the page's own copy of an image changes as it is edited here.
+    return videoId
+      ? { type: 'video', id: videoId, listed: videos?.find((v) => v.video_id === videoId) }
+      : { type: 'image', id: imageId, listed: image, edit: startInEditMode }
+    // By id: the page's own copy of it changes as it is edited here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened, visit])
 
@@ -100,15 +96,19 @@ export default function MediaViewer({
       return undefined
     }
     let cancelled = false
-    const first = !latest.current.shown
-    const load = target.type === 'video' ? loadVideo(target) : loadImage(target, !first)
+    const { type, id, start } = target
+    // Only the image that was opened to be edited is, not the ones gone on to.
+    const before = latest.current.shown
+    const edit = Boolean(!before && target.edit && authenticated)
+    const begun = known(target, before)
+    if (begun) setShown({ type, id, start, edit, ...begun })
+    const load = type === 'video' ? loadVideo(target) : loadImage(target)
     load.then(
-      // Only the image that was opened to be edited is, not the ones gone on to.
-      (item) => !cancelled && setShown({ ...item, edit: Boolean(first && target.edit && authenticated) }),
+      (loaded) => !cancelled && setShown({ type, id, start, edit, ...loaded }),
       () => {
         if (cancelled) return
-        setAlert({ type: 'error', message: `Unable to load the ${target.type}.`, open: true })
-        if (!latest.current.shown) latest.current.onClose()
+        setAlert({ type: 'error', message: `Unable to load the ${type}.`, open: true })
+        if (begun || !latest.current.shown) latest.current.onClose()
       },
     )
     return () => {

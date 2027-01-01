@@ -11,6 +11,10 @@
   display:grid;grid-template-columns:minmax(0,1fr) var(--side);grid-template-rows:minmax(0,1fr);overflow:hidden;border-radius:12px;border:1px solid #FFFFFF1F;
   background:#041223;color:#fff;box-shadow:0 25px 60px #000000CC;font-variant-numeric:tabular-nums}
 .mm.stripped{--strip:158px;--least:680px}
+/* Both by as much at the same time, so the stage keeps its size. */
+.mm.late.stripped{transition:height .22s ease-out,width .22s ease-out}
+.mm.late .left .eve{animation:mm-strip .22s ease-out;overflow:hidden}
+@keyframes mm-strip{from{max-height:0;padding-block:0}to{max-height:168px}}
 /* Everything inside inherits it: the app's baseline has every element take its parent's. */
 .mm>*{box-sizing:border-box}
 /* Of no weight, for the MUI parts inside, and not the player's, whose own styles are in
@@ -85,13 +89,24 @@
 .mm .chips a{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:7px;background:#FFFFFF12;color:#E6EDF5;font-size:13px;font-weight:500;text-decoration:none;max-width:100%}
 .mm .chips a:hover{background:#FFFFFF24;color:#fff}
 .mm .chips svg{flex:none}
-.mm .file{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;font-size:13px;color:#C3CEDA;text-align:left}
-.mm .file:hover{color:#fff}
-.mm .file .tw{margin-left:auto;transition:transform .15s;display:inline-flex}
-.mm .file.open .tw{transform:rotate(90deg)}
-.mm .facts{margin:4px 0 0;display:grid;grid-template-columns:96px minmax(0,1fr);gap:6px 12px;font-size:13px;line-height:18px}
-.mm .facts dt{color:#B2BAC2}
-.mm .facts dd{margin:0;color:#fff;overflow-wrap:anywhere}
+.mm .file{border-radius:10px;background:#0B2138;overflow:hidden;scroll-margin-bottom:18px}
+.mm .file button{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;padding:0 12px 0 14px;font-size:13px;line-height:18px;text-align:left}
+.mm .file button:hover{background:#12304F}
+.mm .file button:focus-visible{outline-offset:-2px;border-radius:10px}
+.mm .file button b{flex:none;font-size:14px;font-weight:600}
+.mm .file button .t{margin-left:auto;color:#C3CEDA}
+.mm .file button svg{flex:none;color:#C3CEDA;transform:rotate(90deg);transition:transform .15s}
+.mm .file button b+svg{margin-left:auto}
+.mm .file button[aria-expanded=true] svg{transform:rotate(-90deg)}
+.mm .file dl{margin:0;padding:0 14px 4px;font-size:13px;line-height:18px}
+.mm .file dl>div{display:flex;align-items:baseline;justify-content:space-between;gap:20px;padding:9px 0;border-top:1px solid #FFFFFF17}
+.mm .file dt{flex:none;color:#B2BAC2}
+.mm .file dd{margin:0;min-width:0;color:#fff;font-weight:500;text-align:right;overflow-wrap:anywhere}
+.mm .file small{margin-left:8px;font-size:13px;font-weight:400;color:#B2BAC2}
+.mm .file .tags{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px}
+.mm .file .tags span{padding:0 6px;border-radius:5px;background:#FFFFFF17;font-size:12px}
+.mm .file .whole{display:block}
+.mm .file .whole dd{margin-top:2px;text-align:left}
 
 .mm .during{display:flex;align-items:center;gap:12px;width:100%;padding:8px;border-radius:10px;background:#0B2138;text-align:left}
 .mm .during:hover{background:#12304F}
@@ -99,7 +114,7 @@
 .mm .during .th svg{position:absolute;inset:0;margin:auto;filter:drop-shadow(0 1px 3px #000)}
 .mm .during b{display:block;font-size:14px;line-height:19px;font-weight:600}
 .mm .during small{display:block;font-size:13px;line-height:18px;color:#C3CEDA}
-.mm .size{display:flex;align-items:center;gap:14px}
+.mm .size{display:flex;align-items:center;gap:14px;padding:12px 14px;border-radius:10px;background:#0B2138}
 .mm .size .shape{flex:none;border:2px solid #66B2FF;border-radius:3px}
 .mm .size b{display:block;font-size:15px;line-height:20px}
 .mm .size small{display:block;font-size:13px;line-height:18px;color:#C3CEDA}
@@ -137,10 +152,12 @@
 @media (max-width:940px){
   .mm-window{align-items:flex-start}
   .mm,.mm.stripped{display:block;width:100%;height:100dvh;overflow-y:auto;overscroll-behavior:contain;border:0;border-radius:0}
-  .mm .stage{height:min(calc(100vw/var(--ar)),62dvh)}
+  /* Not flexible: nothing in it has a height of its own, so it would have none. */
+  .mm .stage{flex:none;height:min(calc(100vw/var(--ar)),62dvh)}
   .mm .panel{border-left:0;border-top:1px solid #FFFFFF1A;min-height:calc(100dvh - min(calc(100vw/var(--ar)),62dvh))}
   .mm .top{position:sticky;top:0;z-index:12}
   .mm .scroll{overflow:visible;flex:1 0 auto}
+  .mm .file{scroll-margin-bottom:130px}
   .mm .foot{position:sticky;bottom:0;z-index:12;flex-wrap:wrap;padding:8px 10px 8px 14px}
   /* With the comments open it is the box to write one in that stays. */
   .mm .write{position:sticky;bottom:0;z-index:13;background:#041223}
@@ -149,7 +166,7 @@
 /* A phone on its side has no height to stack in. */
 @media (max-width:940px) and (max-height:620px) and (orientation:landscape){
   .mm,.mm.stripped{--side:min(360px,46vw);display:grid;overflow:hidden;width:100%;height:100dvh}
-  .mm .stage{height:auto}
+  .mm .stage{flex:1;height:auto}
   .mm .panel{border-top:0;border-left:1px solid #FFFFFF1A;min-height:0}
   .mm .scroll{overflow-y:auto;flex:1}
 }
@@ -160,4 +177,4 @@
   .mm .foot span.sp{display:none}
   .mm .foot .ib{flex:1 1 20%;margin:0}
 }
-@media (prefers-reduced-motion:reduce){.mm .file .tw{transition:none}}
+@media (prefers-reduced-motion:reduce){.mm .file button svg,.mm.late.stripped{transition:none}.mm.late .left .eve{animation:none}}

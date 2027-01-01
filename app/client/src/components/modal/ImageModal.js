@@ -6,6 +6,7 @@ import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import { TransformWrapper, TransformComponent } from 'react-zoom-pan-pinch'
 import { ImageService, TagService } from '../../services'
+import { cardPictureUrl } from '../cards/CardPicture'
 import Api from '../../services/Api'
 import {
   applyImageUpdate,
@@ -15,6 +16,7 @@ import {
   downloadLabel,
   downloadName,
   getImageApiUrl,
+  getImageUrl,
   getPosterUrl,
   getPublicImageUrl,
   getSetting,
@@ -59,6 +61,17 @@ const joinDate = (dateVal, timeVal) => {
   const pad = (n) => n.toString().padStart(2, '0')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:00`
 }
+
+/** Loads the full image, and resolves to where it was had. nginx serves the WebP as a plain
+ * file, with no fallback, so an image without one is asked of the API, which sends the original. */
+const loadPicture = (id) =>
+  new Promise((resolve) => {
+    const url = getImageUrl(id)
+    const img = new window.Image()
+    img.onload = () => resolve(url)
+    img.onerror = () => resolve(getImageApiUrl(id))
+    img.src = url
+  })
 
 /** The picture at `src` on the clipboard, as the PNG every program takes. */
 const copyPicture = async (src) => {
@@ -155,8 +168,8 @@ function Recording({ recording, onVisit }) {
 
 /**
  * An image in the window: it on the stage, which zooms, and beside it what it is of, when it
- * was taken and what it is made of. MediaViewer has loaded `item`: { id, details, context,
- * src, edit }.
+ * was taken and what it is made of. MediaViewer gives `item`, { id, details, context, edit }:
+ * first as the page lists it, then another with all there is.
  *
  * Editing takes the panel's place. Title, description and date are saved together with
  * Save; game, tags, visibility and uploader take effect as soon as they change. Each change
@@ -167,7 +180,8 @@ const ImageModal = ({ item, authenticated, alertHandler, onClose, onStep, onVisi
   const isMobile = useMediaQuery(useTheme().breakpoints.down('sm'))
   const [details, setDetails] = React.useState(item.details)
   const [context, setContext] = React.useState(item.context)
-  const [src, setSrc] = React.useState(item.src)
+  // The full image, once it is here. Until then its card's picture shows, at the same size.
+  const [src, setSrc] = React.useState(null)
   const [editMode, setEditMode] = React.useState(Boolean(item.edit))
   const [title, setTitle] = React.useState(() => mediaTitle(details))
   const [description, setDescription] = React.useState(details.info?.description || '')
@@ -210,6 +224,37 @@ const ImageModal = ({ item, authenticated, alertHandler, onClose, onStep, onVisi
     // Once: the window is made anew for another image.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  React.useEffect(() => {
+    let cancelled = false
+    loadPicture(id).then((url) => !cancelled && setSrc(url))
+    return () => {
+      cancelled = true
+    }
+  }, [id])
+
+  const shownItem = React.useRef(item)
+  React.useEffect(() => {
+    if (shownItem.current === item) return
+    shownItem.current = item
+    const { details: next, context: nextContext } = item
+    setDetails(next)
+    setContext(nextContext)
+    setPrivateView(Boolean(next.info?.private))
+    setSelectedGame(next.game || nextContext.game || null)
+    setTags(next.tags || [])
+    setUploader(next.uploader?.username ?? null)
+    // What was typed since it opened stays.
+    setTitle((typed) => (typed === savedTitle ? mediaTitle(next) : typed))
+    setDescription((typed) => (typed === savedDescription ? next.info?.description || '' : typed))
+    if (!dateChanged) {
+      const [date, time] = splitDate(next.created_at)
+      setSelectedDate(date)
+      setSelectedTime(time)
+    }
+    // Once for each item, with what was shown before it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item])
 
   const loadContext = () =>
     ImageService.getContext(id).then(
@@ -402,7 +447,7 @@ const ImageModal = ({ item, authenticated, alertHandler, onClose, onStep, onVisi
           type="button"
           className="alt"
           onClick={() =>
-            copyPicture(src).then(
+            copyPicture(src || getImageApiUrl(id)).then(
               () => alertHandler({ type: 'info', message: 'Image copied', open: true }),
               () => alertHandler({ type: 'error', message: "Couldn't copy the image.", open: true }),
             )
@@ -587,10 +632,11 @@ const ImageModal = ({ item, authenticated, alertHandler, onClose, onStep, onVisi
         >
           <img
             ref={imgRef}
-            src={src}
+            src={src || cardPictureUrl('image', id)}
+            decoding="sync"
             alt={savedTitle}
-            onError={() => setSrc(getImageApiUrl(id))}
             style={{
+              ...(!src && { width: details.info?.width, height: details.info?.height }),
               maxWidth: '100%',
               maxHeight: '100%',
               objectFit: 'contain',

@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react'
+import React from 'react'
 import { Box } from '@mui/material'
 import SnackbarAlert from '../alert/SnackbarAlert'
 import MasonryImageCard from './MasonryImageCard'
@@ -31,15 +31,25 @@ const ImageCards = React.memo(
 
     const items = React.useMemo(() => imgs.map((item) => ({ type: 'image', item })), [imgs])
 
-    const memoizedHandleAlert = useCallback((a) => setAlert(a), [])
+    const handleDelete = React.useCallback((id) => setImages((prev) => prev.filter((img) => img.image_id !== id)), [])
 
-    const handleDelete = (id) => {
-      setImages((prev) => prev.filter((img) => img.image_id !== id))
-    }
-
-    const openImage = (img, options) => {
-      if (onImageOpen) onImageOpen(img, options)
-    }
+    const renderItem = React.useCallback(
+      ({ item }) => (
+        <MasonryImageCard
+          image={item}
+          openImageHandler={onImageOpen}
+          alertHandler={setAlert}
+          authenticated={authenticated}
+          onRemoveFromView={handleDelete}
+          editMode={editMode}
+          selected={selectedImages?.has(item.image_id)}
+          onSelect={onImageSelect}
+          hideUploader={hideUploader}
+          removeOnMove={removeOnMove}
+        />
+      ),
+      [onImageOpen, authenticated, handleDelete, editMode, selectedImages, onImageSelect, hideUploader, removeOnMove],
+    )
 
     return (
       <Box>
@@ -53,27 +63,7 @@ const ImageCards = React.memo(
         </SnackbarAlert>
 
         {imgs.length === 0 && (loadingIcon || emptyState || <LibraryEmptyState kind="image" />)}
-        {imgs.length > 0 && (
-          <Waterfall
-            items={items}
-            minColumn={size}
-            unload
-            renderItem={({ item }) => (
-              <MasonryImageCard
-                image={item}
-                openImageHandler={openImage}
-                alertHandler={memoizedHandleAlert}
-                authenticated={authenticated}
-                onRemoveFromView={handleDelete}
-                editMode={editMode}
-                selected={selectedImages?.has(item.image_id)}
-                onSelect={onImageSelect}
-                hideUploader={hideUploader}
-                removeOnMove={removeOnMove}
-              />
-            )}
-          />
-        )}
+        {imgs.length > 0 && <Waterfall items={items} minColumn={size} unload renderItem={renderItem} />}
       </Box>
     )
   },

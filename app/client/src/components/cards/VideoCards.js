@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react'
+import React from 'react'
 import { Box } from '@mui/material'
 import useStep, { videoIdOf } from '../../common/useStep'
 import { applyVideoModalUpdate } from '../../common/utils'
@@ -6,9 +6,10 @@ import SnackbarAlert from '../alert/SnackbarAlert'
 import MediaViewer from '../modal/MediaViewer'
 import LibraryEmptyState from '../ui/LibraryEmptyState'
 import CompactVideoCard from './CompactVideoCard'
-import Waterfall from './Waterfall'
+import Waterfall, { scrollerOf } from './Waterfall'
 
 const PAGE_SIZE = 48
+const NONE = new Set()
 
 const VideoCards = ({
   videos,
@@ -19,7 +20,7 @@ const VideoCards = ({
   authenticated,
   size,
   editMode = false,
-  selectedVideos = new Set(),
+  selectedVideos = NONE,
   onVideoSelect,
   removeOnMove = false,
   // Suppressed on a profile page, where every card has the same uploader and the
@@ -36,31 +37,20 @@ const VideoCards = ({
 
   React.useEffect(() => {
     setVideos(videos || [])
-    setVisibleCount(PAGE_SIZE)
   }, [videos])
 
-  const openVideo = (id) => {
-    setVideoModal({
-      open: true,
-      id,
-    })
-  }
+  // None of these change, so that opening a video draws no card again.
+  const openVideo = React.useCallback((id) => setVideoModal({ open: true, id }), [])
 
   const onModalClose = () => {
     setVideoModal({ open: false })
   }
 
-  const memoizedHandleAlert = useCallback((alert) => {
-    setAlert(alert)
-  }, [])
-
-  const handleUpdate = (update) => {
-    setVideos((vs) => vs.map((v) => applyVideoModalUpdate(v, update)))
-  }
-
-  const handleDelete = (id) => {
-    setVideos((vs) => vs.filter((v) => v.video_id !== id))
-  }
+  const handleUpdate = React.useCallback(
+    (update) => setVideos((vs) => vs.map((v) => applyVideoModalUpdate(v, update))),
+    [],
+  )
+  const handleDelete = React.useCallback((id) => setVideos((vs) => vs.filter((v) => v.video_id !== id)), [])
 
   React.useEffect(() => {
     const sentinel = sentinelRef.current
@@ -70,11 +60,9 @@ const VideoCards = ({
     // would not be reported a second time.
     const observer = new IntersectionObserver(
       ([entry]) => {
-        if (entry.isIntersecting) {
-          setVisibleCount((prev) => Math.min(prev + PAGE_SIZE, vids.length))
-        }
+        if (entry.isIntersecting) setVisibleCount((prev) => (prev < vids.length ? prev + PAGE_SIZE : prev))
       },
-      { rootMargin: '400px' },
+      { root: scrollerOf(sentinel), rootMargin: '1200px' },
     )
 
     observer.observe(sentinel)
@@ -86,12 +74,42 @@ const VideoCards = ({
     [vids, visibleCount],
   )
 
+  const renderItem = React.useCallback(
+    ({ item: v }) => (
+      <CompactVideoCard
+        video={v}
+        openVideoHandler={openVideo}
+        alertHandler={setAlert}
+        authenticated={authenticated}
+        editMode={editMode}
+        selected={selectedVideos.has(v.video_id)}
+        onSelect={onVideoSelect}
+        onRemoveFromView={handleDelete}
+        onUpdate={handleUpdate}
+        removeOnMove={removeOnMove}
+        hideUploader={hideUploader}
+      />
+    ),
+    [
+      openVideo,
+      authenticated,
+      editMode,
+      selectedVideos,
+      onVideoSelect,
+      handleDelete,
+      handleUpdate,
+      removeOnMove,
+      hideUploader,
+    ],
+  )
+
   const videoAt = useStep(vids, videoIdOf, videoModal.id)
 
   return (
     <Box>
       <MediaViewer
         videoId={videoModal.open ? videoModal.id : null}
+        videos={vids}
         authenticated={authenticated}
         onClose={onModalClose}
         onStep={(by) => {
@@ -112,25 +130,7 @@ const VideoCards = ({
       {(!vids || vids.length === 0) && (loadingIcon || emptyState || <LibraryEmptyState kind="video" />)}
       {vids && vids.length !== 0 && (
         <>
-          <Waterfall
-            items={shown}
-            minColumn={size}
-            renderItem={({ item: v }) => (
-              <CompactVideoCard
-                video={v}
-                openVideoHandler={openVideo}
-                alertHandler={memoizedHandleAlert}
-                authenticated={authenticated}
-                editMode={editMode}
-                selected={selectedVideos.has(v.video_id)}
-                onSelect={onVideoSelect}
-                onRemoveFromView={handleDelete}
-                onUpdate={handleUpdate}
-                removeOnMove={removeOnMove}
-                hideUploader={hideUploader}
-              />
-            )}
-          />
+          <Waterfall items={shown} minColumn={size} renderItem={renderItem} />
           <div ref={sentinelRef} style={{ height: 1 }} />
         </>
       )}

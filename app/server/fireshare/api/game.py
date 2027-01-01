@@ -558,11 +558,12 @@ def get_game_videos(steamgriddb_id):
         shown.append(link)
 
     views = video_view_counts([link.video_id for link in shown])
+    game_json = game_json_with_assets(game)
     videos_json = []
     for link in shown:
         vjson = link.video.json()
         vjson["view_count"] = views.get(link.video_id, 0)
-        vjson.update(game_id=game.id, game_name=game.name)
+        vjson.update(game_id=game.id, game_name=game.name, game=game_json)
         videos_json.append(vjson)
 
     return jsonify(videos_json)

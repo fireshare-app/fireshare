@@ -8,7 +8,6 @@ import {
   downloadFile,
   downloadLabel,
   downloadName,
-  getPosterUrl,
   getPublicWatchUrl,
   getVideoSources,
   getVideoUrl,
@@ -16,6 +15,7 @@ import {
 import { createPlayClock, usePlayClock } from '../../common/playClock'
 import { loadUiConfig } from '../../common/uiConfig'
 import { EditorService, VideoService } from '../../services'
+import { cardPictureUrl } from '../cards/CardPicture'
 import VideoJSPlayer from '../player/VideoJSPlayer'
 import Comments from '../comments/Comments'
 import Reactions from '../comments/Reactions'
@@ -59,8 +59,8 @@ function FromHere({ clock, on, onToggle }) {
 
 /**
  * A video in the window: the player, and beside it what the video is about, its moments,
- * its comments, and what can be done with it. MediaViewer has loaded `item`: { id, start,
- * details, context, tags }.
+ * its comments, and what can be done with it. MediaViewer gives `item`, { id, start, details,
+ * context, tags }: first as the page lists it, then another with all there is.
  */
 const VideoModal = ({ item, authenticated, alertHandler, onClose, onStep, onVisit, onUpdate }) => {
   const navigate = useNavigate()
@@ -85,6 +85,17 @@ const VideoModal = ({ item, authenticated, alertHandler, onClose, onStep, onVisi
   // Where the player was when Share was pressed, while its dialog is open.
   const [sharing, setSharing] = React.useState(null)
   const [clock] = React.useState(createPlayClock)
+
+  const shownItem = React.useRef(item)
+  React.useEffect(() => {
+    if (shownItem.current === item) return
+    shownItem.current = item
+    setVideo(item.details)
+    setContext(item.context)
+    setTags(item.tags)
+    setPrivateView(Boolean(item.details.info?.private))
+    setLinksOnly(Boolean(item.details.info?.links_only))
+  }, [item])
 
   const duration = vid.info?.duration
   const title = vid.info?.title
@@ -270,7 +281,7 @@ const VideoModal = ({ item, authenticated, alertHandler, onClose, onStep, onVisi
       audio={{ videoId: id, tracks: vid.info?.audio_tracks }}
       moments={playerMoments}
       hardwareFallback={uiConfig?.hardware_decode_fallback !== false}
-      poster={getPosterUrl(id)}
+      poster={cardPictureUrl('video', id)}
       autoplay={uiConfig?.autoplay || start !== undefined}
       controls={true}
       onTimeUpdate={handleTimeUpdate}

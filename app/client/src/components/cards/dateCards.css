@@ -1,0 +1,477 @@
+/* The dates among the cards of Home (DateCard), and the lights that go down around one (Spotlight). */
+
+:root {
+  --dark: 0.58;
+}
+
+/* Spotlight darkens these, each under a shade of its own. */
+[data-group],
+.dims {
+  --shade: #000a14;
+}
+[data-group]::after,
+.dims::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  background: var(--shade);
+  opacity: 0;
+  transition: opacity 0.28s ease;
+  pointer-events: none;
+}
+main {
+  transition: background-color 0.28s ease;
+}
+body[data-spotlight] .dims::after {
+  opacity: var(--dark);
+}
+body[data-spotlight] main {
+  background-color: rgb(0 10 20 / 0.58);
+}
+
+/* Drawn for a card 360 wide, or a band 390 wide, and sized with it: --u is one of those pixels. */
+.dc {
+  --ink: #06172b;
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  isolation: isolate;
+  container-type: inline-size;
+  border-radius: inherit;
+  background: var(--color);
+  color: var(--ink);
+}
+.dc .face {
+  --u: calc(100cqw / 360);
+  position: absolute;
+  inset: 0;
+  font-size: max(9px, calc(16 * var(--u)));
+  font-weight: 700;
+  line-height: 1.5;
+}
+.dc.band .face {
+  --u: calc(100cqw / 390);
+}
+.dc img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.dc h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.dc button {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  padding: 0;
+  border-radius: inherit;
+  background: none;
+  cursor: pointer;
+}
+.dc button:focus-visible {
+  outline: none;
+  box-shadow:
+    inset 0 0 0 3px #fff,
+    inset 0 0 0 6px var(--ink);
+}
+.dc .number,
+.dc .month {
+  font-family: Anton, Impact, sans-serif;
+  font-weight: 400;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.dc .number {
+  letter-spacing: -0.02em;
+}
+.dc .month {
+  font-size: calc(var(--month) * var(--u));
+  line-height: calc(76 * var(--u));
+}
+.dc .details {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  white-space: nowrap;
+}
+.dc .details span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Cut-out: each digit is a window on one of the day's pictures. */
+.dc.cutout {
+  --veil: linear-gradient(rgb(6 23 43 / 0.22), rgb(6 23 43 / 0.22));
+}
+.dc.cutout .number {
+  display: flex;
+}
+.dc.cutout .number span {
+  background: var(--ink) center / cover;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  /* Keeps the edge of a digit over a picture as bright as the card. */
+  -webkit-text-stroke: calc(2 * var(--u)) var(--ink);
+}
+.dc.cutout.tall .month {
+  position: absolute;
+  top: calc(20 * var(--u));
+  left: calc(20 * var(--u));
+}
+.dc.cutout.tall .number {
+  position: absolute;
+  top: calc(112 * var(--u));
+  left: calc(14 * var(--u));
+  font-size: calc(330 * var(--u));
+  line-height: calc(290 * var(--u));
+}
+.dc.cutout.tall .details {
+  position: absolute;
+  inset: auto calc(20 * var(--u)) calc(14 * var(--u));
+}
+
+/* Poster: the day's first picture in the color of its date, until the lights are on it. */
+.dc.poster {
+  background: var(--deep);
+}
+.dc.poster .print {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  background: var(--light);
+  transition: opacity 0.28s ease;
+}
+.dc.poster .print img {
+  filter: grayscale(1) brightness(1.2) contrast(1.25);
+  mix-blend-mode: multiply;
+}
+.dc.poster .print::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--deep);
+  mix-blend-mode: screen;
+}
+.dc.poster .foot {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(to bottom, rgb(0 10 20 / 0.5), transparent 22%),
+    linear-gradient(to top, var(--deep) 8%, transparent 66%);
+}
+.dc.poster .number {
+  color: #fff;
+  text-shadow: 0 calc(2 * var(--u)) calc(28 * var(--u)) rgb(0 10 20 / 0.55);
+}
+.dc.poster .month {
+  color: var(--color);
+}
+.dc.poster .details {
+  color: #fff;
+  text-shadow: 0 1px 6px rgb(0 0 0 / 0.8);
+}
+.dc.poster.tall .details {
+  position: absolute;
+  inset: calc(16 * var(--u)) calc(20 * var(--u)) auto;
+}
+.dc.poster.tall .number {
+  position: absolute;
+  bottom: calc(110 * var(--u));
+  left: calc(14 * var(--u));
+  font-size: calc(276 * var(--u));
+  line-height: calc(244 * var(--u));
+}
+.dc.poster.tall .month {
+  position: absolute;
+  bottom: calc(20 * var(--u));
+  left: calc(20 * var(--u));
+}
+
+/* Week: the number, its month and the seven days around it. */
+.dc.week .days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: calc(4 * var(--u));
+  box-sizing: border-box;
+  padding: calc(8 * var(--u));
+  border-radius: calc(10 * var(--u));
+  background: var(--ink);
+}
+.dc.week .day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: calc(7 * var(--u));
+  background: rgb(255 255 255 / 0.07);
+  color: rgb(255 255 255 / 0.6);
+  font-size: calc(23 * var(--u));
+  line-height: 1.3;
+}
+.dc.week .day small {
+  font-size: calc(15 * var(--u));
+}
+.dc.week .day.some {
+  color: #fff;
+  font-weight: 800;
+}
+.dc.week .day.this {
+  background: var(--color);
+  color: var(--ink);
+  font-weight: 800;
+}
+.dc.week.tall .details {
+  position: absolute;
+  inset: calc(18 * var(--u)) calc(20 * var(--u)) auto;
+}
+.dc.week.tall .number {
+  position: absolute;
+  top: calc(54 * var(--u));
+  left: calc(14 * var(--u));
+  font-size: calc(218 * var(--u));
+  line-height: calc(192 * var(--u));
+}
+.dc.week.tall .month {
+  position: absolute;
+  top: calc(258 * var(--u));
+  left: calc(20 * var(--u));
+}
+.dc.week.tall .days {
+  position: absolute;
+  inset: auto calc(12 * var(--u)) calc(12 * var(--u));
+  height: calc(82 * var(--u));
+}
+
+/* Calendar: the days of the month, with a picture on those that have any. */
+.dc.month {
+  background: #16345a;
+  color: #fff;
+}
+.dc.month .number,
+.dc.month .month {
+  color: var(--color);
+}
+.dc.month .head {
+  display: flex;
+  align-items: center;
+  gap: calc(14 * var(--u));
+}
+.dc.month .details {
+  display: block;
+  line-height: 1.45;
+}
+.dc.month .details span {
+  display: block;
+}
+.dc.month.tall .head {
+  position: absolute;
+  inset: calc(16 * var(--u)) calc(20 * var(--u)) auto;
+  height: calc(116 * var(--u));
+}
+.dc.month.tall .number {
+  font-size: calc(128 * var(--u));
+  line-height: calc(116 * var(--u));
+}
+.dc.month.tall .month {
+  font-size: calc(42 * var(--u));
+  line-height: calc(48 * var(--u));
+}
+.dc.month .days,
+.dc.month .picture {
+  position: absolute;
+  inset: calc(150 * var(--u)) calc(16 * var(--u)) calc(18 * var(--u));
+}
+.dc.month .picture {
+  overflow: hidden;
+  border-radius: calc(7 * var(--u));
+}
+.dc.month .days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  gap: calc(5 * var(--u));
+}
+.dc.month .day {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: calc(7 * var(--u));
+  background: rgb(255 255 255 / 0.07);
+  color: rgb(255 255 255 / 0.62);
+  font-size: max(10px, calc(18 * var(--u)));
+  line-height: 1;
+}
+.dc.month .day span {
+  position: relative;
+}
+.dc.month .day.some {
+  color: #fff;
+  font-weight: 800;
+  text-shadow:
+    0 0 2px var(--ink),
+    0 1px 4px var(--ink);
+}
+.dc.month .day.some img {
+  filter: brightness(0.62);
+}
+.dc.month .day.this {
+  background: var(--color);
+  box-shadow: 0 0 0 calc(3 * var(--u)) var(--color);
+  color: var(--ink);
+  font-weight: 800;
+}
+
+/* Tear-off: a page of paper under a strip of the color. */
+.dc.tearoff {
+  background: var(--paper);
+}
+.dc.tearoff .month {
+  background: var(--color);
+  text-align: center;
+}
+.dc.tearoff.tall .month {
+  position: absolute;
+  inset: 0 0 auto;
+  box-sizing: border-box;
+  height: calc(104 * var(--u));
+  border-bottom: calc(3 * var(--u)) dashed var(--paper);
+  font-size: calc(64 * var(--u));
+  line-height: calc(106 * var(--u));
+}
+.dc.tearoff.tall .number {
+  position: absolute;
+  inset: calc(122 * var(--u)) 0 auto;
+  font-size: calc(300 * var(--u));
+  line-height: calc(264 * var(--u));
+  text-align: center;
+}
+.dc.tearoff.tall .details {
+  position: absolute;
+  inset: auto calc(20 * var(--u)) calc(16 * var(--u));
+}
+
+/* Across the page, where the waterfall has one column. */
+.dc.band .month {
+  font-size: calc(44 * var(--u));
+  line-height: calc(54 * var(--u));
+}
+.dc.band .number {
+  font-size: calc(150 * var(--u));
+  line-height: calc(148 * var(--u));
+}
+.dc.band .details {
+  display: block;
+  line-height: 1.35;
+}
+.dc.band .details span {
+  display: block;
+}
+.dc.band.cutout .face,
+.dc.band.poster .face {
+  display: grid;
+  grid-template: 1fr auto auto 1fr / auto minmax(0, 1fr);
+  column-gap: calc(14 * var(--u));
+  padding: 0 calc(16 * var(--u)) 0 calc(12 * var(--u));
+}
+.dc.band .number {
+  grid-area: 1 / 1 / -1 / 2;
+}
+.dc.band.cutout .month,
+.dc.band.poster .month {
+  grid-area: 2 / 2;
+}
+.dc.band.cutout .details,
+.dc.band.poster .details {
+  grid-area: 3 / 2;
+}
+.dc.band.poster .number,
+.dc.band.poster .month,
+.dc.band.poster .details {
+  position: relative;
+}
+.dc.band.poster .foot {
+  background: linear-gradient(to right, var(--deep) 55%, transparent 130%);
+}
+/* Its end can lie over a bright part of the picture. */
+.dc.band.poster .month {
+  text-shadow:
+    0 0 3px var(--deep),
+    0 0 calc(14 * var(--u)) var(--deep);
+}
+.dc.band.week .face {
+  display: grid;
+  grid-template: 1fr auto auto 1fr calc(70 * var(--u)) / auto minmax(0, 1fr);
+  column-gap: calc(14 * var(--u));
+  padding: 0 calc(12 * var(--u)) calc(10 * var(--u));
+}
+.dc.band.week .number {
+  grid-area: 1 / 1 / 5 / 2;
+  font-size: calc(126 * var(--u));
+  line-height: calc(126 * var(--u));
+}
+.dc.band.week .month {
+  grid-area: 2 / 2;
+}
+.dc.band.week .details {
+  grid-area: 3 / 2;
+}
+.dc.band.week .days {
+  grid-area: 5 / 1 / 6 / 3;
+  padding: calc(6 * var(--u));
+}
+.dc.band.week .day {
+  font-size: calc(21 * var(--u));
+  line-height: 1.25;
+}
+.dc.band.month .head {
+  height: 100%;
+  padding: 0 calc(16 * var(--u)) 0 calc(12 * var(--u));
+}
+.dc.band.tearoff .face {
+  display: grid;
+  grid-template: 1fr auto auto 1fr / calc(176 * var(--u)) minmax(0, 1fr);
+}
+/* The strip of color, beside the page. */
+.dc.band.tearoff .face::before {
+  content: '';
+  grid-area: 1 / 2 / -1 / 3;
+  background: var(--color);
+  border-left: calc(3 * var(--u)) dashed var(--paper);
+}
+.dc.band.tearoff .number {
+  text-align: center;
+}
+.dc.band.tearoff .month {
+  grid-area: 2 / 2;
+  padding-left: calc(18 * var(--u));
+  background: none;
+  text-align: left;
+}
+.dc.band.tearoff .details {
+  grid-area: 3 / 2;
+  padding-left: calc(18 * var(--u));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-group]::after,
+  .dims::after,
+  main,
+  .dc.poster .print {
+    transition: none;
+  }
+}

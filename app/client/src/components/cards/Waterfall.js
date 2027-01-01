@@ -1,8 +1,12 @@
 import React from 'react'
-import { motion, useReducedMotion } from 'framer-motion'
 import { Box, useMediaQuery, useTheme } from '@mui/material'
 
 const GAP = 12
+// The narrowest a card gets beside others: what a wide one (MAX_RATIO) needs to fit its title
+// on two lines, its details and its actions under the checkbox and the length.
+export const CARD_WIDTH = 360
+// Where there is room for two that are only a little narrower.
+const TWO_COLUMNS = 560
 // How close to the viewport, in pixels, a card is mounted.
 const NEAR = 800
 
@@ -16,15 +20,34 @@ export const clampRatio = (ratio) => Math.min(MAX_RATIO, Math.max(MIN_RATIO, rat
 /** The shape of a video's or image's card: its own, or 16:9 while that isn't known. */
 export const cardRatio = (info) => clampRatio(info?.width && info?.height ? info.width / info.height : 16 / 9)
 
-const itemRatio = ({ item }) => cardRatio(item.info)
+// An entry that is neither a video nor an image says its own shape, by the number of columns.
+const itemRatio = (entry, columnCount) => entry.ratio?.(columnCount) ?? cardRatio(entry.item.info)
+const itemKey = (entry) => entry.key ?? `${entry.type}:${entry.item.video_id || entry.item.image_id}`
+
+/** What `el` scrolls in, or null for the window. An IntersectionObserver's margin reaches past
+ * its root only, so looking ahead takes the element that scrolls as the root. */
+export const scrollerOf = (el) => {
+  let parent = el?.parentElement
+  while (parent && !/auto|scroll/.test(getComputedStyle(parent).overflowY)) parent = parent.parentElement
+  return parent && parent !== document.body && parent !== document.documentElement ? parent : null
+}
+
+/** What a card looks like before its picture is there. */
+export const CARD_COLOR = '#0E2247'
 
 // Mounts its card once it comes within reach of the viewport. Until then a box of the
 // card's shape holds its place, so the layout does not jump. With `unload` the card is
 // dropped again once it is far out of view.
-function LazyCard({ ratio, unload, children }) {
+function LazyCard({ ratio, group, unload, scroller, children }) {
   const ref = React.useRef()
   const [active, setActive] = React.useState(false)
-  const still = useReducedMotion()
+
+  // Those in view are there the first time the page is drawn. Found by the observer below,
+  // which answers a frame or more later, they would all be seen to replace their boxes.
+  React.useLayoutEffect(() => {
+    const { top, bottom } = ref.current.getBoundingClientRect()
+    if (top < window.innerHeight + NEAR && bottom > -NEAR) setActive(true)
+  }, [])
 
   React.useEffect(() => {
     const el = ref.current
@@ -33,26 +56,25 @@ function LazyCard({ ratio, unload, children }) {
     // between would come and go.
     const reach = active ? Math.max(window.innerHeight * 2, NEAR * 2) : NEAR
     const observer = new IntersectionObserver((entries) => setActive(entries[entries.length - 1].isIntersecting), {
+      root: scroller.current,
       rootMargin: `${reach}px`,
     })
     observer.observe(el)
     return () => observer.disconnect()
-  }, [active, unload])
+  }, [active, unload, scroller])
 
   return (
     <Box
       ref={ref}
+      data-group={group}
       sx={{
+        position: 'relative',
         aspectRatio: active ? undefined : `${ratio}`,
         borderRadius: { xs: 0, sm: '12px' },
-        bgcolor: active ? 'transparent' : 'rgba(30, 60, 130, 0.12)',
+        bgcolor: active ? undefined : CARD_COLOR,
       }}
     >
-      {active && (
-        <motion.div initial={still ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.3 }}>
-          {children}
-        </motion.div>
-      )}
+      {active && children}
     </Box>
   )
 }
@@ -62,19 +84,26 @@ function LazyCard({ ratio, unload, children }) {
  * far, ties going to the leftmost: a run of equal 16:9 videos reads left to right like a
  * grid, while tall videos and photos of any shape still pack tightly.
  *
- * items: [{ type: 'video' | 'image', item }], memoized, as listMedia makes them.
- * minColumn: the narrowest a column may be. A phone gets one full-width column.
- * renderItem: ({ type, item }) => the card.
+ * items: [{ type: 'video' | 'image', item }], memoized, as listMedia makes them. Anything else
+ * among them brings a `key` and ratio(columnCount). `group`: which cards belong together, for
+ * Spotlight.
+ * minColumn: the narrowest a column may be. A phone gets one full-width column, and a tablet
+ * never fewer than two.
+ * renderItem: (entry, columnCount) => the card. Memoized, or every card is drawn again whenever
+ * the page is.
+ * onColumns: told the number of columns, before they are seen.
  * unload: drop cards far out of view, for long lists of pictures.
  */
-const Waterfall = ({ items, minColumn = 300, renderItem, unload = false }) => {
+const Waterfall = React.memo(({ items, minColumn = CARD_WIDTH, renderItem, onColumns, unload = false }) => {
   const ref = React.useRef()
+  const scroller = React.useRef(null)
   const [width, setWidth] = React.useState(0)
   const theme = useTheme()
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'))
 
   React.useLayoutEffect(() => {
     const el = ref.current
+    scroller.current = scrollerOf(el)
     setWidth(el.clientWidth)
     const observer = new ResizeObserver(([entry]) => {
       if (entry.contentRect.width) setWidth(entry.contentRect.width)
@@ -83,7 +112,13 @@ const Waterfall = ({ items, minColumn = 300, renderItem, unload = false }) => {
     return () => observer.disconnect()
   }, [])
 
-  const columnCount = isMobile ? 1 : Math.max(1, Math.floor((width + GAP) / (minColumn + GAP)))
+  const columnCount = isMobile
+    ? 1
+    : Math.max(width < TWO_COLUMNS ? 1 : 2, Math.floor((width + GAP) / (minColumn + GAP)))
+
+  React.useLayoutEffect(() => {
+    if (width > 0) onColumns?.(columnCount)
+  }, [width, columnCount, onColumns])
 
   const columns = React.useMemo(() => {
     // In column widths, so a resize that keeps the number of columns moves nothing.
@@ -93,7 +128,7 @@ const Waterfall = ({ items, minColumn = 300, renderItem, unload = false }) => {
     items.forEach((entry) => {
       let c = 0
       for (let k = 1; k < columnCount; k++) if (heights[k] < heights[c] - 0.01) c = k
-      const ratio = itemRatio(entry)
+      const ratio = itemRatio(entry, columnCount)
       cols[c].push({ entry, ratio })
       heights[c] += 1 / ratio + gap
     })
@@ -109,18 +144,14 @@ const Waterfall = ({ items, minColumn = 300, renderItem, unload = false }) => {
             sx={{ display: 'flex', flexDirection: 'column', gap: `${GAP}px`, flex: '1 1 0', minWidth: 0 }}
           >
             {column.map(({ entry, ratio }) => (
-              <LazyCard
-                key={`${entry.type}:${entry.item.video_id || entry.item.image_id}`}
-                ratio={ratio}
-                unload={unload}
-              >
-                {renderItem(entry)}
+              <LazyCard key={itemKey(entry)} ratio={ratio} group={entry.group} unload={unload} scroller={scroller}>
+                {renderItem(entry, columnCount)}
               </LazyCard>
             ))}
           </Box>
         ))}
     </Box>
   )
-}
+})
 
 export default Waterfall

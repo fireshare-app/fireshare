@@ -1,6 +1,7 @@
 import React from 'react'
 import { Navigate } from 'react-router-dom'
 import { AuthService } from '../../services'
+import { listsAreFor } from '../../common/lastLists'
 import ForcePasswordChange from './ForcePasswordChange'
 import PrivateInstance from './PrivateInstance'
 
@@ -30,6 +31,7 @@ const AuthWrapper = ({ children, redirect, browse = false, own = false }) => {
     try {
       const response = (await AuthService.isLoggedIn()).data
       if (typeof response === 'object') {
+        listsAreFor(response.authenticated ? response.username : null)
         setAuthed(response.authenticated)
         setIsAdmin(response.admin || false)
         setLatestRelease(response.latest_release || null)
@@ -56,6 +58,7 @@ const AuthWrapper = ({ children, redirect, browse = false, own = false }) => {
         setAuthed(response)
       }
     } catch (err) {
+      listsAreFor(null)
       setAuthed(false)
       console.error(err)
     }

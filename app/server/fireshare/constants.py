@@ -61,6 +61,8 @@ DEFAULT_CONFIG = {
     "show_suggestions": True,
     # Home lists only the signed-in user's own uploads instead of everyone's.
     "home_own_uploads_only": False,
+    # How a new date looks among the cards on Home: one of the values of HOME_DATE_CARDS.
+    "home_date_cards": "cutout",
     # The quality the player starts on: "source", or a transcode such as "720p".
     "default_quality": "source",
     # Start on a transcode the device decodes in hardware when the browser says it

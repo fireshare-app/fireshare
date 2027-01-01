@@ -1,12 +1,10 @@
 import React from 'react'
 import ImageIcon from '@mui/icons-material/Image'
-import { getImageThumbnailUrl, getPublicImageUrl, mediaTitle } from '../../common/utils'
+import { getPublicImageUrl, mediaTitle } from '../../common/utils'
+import CardPicture from './CardPicture'
 import MediaCard, { CardChip } from './MediaCard'
 import { cardRatio } from './Waterfall'
 import useImageCardActions from './useImageCardActions'
-
-const IMAGE_VERSION = Date.now()
-const MAX_RETRIES = 20
 
 /** An image's card: the image at its own shape, with a video card's details and actions. */
 const MasonryImageCard = ({
@@ -23,10 +21,7 @@ const MasonryImageCard = ({
   // Marks the card as a photo when it sits among videos, as on the Home feed.
   showTypeIndicator = false,
 }) => {
-  const [imgLoaded, setImgLoaded] = React.useState(false)
-  const [imgRetryKey, setImgRetryKey] = React.useState(0)
-  const retryTimeoutRef = React.useRef(null)
-  const retryCountRef = React.useRef(0)
+  const [covered, setCovered] = React.useState(false)
 
   const { privateView, togglePrivacy, copy, menuItems, modals } = useImageCardActions({
     image,
@@ -36,21 +31,12 @@ const MasonryImageCard = ({
     removeOnMove,
   })
 
-  React.useEffect(() => () => clearTimeout(retryTimeoutRef.current), [])
-
-  // The image may still be processing just after an upload.
-  const handleImgError = () => {
-    if (retryCountRef.current >= MAX_RETRIES) return
-    retryCountRef.current += 1
-    retryTimeoutRef.current = setTimeout(() => setImgRetryKey((k) => k + 1), 4000)
-  }
-
   return (
     <>
       <MediaCard
         title={mediaTitle(image)}
         ratio={cardRatio(image.info)}
-        loaded={imgLoaded}
+        covered={covered}
         game={image.game}
         viewCount={image.view_count || 0}
         date={image.created_at}
@@ -68,26 +54,11 @@ const MasonryImageCard = ({
         selected={selected}
         onSelect={onSelect && ((shiftKey) => onSelect(image.image_id, shiftKey))}
       >
-        <img
-          key={imgRetryKey}
-          src={getImageThumbnailUrl(image.image_id, IMAGE_VERSION)}
-          alt=""
-          onLoad={() => setImgLoaded(true)}
-          onError={handleImgError}
-          style={{
-            position: 'absolute',
-            inset: 0,
-            width: '100%',
-            height: '100%',
-            objectFit: 'cover',
-            opacity: imgLoaded ? 1 : 0,
-            transition: 'opacity 0.8s ease',
-          }}
-        />
+        <CardPicture key={image.image_id} type="image" id={image.image_id} onShown={() => setCovered(true)} />
       </MediaCard>
       {modals}
     </>
   )
 }
 
-export default MasonryImageCard
+export default React.memo(MasonryImageCard)

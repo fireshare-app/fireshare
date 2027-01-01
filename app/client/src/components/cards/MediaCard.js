@@ -10,6 +10,7 @@ import CloseIcon from '@mui/icons-material/Close'
 import UploaderMention from '../user/UploaderMention'
 import CardMenu from './CardMenu'
 import SelectionCheckbox from './SelectionCheckbox'
+import { CARD_COLOR } from './Waterfall'
 
 const APP_ORIGIN = window.location.origin
 
@@ -137,7 +138,7 @@ const RenameField = ({ title, onDone }) => {
  * the title and details over its foot. Hovering, or moving to it by keyboard, brings up
  * the actions.
  *
- * children: the picture, filling the card. loaded: whether it can be seen yet.
+ * children: the picture, filling the card. covered: whether it hides all that is under it.
  * chips: labels for the top right corner. badge: anything else over the picture.
  * suggestion: { name, iconUrl, busy, onAccept, onReject }, a game to ask about.
  * onRename: given, the menu's Rename (menuItems sets `rename`) edits the title in place.
@@ -145,7 +146,7 @@ const RenameField = ({ title, onDone }) => {
 const MediaCard = ({
   title,
   ratio,
-  loaded,
+  covered,
   children,
   chips,
   badge,
@@ -175,6 +176,10 @@ const MediaCard = ({
   // The URL of a game icon that didn't load: not every game has one.
   const [failedIcon, setFailedIcon] = React.useState(null)
 
+  // Made with the first look at the menu, and kept for it to close.
+  const menuMade = React.useRef(false)
+  if (menuAnchorEl) menuMade.current = true
+
   const openMenu = (e) => setMenuAnchorEl(e.currentTarget)
   const when = date ? new Date(date) : null
   const gameHref = game?.steamgriddb_id ? `${APP_ORIGIN}/games/${game.steamgriddb_id}` : undefined
@@ -193,7 +198,7 @@ const MediaCard = ({
         aspectRatio: `${ratio}`,
         borderRadius: { xs: 0, sm: '12px' },
         overflow: 'hidden',
-        bgcolor: '#04101F',
+        bgcolor: CARD_COLOR,
         color: 'white',
         '& .card-title': { WebkitLineClamp: '1' },
         '@media (hover: hover)': {
@@ -205,18 +210,14 @@ const MediaCard = ({
         '&[data-open="true"] .card-actions': showActions,
       }}
     >
-      <Skeleton
-        variant="rectangular"
-        animation="wave"
-        sx={{
-          position: 'absolute',
-          inset: 0,
-          height: 'auto',
-          opacity: loaded ? 0 : 1,
-          transition: 'opacity 0.8s ease',
-          bgcolor: 'rgba(30, 60, 130, 0.4)',
-        }}
-      />
+      {/* Gone once it can't be seen: it would go on moving behind every card on the page. */}
+      {!covered && (
+        <Skeleton
+          variant="rectangular"
+          animation="wave"
+          sx={{ position: 'absolute', inset: 0, height: 'auto', bgcolor: 'transparent' }}
+        />
+      )}
       {children}
 
       {/* Over the picture and under everything else, so the whole card opens it. */}
@@ -465,16 +466,18 @@ const MediaCard = ({
         />
       )}
 
-      <CardMenu
-        anchorEl={menuAnchorEl}
-        onClose={() => setMenuAnchorEl(null)}
-        authenticated={authenticated}
-        // Renaming starts once the menu has closed and given its button the focus back,
-        // which would otherwise take it from the title and end the renaming.
-        items={menuItems.map((item) =>
-          item.rename ? { ...item, onClick: () => setTimeout(() => setRenaming(true)) } : item,
-        )}
-      />
+      {menuMade.current && (
+        <CardMenu
+          anchorEl={menuAnchorEl}
+          onClose={() => setMenuAnchorEl(null)}
+          authenticated={authenticated}
+          // Renaming starts once the menu has closed and given its button the focus back,
+          // which would otherwise take it from the title and end the renaming.
+          items={menuItems.map((item) =>
+            item.rename ? { ...item, onClick: () => setTimeout(() => setRenaming(true)) } : item,
+          )}
+        />
+      )}
     </Box>
   )
 }
