@@ -471,6 +471,7 @@ class RouteListTest(WebsiteCase):
                     '/api/folder-suggestions', '/api/editor/', '/api/renders', '/api/account/upload-tokens', '/api/rooms',
                     '/api/private', '/api/hearth/', '/api/steamgrid/', '/api/live-stream/captures', '/api/games')
     CLOSED = set('''
+        add_moment change_moment delete_moment
         account_request_avatar add_collection_videos add_image_tag add_tag_to_video app_capture app_end_session app_known_file
         app_logout app_me app_own_picture app_server_name app_server_picture app_sessions app_upload_parts audio_peaks bucket_check
         bulk_assign_tag bulk_remove_tag change_marker check_render clear_all_corrupt_status clear_corrupt_status clip_room clip_source
@@ -484,7 +485,7 @@ class RouteListTest(WebsiteCase):
         get_videos get_videos_by_date lift_restriction link_image_game link_video_to_game list_collections list_moderators
         list_restrictions list_streamers list_streams mark_live mark_vod move_image move_video nginx_video_auth_admin order_collection
         public_upload_video public_upload_videoChunked regenerate_live_stream_key regenerate_room_link reject_game_suggestion
-        remove_collection_video remove_image_tag remove_tag_from_video restrict_commenter revert_edit revoke_server_invite rss_feed
+        remove_collection_video remove_image_tag remove_tag_from_video restrict_collection_commenter restrict_commenter revert_edit revoke_server_invite rss_feed
         server_invites set_link_access share_links start_render storage switch_server_invite test_discord_webhook test_webhook
         tonemap_capabilities tonemap_frames tonemap_preview unlink_image_game unlink_video_from_game update_collection update_folder
         update_image_details update_own_profile update_room update_tag update_vod upload_collection_thumbnail upload_custom_poster

@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { getUrl } from '../common/utils'
+import { forgetLists } from '../common/lastLists'
 
 const URL = getUrl()
 
@@ -15,8 +16,13 @@ instance.interceptors.request.use((config) => {
   return config
 })
 
+// Counting a view or keeping the place in a video changes nothing that a page lists.
+const WATCHING = /\/(view|watch)$/
+
 instance.interceptors.response.use(
   (response) => {
+    const { method, url } = response.config
+    if (method !== 'get' && !WATCHING.test(url)) forgetLists()
     return response
   },
   (error) => {

@@ -29,7 +29,7 @@ class AccountRowsTest(AppTestCase):
                                       LiveMarker, LivePoll, LivePollVote, PrivateDevice, PrivateMail, PrivatePerson,
                                       Room, RoomMessage, RoomReaction, RoomRead,
                                       ServerInvite, ServerInviteUse, ShareLink, UploadToken, Video,
-                                      VideoComment, VideoReaction, VideoWatch)
+                                      CollectionComment, VideoComment, VideoReaction, VideoWatch)
         now = datetime.utcnow()
         collection = Collection(title=f'Collection {tag}', created_by=uid)
         db.session.add(collection)
@@ -57,6 +57,7 @@ class AccountRowsTest(AppTestCase):
             Video(video_id=f'trashed-{tag}', extension='.mp4', path=f't-{tag}.mp4', deleted_at=now, deleted_by=uid),
             Image(image_id=f'trashed-{tag}', extension='.png', path=f't-{tag}.png', deleted_at=now, deleted_by=uid),
             VideoComment(video_id=f'video-{tag}', user_id=uid, name=tag, text='gg'),
+            CollectionComment(collection_id=collection.id, video_id=f'video-{tag}', user_id=uid, name=tag, text='gg'),
             VideoReaction(video_id=f'video-{tag}', user_id=uid, kind='fire'),
             ShareLink(video_id=f'video-{tag}', token=f'share-{tag}', created_by=uid, expires_at=now),
             LiveMarker(broadcast_id=f'ready-{tag}', offset_ms=0, user_id=uid),
@@ -109,8 +110,8 @@ class AccountRowsTest(AppTestCase):
 
         with self.assertLogs('fireshare', level='INFO') as log:
             cleared = account_rows.sweep()
-        self.assertEqual(cleared, 31)
-        self.assertIn('Cleared 31 row(s) that named deleted accounts', '\n'.join(log.output))
+        self.assertEqual(cleared, 32)
+        self.assertIn('Cleared 32 row(s) that named deleted accounts', '\n'.join(log.output))
         self.assertIn('upload_token.user_id (1)', '\n'.join(log.output))
 
         # All that still names it is the two streams not finished yet: the live

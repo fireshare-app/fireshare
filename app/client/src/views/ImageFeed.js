@@ -1,5 +1,6 @@
 import React from 'react'
 import ReactDOM from 'react-dom'
+import _ from 'lodash'
 import {
   Box,
   Grid,
@@ -11,8 +12,11 @@ import CasinoIcon from '@mui/icons-material/Casino'
 import Select from 'react-select'
 import sortOptionLabel from '../components/ui/SortLabel'
 import ImageCards from '../components/cards/ImageCards'
-import ImageModal from '../components/modal/ImageModal'
+import MediaViewer from '../components/modal/MediaViewer'
 import { useRestoredTick } from '../common/trash'
+import { keepList, lastList, mergeList } from '../common/lastLists'
+import useStartAtTop from '../common/useStartAtTop'
+import useStep, { imageIdOf } from '../common/useStep'
 import { applyImageUpdate } from '../common/utils'
 import { ImageService } from '../services'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
@@ -35,10 +39,19 @@ import ToolbarFilterMenu from '../components/nav/ToolbarFilterMenu'
 import MediaSelectionToolbar from '../components/selection/MediaSelectionToolbar'
 import { useMediaSelection } from '../components/selection/useSelection'
 
+// The folders at the top of the library that the images are in.
+const foldersOf = (images) => {
+  const folders = new Set(images.map((img) => img.path.split('/').slice(0, -1).find(Boolean)).filter(Boolean))
+  return ['All Images', ...[...folders].sort((a, b) => (a.toLowerCase() > b.toLowerCase() ? 1 : -1))]
+}
+
 const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFolder, onImageFoldersLoaded, onImageFolderChange, showFolderDropdown, uploadTick }) => {
-  const [images, setImages] = React.useState([])
+  useStartAtTop()
+  const page = authenticated ? 'images' : 'public-images'
+  const [last] = React.useState(() => lastList(page))
+  const [images, setImages] = React.useState(last || [])
   const filteredImages = React.useMemo(() => images.filter(mediaSearch(searchText)), [images, searchText])
-  const [loading, setLoading] = React.useState(true)
+  const [loading, setLoading] = React.useState(!last)
   const imageCountRef = React.useRef(0)
   const [alert, setAlert] = React.useState({ open: false })
   const [modalImage, setModalImage] = React.useState(null)
@@ -50,7 +63,7 @@ const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFold
   const [shuffledPlaces, setShuffledPlaces] = React.useState(() => new Map())
   const [randomizeKey, setRandomizeKey] = React.useState(0)
   const [sortKey, setSortKey] = React.useState(0)
-  const [imageFolderList, setImageFolderList] = React.useState([])
+  const [imageFolderList, setImageFolderList] = React.useState(() => (last ? foldersOf(last) : []))
   const [toolbarTarget, setToolbarTarget] = React.useState(null)
   const { options: tagOptions, selected: tagFilter, setSelected: setTagFilter } = useTagFilter(images)
 
@@ -64,24 +77,22 @@ const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFold
 
   const restoredTick = useRestoredTick()
 
+  const showFetched = (fetched) => {
+    setImages((prev) => mergeList(prev, fetched, imageIdOf, _.isEqual))
+    const folders = foldersOf(fetched)
+    if (onImageFoldersLoaded) onImageFoldersLoaded(folders)
+    setImageFolderList(folders)
+  }
+
+  React.useEffect(() => {
+    if (!loading) keepList(page, images)
+  }, [loading, page, images])
+
   function fetchImages() {
     const fetchFn = authenticated ? ImageService.getImages : ImageService.getPublicImages
     fetchFn()
       .then((res) => {
-        setImages(res.data.images)
-        const tfolders = []
-        res.data.images.forEach((img) => {
-          const split = img.path
-            .split('/')
-            .slice(0, -1)
-            .filter((f) => f !== '')
-          if (split.length > 0 && !tfolders.includes(split[0])) {
-            tfolders.push(split[0])
-          }
-        })
-        tfolders.sort((a, b) => (a.toLowerCase() > b.toLowerCase() ? 1 : -1)).unshift('All Images')
-        if (onImageFoldersLoaded) onImageFoldersLoaded(tfolders)
-        setImageFolderList(tfolders)
+        showFetched(res.data.images)
         setLoading(false)
       })
       .catch((err) => {
@@ -110,18 +121,7 @@ const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFold
         const fetched = res.data.images
         if (fetched.length > imageCountRef.current || attempts >= 8) {
           clearInterval(interval)
-          setImages(fetched)
-          const tfolders = []
-          fetched.forEach((img) => {
-            const split = img.path
-              .split('/')
-              .slice(0, -1)
-              .filter((f) => f !== '')
-            if (split.length > 0 && !tfolders.includes(split[0])) tfolders.push(split[0])
-          })
-          tfolders.sort((a, b) => (a.toLowerCase() > b.toLowerCase() ? 1 : -1)).unshift('All Images')
-          if (onImageFoldersLoaded) onImageFoldersLoaded(tfolders)
-          setImageFolderList(tfolders)
+          showFetched(fetched)
         }
       })
     }, 2000)
@@ -267,32 +267,11 @@ const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFold
     React.useMemo(() => finalImages.map((item) => ({ type: 'image', item })), [finalImages]),
   )
 
-  const handleNext = React.useCallback(() => {
-    setModalImage((cur) => {
-      if (!cur) return cur
-      const idx = finalImages.findIndex((img) => img.image_id === cur.image_id)
-      return idx >= 0 && idx < finalImages.length - 1 ? finalImages[idx + 1] : cur
-    })
-  }, [finalImages])
+  const imageAt = useStep(finalImages, imageIdOf, modalImage?.image_id)
+  const stepImage = (by) => setModalImage(imageAt(by) || modalImage)
 
-  const handlePrev = React.useCallback(() => {
-    setModalImage((cur) => {
-      if (!cur) return cur
-      const idx = finalImages.findIndex((img) => img.image_id === cur.image_id)
-      return idx > 0 ? finalImages[idx - 1] : cur
-    })
-  }, [finalImages])
-
-  const handleModalClose = (update) => {
-    if (update) {
-      // Update the image in state with any changes from the modal
-      const updateImage = (img) => {
-        if (img.image_id !== modalImage.image_id) return img
-        return applyImageUpdate(img, update)
-      }
-      setImages((prev) => prev.map(updateImage))
-    }
-    setModalImage(null)
+  const handleImageUpdate = (id, change) => {
+    setImages((prev) => prev.map((img) => (img.image_id === id ? applyImageUpdate(img, change) : img)))
   }
 
   return (
@@ -389,15 +368,13 @@ const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFold
           </Box>,
           toolbarTarget,
         )}
-      <ImageModal
-        open={Boolean(modalImage)}
-        onClose={handleModalClose}
+      <MediaViewer
         image={modalImage}
         startInEditMode={modalImageEdit}
-        alertHandler={setAlert}
         authenticated={authenticated}
-        onNext={handleNext}
-        onPrev={handlePrev}
+        onClose={() => setModalImage(null)}
+        onStep={stepImage}
+        onImageUpdate={handleImageUpdate}
       />
       <Box>
         <Grid container item justifyContent="center">

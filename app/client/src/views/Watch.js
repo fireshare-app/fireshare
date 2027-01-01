@@ -206,7 +206,7 @@ const Watch = ({ authenticated }) => {
 
   // A time in a comment: the player goes there, and back into view.
   const seek = (seconds) => {
-    videoPlayerRef.current?.currentTime?.(seconds)
+    videoPlayerRef.current?.seek?.(seconds)
     videoPlayerRef.current?.play?.()
     pageRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }

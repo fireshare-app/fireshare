@@ -775,18 +775,23 @@ def image_tags(image_ids):
 
 
 def video_games(video_ids):
-    """{video id: {"game_id", "game_name"}}, for a listed video's json; both are None
-    for a video with no game."""
+    """{video id: {"game_id", "game_name", "game"}}, for a listed video's json; all are None
+    for a video with no game. "game" is as GET /api/videos/<id>/game has it, so that a page
+    of cards doesn't ask for each."""
     from ..models import GameMetadata, VideoGameLink
-    games = {}
+    from .game import game_json_with_assets
+    games, found = {}, {}
     for chunk in _id_chunks(video_ids):
-        rows = (db.session.query(VideoGameLink.video_id, GameMetadata.id, GameMetadata.name)
+        rows = (db.session.query(VideoGameLink.video_id, GameMetadata)
                 .join(GameMetadata, GameMetadata.id == VideoGameLink.game_id)
                 .filter(VideoGameLink.video_id.in_(chunk))
                 .order_by(VideoGameLink.id).all())
-        for video_id, game_id, name in rows:
-            games.setdefault(video_id, {"game_id": game_id, "game_name": name})
-    return {video_id: games.get(video_id, {"game_id": None, "game_name": None}) for video_id in video_ids}
+        for video_id, game in rows:
+            if game.id not in found:
+                found[game.id] = game_json_with_assets(game)
+            games.setdefault(video_id, {"game_id": game.id, "game_name": game.name, "game": found[game.id]})
+    none = {"game_id": None, "game_name": None, "game": None}
+    return {video_id: games.get(video_id, none) for video_id in video_ids}
 
 
 def image_games(image_ids):

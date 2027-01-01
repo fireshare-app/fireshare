@@ -106,7 +106,6 @@ const GROUPS = [
 // Which page each saved setting lives on, for the unsaved-change dots.
 const UI_TAB = {
   autoplay: 'playback',
-  show_suggestions: 'playback',
   default_quality: 'playback',
   hardware_decode_fallback: 'playback',
   sidebar_pages: 'sidebar',

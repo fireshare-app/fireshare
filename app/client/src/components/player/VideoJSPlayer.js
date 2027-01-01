@@ -6,8 +6,10 @@ import { Video, videoFeatures } from '@videojs/react/video'
 import { getSavedVolume, rememberSourceChoice, saveVolume } from '../../common/utils'
 import { VideoSkin } from '../videojs/video/skin'
 import { AudioMenuContext } from './AudioMenu'
+import { MomentCaption, PlayerMomentsContext } from './PlayerMoments'
 import PlayerNote from './PlayerNote'
 import { SourceMenuContext } from './SourceMenu'
+import { TheaterContext } from './TheaterButton'
 import useAudioTrack from './useAudioTrack'
 import usePlayableSources from './usePlayableSources'
 
@@ -58,6 +60,8 @@ function PlayerEffects({
   const onTimeUpdateRef = useRef(onTimeUpdate)
   const onReadyRef = useRef(onReady)
   const startTimeApplied = useRef(false)
+  // Whether the player has been where it was to start, or was sent somewhere else.
+  const startTimeOver = useRef(false)
   const readyFired = useRef(false)
 
   useEffect(() => {
@@ -85,7 +89,11 @@ function PlayerEffects({
       play: () => store.play?.(),
       pause: () => store.pause?.(),
       seek: (time) => {
-        if (mediaRef.current) mediaRef.current.currentTime = time
+        if (!mediaRef.current) return
+        // Where someone chose to go comes before where the video was to start.
+        startTimeApplied.current = true
+        startTimeOver.current = true
+        mediaRef.current.currentTime = time
       },
       el: () => mediaRef.current,
     }),
@@ -171,9 +179,16 @@ function PlayerEffects({
     }
     media.addEventListener('canplay', handleCanPlay, { once: true })
 
+    // Once it has been there, someone may move on along the seek bar before playing it.
+    const handleSeeked = () => {
+      if (startTimeApplied.current) startTimeOver.current = true
+    }
+    media.addEventListener('seeked', handleSeeked)
+
     // Final safety net: if autoplay fires before canplay (e.g. the browser starts
     // playing before our listeners run), seek on the first play event too.
     const handlePlay = () => {
+      if (startTimeOver.current) return
       if (!startTimeApplied.current || Math.abs(media.currentTime - startTime) > SEEK_TOLERANCE_SECONDS) {
         applySeek()
       }
@@ -184,6 +199,7 @@ function PlayerEffects({
       media.removeEventListener('loadedmetadata', handleLoaded)
       media.removeEventListener('canplay', handleCanPlay)
       media.removeEventListener('play', handlePlay)
+      media.removeEventListener('seeked', handleSeeked)
     }
   }, [media, startTime, exactStart])
 
@@ -507,6 +523,10 @@ const PlayerWithSources = ({
   muted = false,
   preload = 'auto',
   audio,
+  // { moments, clock, duration }: shown on the seek bar and over the picture.
+  moments = null,
+  // { on, toggle }, memoized: a button for a page that can give the player more room.
+  theater = null,
   onTimeUpdate,
   onReady,
   startTime,
@@ -617,34 +637,39 @@ const PlayerWithSources = ({
     <Player poster={poster || undefined}>
       <SourceMenuContext.Provider value={sourceMenu}>
         <AudioMenuContext.Provider value={audioMenu}>
-          <VideoSkin className={className} style={containerStyle}>
-            {active?.hls && !NATIVE_HLS ? (
-              <Suspense fallback={null}>
-                <HlsTsVideo
-                  key="hls"
-                  src={activeSrc}
-                  autoPlay={autoplay}
-                  playsInline={playsinline}
-                  loop={loop}
-                  muted={muted}
-                  preload={preload}
-                />
-              </Suspense>
-            ) : (
-              <Video
-                src={activeSrc}
-                autoPlay={autoplay}
-                playsInline={playsinline}
-                loop={loop}
-                muted={muted}
-                preload={preload}
-              />
-            )}
-            {/* The skin's Space works while the player has focus. This one covers the rest of
-              the page; it stands down for a key the skin's own shortcut already took. */}
-            <Hotkey keys="Space" action="togglePaused" target="document" />
-            {note && <PlayerNote busy={note.busy}>{note.text}</PlayerNote>}
-          </VideoSkin>
+          <PlayerMomentsContext.Provider value={moments}>
+            <TheaterContext.Provider value={theater}>
+              <VideoSkin className={className} style={containerStyle}>
+                {active?.hls && !NATIVE_HLS ? (
+                  <Suspense fallback={null}>
+                    <HlsTsVideo
+                      key="hls"
+                      src={activeSrc}
+                      autoPlay={autoplay}
+                      playsInline={playsinline}
+                      loop={loop}
+                      muted={muted}
+                      preload={preload}
+                    />
+                  </Suspense>
+                ) : (
+                  <Video
+                    src={activeSrc}
+                    autoPlay={autoplay}
+                    playsInline={playsinline}
+                    loop={loop}
+                    muted={muted}
+                    preload={preload}
+                  />
+                )}
+                {/* The skin's Space works while the player has focus. This one covers the rest of
+                the page; it stands down for a key the skin's own shortcut already took. */}
+                <Hotkey keys="Space" action="togglePaused" target="document" />
+                <MomentCaption />
+                {note && <PlayerNote busy={note.busy}>{note.text}</PlayerNote>}
+              </VideoSkin>
+            </TheaterContext.Provider>
+          </PlayerMomentsContext.Provider>
         </AudioMenuContext.Provider>
       </SourceMenuContext.Provider>
       <PlayerEffects

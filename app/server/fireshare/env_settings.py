@@ -337,6 +337,8 @@ SETTINGS = (
     Setting(('app_config', 'allow_public_folder_selection'), 'ALLOW_PUBLIC_FOLDER_SELECTION', parse_bool),
     Setting(('app_config', 'allow_public_game_tag'), 'ALLOW_PUBLIC_GAME_TAG', parse_bool),
     Setting(('ui_config', 'home_own_uploads_only'), 'HOME_OWN_UPLOADS_ONLY', parse_bool),
+    Setting(('ui_config', 'home_date_cards'), 'HOME_DATE_CARDS',
+            _choice('cutout', 'poster', 'week', 'month', 'tearoff', 'cutout-small', 'poster-small', 'ticket')),
     # Sidebar
     Setting(('ui_config', 'sidebar_pages'), 'SIDEBAR_PAGES', _parse_sidebar_pages),
     Setting(('ui_config', 'show_folder_dropdown'), 'SHOW_FOLDER_DROPDOWN', parse_bool),

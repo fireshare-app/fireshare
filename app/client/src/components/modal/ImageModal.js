@@ -1,39 +1,44 @@
 import * as React from 'react'
-import { Box, Button, IconButton, TextField, Tooltip, Typography, useMediaQuery, useTheme } from '@mui/material'
-import LinkIcon from '@mui/icons-material/Link'
-import DownloadIcon from '@mui/icons-material/Download'
+import { Box, TextField, Typography, useMediaQuery, useTheme } from '@mui/material'
 import VisibilityIcon from '@mui/icons-material/Visibility'
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import { TransformWrapper, TransformComponent } from 'react-zoom-pan-pinch'
 import { ImageService, TagService } from '../../services'
+import { cardPictureUrl } from '../cards/CardPicture'
 import Api from '../../services/Api'
 import {
   applyImageUpdate,
   copyLink,
+  copyToClipboard,
   downloadFile,
   downloadLabel,
   downloadName,
   getImageApiUrl,
   getImageUrl,
+  getPosterUrl,
   getPublicImageUrl,
   getSetting,
   mediaTitle,
 } from '../../common/utils'
-import TagChip from '../ui/TagChip'
 import DateField from './DateField'
+import { fmtBytes } from '../editor/ui'
+import { startText } from '../share/shareText'
 import { UploaderSelect, useUploaderCandidates } from '../user/UploaderPicker'
-import MediaModalShell, {
-  GamePill,
-  MediaMetaRow,
+import { CopyIcon, DownloadIcon, EyeIcon, EyeOffIcon, LinkIcon, PenIcon, PlayIcon, ZoomIcon } from './icons'
+import { aspectName, isTall, megapixels } from './mediaFacts'
+import {
+  Chips,
+  GameCard,
+  IconButton,
+  MediaFrame,
+  MediaHeading,
   MediaPanel,
-  MediaTitle,
-  actionBtnSx,
-  aspectRatioOf,
+  SessionStrip,
   inputSx,
   labelSx,
-  panelButtonSx,
+  useStepKeys,
 } from './MediaModalShell'
 import { GameField, TagsField } from './MediaEditFields'
 
@@ -57,183 +62,245 @@ const joinDate = (dateVal, timeVal) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:00`
 }
 
-/**
- * An image in the same modal a video gets: the image on a black stage at its
- * own aspect ratio, and the side panel with its title, views, date, uploader,
- * game, tags and description. Editing sits behind the Edit button, as it does
- * for a video. Title, description and date are saved together with Save; game,
- * tags, visibility and uploader take effect as soon as they change.
- *
- * onClose receives what changed, for the page to merge into its list.
- */
-const ImageModal = ({ open, onClose, image, alertHandler, authenticated, onNext, onPrev, startInEditMode = false }) => {
-  const theme = useTheme()
-  const isMobile = useMediaQuery(theme.breakpoints.down('sm'))
-  const [details, setDetails] = React.useState(null)
-  const [editMode, setEditMode] = React.useState(false)
-  const [title, setTitle] = React.useState('')
-  const [description, setDescription] = React.useState('')
-  const [selectedDate, setSelectedDate] = React.useState(null)
-  const [selectedTime, setSelectedTime] = React.useState('')
-  const [privateView, setPrivateView] = React.useState(false)
-  const [selectedGame, setSelectedGame] = React.useState(null)
-  const [tags, setTags] = React.useState([])
-  const [allTags, setAllTags] = React.useState([])
-  const [uploader, setUploader] = React.useState(null)
-  const [saving, setSaving] = React.useState(false)
-  const [imgLoaded, setImgLoaded] = React.useState(false)
-  const [showSwipeHint, setShowSwipeHint] = React.useState(false)
-  const [panningDisabled, setPanningDisabled] = React.useState(true)
-  const { users: uploaderCandidates, forbidden: uploaderForbidden } = useUploaderCandidates(open && authenticated)
-  // Everything saved while the modal was open, reported to the page on close.
-  const changesRef = React.useRef({})
-  const wasOpenRef = React.useRef(false)
-  const transformRef = React.useRef(null)
-  const prevZoomedRef = React.useRef(false)
+/** Loads the full image, and resolves to where it was had. nginx serves the WebP as a plain
+ * file, with no fallback, so an image without one is asked of the API, which sends the original. */
+const loadPicture = (id) =>
+  new Promise((resolve) => {
+    const url = getImageUrl(id)
+    const img = new window.Image()
+    img.onload = () => resolve(url)
+    img.onerror = () => resolve(getImageApiUrl(id))
+    img.src = url
+  })
 
-  const imageId = image?.image_id
-  const shown = details || image
-  // nginx serves the WebP as a plain file, with no fallback, so an image without
-  // one would show as its title. The API sends the original instead.
-  const [webpFailedFor, setWebpFailedFor] = React.useState(null)
-  const fullImageUrl = webpFailedFor === imageId ? getImageApiUrl(imageId) : getImageUrl(imageId)
+/** The picture at `src` on the clipboard, as the PNG every program takes. */
+const copyPicture = async (src) => {
+  const png = fetch(src)
+    .then((res) => (res.ok ? res.blob() : Promise.reject(new Error(`${res.status}`))))
+    .then((blob) => createImageBitmap(blob))
+    .then((bitmap) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = bitmap.width
+      canvas.height = bitmap.height
+      canvas.getContext('2d').drawImage(bitmap, 0, 0)
+      return new Promise((resolve, reject) =>
+        canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('No picture'))), 'image/png'),
+      )
+    })
+  // Handed over as a promise: Safari only lets the click itself write.
+  await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': png })])
+}
+// Browsers offer it over https only.
+const canCopyPicture = () => Boolean(window.isSecureContext && navigator.clipboard?.write && window.ClipboardItem)
+
+/** Its shape, drawn, with its size, and its file in words. */
+function SizeRow({ info, extension }) {
+  const { width, height } = info || {}
+  if (!width || !height) return null
+  const aspect = aspectName(width, height)
+  const kind = extension?.replace(/^\./, '').toUpperCase()
+  const facts = [
+    aspect && `${aspect}${width / height > 2.2 ? ' ultrawide' : ''}`,
+    megapixels(width, height),
+    [fmtBytes(info.file_size), kind].filter(Boolean).join(' '),
+  ].filter(Boolean)
+  // Within 64 by 48, whichever way it lies.
+  const box = Math.min(64, (48 * width) / height)
+  return (
+    <div className="size">
+      <span className="shape" style={{ width: box, aspectRatio: `${width} / ${height}` }} />
+      <div style={{ minWidth: 0 }}>
+        <b>
+          {width} × {height}
+        </b>
+        <small>{facts.join(', ')}</small>
+      </div>
+    </div>
+  )
+}
+
+function Colors({ colors, alertHandler }) {
+  if (!colors?.length) return null
+  const copy = (hex) =>
+    Promise.resolve()
+      .then(() => copyToClipboard(hex))
+      .then(
+        () => alertHandler({ type: 'info', message: `${hex} copied`, open: true }),
+        () => alertHandler({ type: 'error', message: 'Your browser blocked copying.', open: true }),
+      )
+  return (
+    <section aria-label="Colors">
+      <h3>Colors</h3>
+      <div className="pal">
+        {colors.map((hex) => (
+          <button key={hex} type="button" aria-label={`Copy ${hex}`} title={`Copy ${hex}`} onClick={() => copy(hex)}>
+            <i style={{ background: hex }} />
+            {hex.slice(1)}
+          </button>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+/** The video that was being recorded when this was taken, opening at that second. */
+function Recording({ recording, onVisit }) {
+  if (!recording) return null
+  return (
+    <section aria-label="Taken while recording">
+      <h3>Taken while recording</h3>
+      <button
+        type="button"
+        className="during"
+        onClick={() => onVisit({ type: 'video', id: recording.id, start: recording.at })}
+      >
+        <span className="th" style={{ backgroundImage: `url("${getPosterUrl(recording.id)}")` }}>
+          <PlayIcon size={24} />
+        </span>
+        <span style={{ minWidth: 0 }}>
+          <b className="t">{recording.title}</b>
+          <small>Watch from {startText(recording.at)}</small>
+        </span>
+      </button>
+    </section>
+  )
+}
+
+/**
+ * An image in the window: it on the stage, which zooms, and beside it what it is of, when it
+ * was taken and what it is made of. MediaViewer gives `item`, { id, details, context, edit }:
+ * first as the page lists it, then another with all there is.
+ *
+ * Editing takes the panel's place. Title, description and date are saved together with
+ * Save; game, tags, visibility and uploader take effect as soon as they change. Each change
+ * is reported to `onUpdate(id, change)`, for the page to merge into its list.
+ */
+const ImageModal = ({ item, authenticated, alertHandler, onClose, onStep, onVisit, onUpdate }) => {
+  const { id } = item
+  const isMobile = useMediaQuery(useTheme().breakpoints.down('sm'))
+  const [details, setDetails] = React.useState(item.details)
+  const [context, setContext] = React.useState(item.context)
+  // The full image, once it is here. Until then its card's picture shows, at the same size.
+  const [src, setSrc] = React.useState(null)
+  const [editMode, setEditMode] = React.useState(Boolean(item.edit))
+  const [title, setTitle] = React.useState(() => mediaTitle(details))
+  const [description, setDescription] = React.useState(details.info?.description || '')
+  const [selectedDate, setSelectedDate] = React.useState(() => splitDate(details.created_at)[0])
+  const [selectedTime, setSelectedTime] = React.useState(() => splitDate(details.created_at)[1])
+  const [privateView, setPrivateView] = React.useState(Boolean(details.info?.private))
+  const [selectedGame, setSelectedGame] = React.useState(details.game || context.game || null)
+  const [tags, setTags] = React.useState(details.tags || [])
+  const [allTags, setAllTags] = React.useState([])
+  const [uploader, setUploader] = React.useState(details.uploader?.username ?? null)
+  const [saving, setSaving] = React.useState(false)
+  const [showSwipeHint, setShowSwipeHint] = React.useState(isMobile)
+  const [zoomed, setZoomed] = React.useState(false)
+  // How much the fitted image has to grow for one of its pixels to fill one of the screen's.
+  const [actualScale, setActualScale] = React.useState(1)
+  const { users: uploaderCandidates, forbidden: uploaderForbidden } = useUploaderCandidates(authenticated)
+  const transformRef = React.useRef(null)
+  const imgRef = React.useRef(null)
+
   const canTagGames = authenticated || getSetting('ui_config')?.allow_public_game_tag
 
   // The saved values, which the edit fields start from and Cancel returns to.
-  const savedTitle = mediaTitle(shown)
-  const savedDescription = shown?.info?.description || ''
-  const savedCreatedAt = shown?.created_at || null
-
-  const resetDrafts = React.useCallback((source) => {
-    setTitle(source?.info?.title || mediaTitle(source))
-    setDescription(source?.info?.description || '')
-    const [d, t] = splitDate(source?.created_at)
-    setSelectedDate(d)
-    setSelectedTime(t)
-  }, [])
+  const savedTitle = mediaTitle(details)
+  const savedDescription = details.info?.description || ''
+  const savedCreatedAt = details.created_at || null
 
   React.useEffect(() => {
-    if (!open || !image) {
-      wasOpenRef.current = false
-      setDetails(null)
-      setEditMode(false)
-      setImgLoaded(false)
-      setShowSwipeHint(false)
-      setPanningDisabled(true)
-      changesRef.current = {}
-      return
-    }
+    ImageService.addView(id).catch(() => {})
     let cancelled = false
-    setDetails(null)
-    resetDrafts(image)
-    setPrivateView(image.info?.private || false)
-    setSelectedGame(image.game || null)
-    setTags(image.tags || [])
-    setUploader(image.uploader?.username ?? null)
-    if (!wasOpenRef.current) setEditMode(Boolean(startInEditMode && authenticated))
-    else setEditMode(false)
-
-    ImageService.addView(image.image_id).catch(() => {})
-    ImageService.getDetails(image.image_id)
-      .then((res) => {
-        if (cancelled) return
-        const d = res.data
-        setDetails(d)
-        resetDrafts(d)
-        setPrivateView(d.info?.private || false)
-        setSelectedGame(d.game || null)
-        setTags(d.tags || [])
-        setUploader(d.uploader?.username ?? null)
-      })
-      .catch(() => {})
     if (authenticated) {
       TagService.getTags()
         .then((res) => !cancelled && setAllTags(res.data || []))
         .catch(() => {})
     }
-
-    if (!wasOpenRef.current) {
-      wasOpenRef.current = true
-      setImgLoaded(false)
-      const preload = new window.Image()
-      preload.onload = () => !cancelled && setImgLoaded(true)
-      preload.onerror = () => {
-        if (cancelled) return
-        setWebpFailedFor(image.image_id)
-        setImgLoaded(true)
-      }
-      preload.src = fullImageUrl
+    const t = setTimeout(() => setShowSwipeHint(false), 3000)
+    return () => {
+      cancelled = true
+      clearTimeout(t)
     }
+    // Once: the window is made anew for another image.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  React.useEffect(() => {
+    let cancelled = false
+    loadPicture(id).then((url) => !cancelled && setSrc(url))
     return () => {
       cancelled = true
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, image?.image_id])
+  }, [id])
 
-  // Arrow key navigation, except while editing
+  const shownItem = React.useRef(item)
   React.useEffect(() => {
-    if (!open || editMode) return
-    const handler = (e) => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return
-      if (e.key === 'ArrowRight') onNext?.()
-      if (e.key === 'ArrowLeft') onPrev?.()
+    if (shownItem.current === item) return
+    shownItem.current = item
+    const { details: next, context: nextContext } = item
+    setDetails(next)
+    setContext(nextContext)
+    setPrivateView(Boolean(next.info?.private))
+    setSelectedGame(next.game || nextContext.game || null)
+    setTags(next.tags || [])
+    setUploader(next.uploader?.username ?? null)
+    // What was typed since it opened stays.
+    setTitle((typed) => (typed === savedTitle ? mediaTitle(next) : typed))
+    setDescription((typed) => (typed === savedDescription ? next.info?.description || '' : typed))
+    if (!dateChanged) {
+      const [date, time] = splitDate(next.created_at)
+      setSelectedDate(date)
+      setSelectedTime(time)
     }
-    window.addEventListener('keydown', handler)
-    return () => window.removeEventListener('keydown', handler)
-  }, [open, editMode, onNext, onPrev])
+    // Once for each item, with what was shown before it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item])
 
-  // Show swipe hint briefly when modal first opens
-  React.useEffect(() => {
-    if (!open || !isMobile) return
-    setShowSwipeHint(true)
-    const t = setTimeout(() => setShowSwipeHint(false), 3000)
-    return () => clearTimeout(t)
-  }, [open, isMobile])
+  const loadContext = () =>
+    ImageService.getContext(id).then(
+      (res) => setContext(res.data),
+      () => {},
+    )
 
-  // Reset zoom + pan whenever the displayed image changes
+  useStepKeys(!editMode, onStep)
+
+  // Again whenever the window changes size, as the fitted image does with it.
   React.useEffect(() => {
-    transformRef.current?.resetTransform()
-    prevZoomedRef.current = false
-    setPanningDisabled(true)
-  }, [imageId])
+    const img = imgRef.current
+    if (!img) return undefined
+    const measure = () => {
+      if (img.clientWidth) setActualScale(img.naturalWidth / (img.clientWidth * (window.devicePixelRatio || 1)))
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(img)
+    img.addEventListener('load', measure)
+    return () => {
+      observer.disconnect()
+      img.removeEventListener('load', measure)
+    }
+  }, [])
 
   // Swipe navigation — only fires when fully zoomed out and no multitouch occurred
   const touchStartRef = React.useRef(null)
-  const wasMultitouchRef = React.useRef(false)
-  const handleTouchStart = React.useCallback((e) => {
-    if (e.touches.length === 1) {
-      touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }
-      wasMultitouchRef.current = false
-    } else {
-      wasMultitouchRef.current = true
-    }
-  }, [])
-  const handleTouchEnd = React.useCallback(
-    (e) => {
-      if (!touchStartRef.current || editMode) return
-      const scale = transformRef.current?.state?.scale ?? 1
-      if (scale > 1 || wasMultitouchRef.current) {
-        touchStartRef.current = null
-        return
-      }
-      const dx = e.changedTouches[0].clientX - touchStartRef.current.x
-      const dy = e.changedTouches[0].clientY - touchStartRef.current.y
-      touchStartRef.current = null
-      if (Math.abs(dx) < 50 || Math.abs(dy) > Math.abs(dx)) return
-      setShowSwipeHint(false)
-      if (dx < 0) onNext?.()
-      else onPrev?.()
-    },
-    [editMode, onNext, onPrev],
-  )
-
-  // Keeps a saved change for the page and shows it here straight away.
-  const recordChange = (change) => {
-    changesRef.current = { ...changesRef.current, ...change }
-    setDetails((d) => applyImageUpdate(d || image, change))
+  const handleTouchStart = (e) => {
+    touchStartRef.current = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null
+  }
+  const handleTouchEnd = (e) => {
+    const from = touchStartRef.current
+    touchStartRef.current = null
+    if (!from || editMode || zoomed) return
+    const dx = e.changedTouches[0].clientX - from.x
+    const dy = e.changedTouches[0].clientY - from.y
+    if (Math.abs(dx) < 50 || Math.abs(dy) > Math.abs(dx)) return
+    setShowSwipeHint(false)
+    onStep(dx < 0 ? 1 : -1)
   }
 
-  const handleClose = () => onClose(changesRef.current)
+  // Shows a saved change here and on the page straight away.
+  const recordChange = (change) => {
+    onUpdate?.(id, change)
+    setDetails((d) => applyImageUpdate(d, change))
+  }
 
   const createdAt = joinDate(selectedDate, selectedTime)
   // Compared at the minute the date field shows, so an untouched date is not
@@ -248,65 +315,73 @@ const ImageModal = ({ open, onClose, image, alertHandler, authenticated, onNext,
     }
     setSaving(true)
     const payload = {
-      title: title.trim() || mediaTitle({ path: shown.path }),
+      title: title.trim() || mediaTitle({ path: details.path }),
       description,
       ...(dateChanged && { created_at: createdAt }),
     }
     try {
-      await ImageService.updateDetails(imageId, payload)
+      await ImageService.updateDetails(id, payload)
       recordChange(payload)
+      // The evening it is from.
+      if (dateChanged) loadContext()
       setTitle(payload.title)
       setEditMode(false)
-      alertHandler?.({ open: true, type: 'success', message: 'Details updated.' })
+      alertHandler({ open: true, type: 'success', message: 'Details updated.' })
     } catch (err) {
-      alertHandler?.({ open: true, type: 'error', message: 'Failed to save changes.' })
+      alertHandler({ open: true, type: 'error', message: 'Failed to save changes.' })
     }
     setSaving(false)
   }
 
   const handleCancel = () => {
-    resetDrafts(shown)
+    setTitle(savedTitle)
+    setDescription(savedDescription)
+    const [d, t] = splitDate(savedCreatedAt)
+    setSelectedDate(d)
+    setSelectedTime(t)
     setEditMode(false)
   }
 
   const handlePrivacyToggle = async () => {
     try {
-      await ImageService.updatePrivacy(imageId, !privateView)
+      await ImageService.updatePrivacy(id, !privateView)
       recordChange({ private: !privateView })
-      alertHandler?.({
+      alertHandler({
         open: true,
         type: privateView ? 'info' : 'warning',
         message: privateView ? 'Added to your public feed' : 'Removed from your public feed',
       })
       setPrivateView((v) => !v)
     } catch (err) {
-      alertHandler?.({ open: true, type: 'error', message: 'Failed to update privacy.' })
+      alertHandler({ open: true, type: 'error', message: 'Failed to update privacy.' })
     }
   }
 
   const handleGameLinked = async (game, warning) => {
     try {
-      await ImageService.linkGame(imageId, game.id)
+      await ImageService.linkGame(id, game.id)
       setSelectedGame(game)
       recordChange({ game })
-      alertHandler?.({
+      loadContext()
+      alertHandler({
         open: true,
         type: warning ? 'warning' : 'success',
         message: warning ? `Linked to ${game.name}. ${warning}` : `Linked to ${game.name}`,
       })
     } catch (err) {
-      alertHandler?.({ open: true, type: 'error', message: 'Failed to link game' })
+      alertHandler({ open: true, type: 'error', message: 'Failed to link game' })
     }
   }
 
   const handleUnlinkGame = async () => {
     try {
-      await ImageService.unlinkGame(imageId)
+      await ImageService.unlinkGame(id)
       setSelectedGame(null)
       recordChange({ game: null })
-      alertHandler?.({ open: true, type: 'info', message: 'Game link removed' })
+      loadContext()
+      alertHandler({ open: true, type: 'info', message: 'Game link removed' })
     } catch (err) {
-      alertHandler?.({ open: true, type: 'error', message: 'Failed to unlink game' })
+      alertHandler({ open: true, type: 'error', message: 'Failed to unlink game' })
     }
   }
 
@@ -320,23 +395,23 @@ const ImageModal = ({ open, onClose, image, alertHandler, authenticated, onNext,
         setAllTags((prev) => (prev.some((t) => t.id === res.data.id) ? prev : [...prev, res.data]))
       }
       if (tags.some((t) => t.id === tagToAdd.id)) return
-      await ImageService.addTag(imageId, tagToAdd.id)
+      await ImageService.addTag(id, tagToAdd.id)
       const next = [...tags, tagToAdd]
       setTags(next)
       recordChange({ tags: next })
     } catch (err) {
-      alertHandler?.({ open: true, type: 'error', message: 'Failed to add tag.' })
+      alertHandler({ open: true, type: 'error', message: 'Failed to add tag.' })
     }
   }
 
   const handleRemoveTag = async (tagId) => {
     try {
-      await ImageService.removeTag(imageId, tagId)
+      await ImageService.removeTag(id, tagId)
       const next = tags.filter((t) => t.id !== tagId)
       setTags(next)
       recordChange({ tags: next })
     } catch (err) {
-      alertHandler?.({ open: true, type: 'error', message: 'Failed to remove tag.' })
+      alertHandler({ open: true, type: 'error', message: 'Failed to remove tag.' })
     }
   }
 
@@ -347,121 +422,91 @@ const ImageModal = ({ open, onClose, image, alertHandler, authenticated, onNext,
     const previous = uploader
     setUploader(username)
     try {
-      await Api().post('/api/admin/image-files/bulk-set-uploader', { image_ids: [imageId], username })
+      await Api().post('/api/admin/image-files/bulk-set-uploader', { image_ids: [id], username })
       const mention = username ? uploaderCandidates.find((u) => u.username === username) || { username } : null
       recordChange({ uploader: mention })
-      alertHandler?.({
+      alertHandler({
         open: true,
         type: 'success',
         message: username ? `Attributed to ${username}` : 'Uploader cleared',
       })
     } catch (err) {
       setUploader(previous)
-      alertHandler?.({ open: true, type: 'error', message: 'Failed to update uploader.' })
+      alertHandler({ open: true, type: 'error', message: 'Failed to update uploader.' })
     }
   }
 
-  if (!image) return null
-
   const viewActions = (
     <>
-      {authenticated && (
-        <Tooltip title={privateView ? 'Make public' : 'Make private'}>
-          <IconButton
-            size="small"
-            aria-label={privateView ? 'Make public' : 'Make private'}
-            onClick={handlePrivacyToggle}
-            sx={{ ...actionBtnSx, color: privateView ? '#FF6B6B' : '#FFFFFFB3' }}
-          >
-            {privateView ? <VisibilityOffIcon sx={{ fontSize: 20 }} /> : <VisibilityIcon sx={{ fontSize: 20 }} />}
-          </IconButton>
-        </Tooltip>
-      )}
-      <Tooltip title="Copy link">
-        <IconButton
-          size="small"
-          aria-label="Copy link"
-          onClick={() => copyLink(`${getPublicImageUrl()}${imageId}`, alertHandler)}
-          sx={actionBtnSx}
-        >
-          <LinkIcon sx={{ fontSize: 20 }} />
-        </IconButton>
-      </Tooltip>
-      <Tooltip title={downloadLabel(shown.extension)}>
-        <IconButton
-          size="small"
-          aria-label="Download"
+      <button type="button" className="go" onClick={() => copyLink(`${getPublicImageUrl()}${id}`, alertHandler)}>
+        <LinkIcon />
+        Copy link
+      </button>
+      {canCopyPicture() && (
+        <button
+          type="button"
+          className="alt"
           onClick={() =>
-            downloadFile(ImageService.getOriginalUrl(imageId), downloadName(savedTitle, shown.extension))
+            copyPicture(src || getImageApiUrl(id)).then(
+              () => alertHandler({ type: 'info', message: 'Image copied', open: true }),
+              () => alertHandler({ type: 'error', message: "Couldn't copy the image.", open: true }),
+            )
           }
-          sx={actionBtnSx}
         >
-          <DownloadIcon sx={{ fontSize: 20 }} />
-        </IconButton>
-      </Tooltip>
+          <CopyIcon size={16} />
+          Copy image
+        </button>
+      )}
+      <span className="sp" />
       {authenticated && (
-        <Button size="small" variant="outlined" onClick={() => setEditMode(true)} sx={panelButtonSx}>
-          Edit
-        </Button>
+        <IconButton label={privateView ? 'Private. Make public' : 'Public. Make private'} onClick={handlePrivacyToggle}>
+          {privateView ? <EyeOffIcon /> : <EyeIcon />}
+        </IconButton>
+      )}
+      <IconButton
+        label={downloadLabel(details.extension)}
+        onClick={() => downloadFile(ImageService.getOriginalUrl(id), downloadName(savedTitle, details.extension))}
+      >
+        <DownloadIcon />
+      </IconButton>
+      {authenticated && (
+        <IconButton label="Edit details" onClick={() => setEditMode(true)}>
+          <PenIcon />
+        </IconButton>
       )}
     </>
   )
 
   const editActions = (
     <>
-      <Button
-        size="small"
-        onClick={handleCancel}
-        disabled={saving}
-        sx={{ ...panelButtonSx, borderColor: 'transparent', '&:hover': { bgcolor: '#FFFFFF11' } }}
-      >
-        Cancel
-      </Button>
-      <Button
-        size="small"
-        variant="outlined"
-        onClick={handleSave}
-        disabled={saving}
-        sx={{
-          ...panelButtonSx,
-          ml: 0,
-          color: dirty ? '#3399FF' : '#FFFFFF',
-          borderColor: dirty ? '#3399FF88' : '#FFFFFF44',
-          '&:hover': { borderColor: dirty ? '#3399FF' : '#FFFFFF99', bgcolor: dirty ? '#3399FF11' : '#FFFFFF11' },
-          ...(dirty && { animation: 'blink-blue 0.5s ease-in-out infinite alternate' }),
-        }}
-      >
-        {saving ? 'Saving…' : 'Save'}
-      </Button>
+      <button type="button" className="go" style={{ paddingLeft: 13 }} disabled={saving} onClick={handleSave}>
+        {saving ? 'Saving…' : dirty ? 'Save' : 'Done'}
+      </button>
+      {dirty && (
+        <button type="button" className="alt" disabled={saving} onClick={handleCancel}>
+          Cancel
+        </button>
+      )}
     </>
   )
 
+  // The context has the counts, once it has caught up with a change.
+  const game = context.game?.id === selectedGame?.id ? context.game : selectedGame
   const viewBody = (
     <>
-      <Box>
-        <MediaTitle>{savedTitle}</MediaTitle>
-        <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', mt: 0.5, gap: 2 }}>
-          <MediaMetaRow
-            viewCount={shown.view_count}
-            date={savedCreatedAt}
-            uploader={shown.uploader}
-            creditedTo={shown.credited_to}
-          />
-          <GamePill game={selectedGame} />
-          {tags.length > 0 && (
-            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 0.5 }}>
-              {tags.map((tag) => (
-                <TagChip key={tag.id} name={tag.name} color={tag.color} size="small" />
-              ))}
-            </Box>
-          )}
-        </Box>
-      </Box>
-      {savedDescription && (
-        <Typography sx={{ fontSize: 14, color: '#FFFFFF', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
-          {savedDescription}
-        </Typography>
-      )}
+      <MediaHeading
+        title={savedTitle}
+        media={details}
+        date={savedCreatedAt}
+        views={details.view_count}
+        description={savedDescription}
+      />
+      <Recording recording={context.recording} onVisit={onVisit} />
+      {context.session && isTall(details.info) && <SessionStrip session={context.session} id={id} onVisit={onVisit} />}
+      <SizeRow info={details.info} extension={details.extension} />
+      <Colors colors={context.colors} alertHandler={alertHandler} />
+      <GameCard game={game} />
+      <Chips tags={tags} />
     </>
   )
 
@@ -500,17 +545,11 @@ const ImageModal = ({ open, onClose, image, alertHandler, authenticated, onNext,
           onLinked={handleGameLinked}
           onUnlink={handleUnlinkGame}
           onError={(err) =>
-            alertHandler?.({ open: true, type: 'error', message: err.response?.data || 'Error linking game' })
+            alertHandler({ open: true, type: 'error', message: err.response?.data || 'Error linking game' })
           }
         />
       )}
-      <TagsField
-        tags={tags}
-        allTags={allTags}
-        game={selectedGame}
-        onAdd={handleAddTag}
-        onRemove={handleRemoveTag}
-      />
+      <TagsField tags={tags} allTags={allTags} game={selectedGame} onAdd={handleAddTag} onRemove={handleRemoveTag} />
       <Box>
         <Typography sx={labelSx}>Created Date</Typography>
         <DateField
@@ -559,6 +598,12 @@ const ImageModal = ({ open, onClose, image, alertHandler, authenticated, onNext,
     </>
   )
 
+  const toggleZoom = () => {
+    const view = transformRef.current
+    if (zoomed) view?.resetTransform()
+    else view?.centerView(actualScale)
+  }
+
   const stage = (
     <Box
       onTouchStart={handleTouchStart}
@@ -566,33 +611,32 @@ const ImageModal = ({ open, onClose, image, alertHandler, authenticated, onNext,
       sx={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
     >
       <TransformWrapper
-        onInit={(ref) => {
-          transformRef.current = ref
-        }}
+        ref={transformRef}
         minScale={1}
-        maxScale={5}
+        maxScale={Math.max(5, actualScale)}
         centerOnInit
         limitToBounds
         doubleClick={{ mode: 'toggle' }}
-        panning={{ disabled: panningDisabled, velocityDisabled: true }}
-        onTransform={(ref) => {
-          const zoomed = ref.state.scale > 1
-          if (zoomed !== prevZoomedRef.current) {
-            prevZoomedRef.current = zoomed
-            setPanningDisabled(!zoomed)
-          }
-        }}
+        panning={{ disabled: !zoomed, velocityDisabled: true }}
+        onTransform={(ref) => setZoomed(ref.state.scale > 1.001)}
       >
         <TransformComponent
-          wrapperStyle={{ width: '100%', height: '100%' }}
-          contentStyle={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+          wrapperStyle={{ width: '100%', height: '100%', cursor: zoomed ? 'grab' : 'auto' }}
+          contentStyle={{
+            width: '100%',
+            height: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
         >
           <img
-            src={fullImageUrl}
+            ref={imgRef}
+            src={src || cardPictureUrl('image', id)}
+            decoding="sync"
             alt={savedTitle}
-            onLoad={() => setImgLoaded(true)}
-            onError={() => setWebpFailedFor(imageId)}
             style={{
+              ...(!src && { width: details.info?.width, height: details.info?.height }),
               maxWidth: '100%',
               maxHeight: '100%',
               objectFit: 'contain',
@@ -602,6 +646,12 @@ const ImageModal = ({ open, onClose, image, alertHandler, authenticated, onNext,
           />
         </TransformComponent>
       </TransformWrapper>
+      {(zoomed || actualScale > 1.05) && (
+        <button type="button" className="go zoom" aria-pressed={zoomed} onClick={toggleZoom}>
+          <ZoomIcon size={17} />
+          {zoomed ? 'Fit' : 'Actual size'}
+        </button>
+      )}
 
       {/* Swipe hint — bouncing chevrons, mobile only */}
       {showSwipeHint && isMobile && (
@@ -648,19 +698,24 @@ const ImageModal = ({ open, onClose, image, alertHandler, authenticated, onNext,
   )
 
   return (
-    <MediaModalShell
-      open={open && imgLoaded}
-      onClose={handleClose}
-      aspectRatio={aspectRatioOf(shown.info)}
-      stageSx={{ bgcolor: '#000' }}
+    <MediaFrame
+      label={savedTitle}
+      info={details.info}
+      id={id}
+      session={context.session}
+      // What was typed would go with the image, as with the arrow keys.
+      onVisit={editMode ? null : onVisit}
       stage={stage}
       panel={
         <MediaPanel
-          label={editMode ? 'Editing' : 'Viewing'}
-          onClose={handleClose}
+          tabs={[['details', 'Details']]}
+          tab="details"
+          onTab={() => {}}
+          heading={editMode ? 'Edit details' : 'Details'}
+          onClose={onClose}
           actions={editMode ? editActions : viewActions}
         >
-          {editMode ? editBody : viewBody}
+          <div className="scroll">{editMode ? editBody : viewBody}</div>
         </MediaPanel>
       }
     />

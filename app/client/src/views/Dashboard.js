@@ -1,5 +1,6 @@
 import React from 'react'
 import ReactDOM from 'react-dom'
+import _ from 'lodash'
 import {
   Box,
   Grid,
@@ -12,6 +13,9 @@ import LibraryEmptyState from '../components/ui/LibraryEmptyState'
 import { NoResults } from '../components/ui/EmptyState'
 import { VideoService } from '../services'
 import { useRestoredTick } from '../common/trash'
+import { keepList, lastList, mergeList } from '../common/lastLists'
+import useStartAtTop from '../common/useStartAtTop'
+import { videoIdOf } from '../common/useStep'
 import Select from 'react-select'
 import sortOptionLabel from '../components/ui/SortLabel'
 import SnackbarAlert from '../components/alert/SnackbarAlert'
@@ -32,6 +36,12 @@ import {
 import { mediaSearch } from '../common/mediaSearch'
 import TagFilter, { hasAllTags, useTagFilter } from '../components/nav/TagFilter'
 
+// The folders at the top of the library that the videos are in.
+const foldersOf = (videos) => {
+  const folders = new Set(videos.map((v) => v.path.split('/').slice(0, -1).find(Boolean)).filter(Boolean))
+  return ['All Videos', ...[...folders].sort((a, b) => (a.toLowerCase() > b.toLowerCase() ? 1 : -1))]
+}
+
 const Dashboard = ({
   authenticated,
   can,
@@ -43,10 +53,13 @@ const Dashboard = ({
   showFolderDropdown,
   uploadTick,
 }) => {
-  const [videos, setVideos] = React.useState([])
+  useStartAtTop()
+  const page = authenticated ? 'videos' : 'public-videos'
+  const [last] = React.useState(() => lastList(page))
+  const [videos, setVideos] = React.useState(last || [])
   const filteredVideos = React.useMemo(() => videos.filter(mediaSearch(searchText)), [videos, searchText])
-  const [folderList, setFolderList] = React.useState([])
-  const [loading, setLoading] = React.useState(true)
+  const [folderList, setFolderList] = React.useState(() => (last ? foldersOf(last) : []))
+  const [loading, setLoading] = React.useState(!last)
   const [dateSortOrder, setDateSortOrder] = React.useState(SORT_OPTIONS?.[0] || { value: 'newest', label: 'Newest' })
   const [privacyFilter, setPrivacyFilter] = React.useState(PRIVACY_OPTIONS[0])
 
@@ -65,24 +78,22 @@ const Dashboard = ({
     setPrevCardSize(cardSize)
   }
 
+  const showFetched = (fetched) => {
+    setVideos((prev) => mergeList(prev, fetched, videoIdOf, _.isEqual))
+    const folders = foldersOf(fetched)
+    if (onFoldersLoaded) onFoldersLoaded(folders)
+    setFolderList(folders)
+  }
+
+  React.useEffect(() => {
+    if (!loading) keepList(page, videos)
+  }, [loading, page, videos])
+
   function fetchVideos() {
     const fetchFn = authenticated ? VideoService.getVideos() : VideoService.getPublicVideos()
     fetchFn
       .then((res) => {
-        setVideos(res.data.videos)
-        const tfolders = []
-        res.data.videos.forEach((v) => {
-          const split = v.path
-            .split('/')
-            .slice(0, -1)
-            .filter((f) => f !== '')
-          if (split.length > 0 && !tfolders.includes(split[0])) {
-            tfolders.push(split[0])
-          }
-        })
-        tfolders.sort((a, b) => (a.toLowerCase() > b.toLowerCase() ? 1 : -1)).unshift('All Videos')
-        if (onFoldersLoaded) onFoldersLoaded(tfolders)
-        setFolderList(tfolders)
+        showFetched(res.data.videos)
         setLoading(false)
       })
       .catch((err) => {
@@ -117,18 +128,7 @@ const Dashboard = ({
         const fetched = res.data.videos
         if (fetched.length > videoCountRef.current || attempts >= 8) {
           clearInterval(interval)
-          setVideos(fetched)
-          const tfolders = []
-          fetched.forEach((v) => {
-            const split = v.path
-              .split('/')
-              .slice(0, -1)
-              .filter((f) => f !== '')
-            if (split.length > 0 && !tfolders.includes(split[0])) tfolders.push(split[0])
-          })
-          tfolders.sort((a, b) => (a.toLowerCase() > b.toLowerCase() ? 1 : -1)).unshift('All Videos')
-          if (onFoldersLoaded) onFoldersLoaded(tfolders)
-          setFolderList(tfolders)
+          showFetched(fetched)
         }
       })
     }, 2000)
@@ -317,7 +317,6 @@ const Dashboard = ({
                     key={refreshKey}
                     videos={sortedVideos}
                     authenticated={authenticated}
-                    feedView={!authenticated}
                     size={cardSize}
                     editMode={selection.active}
                     selectedVideos={selection.videoIds}

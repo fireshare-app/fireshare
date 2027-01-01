@@ -3,6 +3,7 @@
 import { Controls, BufferingIndicator, Time, Tooltip } from '@videojs/react';
 import type { ComponentProps } from 'react';
 
+import { TheaterButton } from '@/components/player/TheaterButton';
 import { AirPlayButton } from '@/components/videojs/ui/airplay-button';
 import { ButtonTooltip } from '@/components/videojs/ui/button-tooltip';
 import { CaptionsButton } from '@/components/videojs/ui/captions-button';
@@ -65,7 +66,8 @@ export function DefaultVideoControls({ renderThumbnail }: DefaultVideoControlsPr
             <ButtonTooltip side="top">
               <AirPlayButton />
             </ButtonTooltip>
-            {/* Fireshare: no picture-in-picture button. */}
+            {/* Fireshare: no picture-in-picture button, and one for theater mode on pages with room for it. */}
+            <TheaterButton />
             <ButtonTooltip side="top">
               <FullscreenButton />
             </ButtonTooltip>

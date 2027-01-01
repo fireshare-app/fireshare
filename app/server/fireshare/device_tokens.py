@@ -131,7 +131,8 @@ ALLOWED = {
     'api.nginx_video_auth': None, 'api.nginx_audio_track_auth': None,
     'api.live_playlist': None, 'api.live_media_playlist': None, 'api.live_segment': None,
     'api.list_comments': None, 'api.add_comment': None, 'api.edit_comment': None, 'api.delete_comment': None,
-    'api.react': None,
+    'api.react': None, 'api.list_moments': None, 'api.add_moment': None, 'api.change_moment': None,
+    'api.delete_moment': None, 'api.video_context': None, 'api.image_context': None,
     'api.serve_image': None, 'api.serve_image_original': None, 'api.serve_image_thumbnail': None,
     'api.get_image_details': None, 'api.get_image_views': None, 'api.add_image_view': None,
     # Changing what the account may change; each route checks whose it is

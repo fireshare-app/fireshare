@@ -35,6 +35,10 @@ const service = {
   getDetails(id, share) {
     return Api().get(`/api/video/details/${id}`, { params: share ? { share } : undefined })
   },
+  /** What surrounds it: { session, game, collections, file }. */
+  getContext(id) {
+    return Api().get(`/api/video/${id}/context`)
+  },
   getRandomVideo() {
     return Api().get('/api/video/random')
   },

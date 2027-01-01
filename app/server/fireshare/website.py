@@ -140,11 +140,12 @@ VISITORS = {
     'api.get_video_suggestions': None,
     # Comments, where guests may write them. Nobody is signed in on these pages.
     'api.list_comments': None, 'api.add_comment': None, 'api.edit_comment': None, 'api.delete_comment': None,
-    'api.react': None,
+    'api.react': None, 'api.list_moments': None, 'api.video_context': None,
     # To an image
     'api.image_metadata': None, 'api.get_image_details': None, 'api.serve_image': None,
     'api.serve_image_original': None, 'api.serve_image_thumbnail': None, 'api.get_image_views': None,
     'api.add_image_view': None, 'api.get_image_game': None,
+    'api.image_context': None,
     # To a shared folder or collection
     'api.get_folder': None, 'api.get_folder_videos': None, 'api.get_folder_images': None,
     'api.get_collection': None, 'api.get_collection_thumbnail': None, 'api.unlock_collection': None,
@@ -152,6 +153,8 @@ VISITORS = {
     'api.collection_video_watch': None, 'api.collection_video_unlock': None, 'api.collection_media_nginx_auth': None,
     'api.collection_video_live_playlist': None, 'api.collection_video_live_media_playlist': None,
     'api.collection_video_live_segment': None,
+    'api.list_collection_comments': None, 'api.add_collection_comment': None,
+    'api.edit_collection_comment': None, 'api.delete_collection_comment': None,
     # To a live room or a saved stream, with chat where guests may
     'api.live_stream_status': None, 'api.ask_for_quality': None, 'api.chat_ticket': None,
     'api.get_vod': None, 'api.get_vod_chat': None, 'api.vod_video': None, 'api.vod_poster': None,

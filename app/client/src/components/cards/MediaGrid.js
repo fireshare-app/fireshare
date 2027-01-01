@@ -1,11 +1,10 @@
 import React from 'react'
-import { motion } from 'framer-motion'
-import { Box } from '@mui/material'
+import useStep, { imageIdOf, videoIdOf } from '../../common/useStep'
 import { applyImageUpdate, applyVideoModalUpdate } from '../../common/utils'
-import ImageModal from '../modal/ImageModal'
-import VideoModal from '../modal/VideoModal'
-import CompactImageCard from './CompactImageCard'
+import MediaViewer from '../modal/MediaViewer'
 import CompactVideoCard from './CompactVideoCard'
+import MasonryImageCard from './MasonryImageCard'
+import Waterfall, { scrollerOf } from './Waterfall'
 
 const PAGE_SIZE = 48
 
@@ -33,7 +32,7 @@ export const listMedia = (videos, images, sortOrder, searchText) => {
 }
 
 /**
- * Videos and images together in one grid, with the modals they open in: a game's page
+ * Videos and images together in one waterfall, with the modals they open in: a game's page
  * and a tag's page.
  *
  * media: from listMedia, memoized.
@@ -59,119 +58,116 @@ const MediaGrid = ({
   const sentinelRef = React.useRef()
 
   React.useEffect(() => {
-    setVisibleCount(PAGE_SIZE)
-  }, [media])
-
-  React.useEffect(() => {
     const sentinel = sentinelRef.current
     if (!sentinel) return
+    // Looked at again after each page: one that is still in view, as in a very large window,
+    // would not be reported a second time.
     const observer = new IntersectionObserver(
       ([entry]) => {
-        if (entry.isIntersecting) setVisibleCount((prev) => Math.min(prev + PAGE_SIZE, media.length))
+        if (entry.isIntersecting) setVisibleCount((prev) => (prev < media.length ? prev + PAGE_SIZE : prev))
       },
-      { rootMargin: '400px' },
+      { root: scrollerOf(sentinel), rootMargin: '1200px' },
     )
     observer.observe(sentinel)
     return () => observer.disconnect()
-  }, [media.length])
+  }, [media.length, visibleCount])
 
   const videos = React.useMemo(() => media.filter((m) => m.type === 'video').map((m) => m.item), [media])
   const images = React.useMemo(() => media.filter((m) => m.type === 'image').map((m) => m.item), [media])
 
+  const shown = React.useMemo(() => media.slice(0, visibleCount), [media, visibleCount])
+
+  const videoAt = useStep(videos, videoIdOf, videoId)
+  const imageAt = useStep(images, imageIdOf, image?.image_id)
   const stepVideo = (by) => {
-    const next = videos[videos.findIndex((v) => v.video_id === videoId) + by]
+    const next = videoAt(by)
     if (next) setVideoId(next.video_id)
   }
-
-  const stepImage = React.useCallback(
-    (by) => setImage((cur) => cur && (images[images.findIndex((i) => i.image_id === cur.image_id) + by] || cur)),
-    [images],
-  )
-  const nextImage = React.useCallback(() => stepImage(1), [stepImage])
-  const prevImage = React.useCallback(() => stepImage(-1), [stepImage])
+  const stepImage = (by) => setImage(imageAt(by) || image)
 
   const openImage = React.useCallback((opened, options) => {
     setImage(opened)
     setEditImage(Boolean(options?.edit))
   }, [])
 
-  const updateVideo = (update) => setVideos((prev) => prev.map((v) => applyVideoModalUpdate(v, update)))
+  const updateVideo = React.useCallback(
+    (update) => setVideos((prev) => prev.map((v) => applyVideoModalUpdate(v, update))),
+    [setVideos],
+  )
+  const removeVideo = React.useCallback((id) => setVideos((prev) => prev.filter((v) => v.video_id !== id)), [setVideos])
+  const removeImage = React.useCallback((id) => setImages((prev) => prev.filter((i) => i.image_id !== id)), [setImages])
 
-  const closeImage = (update) => {
-    if (update && image) {
-      setImages((prev) => prev.map((i) => (i.image_id === image.image_id ? applyImageUpdate(i, update) : i)))
-    }
-    setImage(null)
-  }
+  const updateImage = (id, change) =>
+    setImages((prev) => prev.map((i) => (i.image_id === id ? applyImageUpdate(i, change) : i)))
+
+  // Only changed by what the cards show, so that opening one draws none of them again.
+  const selecting = selection?.active
+  const { videoIds, imageIds, toggleVideo, toggleImage } = selection || {}
+  const renderItem = React.useCallback(
+    ({ type, item }) =>
+      type === 'video' ? (
+        <CompactVideoCard
+          video={item}
+          openVideoHandler={setVideoId}
+          alertHandler={alertHandler}
+          authenticated={authenticated}
+          editMode={selecting}
+          selected={videoIds?.has(item.video_id)}
+          onSelect={toggleVideo}
+          onRemoveFromView={removeVideo}
+          onUpdate={updateVideo}
+          removeOnMove={removeOnMove}
+        />
+      ) : (
+        <MasonryImageCard
+          image={item}
+          openImageHandler={openImage}
+          alertHandler={alertHandler}
+          authenticated={authenticated}
+          editMode={selecting}
+          selected={imageIds?.has(item.image_id)}
+          onSelect={toggleImage}
+          onRemoveFromView={removeImage}
+          showTypeIndicator
+        />
+      ),
+    [
+      alertHandler,
+      authenticated,
+      selecting,
+      videoIds,
+      imageIds,
+      toggleVideo,
+      toggleImage,
+      removeVideo,
+      removeImage,
+      updateVideo,
+      openImage,
+      removeOnMove,
+    ],
+  )
 
   return (
     <>
-      <VideoModal
-        open={Boolean(videoId)}
-        onClose={() => setVideoId(null)}
+      <MediaViewer
         videoId={videoId}
-        feedView={false}
-        authenticated={authenticated}
-        updateCallback={updateVideo}
-        onSuggestionSelect={setVideoId}
-        onNext={() => stepVideo(1)}
-        onPrev={() => stepVideo(-1)}
-      />
-      <ImageModal
-        open={Boolean(image)}
-        onClose={closeImage}
+        videos={videos}
         image={image}
         startInEditMode={editImage}
-        alertHandler={alertHandler}
         authenticated={authenticated}
-        onNext={nextImage}
-        onPrev={prevImage}
-      />
-      {children?.(media.slice(0, visibleCount), { openVideo: setVideoId, openImage })}
-      <Box
-        sx={{
-          display: 'grid',
-          gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${cardSize}px), 1fr))`,
-          gap: 2,
+        onClose={() => {
+          setVideoId(null)
+          setImage(null)
         }}
-      >
-        {(children ? [] : media).slice(0, visibleCount).map(({ type, item }, index) => (
-          <motion.div
-            key={type === 'video' ? `v-${item.video_id}` : `i-${item.image_id}`}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.3, delay: Math.min(index % PAGE_SIZE, 12) * 0.04 }}
-          >
-            {type === 'video' ? (
-              <CompactVideoCard
-                video={item}
-                openVideoHandler={setVideoId}
-                alertHandler={alertHandler}
-                authenticated={authenticated}
-                editMode={selection?.active}
-                selected={selection?.videoIds.has(item.video_id)}
-                onSelect={selection?.toggleVideo}
-                onRemoveFromView={(id) => setVideos((prev) => prev.filter((v) => v.video_id !== id))}
-                onUpdate={updateVideo}
-                removeOnMove={removeOnMove}
-                showTypeIndicator
-              />
-            ) : (
-              <CompactImageCard
-                image={item}
-                openImageHandler={openImage}
-                alertHandler={alertHandler}
-                authenticated={authenticated}
-                editMode={selection?.active}
-                selected={selection?.imageIds.has(item.image_id)}
-                onSelect={selection?.toggleImage}
-                onRemoveFromView={(id) => setImages((prev) => prev.filter((i) => i.image_id !== id))}
-                showTypeIndicator
-              />
-            )}
-          </motion.div>
-        ))}
-      </Box>
+        onStep={videoId ? stepVideo : stepImage}
+        onVideoUpdate={updateVideo}
+        onImageUpdate={updateImage}
+      />
+      {children ? (
+        children(shown, { openVideo: setVideoId, openImage })
+      ) : (
+        <Waterfall items={shown} minColumn={cardSize} renderItem={renderItem} />
+      )}
       <div ref={sentinelRef} style={{ height: 1 }} />
     </>
   )
