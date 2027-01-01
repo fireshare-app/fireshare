@@ -124,7 +124,7 @@ Every setting on the Settings pages (the ones Fireshare keeps in `data/config.js
 | `ALLOW_PUBLIC_FOLDER_SELECTION` | `app_config.allow_public_folder_selection` | General → Let visitors choose a folder | true / false | `true` | locks |
 | `ALLOW_PUBLIC_GAME_TAG` | `app_config.allow_public_game_tag` | General → Let visitors tag a game | true / false | `true` | locks |
 | `HOME_OWN_UPLOADS_ONLY` | `ui_config.home_own_uploads_only` | General → Show only your own uploads on Home | true / false | `false` | locks |
-| `HOME_DATE_CARDS` | `ui_config.home_date_cards` | General → Date cards | `cutout`, `poster`, `week`, `month` (shown as Calendar), `tearoff`, or a third as tall: `cutout-small`, `poster-small`, `ticket` | `cutout` | locks |
+| `HOME_DATE_CARDS` | `ui_config.home_date_cards` | General → Date cards | `cutout`, `poster`, `week`, `month` (shown as Calendar), `tearoff`, or as a slim strip: `cutout-small`, `poster-small`, `ticket` | `cutout` | locks |
 | `SIDEBAR_PAGES` | `ui_config.sidebar_pages` (and the old `show_home`, `show_videos`, `show_images`, `show_games`, `show_tags`, `show_folders`, `show_collections`, `show_quick`) | Sidebar → Pages | the pages to show, in order, comma-separated, from `home`, `live`, `videos`, `images`, `games`, `tags`, `folders`, `collections`, `quick`; the rest are hidden. `none` hides them all. `quick` shows only while Quick Share is on | all, in that order | locks |
 | `ENABLE_QUICK_SHARE` | `quick_share.enabled` | Quick Share → Quick Share | true / false | `false` | locks |
 | `QUICK_SHARE_ONLY` | `quick_share.only` | Access → What everyone else sees | true / false. From before `WEBSITE_FRONT_PAGE`, which wins. `true` is `quick_share`, with browsing for people with an account | `false` | locks |

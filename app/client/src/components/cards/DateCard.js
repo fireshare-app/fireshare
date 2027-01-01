@@ -5,7 +5,7 @@ import './dateCards.css'
 
 /**
  * The styles a date can have on Home (ui_config.home_date_cards), the first unless one is
- * chosen. A small one is a third as tall, and is drawn as its look is across the page.
+ * chosen. Most are the size of a video's card. A small one is a strip, on any page.
  */
 export const DATE_CARD_STYLES = [
   {
@@ -43,33 +43,28 @@ export const DATE_CARD_STYLES = [
     look: 'cutout',
     small: true,
     label: 'Small cut-out',
-    description: 'That day’s clips in the numbers, a third as tall.',
+    description: 'That day’s clips in the numbers, on a slim strip.',
   },
   {
     value: 'poster-small',
     look: 'poster',
     small: true,
     label: 'Small poster',
-    description: 'That day’s first clip in one color, a third as tall.',
+    description: 'That day’s first clip in one color, on a slim strip.',
   },
   {
     value: 'ticket',
     look: 'tearoff',
     small: true,
     label: 'Ticket',
-    description: 'The tear-off page on its side, a third as tall.',
+    description: 'The tear-off page on its side, as a slim strip.',
   },
 ]
 const styleOf = (value) => DATE_CARD_STYLES.find((s) => s.value === value) || DATE_CARD_STYLES[0]
 export const dateCardStyle = (value) => styleOf(value).value
 
-const TALL = {
-  cutout: 360 / 460,
-  poster: 360 / 420,
-  week: 360 / 460,
-  month: 360 / 460,
-  tearoff: 360 / 460,
-}
+const LARGE = 16 / 9
+const STRIP = 6
 const BAND = {
   cutout: 390 / 148,
   poster: 390 / 148,
@@ -80,7 +75,8 @@ const BAND = {
 /** Width over height: in a waterfall or, `across` the page, where that has one column. */
 export const dateCardRatio = (style, across) => {
   const { look, small } = styleOf(style)
-  return (across || small ? BAND : TALL)[look]
+  if (small) return STRIP
+  return across ? BAND[look] : LARGE
 }
 
 /** What a day goes by: the key of its picture in `days`. */
@@ -95,9 +91,9 @@ const mixed = (hex, part, other) =>
 const darker = (hex, part) => mixed(hex, part, 0)
 const lighter = (hex, part) => mixed(hex, part, 255)
 
-// How large each month's name is set on a card 360 wide: across it, and no taller than its line.
-const MONTH_SIZE = [88, 87, 88, 88, 88, 88, 88, 88, 75, 88, 80, 82]
-const NO_DATE_SIZE = 88
+// How wide each month's name is in Anton, in em.
+const MONTH_WIDTH = [3.33, 3.65, 2.68, 2.06, 1.65, 1.85, 1.75, 2.77, 4.27, 3.21, 3.98, 3.9]
+const NO_DATE_WIDTH = 2.99
 
 const name = (date, options) => date.toLocaleDateString('en-US', options)
 
@@ -112,12 +108,13 @@ function dayName(date) {
   return `${name(date, { weekday: 'short' })}, ${date.getFullYear()}`
 }
 
+// Each number stays on one line with its word.
 function countOf(items) {
   const videos = items.filter((i) => i.type === 'video').length
   const photos = items.length - videos
   return [
-    videos > 0 && `${videos} ${videos === 1 ? 'video' : 'videos'}`,
-    photos > 0 && `${photos} ${photos === 1 ? 'photo' : 'photos'}`,
+    videos > 0 && `${videos}\u00a0${videos === 1 ? 'video' : 'videos'}`,
+    photos > 0 && `${photos}\u00a0${photos === 1 ? 'photo' : 'photos'}`,
   ]
     .filter(Boolean)
     .join(', ')
@@ -166,7 +163,7 @@ const Month = ({ date, days }) => {
 
 /**
  * The start of a day among the cards of Home: a card of its own in the waterfall or, where
- * that has one column, a band across the page.
+ * that has one column, a band across the page. The small ones are a strip in both.
  *
  * style: one of DATE_CARD_STYLES' values. date: null for what has none.
  * items: [{ type, item }] of that day. days: a picture of every day that has any, by dayKey.
@@ -174,7 +171,7 @@ const Month = ({ date, days }) => {
  */
 const DateCard = ({ style, date, items, days, color, across = false, group }) => {
   const { look, small } = styleOf(style)
-  const band = across || Boolean(small)
+  const shape = small ? 'strip' : across || look === 'week' ? 'band' : 'large'
   const { kept, toggle } = React.useContext(SpotlightContext)
   const day = date ? String(date.getDate()) : '?'
   const digits = date ? [...day.padStart(2, '0')] : ['?']
@@ -243,7 +240,7 @@ const DateCard = ({ style, date, items, days, color, across = false, group }) =>
             {details}
           </div>
         </div>
-        {!band && (date ? <Month date={date} days={days} /> : <div className="picture">{picture}</div>)}
+        {shape === 'large' && (date ? <Month date={date} days={days} /> : <div className="picture">{picture}</div>)}
       </>
     ),
     tearoff: () => (
@@ -257,13 +254,13 @@ const DateCard = ({ style, date, items, days, color, across = false, group }) =>
 
   return (
     <section
-      className={`dc ${look} ${band ? 'band' : 'tall'}`}
+      className={`dc ${look} ${shape}`}
       style={{
         '--color': color,
         '--deep': darker(color, 0.34),
         '--light': darker(color, 0.76),
         '--paper': lighter(color, 0.14),
-        '--month': date ? MONTH_SIZE[date.getMonth()] : NO_DATE_SIZE,
+        '--wide': date ? MONTH_WIDTH[date.getMonth()] : NO_DATE_WIDTH,
         aspectRatio: `${dateCardRatio(style, across)}`,
       }}
     >
