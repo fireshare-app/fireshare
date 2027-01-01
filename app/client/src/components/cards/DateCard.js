@@ -4,8 +4,8 @@ import { SpotlightContext } from './Spotlight'
 import './dateCards.css'
 
 /**
- * The styles a date can have on Home (ui_config.home_date_cards), the first unless one is
- * chosen. Most are nearly the size of a video's card. A small one is a strip, on any page.
+ * The styles a date can have on Home (ui_config.home_date_cards). Most are nearly the size of
+ * a video's card. A small one is a strip, on any page.
  */
 export const DATE_CARD_STYLES = [
   {
@@ -60,7 +60,9 @@ export const DATE_CARD_STYLES = [
     description: 'The tear-off page on its side, as a slim strip.',
   },
 ]
-const styleOf = (value) => DATE_CARD_STYLES.find((s) => s.value === value) || DATE_CARD_STYLES[0]
+// The server's default too (constants.py): what a date looks like unless another is chosen.
+const DEFAULT_STYLE = DATE_CARD_STYLES.find((s) => s.value === 'poster-small')
+const styleOf = (value) => DATE_CARD_STYLES.find((s) => s.value === value) || DEFAULT_STYLE
 export const dateCardStyle = (value) => styleOf(value).value
 
 /** As tall as one gets, in pixels, however wide its column. */
