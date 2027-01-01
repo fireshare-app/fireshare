@@ -5,7 +5,7 @@ import './dateCards.css'
 
 /**
  * The styles a date can have on Home (ui_config.home_date_cards), the first unless one is
- * chosen. Most are the size of a video's card. A small one is a strip, on any page.
+ * chosen. Most are nearly the size of a video's card. A small one is a strip, on any page.
  */
 export const DATE_CARD_STYLES = [
   {
@@ -63,20 +63,18 @@ export const DATE_CARD_STYLES = [
 const styleOf = (value) => DATE_CARD_STYLES.find((s) => s.value === value) || DATE_CARD_STYLES[0]
 export const dateCardStyle = (value) => styleOf(value).value
 
-const LARGE = 16 / 9
+/** As tall as one gets, in pixels, however wide its column. */
+export const DATE_CARD_HEIGHT = 177
+
+// The shapes dateCards.css draws them for. The first is that tall in a column 366 wide.
+const LARGE = 419 / 202.5
 const STRIP = 6
-const BAND = {
-  cutout: 390 / 148,
-  poster: 390 / 148,
-  week: 390 / 206,
-  month: 390 / 148,
-  tearoff: 390 / 148,
-}
+const BAND = 390 / 148
 /** Width over height: in a waterfall or, `across` the page, where that has one column. */
 export const dateCardRatio = (style, across) => {
   const { look, small } = styleOf(style)
   if (small) return STRIP
-  return across ? BAND[look] : LARGE
+  return across && look !== 'week' ? BAND : LARGE
 }
 
 /** What a day goes by: the key of its picture in `days`. */
@@ -261,7 +259,9 @@ const DateCard = ({ style, date, items, days, color, across = false, group }) =>
         '--light': darker(color, 0.76),
         '--paper': lighter(color, 0.14),
         '--wide': date ? MONTH_WIDTH[date.getMonth()] : NO_DATE_WIDTH,
+        '--most': `${DATE_CARD_HEIGHT}px`,
         aspectRatio: `${dateCardRatio(style, across)}`,
+        maxHeight: 'var(--most)',
       }}
     >
       <h2>

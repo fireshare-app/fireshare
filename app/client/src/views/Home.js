@@ -8,6 +8,7 @@ import CompactVideoCard from '../components/cards/CompactVideoCard'
 import MasonryImageCard from '../components/cards/MasonryImageCard'
 import { cardPictureUrl } from '../components/cards/CardPicture'
 import DateCard, {
+  DATE_CARD_HEIGHT,
   dateCardRatio,
   dateCardStyle,
   dateColor,
@@ -214,6 +215,7 @@ const Home = ({ authenticated, can, searchText, cardSize, dateCards, uploadTick 
           key: `date:${key}`,
           group: key,
           ratio: (columns) => dateCardRatio(dateStyle, columns === 1),
+          maxHeight: DATE_CARD_HEIGHT,
           date,
           items: ofDay,
           days: pictures,

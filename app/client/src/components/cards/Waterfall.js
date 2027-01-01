@@ -20,6 +20,9 @@ export const clampRatio = (ratio) => Math.min(MAX_RATIO, Math.max(MIN_RATIO, rat
 /** The shape of a video's or image's card: its own, or 16:9 while that isn't known. */
 export const cardRatio = (info) => clampRatio(info?.width && info?.height ? info.width / info.height : 16 / 9)
 
+// Columns are packed for a width in steps of this, or nearly every resize would move a card.
+const WIDTH_STEP = 24
+
 // An entry that is neither a video nor an image says its own shape, by the number of columns.
 const itemRatio = (entry, columnCount) => entry.ratio?.(columnCount) ?? cardRatio(entry.item.info)
 const itemKey = (entry) => entry.key ?? `${entry.type}:${entry.item.video_id || entry.item.image_id}`
@@ -38,7 +41,7 @@ export const CARD_COLOR = '#0E2247'
 // Mounts its card once it comes within reach of the viewport. Until then a box of the
 // card's shape holds its place, so the layout does not jump. With `unload` the card is
 // dropped again once it is far out of view.
-function LazyCard({ ratio, group, unload, scroller, children }) {
+function LazyCard({ ratio, maxHeight, group, unload, scroller, children }) {
   const ref = React.useRef()
   const [active, setActive] = React.useState(false)
 
@@ -70,6 +73,7 @@ function LazyCard({ ratio, group, unload, scroller, children }) {
       sx={{
         position: 'relative',
         aspectRatio: active ? undefined : `${ratio}`,
+        maxHeight: active ? undefined : maxHeight,
         borderRadius: { xs: 0, sm: '12px' },
         bgcolor: active ? undefined : CARD_COLOR,
       }}
@@ -85,8 +89,8 @@ function LazyCard({ ratio, group, unload, scroller, children }) {
  * grid, while tall videos and photos of any shape still pack tightly.
  *
  * items: [{ type: 'video' | 'image', item }], memoized, as listMedia makes them. Anything else
- * among them brings a `key` and ratio(columnCount). `group`: which cards belong together, for
- * Spotlight.
+ * among them brings a `key` and ratio(columnCount), and may have a `maxHeight` in pixels.
+ * `group`: which cards belong together, for Spotlight.
  * minColumn: the narrowest a column may be. A phone gets one full-width column, and a tablet
  * never fewer than two.
  * renderItem: (entry, columnCount) => the card. Memoized, or every card is drawn again whenever
@@ -120,8 +124,10 @@ const Waterfall = React.memo(({ items, minColumn = CARD_WIDTH, renderItem, onCol
     if (width > 0) onColumns?.(columnCount)
   }, [width, columnCount, onColumns])
 
+  const columnWidth = Math.ceil((width - GAP * (columnCount - 1)) / columnCount / WIDTH_STEP) * WIDTH_STEP
+
   const columns = React.useMemo(() => {
-    // In column widths, so a resize that keeps the number of columns moves nothing.
+    // In column widths, so a resize that keeps the number of columns moves little or nothing.
     const gap = GAP / minColumn
     const heights = new Array(columnCount).fill(0)
     const cols = Array.from({ length: columnCount }, () => [])
@@ -130,10 +136,10 @@ const Waterfall = React.memo(({ items, minColumn = CARD_WIDTH, renderItem, onCol
       for (let k = 1; k < columnCount; k++) if (heights[k] < heights[c] - 0.01) c = k
       const ratio = itemRatio(entry, columnCount)
       cols[c].push({ entry, ratio })
-      heights[c] += 1 / ratio + gap
+      heights[c] += Math.min(1 / ratio, (entry.maxHeight ?? Infinity) / columnWidth) + gap
     })
     return cols
-  }, [items, columnCount, minColumn])
+  }, [items, columnCount, columnWidth, minColumn])
 
   return (
     <Box ref={ref} sx={{ display: 'flex', gap: `${GAP}px`, alignItems: 'flex-start', width: '100%' }}>
@@ -144,7 +150,14 @@ const Waterfall = React.memo(({ items, minColumn = CARD_WIDTH, renderItem, onCol
             sx={{ display: 'flex', flexDirection: 'column', gap: `${GAP}px`, flex: '1 1 0', minWidth: 0 }}
           >
             {column.map(({ entry, ratio }) => (
-              <LazyCard key={itemKey(entry)} ratio={ratio} group={entry.group} unload={unload} scroller={scroller}>
+              <LazyCard
+                key={itemKey(entry)}
+                ratio={ratio}
+                maxHeight={entry.maxHeight}
+                group={entry.group}
+                unload={unload}
+                scroller={scroller}
+              >
                 {renderItem(entry, columnCount)}
               </LazyCard>
             ))}
