@@ -19,7 +19,7 @@ from ..jsonfile import write_json_atomic
 # The wizard's steps, in order. The account step is left out by the client when the
 # signed-in administrator has nothing left to do there, and the proxies step when
 # TRUSTED_PROXIES holds that setting. The Hearth step is left out when ENABLE_HEARTH is
-# false: unset, it says how to turn Hearth on.
+# false: unset, it has the switch that turns Hearth on.
 STEPS = ('account', 'sharing', 'proxies', 'artwork', 'discord', 'hearth', 'clips')
 # Where the wizard reopens: before the first step, at a step, or on the summary.
 POSITIONS = ('welcome',) + STEPS + ('finish',)

@@ -1,7 +1,7 @@
 // Hearth, the desktop app, as the setup wizard and Settings → Hearth describe it.
 //
-// The public config's `hearth` says what ENABLE_HEARTH is: 'on', 'unset' while nobody has
-// decided, when both say how to turn it on, or 'off', when neither mentions it.
+// The public config's `hearth` is 'on', 'unset' while nobody has turned it on, when both have the
+// switch for it, or 'off' (ENABLE_HEARTH=false), when neither mentions it.
 
 // GitHub sends these on to the newest release that is published, so nothing here changes with
 // a new one. The names are given by tools/release.ps1 in the hearth repository.
@@ -28,7 +28,7 @@ export const serverAddress = () => window.location.origin
 /** A permanent invite's address, by its end. */
 export const inviteUrl = (link) => `${window.location.origin}/join#${link}`
 
-export const HEARTH_DOCS = 'https://github.com/fireshare-app/fireshare/blob/main/docs/Hearth.md'
+export const HEARTH_DOCS = 'https://docs.fireshare.net/reference/hearth/'
 
 /** What voice and screen sharing need open, on the container and in the router. */
 export const HEARTH_PORTS = [
@@ -36,12 +36,10 @@ export const HEARTH_PORTS = [
   { port: '7881', protocol: 'TCP', use: 'The same, for people whose network blocks UDP' },
 ]
 
-/** What turns Hearth on, for docker-compose.yml. */
+/** What publishes them on the container, for docker-compose.yml. */
 export const HEARTH_COMPOSE = `    ports:
       - "7882:7882/udp"
-      - "7881:7881"
-    environment:
-      - ENABLE_HEARTH=true`
+      - "7881:7881"`
 
 export const HEARTH_RESTART = 'docker compose up -d'
 

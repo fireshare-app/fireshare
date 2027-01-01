@@ -307,7 +307,7 @@ ENV PATH=/opt/python3.14/bin:/usr/local/bin:$PATH
 EXPOSE 80
 # RTMP ingest for live streaming (not listening when ENABLE_LIVE_STREAMING=false)
 EXPOSE 1935
-# Voice and screen sharing for Hearth, the desktop app (listening only with ENABLE_HEARTH=true)
+# Voice and screen sharing for Hearth, the desktop app (listening only while Hearth is on)
 EXPOSE 7881
 EXPOSE 7882/udp
 CMD ["bash", "/entrypoint.sh"]

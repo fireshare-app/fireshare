@@ -8,7 +8,7 @@ import flame from '../../assets/hearth.svg'
 import { AuthService, ConfigService, HearthService, ImageService, UserService, VideoService } from '../../services'
 import Api from '../../services/Api'
 import { getSetting, setSetting } from '../../common/utils'
-import { HEARTH_DOCS, HEARTH_PORTS, hearthDownloads } from '../../common/hearth'
+import { HEARTH_COMPOSE, HEARTH_DOCS, HEARTH_RESTART, hearthDownloads } from '../../common/hearth'
 import { ACCOUNTS, ADMINS, EVERYONE, websiteOf, withWebsite } from '../../common/website'
 import { loadUiConfig } from '../../common/uiConfig'
 import { ADMIN_CONFIG_SAVED, saveSetupState, wizardSteps } from '../../common/setupWizard'
@@ -288,8 +288,10 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
   // Who can use the website as saved, and what the others see ({ access, front })
   const [website, setWebsite] = React.useState({ access: EVERYONE, front: 'login' })
 
-  // Hearth: whether the website is for administrators only, as chosen here, and whether voice
-  // and Quick Share are on
+  // Hearth: whether it is on, as chosen here and as saved, whether the website is for
+  // administrators only, as chosen here, and whether voice and Quick Share are on
+  const [hearthOn, setHearthOn] = React.useState(false)
+  const [hearthSaved, setHearthSaved] = React.useState(false)
   const [hearthOnly, setHearthOnly] = React.useState(false)
   const [hearthVoice, setHearthVoice] = React.useState(true)
   const [quickShare, setQuickShare] = React.useState(false)
@@ -331,6 +333,8 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
         setDomain(config.ui_config?.shareable_link_domain || '')
         setSteamGridKey(config.integrations?.steamgriddb_api_key || '')
         setDiscordUrl(config.integrations?.discord_webhook_url || '')
+        setHearthOn(config.hearth?.enabled === true)
+        setHearthSaved(config.hearth?.enabled === true)
         setHearthVoice(config.hearth?.voice !== false)
         setLocks(config.locked || {})
         setConfigLoaded(true)
@@ -548,16 +552,19 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
       })
     }
     if (pos === 'hearth') {
-      if (hearthOnly === (website.access === ADMINS)) return completeStep()
+      const samePeople = hearthOnly === (website.access === ADMINS)
+      if (samePeople && hearthOn === hearthSaved) return completeStep()
       return run(async () => {
         const chosen = hearthOnly
           ? { access: ADMINS, front: 'hearth' }
           : // Back to what the Sharing step says.
             { access: privacy === 'login' ? ACCOUNTS : EVERYONE, front: 'login' }
         await saveConfig((config) => {
-          Object.assign(config, withWebsite(config, chosen))
+          config.hearth = { ...config.hearth, enabled: hearthOn }
+          if (!samePeople) Object.assign(config, withWebsite(config, chosen))
         })
-        setWebsite(chosen)
+        setHearthSaved(hearthOn)
+        if (!samePeople) setWebsite(chosen)
         completeStep()
       })
     }
@@ -1358,9 +1365,8 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
     </div>
   )
 
-  const hearthOn = initialState?.hearth === 'on'
   const docsLink = (label) => (
-    <a href={`${HEARTH_DOCS}#turning-it-on`} target="_blank" rel="noopener noreferrer" style={{ color: '#66B2FF', whiteSpace: 'nowrap' }}>
+    <a href={`${HEARTH_DOCS}#ports-to-forward`} target="_blank" rel="noopener noreferrer" style={{ color: '#66B2FF', whiteSpace: 'nowrap' }}>
       {label}
     </a>
   )
@@ -1379,7 +1385,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
   const hearth = (
     <div>
       {eyebrow(' · Optional')}
-      <h2 style={headingStyle}>{hearthOn ? 'Get Hearth' : 'Add Hearth'}</h2>
+      <h2 style={headingStyle}>Add Hearth</h2>
       <p style={leadStyle(14)}>
         Fireshare's app for Windows, Mac and Linux: text rooms, voice and screen sharing with the people on your server.
       </p>
@@ -1406,6 +1412,49 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
           ))}
         </div>
       </div>
+      <div style={{ border: '1px solid #FFFFFF1A', borderRadius: '10px', marginTop: 12, padding: '8px 0' }}>
+        {switchRow({
+          id: 'wiz-hearth',
+          title: 'Turn on rooms, voice and screen sharing',
+          description: 'You can also do this later in Settings → Hearth.',
+          lock: 'hearth.enabled',
+          checked: hearthOn,
+          onChange: setHearthOn,
+          first: true,
+        })}
+      </div>
+      {hearthOn && hearthVoice && !hearthDirect && (
+        <>
+          <p style={noteStyle}>
+            <strong style={{ color: '#E7EBF0' }}>Voice rooms and screen sharing won't work</strong> until you add these
+            ports to docker-compose.yml, restart with{' '}
+            <code style={{ fontFamily: MONO, color: '#E7EBF0' }}>{HEARTH_RESTART}</code>, and forward them in your router.
+            Text rooms don't need them. {docsLink('How to open the ports')}
+          </p>
+          <pre
+            style={{
+              margin: '8px 0 0',
+              padding: '10px 14px',
+              borderRadius: '10px',
+              border: '1px solid #FFFFFF1A',
+              background: '#00000033',
+              fontFamily: MONO,
+              fontSize: 13,
+              lineHeight: 1.5,
+              color: '#E7EBF0',
+              overflowX: 'auto',
+            }}
+          >
+            {HEARTH_COMPOSE}
+          </pre>
+        </>
+      )}
+      {hearthOn && (!hearthVoice || hearthDirect) && (
+        <p style={noteStyle}>
+          {hearthVoice ? "Voice goes directly between people's PCs" : 'Voice is turned off on this server'}, so there are
+          no ports to open. The rest is in Settings → Hearth.
+        </p>
+      )}
       <fieldset style={{ border: 0, margin: '16px 0 0', padding: 0, minWidth: 0 }}>
         <legend style={{ ...labelStyle, padding: 0, marginBottom: 8 }}>How will people use this server?</legend>
         <div style={choicesStyle}>
@@ -1424,22 +1473,6 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
           </p>
         )}
       </fieldset>
-      <p style={{ ...labelStyle, margin: '14px 0 0' }}>Rooms and voice</p>
-      <p style={{ ...noteStyle, margin: '4px 0 0' }}>
-        {!hearthOn ? (
-          <>They need two open ports and a restart. {docsLink('How to turn them on')}</>
-        ) : hearthVoice && !hearthDirect ? (
-          <>
-            Voice and screen sharing need ports {HEARTH_PORTS.map(({ port, protocol }) => `${port} ${protocol}`).join(' and ')} open.{' '}
-            {docsLink('How to open them')}
-          </>
-        ) : (
-          <>
-            {hearthVoice ? "Voice goes directly between people's PCs" : 'Voice is turned off on this server'}, so there are
-            no ports to forward. The rest is in Settings → Hearth.
-          </>
-        )}
-      </p>
       <FieldError>{error}</FieldError>
     </div>
   )

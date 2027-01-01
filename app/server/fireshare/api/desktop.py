@@ -135,8 +135,8 @@ def app_info():
         'name': server_name(config),
         'picture': server_picture(),
         # on: there are rooms. unset: the library only. off: the app may not sign in.
-        'hearth': hearth.state(),
-        'voice': hearth.enabled() and hearth.settings(config)['voice']
+        'hearth': hearth.state(config),
+        'voice': hearth.enabled(config) and hearth.settings(config)['voice']
                  and (hearth.key() is not None or not hearth.uses_livekit()),
         'account_requests': account_requests.enabled(config),
     }))
@@ -157,7 +157,7 @@ def _page_invite(config):
 def hearth_page():
     """What the website's page about getting Hearth shows of this server. The rest the page
     knows: its own address, and what /api/config says is on."""
-    if hearth.state() == 'off':
+    if hearth.refused():
         return jsonify({'error': 'Hearth is turned off on this server.'}), 404
     config = _config()
     return _no_store(jsonify({'name': server_name(config), 'picture': server_picture(), 'invite': _page_invite(config)}))

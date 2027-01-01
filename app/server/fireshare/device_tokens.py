@@ -212,7 +212,7 @@ def init_app(app, login_manager):
         token = bearer(request.headers.get('Authorization'))
         g.app_session = None
         # Not a 401, which has the app forget its sign-in: it works again once Hearth does.
-        if (token is not None or request.endpoint in SIGNING_IN) and hearth.state() == 'off':
+        if (token is not None or request.endpoint in SIGNING_IN) and hearth.refused():
             # 404 for signing in, which the page an invite opens takes for one that doesn't work.
             return jsonify({'error': 'Hearth is turned off on this server.'}), 403 if token is not None else 404
         if token is None:

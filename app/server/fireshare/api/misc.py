@@ -140,11 +140,11 @@ def config():
     from .. import live_streaming
     public_config["live_streaming_enabled"] = live_streaming.enabled()
     public_config["live_streaming_off_message"] = live_streaming.off_message()
-    # Whether Hearth, the desktop app, is "on", "off", or "unset" while nobody has decided:
+    # Whether Hearth, the desktop app, is "on", "off", or "unset" while nobody has turned it on:
     # what the setup wizard and Settings show of it, and whether administrators have a page
     # for what is sent there.
     from .. import hearth
-    public_config["hearth"] = hearth.state()
+    public_config["hearth"] = hearth.state(config)
     # Whether streams may be kept as VODs (ENABLE_LIVE_VODS): Settings hides the
     # VOD options when they may not.
     public_config["live_vods_allowed"] = live_streaming.vods_allowed()

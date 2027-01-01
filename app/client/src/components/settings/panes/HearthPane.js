@@ -30,8 +30,8 @@ import {
 } from '../../../common/hearth'
 import flame from '../../../assets/hearth.svg'
 
-// Settings › Hearth: the desktop app. With ENABLE_HEARTH unset, how to get it and turn its
-// rooms on; with it on, what the server allows there. With it false there is no such page.
+// Settings › Hearth: the desktop app. The switch for its rooms and how to get it; with them on,
+// also what the server allows there. With ENABLE_HEARTH=false there is no such page.
 
 const SIZES = [
   { value: '720p', label: '720p' },
@@ -172,61 +172,56 @@ function NumberInput({ value, min, max, none, onChange, label, disabled, width =
   )
 }
 
-function Setup() {
+/** The switch for all of it, and what voice needs besides. There whether it is on or not. */
+function HearthSwitch({ hearth, set, needsPorts }) {
   return (
-    <SettingsPage
-      title="Hearth"
-      description="Fireshare’s app for Windows, Mac and Linux: text rooms, voice and screen sharing with the people on your server, next to your library."
-    >
-      <SettingsSection title="Get the app">
-        <SettingsCard>
-          <DownloadRow />
-          <Hint>Signing in, browsing and uploading work already. Rooms, voice and screen sharing need the steps below.</Hint>
-        </SettingsCard>
-      </SettingsSection>
-      <SettingsSection title="Turn on rooms, voice and screen sharing">
-        <SettingsCard>
+    <SettingsSection title="Rooms, voice and screen sharing">
+      <SettingsCard>
+        <SwitchRow
+          id="hearth-enabled"
+          setting="hearth.enabled"
+          title="Turn on Hearth"
+          description="Gives the app text rooms, voice rooms, screen sharing and private messages. Off, people can still sign in, browse and upload with it, and your rooms and messages are kept."
+          checked={hearth.enabled === true}
+          onChange={(v) => set('enabled', v)}
+        />
+        {needsPorts && (
           <SettingRow
-            title="1. Add these to docker-compose.yml"
+            title="Voice rooms need two open ports"
             description={
               <>
-                Under the fireshare service, beside the ports and variables you already have.
+                Until both are open, <b>voice rooms and screen sharing won’t work</b>. Text rooms don’t need them. Add
+                them to the fireshare service in docker-compose.yml, then run <code>{HEARTH_RESTART}</code>:
                 <Snippet text={HEARTH_COMPOSE} label="the docker-compose lines" />
-              </>
-            }
-          />
-          <SettingRow
-            title="2. Forward the same ports in your router"
-            description={
-              <>
-                To the computer running Fireshare, so people outside your network can join voice.
+                <Box sx={{ mt: '12px' }}>
+                  For people outside your network, also forward them in your router to the computer running Fireshare.
+                </Box>
                 <PortsTable />
               </>
             }
+            sx={{ '& b': { color: '#fff' }, '& code': { ...monoSx, color: C.soft } }}
           />
-          <SettingRow
-            title="3. Restart Fireshare"
-            description={
-              <>
-                Then this page has Hearth’s settings.
-                <Snippet text={HEARTH_RESTART} label="the command" />
-              </>
-            }
-          />
-          <Hint>
-            Don’t want Hearth? Set <b>ENABLE_HEARTH=false</b> and this page goes away.{' '}
-            <a href={HEARTH_DOCS} target="_blank" rel="noopener noreferrer">
-              Read more in the docs
-            </a>
-          </Hint>
-        </SettingsCard>
-      </SettingsSection>
-    </SettingsPage>
+        )}
+        <Hint>
+          <a href={`${HEARTH_DOCS}#ports-to-forward`} target="_blank" rel="noopener noreferrer">
+            How to open the ports
+          </a>{' '}
+          is in the docs, with help for reverse proxies and tunnels. To take Hearth off this server altogether, set{' '}
+          <b>ENABLE_HEARTH=false</b>.
+        </Hint>
+      </SettingsCard>
+    </SettingsSection>
   )
 }
 
-function VoiceStatus({ voiceOn, onCheck }) {
+// How often, and how many times, to ask for a voice server that was only just turned on.
+const STARTING_EVERY = 3000
+const STARTING_CHECKS = 10
+
+function VoiceStatus({ voiceOn, justOn, onCheck }) {
   const [check, setCheck] = React.useState(null)
+  // Checks left before a voice server that isn't there counts as not running.
+  const [waits, setWaits] = React.useState(justOn ? STARTING_CHECKS : 0)
   const [checkedAt, setCheckedAt] = React.useState(null)
   const run = React.useCallback(() => {
     setCheck(null)
@@ -244,6 +239,15 @@ function VoiceStatus({ voiceOn, onCheck }) {
   }, [onCheck])
   React.useEffect(run, [run, voiceOn])
   const off = check?.voice === false
+  const starting = waits > 0 && Boolean(check) && !off && !check.running
+  React.useEffect(() => {
+    if (!starting) return undefined
+    const timer = setTimeout(() => {
+      setWaits((n) => n - 1)
+      run()
+    }, STARTING_EVERY)
+    return () => clearTimeout(timer)
+  }, [starting, check, run])
   const direct = !off && check?.routes?.voice === 'direct'
   return (
     <SettingRow
@@ -254,21 +258,23 @@ function VoiceStatus({ voiceOn, onCheck }) {
             ? 'Not needed. Voice and shared screens go directly between people’s PCs (HEARTH_VOICE_ROUTE).'
             : check?.running
               ? 'Running. Hearth’s own check, under Settings › Hearth in the app, also tries the ports.'
-              : check
-                ? check.error
-                : 'Checking…'}
-          {check && checkedAt && ` Checked at ${checkedAt.toLocaleTimeString()}.`}
+              : starting || (waits > 0 && !check)
+                ? 'Starting. This takes a few seconds.'
+                : check
+                  ? check.error
+                  : 'Checking…'}
+          {check && !starting && checkedAt && ` Checked at ${checkedAt.toLocaleTimeString()}.`}
         </>
       }
     >
       <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-        {check && (
+        {check && !starting && (
           <Pill tone={off || direct ? 'off' : check.running ? 'on' : 'warn'}>
             {off ? 'Off' : direct ? 'Direct' : check.running ? 'Running' : 'Not running'}
           </Pill>
         )}
-        <SButton onClick={run} disabled={!check}>
-          {check ? 'Check' : 'Checking…'}
+        <SButton onClick={run} disabled={!check || starting}>
+          {check && !starting ? 'Check' : 'Checking…'}
         </SButton>
       </Box>
     </SettingRow>
@@ -279,7 +285,8 @@ export default function HearthPane({ on, draft, saved, patch, onOpenUsers }) {
   const ipLocked = Boolean(useSettingLock('hearth.public_ip'))
   // The last check: how voice and shared screens go, and the address the server finds.
   const [check, setCheck] = React.useState(null)
-  if (!on) return <Setup />
+  // Whether it was off when this page opened: then its voice server is still starting.
+  const [openedOff] = React.useState(!on)
 
   const hearth = draft.hearth || {}
   const set = (key, value) => patch('hearth', key, value)
@@ -293,11 +300,30 @@ export default function HearthPane({ on, draft, saved, patch, onOpenUsers }) {
   const keep = Number(hearth.keep_messages_days) || 0
   const mbps = hearth.share_mbps || 8
 
+  const title = {
+    title: 'Hearth',
+    description:
+      'Fireshare’s app for Windows, Mac and Linux: text rooms, voice and screen sharing with the people on your server, next to your library.',
+  }
+  const mainSwitch = <HearthSwitch hearth={hearth} set={set} needsPorts={voice && !directVoice} />
+
+  if (!on) {
+    return (
+      <SettingsPage {...title}>
+        {mainSwitch}
+        <SettingsSection title="Get the app">
+          <SettingsCard>
+            <DownloadRow />
+          </SettingsCard>
+        </SettingsSection>
+      </SettingsPage>
+    )
+  }
+
   return (
-    <SettingsPage
-      title="Hearth"
-      description="Fireshare’s app for Windows, Mac and Linux: text rooms, voice and screen sharing with the people on your server, next to your library."
-    >
+    <SettingsPage {...title}>
+      {mainSwitch}
+
       <SettingsSection title="The app">
         <SettingsCard>
           <DownloadRow />
@@ -553,18 +579,8 @@ export default function HearthPane({ on, draft, saved, patch, onOpenUsers }) {
 
       <SettingsSection title="Connection">
         <SettingsCard>
-          <VoiceStatus voiceOn={saved?.hearth?.voice !== false} onCheck={setCheck} />
-          {voice && !directVoice ? (
-            <SettingRow
-              title="Ports to forward"
-              description={
-                <>
-                  Publish them on the container, and forward them in your router to the computer running Fireshare.
-                  <PortsTable />
-                </>
-              }
-            />
-          ) : (
+          <VoiceStatus voiceOn={saved?.hearth?.voice !== false} justOn={openedOff} onCheck={setCheck} />
+          {(!voice || directVoice) && (
             <Hint>
               {voice ? 'With voice going directly' : 'Without voice'}, Hearth needs no ports besides the one Fireshare is
               opened on.

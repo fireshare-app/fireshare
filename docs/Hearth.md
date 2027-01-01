@@ -4,23 +4,24 @@ Hearth is Fireshare's app for Windows, Mac and Linux. It opens your server in an
 
 Download Hearth for [Windows](https://github.com/fireshare-app/hearth/releases/latest/download/Hearth-Windows-x64.exe), [Mac](https://github.com/fireshare-app/hearth/releases/latest/download/Hearth-macOS.dmg) or [Linux](https://github.com/fireshare-app/hearth/releases/latest/download/Hearth-Linux-x64.tar.gz), type your server's address, and sign in with your Fireshare account. The Mac and Linux versions are early builds, and [can't do everything yet](https://github.com/fireshare-app/hearth#2-install-the-app).
 
-The server decides what Hearth may do there: whether it is on at all, which features it has, and how large and how heavy a shared screen may be. Set those in **Settings → Hearth** on the website, or with [environment variables](#settings-and-limits).
+The server decides what Hearth may do there: whether it has rooms at all, which features it has, and how large and how heavy a shared screen may be. Set those in **Settings → Hearth** on the website, or with [environment variables](#settings-and-limits).
 
 ## On, unset or off
 
-`ENABLE_HEARTH` has three states:
+You don't need a variable to use Hearth: an administrator turns it on with the switch in **Settings → Hearth**, or in the setup wizard. `ENABLE_HEARTH` decides it for the whole server instead, and locks the switch:
 
 | `ENABLE_HEARTH` | What it means |
 | --- | --- |
 | `true` | On. Hearth has text rooms, voice and screen sharing, and **Settings → Hearth** has its settings. |
-| *(unset)* | Not decided yet. Signing in, browsing and uploading work in Hearth, but there are no rooms. **Settings → Hearth** says how to turn it on. |
+| *(unset)* | The switch in **Settings → Hearth** decides, and it starts off. While it's off, signing in, browsing and uploading work in Hearth, but there are no rooms. Turning it off later disconnects everyone, and keeps the rooms and messages. |
 | `false` | Off. Hearth can't sign in to this server, invite links stop working, and the setup wizard and Settings don't mention it. Rooms, messages and signed-in devices are kept for when it's turned on again. |
 
 `1`, `yes` and `on` work as `true`, and `0`, `no` and `off` as `false`. Fireshare refuses to start with anything else.
 
 ## Turning it on
 
-1. Add the ports and the variable to `docker-compose.yml`:
+1. Turn on **Settings → Hearth → Turn on Hearth**, or the same switch in the setup wizard. Text rooms work within a few seconds, without a restart.
+2. Add the two ports to `docker-compose.yml`. **Until they're open, voice rooms and screen sharing won't work:**
 
    ```yaml
    services:
@@ -29,13 +30,11 @@ The server decides what Hearth may do there: whether it is on at all, which feat
          - "8080:80"
          - "7882:7882/udp"
          - "7881:7881"
-       environment:
-         - ENABLE_HEARTH=true
    ```
 
-2. [Forward the same two ports](#ports-to-forward) in your router, if people join from outside your network.
-3. Restart with `docker compose up -d`.
-4. Open Hearth as an administrator, and add your rooms with the **+** beside **Rooms** and **Voice**.
+3. [Forward the same two ports](#ports-to-forward) in your router, if people join from outside your network.
+4. Restart with `docker compose up -d`.
+5. Open Hearth as an administrator, and add your rooms with the **+** beside **Rooms** and **Voice**.
 
 **Server settings → Limits** in the app, for administrators and whoever may change the limits, checks the connection, best while you're in a voice room. **Settings → Hearth** on the website shows whether the voice server is running, and the public address the server finds.
 
@@ -170,6 +169,7 @@ An administrator changes these in **Settings → Hearth** on the website. Anyone
 
 | Variable | Setting | Values | Default |
 | --- | --- | --- | --- |
+| `ENABLE_HEARTH` | **Turn on Hearth**: rooms, voice, screen sharing and private messages. As a variable, `false` also [keeps the app out](#on-unset-or-off). | true / false | `false` |
 | `HEARTH_VOICE` | **Voice rooms.** Off, voice rooms are hidden, anyone in one leaves, and there is no screen sharing. They come back when it's turned on again. | true / false | `true` |
 | `HEARTH_SCREEN_SHARE` | **Screen sharing** | true / false | `true` |
 | `HEARTH_INVITES` | **Invite links.** Off, none can be made, and the ones already sent don't work until it's on again. | true / false | `true` |

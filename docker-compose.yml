@@ -8,7 +8,8 @@ services:
       # RTMP ingest for live streaming: where OBS sends streams. Not needed with
       # ENABLE_LIVE_STREAMING=false below.
       - "1935:1935"
-      # Voice and screen sharing for Hearth, the desktop app, with ENABLE_HEARTH=true below.
+      # Voice and screen sharing for Hearth, the desktop app. Turn Hearth on in
+      # Settings > Hearth; without these ports its voice rooms won't work.
       # - "7882:7882/udp"
       # - "7881:7881"
     volumes:
@@ -72,8 +73,8 @@ services:
       # Live streaming is on by default: stream from OBS to the Server and Stream Key shown
       # in Settings > Live streaming, through port 1935 above. Uncomment to turn it off.
       # - ENABLE_LIVE_STREAMING=false
-      # Optional: text rooms, voice and screen sharing in Hearth, the desktop app. Needs the two
-      # ports above open too. false takes Hearth out altogether: the setup wizard and Settings
+      # Optional: text rooms, voice and screen sharing in Hearth, the desktop app. Unset, Settings >
+      # Hearth has a switch for it; true keeps it on. Voice needs the two ports above. false takes Hearth out altogether: the setup wizard and Settings
       # stop mentioning it, and the app can't sign in. See docs/Hearth.md.
       # - ENABLE_HEARTH=true
       # Optional: what Hearth allows here. Each one set is locked in Settings > Hearth.
