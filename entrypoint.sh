@@ -260,8 +260,10 @@ else
 fi
 
 # ── Hearth ────────────────────────────────────────────────────────────
-# Text and voice rooms for Hearth, the desktop app. Off unless ENABLE_HEARTH turns it on, with
-# the same values Flask takes (hearth.enabled): true, 1, yes or on, any case.
+# Text and voice rooms for Hearth, the desktop app. ENABLE_HEARTH turns them on or off, with the
+# same values Flask takes (hearth.state): true, 1, yes or on, and false, 0, no or off, any case.
+# Without it an administrator does, in the setup wizard or Settings. What runs here follows that
+# within seconds, with no restart.
 # LiveKit carries voice and shared screens: :7882/udp, and :7881/tcp for whoever can't use
 # UDP. It listens for joining on loopback only, behind nginx's /_voice/. With
 # HEARTH_VOICE=false it isn't started. The Hearth service carries messages on 127.0.0.1:5006,
@@ -270,8 +272,43 @@ fi
 HEARTH_FLAG=$(printf '%s' "${ENABLE_HEARTH:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
 HEARTH_VOICE_FLAG=$(printf '%s' "${HEARTH_VOICE:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
 HEARTH_VOICE_ROUTE_FLAG=$(printf '%s' "${HEARTH_VOICE_ROUTE:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
-if [ "$HEARTH_FLAG" = "true" ] || [ "$HEARTH_FLAG" = "1" ] || [ "$HEARTH_FLAG" = "yes" ] || [ "$HEARTH_FLAG" = "on" ]; then
-    section "Hearth"
+HEARTH_CONFIG="$DATA_DIRECTORY/config.json"
+
+# What Settings says: on, off, or nothing for a file that can't be read.
+hearth_chosen() {
+    python3 -I -c 'import json, sys
+try:
+    config = json.load(open(sys.argv[1], encoding="utf-8"))
+except (OSError, ValueError):
+    sys.exit()
+section = config.get("hearth") if isinstance(config, dict) else None
+print("on" if isinstance(section, dict) and section.get("enabled") is True else "off")' "$HEARTH_CONFIG" || true
+}
+
+# Run a command again whenever it stops, until this shell is told to stop.
+hearth_keep_running() {
+    local name=$1 stopping=""
+    shift
+    trap 'stopping=1' TERM
+    while [ -z "$stopping" ]; do
+        "$@" || true
+        [ -n "$stopping" ] && break
+        warn "$name stopped; restarting in 5s"
+        sleep 5 || true
+    done
+}
+
+hearth_livekit() {
+    if ! gosu appuser env PATH="$PATH" LD_LIBRARY_PATH="$LD_LIBRARY_PATH" fireshare livekit-config /run/livekit/livekit.yaml; then
+        warn "Voice is off: LiveKit could not be set up. Check HEARTH_PUBLIC_IP and HEARTH_TURN_DOMAIN"
+        return 0
+    fi
+    hearth_keep_running "LiveKit" gosu appuser /usr/local/bin/livekit-server --config /run/livekit/livekit.yaml
+}
+
+# Everything Hearth runs, until this shell is told to stop.
+hearth_run() {
+    trap : TERM
     # Has LiveKit's secret in it: in a directory of the app's own, out of the data directory.
     install -d -m 0700 -o appuser -g appuser /run/livekit
     if [ "$HEARTH_VOICE_FLAG" = "false" ] || [ "$HEARTH_VOICE_FLAG" = "0" ] || [ "$HEARTH_VOICE_FLAG" = "no" ] || [ "$HEARTH_VOICE_FLAG" = "off" ]; then
@@ -281,29 +318,64 @@ if [ "$HEARTH_FLAG" = "true" ] || [ "$HEARTH_FLAG" = "1" ] || [ "$HEARTH_FLAG" =
     else
         log "Starting LiveKit (UDP :7882, TCP :7881)"
         [ -n "$(printf '%s' "${HEARTH_TURN_DOMAIN:-}" | tr -d '[:space:]')" ] && log "Relaying voice for $HEARTH_TURN_DOMAIN: plain TCP on :5349, from the proxy that ends TLS on its port 443"
-        (
-            # In here, so that the website doesn't wait for it.
-            if ! gosu appuser env PATH="$PATH" LD_LIBRARY_PATH="$LD_LIBRARY_PATH" fireshare livekit-config /run/livekit/livekit.yaml; then
-                warn "Voice is off: LiveKit could not be set up. Check HEARTH_PUBLIC_IP and HEARTH_TURN_DOMAIN"
-                exit 0
-            fi
-            while true; do
-                gosu appuser /usr/local/bin/livekit-server --config /run/livekit/livekit.yaml || true
-                warn "LiveKit stopped; restarting in 5s"
-                sleep 5
-            done
-        ) &
+        # Beside the rest, so that the website doesn't wait for it.
+        hearth_livekit &
     fi
     log "Starting the Hearth service (messages, who is in voice)"
-    SERVICE_PORTS="$SERVICE_PORTS 5006"
-    (
-        while true; do
-            gosu appuser env PATH="$PATH" LD_LIBRARY_PATH="$LD_LIBRARY_PATH" fireshare hearth-service || true
-            warn "The Hearth service stopped; restarting in 5s"
-            sleep 5
-        done
-    ) &
-fi
+    hearth_keep_running "The Hearth service" \
+        gosu appuser env PATH="$PATH" LD_LIBRARY_PATH="$LD_LIBRARY_PATH" fireshare hearth-service &
+    # Returns early when told to stop, with both still stopping.
+    until wait; do :; done
+}
+
+# Start and stop it as Settings says. Reads the file only when it has changed, and one that can't
+# be read changes nothing: nobody is thrown out of voice over it.
+hearth_follow() {
+    local group="" seen="" now chosen
+    while true; do
+        now=$(stat -c '%i %y %s' "$HEARTH_CONFIG" 2>/dev/null || true)
+        if [ "$now" != "$seen" ]; then
+            chosen=$(hearth_chosen)
+            [ -n "$chosen" ] && seen=$now
+            if [ "$chosen" = "on" ]; then
+                if [ -z "$group" ]; then
+                    log "Hearth is on (Settings)"
+                    # A process group of its own, to stop all of it at once.
+                    set -m
+                    hearth_run &
+                    group=$!
+                    set +m
+                fi
+            elif [ "$chosen" = "off" ] && [ -n "$group" ]; then
+                log "Hearth was turned off (Settings); stopping it"
+                kill -TERM -- "-$group" 2>/dev/null || true
+                sleep 2
+                # LiveKit waits for the people in voice to leave, until it is told twice.
+                kill -TERM -- "-$group" 2>/dev/null || true
+                sleep 3
+                kill -KILL -- "-$group" 2>/dev/null || true
+                wait "$group" 2>/dev/null || true
+                group=""
+            fi
+        fi
+        sleep 2
+    done
+}
+
+case "$HEARTH_FLAG" in
+    true|1|yes|on)
+        section "Hearth"
+        SERVICE_PORTS="$SERVICE_PORTS 5006"
+        hearth_run &
+        ;;
+    "")
+        if [ "$(hearth_chosen)" = "on" ]; then
+            section "Hearth"
+            SERVICE_PORTS="$SERVICE_PORTS 5006"
+        fi
+        hearth_follow &
+        ;;
+esac
 
 # ── Application ───────────────────────────────────────────────────────────────
 section "Application"

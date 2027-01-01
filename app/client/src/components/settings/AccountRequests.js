@@ -1,18 +1,21 @@
 import React from 'react'
-import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from '@mui/material'
+import { Box, Button, ButtonBase, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from '@mui/material'
 import { UserService } from '../../services'
 import PermissionPicker from './PermissionPicker'
 import UserAvatar from '../user/UserAvatar'
 import { dialogPaperSx, dialogTitleSx } from '../../common/modalStyles'
+import { WAITS_BECAUSE } from '../../common/signup'
 import { SButton, relativeTime, SETTINGS_COLORS as C } from './SettingsUI'
 
 /**
  * The people waiting for an account, above the user list: approve one, choosing what
  * the account may do, or deny it. Nothing is shown while nobody waits.
  */
-export default function AccountRequests({ requests, access, onAnswered, onError }) {
+export default function AccountRequests({ requests, defaultPermissions, access, onAnswered, onError }) {
   const [approving, setApproving] = React.useState(null)
   const [denying, setDenying] = React.useState(null)
+  // The address everyone from is to be denied.
+  const [denyingFrom, setDenyingFrom] = React.useState(null)
   const [permissions, setPermissions] = React.useState([])
   const [busy, setBusy] = React.useState(false)
 
@@ -22,6 +25,7 @@ export default function AccountRequests({ requests, access, onAnswered, onError 
       await send()
       setApproving(null)
       setDenying(null)
+      setDenyingFrom(null)
       onAnswered(message)
     } catch (err) {
       onError(err, 'Could not answer that request.')
@@ -30,6 +34,8 @@ export default function AccountRequests({ requests, access, onAnswered, onError 
   }
 
   if (requests.length === 0) return null
+
+  const from = (ip) => requests.filter((r) => r.ip === ip).length
 
   return (
     <Box
@@ -68,7 +74,21 @@ export default function AccountRequests({ requests, access, onAnswered, onError 
             )}
             <Typography sx={{ mt: 0.25, fontSize: 12.5, color: C.muted }}>
               {relativeTime(r.created_at)} · from {r.ip}
+              {from(r.ip) > 1 && (
+                <>
+                  {' · '}
+                  <ButtonBase
+                    onClick={() => setDenyingFrom(r.ip)}
+                    sx={{ fontSize: 'inherit', fontFamily: 'inherit', color: C.link, borderRadius: '4px', verticalAlign: 'baseline' }}
+                  >
+                    Deny all {from(r.ip)} from there
+                  </ButtonBase>
+                </>
+              )}
             </Typography>
+            {WAITS_BECAUSE[r.reason] && (
+              <Typography sx={{ mt: 0.25, fontSize: 12.5, color: C.warn }}>{WAITS_BECAUSE[r.reason]}</Typography>
+            )}
           </Box>
           <Box sx={{ display: 'flex', gap: 1 }}>
             <SButton size="sm" onClick={() => setDenying(r)}>
@@ -78,7 +98,7 @@ export default function AccountRequests({ requests, access, onAnswered, onError 
               size="sm"
               variant="primary"
               onClick={() => {
-                setPermissions([])
+                setPermissions(defaultPermissions)
                 setApproving(r)
               }}
             >
@@ -153,6 +173,44 @@ export default function AccountRequests({ requests, access, onAnswered, onError 
             }
           >
             {busy ? 'Denying…' : 'Deny request'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(denyingFrom)}
+        onClose={() => !busy && setDenyingFrom(null)}
+        fullWidth
+        maxWidth="xs"
+        PaperProps={{ sx: dialogPaperSx }}
+      >
+        <DialogTitle sx={dialogTitleSx}>Deny everyone from {denyingFrom}?</DialogTitle>
+        <DialogContent>
+          <Typography sx={{ fontSize: 13.5, color: '#B2BAC2' }}>
+            The {from(denyingFrom)} requests from this address are deleted:{' '}
+            {requests
+              .filter((r) => r.ip === denyingFrom)
+              .map((r) => `@${r.username}`)
+              .join(', ')}
+            . They can ask again.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDenyingFrom(null)} disabled={busy} sx={{ color: '#B2BAC2' }}>
+            Cancel
+          </Button>
+          <Button
+            variant="contained"
+            color="error"
+            disabled={busy}
+            onClick={() =>
+              answer(
+                () => UserService.denyAccountRequestsFrom(denyingFrom),
+                `Denied the requests from ${denyingFrom}.`,
+              )
+            }
+          >
+            {busy ? 'Denying…' : 'Deny all'}
           </Button>
         </DialogActions>
       </Dialog>

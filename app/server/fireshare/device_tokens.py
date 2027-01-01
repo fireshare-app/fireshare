@@ -100,7 +100,7 @@ ALLOWED = {
     'api.app_info': None, 'api.app_login': None, 'api.app_login_mfa': None, 'api.app_me': None,
     'api.app_server_name': None, 'api.app_server_picture': None, 'api.app_own_picture': None,
     'api.app_capture': None, 'api.app_logout': None, 'api.app_sessions': None, 'api.app_end_session': None,
-    'api.look_at_invite': None, 'api.accept_invite': None,
+    'api.look_at_invite': None, 'api.accept_invite': None, 'api.app_signup': None, 'api.app_signup_check': None,
     'api.server_invites': None, 'api.revoke_server_invite': None, 'api.switch_server_invite': None,
     'api.list_rooms': None, 'api.create_room': None, 'api.change_room': None, 'api.order_rooms': None,
     'api.hearth_settings': None,
@@ -197,7 +197,8 @@ def allows(endpoint, method):
 
 
 # What the app asks before it has a token. With ENABLE_HEARTH=false these are refused too.
-SIGNING_IN = frozenset({'api.app_login', 'api.app_login_mfa', 'api.look_at_invite', 'api.accept_invite'})
+SIGNING_IN = frozenset({'api.app_login', 'api.app_login_mfa', 'api.look_at_invite', 'api.accept_invite',
+                        'api.app_signup', 'api.app_signup_check'})
 
 
 def init_app(app, login_manager):
@@ -212,7 +213,7 @@ def init_app(app, login_manager):
         token = bearer(request.headers.get('Authorization'))
         g.app_session = None
         # Not a 401, which has the app forget its sign-in: it works again once Hearth does.
-        if (token is not None or request.endpoint in SIGNING_IN) and hearth.state() == 'off':
+        if (token is not None or request.endpoint in SIGNING_IN) and hearth.refused():
             # 404 for signing in, which the page an invite opens takes for one that doesn't work.
             return jsonify({'error': 'Hearth is turned off on this server.'}), 403 if token is not None else 404
         if token is None:

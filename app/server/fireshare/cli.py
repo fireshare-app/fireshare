@@ -1866,12 +1866,15 @@ def live_service_command():
 @cli.command("hearth-service")
 def hearth_service_command():
     """Run Hearth's rooms: messages, who is online, and who may stay in voice.
-    entrypoint.sh starts it with LiveKit when ENABLE_HEARTH is on."""
+    entrypoint.sh starts it with LiveKit when Hearth is on, by ENABLE_HEARTH or Settings."""
     from . import hearth, hearth_service
-    if not hearth.enabled():
-        logger.info("Hearth is off (ENABLE_HEARTH); nothing to run.")
+    app = create_app(cli=True)
+    with app.app_context():
+        on = hearth.enabled()
+    if not on:
+        logger.info("Hearth is off (ENABLE_HEARTH, or Settings); nothing to run.")
         return
-    hearth_service.run(create_app(cli=True))
+    hearth_service.run(app)
 
 
 @cli.command("livekit-config")

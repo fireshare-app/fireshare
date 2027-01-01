@@ -20,11 +20,11 @@ from itsdangerous import BadSignature, URLSafeTimedSerializer
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from .. import chunked_upload, db, device_tokens, env_settings, hearth, logger, login_throttle, moderation, private_messages, server_invites, website
+from .. import chunked_upload, db, device_tokens, env_settings, hearth, logger, login_throttle, moderation, private_messages, server_invites, signup, website
 from .. import permissions as perms
 from ..ip_whitelist import get_client_ip, login_ip_required
 from ..jsonfile import write_json_atomic
-from ..models import AppCapture, AppSession, ServerInvite, ServerInviteUse, User, Video, VideoInfo
+from ..models import AccountRequest, AccountSignup, AppCapture, AppSession, ServerInvite, ServerInviteUse, User, Video, VideoInfo
 from ..quick_share import address
 from . import account_requests, api
 from .decorators import admin_required, browse_requires_login, json_body, require_perm
@@ -135,9 +135,12 @@ def app_info():
         'name': server_name(config),
         'picture': server_picture(),
         # on: there are rooms. unset: the library only. off: the app may not sign in.
-        'hearth': hearth.state(),
-        'voice': hearth.enabled() and hearth.settings(config)['voice']
+        'hearth': hearth.state(config),
+        'voice': hearth.enabled(config) and hearth.settings(config)['voice']
                  and (hearth.key() is not None or not hearth.uses_livekit()),
+        # Whether someone without an account or an invite can create one: off, approval or open.
+        # account_requests is for an app from before there were three.
+        'signup': signup.mode(config),
         'account_requests': account_requests.enabled(config),
     }))
 
@@ -157,7 +160,7 @@ def _page_invite(config):
 def hearth_page():
     """What the website's page about getting Hearth shows of this server. The rest the page
     knows: its own address, and what /api/config says is on."""
-    if hearth.state() == 'off':
+    if hearth.refused():
         return jsonify({'error': 'Hearth is turned off on this server.'}), 404
     config = _config()
     return _no_store(jsonify({'name': server_name(config), 'picture': server_picture(), 'invite': _page_invite(config)}))
@@ -402,6 +405,61 @@ def app_end_session(session_id):
     db.session.delete(session)
     db.session.commit()
     return jsonify({'signed_out': True})
+
+
+# ---------------------------------------------------------------------------
+# Creating an account without an invite (signup.py)
+# ---------------------------------------------------------------------------
+
+NOT_WAITING = 'This server isn\'t waiting to let you in any more. An administrator may have turned your request down. You can ask again.'
+
+
+@api.route('/api/app/signup', methods=['POST'])
+@login_ip_required
+@json_body
+def app_signup():
+    """Make the account and sign its first device in, or have it wait for an administrator.
+    While it waits the app holds a claim, which app_signup_check trades for a sign-in."""
+    made = account_requests.make(request.json_body, for_hearth=True)
+    if made.refused:
+        return made.refused
+    if made.waiting:
+        return _no_store(jsonify({'waiting': True, 'claim': made.claim})), 202
+    logger.info(f"'{made.user.username}' created an account from Hearth")
+    return _signed_in(made.user, 201)
+
+
+@api.route('/api/app/signup/check', methods=['POST'])
+@login_ip_required
+@json_body
+def app_signup_check():
+    """What became of a request: still waiting, approved (and this device is signed in), or
+    neither. Approved but not to be signed in to without the password, where that was changed
+    since or two-factor was turned on, it says so."""
+    ip = get_client_ip()
+    throttled = _throttled(ip)
+    if throttled:
+        return throttled
+    # `over` has the app stop asking, which a 404 from something in between doesn't.
+    gone = jsonify({'error': NOT_WAITING, 'over': True}), 404
+    claim = request.json_body.get('claim')
+    if not signup.is_claim(claim):
+        login_throttle.record_failure(ip, None)
+        return gone
+    claim_hash = signup.hash_claim(claim)
+    if AccountRequest.query.filter_by(claim_hash=claim_hash).first():
+        return _no_store(jsonify({'waiting': True}))
+    row = AccountSignup.query.filter_by(claim_hash=claim_hash).first()
+    user = db.session.get(User, row.user_id) if row is not None and row.user_id else None
+    if user is None or user.disabled or row.claim_until <= datetime.utcnow():
+        login_throttle.record_failure(ip, None)
+        return gone
+    if (user.mfa_enabled and user.totp_secret) or row.password_mark != signup.password_mark(user):
+        return _no_store(jsonify({'sign_in': True}))
+    if not signup.take_claim(row):
+        db.session.rollback()
+        return gone
+    return _signed_in(user)
 
 
 # ---------------------------------------------------------------------------

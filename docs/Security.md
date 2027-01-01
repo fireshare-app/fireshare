@@ -6,7 +6,7 @@ can be used together.
 - [Login IP Whitelist](#login-ip-whitelist) — restrict which IPs may log in.
 - [Two-Factor Authentication (MFA)](#two-factor-authentication-mfa) — require a TOTP code after the password.
 
-[Account requests](#account-requests) lets people ask for an account, which an administrator approves.
+[New accounts](#new-accounts) covers letting people create an account themselves, right away or once you approve it.
 
 Separate from those, [Cookies and cross-origin access](#cookies-and-cross-origin-access) covers the
 browser-facing defaults and the two variables that change them. The defaults suit a normal deployment;
@@ -327,15 +327,45 @@ Account creation, per-user permissions, password setup links, and the guardrails
 
 ---
 
-## Account requests
+## New accounts
 
-Off by default. Turn on **Settings → Access → Let people request an account** (or set
-`ALLOW_ACCOUNT_REQUESTS=true`) and the login page offers **Request an account**. People pick a username
-and password, and can add a display name, a bio and a profile picture.
+People can only get an account from you, or with an invite, until you change that under **Settings → Access →
+New accounts** or with `ACCOUNT_SIGNUP`:
 
-Nothing is created until an administrator approves it under **Settings → Users**, choosing what the
-account may do. Until then the person can't sign in and doesn't appear anywhere. Denying deletes the
-request. Fireshare sends no email: people find out by signing in.
+| Setting | `ACCOUNT_SIGNUP` | What happens |
+|---|---|---|
+| Only people you add or invite | `off` | The default |
+| Anyone, once you approve | `approval` | People ask for an account, and it works after you approve it |
+| Anyone, right away | `open` | People create an account and are signed in. Unusual ones wait for you, as with `approval` |
 
-One address can have three requests waiting at a time, and a server 200. The form follows the
-[login IP whitelist](#login-ip-whitelist): an address that may not log in can't ask for an account.
+It works on the website's sign-in page and in Hearth, when someone connects to your server's address.
+
+**Approving.** Requests are under **Settings → Users**, where you choose what each account may do. Until you
+approve it, nothing is created, the person can't sign in and they don't appear anywhere. Denying deletes the
+request. Fireshare sends no email: Hearth signs people in by itself once you approve them, and on the website they
+find out by signing in.
+
+**What new accounts can do.** They can read and write in rooms and use voice. Change it under **What they can do**
+or with `SIGNUP_PERMISSIONS`. Permissions over other people's things, inviting, and seeing private media can't be
+given this way. **Allow public uploads** is separate: while it is on, anyone who can see the website can upload, and
+so can these accounts.
+
+**Who waits while anyone can join.** These limits hold back someone who makes many accounts. Nobody is turned away
+by them: they wait for you.
+
+- One account from an address every 7 days is let in right away. You can change both numbers.
+- After 20 accounts in an hour from everywhere, everyone waits until it is quieter.
+- An address always waits if you disabled or deleted an account that came from it. A deleted one counts for 90 days.
+
+To stop someone who made several, open the menu of one of their accounts under **Settings → Users** and disable
+everything from that address. You can deny all requests from an address at once too.
+
+The addresses have to be right for this. Behind a proxy, check your own under **Settings → Access → Visitor
+addresses**, or everyone seems to come from one place.
+
+> [!WARNING]
+> With `open`, a website that is for people with an account is open to anyone who creates one. Keep private what
+> strangers shouldn't see.
+
+One address can have three requests waiting at a time, and a server 200. All of this follows the
+[login IP whitelist](#login-ip-whitelist): an address that may not log in can't get an account.

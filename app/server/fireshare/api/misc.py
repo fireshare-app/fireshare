@@ -8,7 +8,7 @@ from flask import current_app, jsonify, request, Response, render_template, redi
 from flask_login import login_required, current_user
 from sqlalchemy import func, text
 
-from .. import access, db, logger, moderation, quick_share, storage_usage, upload_limits, website
+from .. import access, db, logger, moderation, quick_share, signup, storage_usage, upload_limits, website
 from ..models import Image, ImageView, Video, VideoInfo, VideoView
 from ..cli import send_discord_webhook, send_generic_webhook, fill_webhook_placeholders, GENERIC_WEBHOOK_SAMPLE_VALUES
 from . import api
@@ -117,8 +117,9 @@ def config():
     public_config["allow_public_game_tag"] = config.get("app_config", {}).get("allow_public_game_tag", False)
     public_config["allow_public_upload"] = (config.get("app_config", {}).get("allow_public_upload", False)
                                             and website.shows_visitors_library(config))
-    # Whether the login page offers a form to ask for an account.
-    public_config["account_requests"] = config.get("app_config", {}).get("allow_account_requests") is True
+    # Whether the login page offers a form for an account: "off", "approval" or "open" (signup.py).
+    public_config["account_signup"] = signup.mode(config)
+    public_config["account_requests"] = public_config["account_signup"] != signup.OFF
     # Who can use the website, and what the others see (website.py).
     access, front = website.read(config)
     public_config["website"] = {"access": access, "front": front}
@@ -140,11 +141,11 @@ def config():
     from .. import live_streaming
     public_config["live_streaming_enabled"] = live_streaming.enabled()
     public_config["live_streaming_off_message"] = live_streaming.off_message()
-    # Whether Hearth, the desktop app, is "on", "off", or "unset" while nobody has decided:
+    # Whether Hearth, the desktop app, is "on", "off", or "unset" while nobody has turned it on:
     # what the setup wizard and Settings show of it, and whether administrators have a page
     # for what is sent there.
     from .. import hearth
-    public_config["hearth"] = hearth.state()
+    public_config["hearth"] = hearth.state(config)
     # Whether streams may be kept as VODs (ENABLE_LIVE_VODS): Settings hides the
     # VOD options when they may not.
     public_config["live_vods_allowed"] = live_streaming.vods_allowed()

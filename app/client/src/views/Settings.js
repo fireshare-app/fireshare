@@ -79,7 +79,7 @@ const GROUPS = [
       // Not with ENABLE_LIVE_STREAMING=false.
       { key: 'live', label: 'Live streaming', icon: BroadcastIcon, admin: true, live: true },
       { key: 'comments', label: 'Comments & chat', icon: MessageIcon, admin: true },
-      // Not with ENABLE_HEARTH=false. While it is unset, the page says how to turn it on.
+      // Not with ENABLE_HEARTH=false.
       { key: 'hearth', label: 'Hearth', icon: FlameIcon, admin: true, hearth: true },
     ],
   },
@@ -128,6 +128,11 @@ const APP_TAB = {
   website: 'access',
   hearth_page_invite: 'access',
   allow_account_requests: 'access',
+  account_signup: 'access',
+  signup_permissions: 'access',
+  signup_per_address: 'access',
+  signup_days: 'access',
+  signup_per_hour: 'access',
   trusted_proxies: 'access',
 }
 const LEGACY_SIDEBAR_FLAGS = new Set(SIDEBAR_PAGES.map((p) => p.legacyFlag))
@@ -225,20 +230,23 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
   // Whether the server streams live, and what it does with Hearth, from /api/config. A browser's first visit has
   // nothing cached yet, so the menu is filtered again once the request answers.
   const [liveEnabled, setLiveEnabled] = React.useState(() => getSetting('ui_config')?.live_streaming_enabled === true)
-  const [hearth, setHearth] = React.useState(() => getSetting('ui_config')?.hearth || 'off')
+  const [publicHearth, setPublicHearth] = React.useState(() => getSetting('ui_config')?.hearth || 'off')
   React.useEffect(() => {
     let current = true
     loadUiConfig()
       .then((c) => {
         if (!current) return
         setLiveEnabled(c?.live_streaming_enabled === true)
-        setHearth(c?.hearth || 'off')
+        setPublicHearth(c?.hearth || 'off')
       })
       .catch(() => {})
     return () => {
       current = false
     }
   }, [])
+
+  // Turned on or off here, it is what was saved last.
+  const hearth = publicHearth === 'off' || !config ? publicHearth : config.hearth?.enabled === true ? 'on' : 'unset'
 
   const groups = React.useMemo(() => {
     const allowed = (item) => {
@@ -322,29 +330,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
     const warnings = await WarningService.getAdminWarnings()
     if (Object.keys(warnings.data).length === 0) return
     for (const warning of warnings.data) {
-      if (warning.includes('SteamGridDB API key not configured')) {
-        setAlert({
-          open: true,
-          type: 'warning',
-          message: (
-            <span>
-              {warning.replace('Click here to set it up.', '')}
-              <a
-                href="#steamgrid-settings"
-                onClick={(e) => {
-                  e.preventDefault()
-                  focusSteamGridKeyField()
-                }}
-                style={{ color: '#66B2FF', textDecoration: 'underline', cursor: 'pointer', marginLeft: '4px' }}
-              >
-                Click here to set it up.
-              </a>
-            </span>
-          ),
-        })
-      } else {
-        setAlert({ open: true, type: 'warning', message: warning })
-      }
+      setAlert({ open: true, type: 'warning', message: warning })
       // Without the pause a second warning would replace the first at once.
       await new Promise((r) => setTimeout(r, 2000))
     }
@@ -605,7 +591,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
       access: config ? { value: ACCESS_SHORT[websiteOf(config).access] } : null,
       quick: config ? { value: config.quick_share?.enabled ? 'On' : 'Off' } : null,
       integrations: config && connected ? { value: `${connected} on` } : null,
-      hearth: { value: hearth === 'on' ? 'On' : 'Not set up' },
+      hearth: { value: hearth === 'on' ? 'On' : 'Off' },
       transcoding: config ? { value: transcodingStatus.enabled ? 'On' : 'Off' } : null,
       folders: toReview ? { value: `${toReview} to review`, valueTone: 'warn' } : null,
       actions: missing ? { value: `${missing} missing`, valueTone: 'warn' } : null,

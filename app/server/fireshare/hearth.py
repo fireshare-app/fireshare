@@ -1,9 +1,10 @@
 """Hearth, the desktop app: whether this server has it on, and what it allows there.
 
-ENABLE_HEARTH has three states. true: on, with text rooms, voice and screen sharing. Unset:
-those are off, as they need ports opened, but the app can sign in and browse, and the
-setup wizard and Settings say how to turn them on. false: this server has no Hearth. The app is
-refused, and the website doesn't mention it.
+ENABLE_HEARTH has three states. true: on, with text rooms, voice and screen sharing. false: this
+server has no Hearth. The app is refused, and the website doesn't mention it. Unset: an
+administrator decides, in the setup wizard or Settings (hearth.enabled in config.json). Until they
+turn it on there are no rooms, but the app can sign in and browse. entrypoint.sh follows that
+setting, and starts and stops what runs beside Flask with it.
 
 The Hearth service (hearth_service.py) carries the messages. LiveKit, a media server that
 entrypoint.sh starts beside it, carries voice and screen sharing. This module is what the
@@ -103,20 +104,41 @@ LIMITS = ('max_people', 'max_shares', 'share_size', 'share_fps', 'share_mbps', '
           'private_upload_mb', 'private_waiting_mb', 'private_daily_mb', 'private_keep_days')
 
 
-def state(environ=None):
-    """'on', 'off', or 'unset' while nobody has decided. env_settings.validate stops a
-    server whose ENABLE_HEARTH is neither true nor false."""
+def _switch():
+    """What ENABLE_HEARTH says: True, False, or None while it is unset. env_settings.validate
+    stops a server where it is neither true nor false."""
     from .env_settings import parse_bool
-    env = os.environ if environ is None else environ
     try:
-        return 'on' if parse_bool(env.get('ENABLE_HEARTH') or '') else 'off'
+        return parse_bool(os.environ.get('ENABLE_HEARTH') or '')
     except ValueError:
-        return 'unset'
+        return None
 
 
-def enabled(environ=None):
-    """Whether there are rooms. Not the same as the app being let in: that is state() != 'off'."""
-    return state(environ) == 'on'
+def refused():
+    """Whether this server has no Hearth at all. Only ENABLE_HEARTH=false does that, so this
+    reads no file: every request from the app asks."""
+    return _switch() is False
+
+
+def state(config=None):
+    """'on', 'off' (ENABLE_HEARTH=false), or 'unset' while it is neither, and not turned on in
+    Settings either. config: config.json as read already, if it was."""
+    switch = _switch()
+    if switch is None:
+        if config is None:
+            from .api.helpers import load_config
+            try:
+                config = load_config()
+            except (OSError, ValueError):
+                config = {}
+        section = config.get(SECTION) if isinstance(config, dict) else None
+        return 'on' if isinstance(section, dict) and section.get('enabled') is True else 'unset'
+    return 'on' if switch else 'off'
+
+
+def enabled(config=None):
+    """Whether there are rooms. Not the same as the app being let in: that is refused()."""
+    return state(config) == 'on'
 
 
 def parse_route(raw):

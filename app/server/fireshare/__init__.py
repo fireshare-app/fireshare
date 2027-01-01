@@ -421,10 +421,6 @@ def create_app(init_schedule=False, cli=False):
             except:
                 pass
 
-    if not steamgrid_api_key:
-        steamgridWarning = "SteamGridDB API key not configured. Game metadata features are unavailable. Click here to set it up."
-        app.config['WARNINGS'].append(steamgridWarning)
-
     paths = {
         'data': Path(app.config['DATA_DIRECTORY']),
         'video': Path(app.config['VIDEO_DIRECTORY']),
@@ -478,6 +474,9 @@ def create_app(init_schedule=False, cli=False):
     if log_startup_warnings:
         for warning in app.config['WARNINGS']:
             logger.warning(warning)
+        # Only logged: the setup wizard and the empty Games page already say so in the UI.
+        if not steamgrid_api_key:
+            logger.warning("SteamGridDB API key not configured. Game metadata features are unavailable.")
         if app.config['TRANSCODE_QUALITIES'] != TRANSCODE_HEIGHTS:
             allowed = ', '.join(f'{h}p' for h in app.config['TRANSCODE_QUALITIES']) or 'none'
             logger.info(f"TRANSCODE_QUALITIES limits transcoding to: {allowed}")

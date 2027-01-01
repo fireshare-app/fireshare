@@ -40,7 +40,7 @@ def read(config):
         access = ACCOUNTS if old or (quick['enabled'] and quick['only']) else EVERYONE
     if front not in FRONTS:
         front = QUICK_SHARE if quick['only'] else LOGIN
-    if (front == QUICK_SHARE and not quick['enabled']) or (front == HEARTH and hearth.state() == 'off'):
+    if (front == QUICK_SHARE and not quick['enabled']) or (front == HEARTH and hearth.refused()):
         front = LOGIN
     return access, front
 
@@ -121,6 +121,7 @@ VISITORS = {
     # Hearth: its page, invites, and signing in, which it does before it has a token
     'api.hearth_page': None, 'api.join_page': None, 'api.look_at_invite': None, 'api.accept_invite': None,
     'api.app_info': None, 'api.app_login': None, 'api.app_login_mfa': None,
+    'api.app_signup': None, 'api.app_signup_check': None,
     # Quick Share, each a no while it is off
     'api.quick_share_page': None, 'api.quick_share_card': None, 'api.quick_share_file': None,
     'api.quick_share_info': None, 'api.quick_share_lookup': None, 'api.quick_share_details': None,

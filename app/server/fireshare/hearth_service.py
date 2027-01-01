@@ -1,5 +1,5 @@
 """The Hearth service: `fireshare hearth-service`, started by entrypoint.sh beside LiveKit
-when ENABLE_HEARTH is on.
+when Hearth is on.
 
 One asyncio process with Hearth's WebSocket, on 127.0.0.1:5006, which nginx
 exposes as /_hearth/. A device connects with its token in the Authorization header, checked

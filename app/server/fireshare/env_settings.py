@@ -125,6 +125,18 @@ def _parse_invite_link(raw):
     return link
 
 
+def _parse_signup_permissions(raw):
+    """A comma-separated list of permissions new accounts get: "use_rooms, upload". "none" is none."""
+    from .signup import MAY_GIVE
+    names = [name.lower() for name in _parse_name_list(raw)]
+    if names == ['none']:
+        return []
+    for name in names:
+        if name not in MAY_GIVE:
+            raise ValueError(f"'{name}' is not one of {', '.join(MAY_GIVE)}, or none")
+    return [p for p in MAY_GIVE if p in names]
+
+
 def _parse_embed_css(raw):
     from .quick_share import EMBED_CSS_MAX
     css = raw.strip()
@@ -323,7 +335,13 @@ SETTINGS = (
     Setting(('app_config', 'hearth_page_invite'), 'HEARTH_PAGE_INVITE', _parse_invite_link),
     # Settings before those two. Their variables still hold the new ones (_held_by_old).
     Setting(('app_config', 'require_login_to_browse'), 'REQUIRE_LOGIN_TO_BROWSE', parse_bool),
+    # Who can create an account (signup.py). ALLOW_ACCOUNT_REQUESTS is from before, and still holds it.
+    Setting(('app_config', 'account_signup'), 'ACCOUNT_SIGNUP', _choice('off', 'approval', 'open')),
     Setting(('app_config', 'allow_account_requests'), 'ALLOW_ACCOUNT_REQUESTS', parse_bool),
+    Setting(('app_config', 'signup_permissions'), 'SIGNUP_PERMISSIONS', _parse_signup_permissions),
+    Setting(('app_config', 'signup_per_address'), 'SIGNUP_PER_ADDRESS', _number(1, 100)),
+    Setting(('app_config', 'signup_days'), 'SIGNUP_DAYS', _number(1, 365)),
+    Setting(('app_config', 'signup_per_hour'), 'SIGNUP_PER_HOUR', _number(1, 1000)),
     Setting(('ui_config', 'shareable_link_domain'), 'SHAREABLE_LINK_DOMAIN', _parse_text),
     Setting(('ui_config', 'show_admin_upload'), 'SHOW_ADMIN_UPLOAD', parse_bool),
     Setting(('app_config', 'admin_upload_folder_name'), 'ADMIN_UPLOAD_FOLDER_NAME', _parse_folder_name),
@@ -372,7 +390,9 @@ SETTINGS = (
     Setting(('community', 'comments'), 'COMMENTS_ENABLED', parse_bool),
     Setting(('community', 'guests_can_comment'), 'GUESTS_CAN_COMMENT', parse_bool),
     Setting(('community', 'blocked_words'), 'BLOCKED_WORDS', _parse_name_list),
-    # Hearth, the desktop app (ENABLE_HEARTH, see hearth.py)
+    # Hearth, the desktop app (hearth.py). ENABLE_HEARTH=false does more than turn the switch
+    # off: the app is refused, and Settings has no such page.
+    Setting(('hearth', 'enabled'), 'ENABLE_HEARTH', parse_bool),
     Setting(('hearth', 'server_name'), 'HEARTH_SERVER_NAME', _parse_server_name),
     Setting(('hearth', 'voice'), 'HEARTH_VOICE', parse_bool),
     Setting(('hearth', 'screen_share'), 'HEARTH_SCREEN_SHARE', parse_bool),
@@ -435,13 +455,6 @@ def validate(environ=None):
             setting.read(environ)
         except ValueError as e:
             errors.append(f'{setting.set_by(environ)}: {e}')
-    # Not a setting, but a typo here would quietly leave Hearth neither on nor off.
-    switch = (os.environ if environ is None else environ).get('ENABLE_HEARTH') or ''
-    if switch.strip():
-        try:
-            parse_bool(switch)
-        except ValueError as e:
-            errors.append(f'ENABLE_HEARTH: {e}')
     from .hearth import route_errors, turn_errors
     return errors + route_errors(environ) + turn_errors(environ)
 
@@ -493,11 +506,12 @@ def _paths(setting):
 
 
 ACCESS_PATH, FRONT_PATH = ('app_config', 'website_access'), ('app_config', 'website_front_page')
+SIGNUP_PATH = ('app_config', 'account_signup')
 
 
 def _held_by_old(environ=None):
-    """{path: variable} for who can use the website and what the others see, where the variable
-    of a setting they replaced holds them. The new variables win."""
+    """{path: variable} for who can use the website, what the others see and who can create an
+    account, where the variable of a setting they replaced holds them. The new variables win."""
     login, quick = BY_VAR['REQUIRE_LOGIN_TO_BROWSE'].read(environ), BY_VAR['QUICK_SHARE_ONLY'].read(environ)
     held = {}
     if BY_VAR['WEBSITE_ACCESS'].read(environ) is None:
@@ -507,6 +521,8 @@ def _held_by_old(environ=None):
             held[ACCESS_PATH] = 'QUICK_SHARE_ONLY'
     if quick is not None and BY_VAR['WEBSITE_FRONT_PAGE'].read(environ) is None:
         held[FRONT_PATH] = 'QUICK_SHARE_ONLY'
+    if BY_VAR['ALLOW_ACCOUNT_REQUESTS'].read(environ) is not None and BY_VAR['ACCOUNT_SIGNUP'].read(environ) is None:
+        held[SIGNUP_PATH] = 'ALLOW_ACCOUNT_REQUESTS'
     return held
 
 
@@ -545,7 +561,7 @@ def apply(config, environ=None):
                 _set(result, ('ui_config', key), flag_value)
         else:
             _set(result, setting.path, copy.deepcopy(value))
-    # Held by an old variable, they follow from the old settings (website.read). One that asks
+    # Held by an old variable, they follow from the old settings (website.read, signup.mode). One that asks
     # for an account doesn't let anyone back in where it was administrators only.
     opened = BY_VAR['REQUIRE_LOGIN_TO_BROWSE'].read(environ) is False
     for path in _held_by_old(environ):

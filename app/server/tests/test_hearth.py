@@ -540,7 +540,7 @@ class SwitchesTest(RoomsTestCase):
 
 
 class StatesTest(DesktopTestCase):
-    """ENABLE_HEARTH: on, unset, which isn't off, and off."""
+    """ENABLE_HEARTH: on, unset, which isn't off but up to Settings, and off."""
 
     def states(self):
         self.login()
@@ -554,6 +554,59 @@ class StatesTest(DesktopTestCase):
                              ('false', 'off'), ('0', 'off'), ('No', 'off'), ('off', 'off')):
             with mock.patch.dict(os.environ, {'ENABLE_HEARTH': value}):
                 self.assertEqual(self.states(), (state,) * 3, value)
+
+    def switch(self, on):
+        """As the Settings page and the setup wizard save it."""
+        config = self.client.get('/api/admin/config').json
+        config['hearth']['enabled'] = on
+        self.assertEqual(self.client.put('/api/admin/config', json={'config': config}).status_code, 200)
+
+    def stored(self):
+        return json.loads((self.data / 'config.json').read_text())['hearth'].get('enabled')
+
+    def test_settings_turn_it_on_and_off_while_unset(self):
+        device = self.device('owner')
+        self.assertEqual(self.states(), ('unset',) * 3)
+        self.switch(True)
+        self.assertEqual(self.states(), ('on',) * 3)
+        self.assertEqual(self.api('GET', '/api/rooms', device).status_code, 200)
+        self.assertIn('rooms', self.api('GET', '/api/app/me', device).json['features'])
+        self.switch(False)
+        # Not 'off': the app still gets in.
+        self.assertEqual(self.states(), ('unset',) * 3)
+        self.assertEqual(self.api('GET', '/api/rooms', device).status_code, 404)
+        self.assertEqual(self.api('GET', '/api/app/me', device).status_code, 200)
+
+    def test_the_variable_wins_over_settings(self):
+        self.login()
+        for chosen, value, state in ((True, 'false', 'off'), (False, 'true', 'on')):
+            self.switch(chosen)
+            with mock.patch.dict(os.environ, {'ENABLE_HEARTH': value}):
+                self.assertEqual(self.states(), (state,) * 3)
+                self.assertEqual(self.client.get('/api/admin/config').json['locked']['hearth.enabled'],
+                                 {'source': 'env', 'variable': 'ENABLE_HEARTH'})
+                # A save can't change it, and what was chosen is there once the variable is gone.
+                self.switch(not chosen)
+                self.assertIs(self.stored(), chosen)
+            self.assertEqual(self.states(), ('on' if chosen else 'unset',) * 3)
+
+    def test_only_true_in_the_file_turns_it_on(self):
+        from fireshare import hearth
+        with self.app.app_context():
+            for config in ({}, {'hearth': None}, {'hearth': []}, {'hearth': {}}, {'hearth': {'enabled': 'true'}}, []):
+                self.assertEqual(hearth.state(config), 'unset', config)
+            (self.data / 'config.json').write_text('{')
+            self.assertEqual(hearth.state(), 'unset')
+
+    def test_an_administrator_alone_turns_it_on(self):
+        self.add_user('sam', ['manage_hearth', 'manage_rooms', 'use_rooms'])
+        device = self.device('sam')
+        self.assertEqual(self.api('PUT', '/api/hearth/settings', device, json={'enabled': True}).status_code, 404)
+        self.assertEqual(self.api('PUT', '/api/admin/config', device, json={'config': {'hearth': {'enabled': True}}}).status_code, 403)
+        self.login()
+        self.switch(True)
+        self.assertEqual(self.api('PUT', '/api/hearth/settings', device, json={'enabled': False, 'max_people': 5}).status_code, 200)
+        self.assertIs(self.stored(), True)
 
     def test_unset_still_lets_the_app_in(self):
         device = self.device('owner')

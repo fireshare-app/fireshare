@@ -1,10 +1,13 @@
 import React from 'react'
-import { Link as RouterLink, Navigate } from 'react-router-dom'
+import { Link as RouterLink, Navigate, useNavigate } from 'react-router-dom'
 import { Box, Button, Paper, Stack, TextField, Typography } from '@mui/material'
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline'
 import AddAPhotoOutlinedIcon from '@mui/icons-material/AddAPhotoOutlined'
-import { UserService } from '../services'
+import { AuthService, UserService } from '../services'
 import { loadUiConfig } from '../common/uiConfig'
+import { OFF, OPEN, signupLabel } from '../common/signup'
+import { adminsOnly } from '../common/website'
+import { nextPath } from '../components/forms/LoginForm'
 import { DisableDragDrop } from '../components/utils/GlobalDragDropOverlay'
 import UserAvatar from '../components/user/UserAvatar'
 import { inputSx, helperTextSx } from '../common/modalStyles'
@@ -17,22 +20,25 @@ import {
   displayNameError,
 } from '../common/constants'
 
-// Asking for an account, where an administrator lets people (Settings → Access). They
-// approve it before it can be signed in to.
+// Creating an account, or asking for one, where an administrator lets people (Settings → Access).
+// One that was made is signed in to at once. The server can have one wait for an administrator
+// even where anyone can create them.
 const RequestAccount = ({ authenticated, account, loginAllowed }) => {
-  const [offered, setOffered] = React.useState(null)
+  const [mode, setMode] = React.useState(null)
   const [form, setForm] = React.useState({ username: '', displayName: '', bio: '', password: '', confirm: '' })
   const [picture, setPicture] = React.useState(null)
   const [pictureUrl, setPictureUrl] = React.useState(null)
   const [submitting, setSubmitting] = React.useState(false)
   const [error, setError] = React.useState(null)
-  const [done, setDone] = React.useState(false)
+  // 'waits' for an administrator, or 'made', where signing in here isn't for everyone.
+  const [done, setDone] = React.useState(null)
+  const navigate = useNavigate()
   const fileRef = React.useRef(null)
 
   React.useEffect(() => {
     loadUiConfig()
-      .then((config) => setOffered(Boolean(config.account_requests)))
-      .catch(() => setOffered(false))
+      .then((config) => setMode(config.account_signup || OFF))
+      .catch(() => setMode(OFF))
   }, [])
 
   React.useEffect(() => {
@@ -47,8 +53,8 @@ const RequestAccount = ({ authenticated, account, loginAllowed }) => {
 
   if (authenticated || account) return <Navigate to="/" replace />
   if (loginAllowed === false) return <Navigate to="/" replace />
-  if (offered === null) return null
-  if (!offered) return <Navigate to="/login" replace />
+  if (mode === null) return null
+  if (mode === OFF) return <Navigate to="/login" replace />
 
   const set = (key) => (e) => {
     const { value } = e.target
@@ -72,16 +78,28 @@ const RequestAccount = ({ authenticated, account, loginAllowed }) => {
     setSubmitting(true)
     setError(null)
     try {
-      await UserService.requestAccount({
+      const { data } = await UserService.requestAccount({
         username,
         password: form.password,
         display_name: form.displayName.trim(),
         bio: form.bio.trim(),
         file: picture,
       })
-      setDone(true)
+      if (!data.created) {
+        setDone('waits')
+      } else if (adminsOnly()) {
+        setDone('made')
+      } else {
+        // It is there whether or not this works, and then the sign-in page says what is wrong.
+        const signedIn = await AuthService.login(username, form.password).then(
+          () => true,
+          () => false,
+        )
+        navigate(signedIn ? nextPath() : '/login')
+        return
+      }
     } catch (err) {
-      setError(err.response?.data?.error || 'Could not send your request. Try again.')
+      setError(err.response?.data?.error || 'That didn’t work. Try again.')
     }
     setSubmitting(false)
   }
@@ -109,9 +127,13 @@ const RequestAccount = ({ authenticated, account, loginAllowed }) => {
           {done ? (
             <Stack spacing={2} alignItems="center" sx={{ textAlign: 'center', py: 2 }}>
               <CheckCircleOutlineIcon sx={{ fontSize: 46, color: '#1DB45A' }} />
-              <Typography sx={{ fontSize: 19, fontWeight: 700 }}>Request sent</Typography>
+              <Typography sx={{ fontSize: 19, fontWeight: 700 }}>
+                {done === 'made' ? 'Your account is ready' : 'Request sent'}
+              </Typography>
               <Typography sx={{ fontSize: 13.5, color: '#B2BAC2' }}>
-                An administrator has to approve your account. Once they have, sign in as{' '}
+                {done === 'made'
+                  ? 'Open Hearth, the desktop app, and sign in as '
+                  : 'An administrator has to approve your account. Once they have, sign in as '}
                 <Box component="span" sx={{ fontFamily: 'monospace', color: '#66B2FF' }}>
                   {username}
                 </Box>{' '}
@@ -125,9 +147,11 @@ const RequestAccount = ({ authenticated, account, loginAllowed }) => {
             <Box component="form" onSubmit={submit}>
               <Stack spacing={2.25}>
                 <Stack spacing={0.75} alignItems="center" sx={{ textAlign: 'center' }}>
-                  <Typography sx={{ fontSize: 20, fontWeight: 700 }}>Request an account</Typography>
+                  <Typography sx={{ fontSize: 20, fontWeight: 700 }}>{signupLabel(mode)}</Typography>
                   <Typography sx={{ fontSize: 13.5, color: '#B2BAC2' }}>
-                    An administrator approves it before you can sign in.
+                    {mode === OPEN
+                      ? 'You can usually use it right away.'
+                      : 'An administrator approves it before you can sign in.'}
                   </Typography>
                 </Stack>
 
@@ -235,9 +259,19 @@ const RequestAccount = ({ authenticated, account, loginAllowed }) => {
                 )}
 
                 <Button type="submit" variant="contained" size="large" disabled={!canSubmit} fullWidth>
-                  {submitting ? 'Sending…' : 'Send request'}
+                  {mode === OPEN
+                    ? submitting
+                      ? 'Creating…'
+                      : 'Create account'
+                    : submitting
+                      ? 'Sending…'
+                      : 'Send request'}
                 </Button>
-                <Button component={RouterLink} to="/login" sx={{ color: '#B2BAC2', textTransform: 'none' }}>
+                <Button
+                  component={RouterLink}
+                  to={`/login${window.location.search}`}
+                  sx={{ color: '#B2BAC2', textTransform: 'none' }}
+                >
                   I already have an account
                 </Button>
               </Stack>

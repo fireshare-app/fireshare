@@ -4,23 +4,24 @@ Hearth is Fireshare's app for Windows, Mac and Linux. It opens your server in an
 
 Download Hearth for [Windows](https://github.com/fireshare-app/hearth/releases/latest/download/Hearth-Windows-x64.exe), [Mac](https://github.com/fireshare-app/hearth/releases/latest/download/Hearth-macOS.dmg) or [Linux](https://github.com/fireshare-app/hearth/releases/latest/download/Hearth-Linux-x64.tar.gz), type your server's address, and sign in with your Fireshare account. The Mac and Linux versions are early builds, and [can't do everything yet](https://github.com/fireshare-app/hearth#2-install-the-app).
 
-The server decides what Hearth may do there: whether it is on at all, which features it has, and how large and how heavy a shared screen may be. Set those in **Settings → Hearth** on the website, or with [environment variables](#settings-and-limits).
+The server decides what Hearth may do there: whether it has rooms at all, which features it has, and how large and how heavy a shared screen may be. Set those in **Settings → Hearth** on the website, or with [environment variables](#settings-and-limits).
 
 ## On, unset or off
 
-`ENABLE_HEARTH` has three states:
+You don't need a variable to use Hearth: an administrator turns it on with the switch in **Settings → Hearth**, or in the setup wizard. `ENABLE_HEARTH` decides it for the whole server instead, and locks the switch:
 
 | `ENABLE_HEARTH` | What it means |
 | --- | --- |
 | `true` | On. Hearth has text rooms, voice and screen sharing, and **Settings → Hearth** has its settings. |
-| *(unset)* | Not decided yet. Signing in, browsing and uploading work in Hearth, but there are no rooms. **Settings → Hearth** says how to turn it on. |
+| *(unset)* | The switch in **Settings → Hearth** decides, and it starts off. While it's off, signing in, browsing and uploading work in Hearth, but there are no rooms. Turning it off later disconnects everyone, and keeps the rooms and messages. |
 | `false` | Off. Hearth can't sign in to this server, invite links stop working, and the setup wizard and Settings don't mention it. Rooms, messages and signed-in devices are kept for when it's turned on again. |
 
 `1`, `yes` and `on` work as `true`, and `0`, `no` and `off` as `false`. Fireshare refuses to start with anything else.
 
 ## Turning it on
 
-1. Add the ports and the variable to `docker-compose.yml`:
+1. Turn on **Settings → Hearth → Turn on Hearth**, or the same switch in the setup wizard. Text rooms work within a few seconds, without a restart.
+2. Add the two ports to `docker-compose.yml`. **Until they're open, voice rooms and screen sharing won't work:**
 
    ```yaml
    services:
@@ -29,13 +30,11 @@ The server decides what Hearth may do there: whether it is on at all, which feat
          - "8080:80"
          - "7882:7882/udp"
          - "7881:7881"
-       environment:
-         - ENABLE_HEARTH=true
    ```
 
-2. [Forward the same two ports](#ports-to-forward) in your router, if people join from outside your network.
-3. Restart with `docker compose up -d`.
-4. Open Hearth as an administrator, and add your rooms with the **+** beside **Rooms** and **Voice**.
+3. [Forward the same two ports](#ports-to-forward) in your router, if people join from outside your network.
+4. Restart with `docker compose up -d`.
+5. Open Hearth as an administrator, and add your rooms with the **+** beside **Rooms** and **Voice**.
 
 **Server settings → Limits** in the app, for administrators and whoever may change the limits, checks the connection, best while you're in a voice room. **Settings → Hearth** on the website shows whether the voice server is running, and the public address the server finds.
 
@@ -119,7 +118,7 @@ Links you share still open for anyone, and Quick Share stays on if it is. People
 
 ### The page about Hearth
 
-It is what people see at your server's address: the server's name and picture, where to get Hearth, and the address to type into it. It has a sign-in link, **Ask for an account** if you [let people request one](./Security.md#account-requests), and a link to Quick Share if that is on.
+It is what people see at your server's address: the server's name and picture, where to get Hearth, and the address to type into it. It has a sign-in link, a link to get an account if you [let people do that](./Security.md#new-accounts), and a link to Quick Share if that is on.
 
 **Settings → Access → Invite link on the page** (`HEARTH_PAGE_INVITE`) puts a [permanent invite link](#inviting-people) on it. Anyone who opens your server's address can then make an account, and you don't approve them. The page stops showing the link when it is turned off or deleted, when its maker loses the permission for it, or when invite links are turned off.
 
@@ -170,6 +169,7 @@ An administrator changes these in **Settings → Hearth** on the website. Anyone
 
 | Variable | Setting | Values | Default |
 | --- | --- | --- | --- |
+| `ENABLE_HEARTH` | **Turn on Hearth**: rooms, voice, screen sharing and private messages. As a variable, `false` also [keeps the app out](#on-unset-or-off). | true / false | `false` |
 | `HEARTH_VOICE` | **Voice rooms.** Off, voice rooms are hidden, anyone in one leaves, and there is no screen sharing. They come back when it's turned on again. | true / false | `true` |
 | `HEARTH_SCREEN_SHARE` | **Screen sharing** | true / false | `true` |
 | `HEARTH_INVITES` | **Invite links.** Off, none can be made, and the ones already sent don't work until it's on again. | true / false | `true` |
@@ -267,6 +267,8 @@ Administrators, and accounts given the **Invite people** permission, make invite
 - New accounts are a **Member** in Hearth and an **Uploader** in the library: they use rooms and voice, share their screen, send private messages, upload, and edit and delete their own uploads. They don't see private media. You can pick something else for a link, and an administrator can change an account later. An invite can't give a permission its maker doesn't have, and never administrator, managing rooms, Hearth's limits, moderating, inviting, or editing or deleting other people's media.
 - Revoke a link in the same place. Administrators can disable the accounts it made at the same time.
 - At most 5 accounts an hour can be made from one network, with any kind of link.
+
+**Without an invite.** You can also let people create an account themselves, right away or after you approve it, under [**Settings → Access → New accounts**](./Security.md#new-accounts). Hearth then offers **New account** to anyone who types your server's address. Someone you have to approve sees that they're waiting, and is signed in by itself once you do. This needs a version of Hearth newer than 0.0.6-beta. Older ones can only sign in.
 - Anyone with the link can use it, so send it only to the people it is for. The code comes after a `#` in the address, which browsers don't send to servers, so it stays out of logs.
 
 `LOGIN_IP_WHITELIST` applies to invites and to signing in from the app.

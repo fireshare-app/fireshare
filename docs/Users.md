@@ -29,7 +29,7 @@ individual permissions.
 
 ### Hearth
 
-These are for [Hearth](./Hearth.md), the desktop app, with `ENABLE_HEARTH=true`.
+These are for [Hearth](./Hearth.md), the desktop app, once it is [turned on](./Hearth.md#turning-it-on).
 A permission does nothing without the one it needs.
 
 | Permission | What it allows | Needs |

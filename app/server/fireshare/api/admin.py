@@ -13,7 +13,7 @@ from werkzeug.security import generate_password_hash
 
 from sqlalchemy import func
 
-from .. import access, db, logger, remote_storage, trash, util, website
+from .. import access, db, logger, remote_storage, signup, trash, util, website
 from .. import env_settings, folder_rules
 from ..ip_whitelist import (address_chain, client_ip_behind, default_trusted_proxies, get_client_ip, is_ip_permitted,
                             is_proxy_count, trusted_proxies)
@@ -113,10 +113,10 @@ def get_or_update_config():
         # save can't change it, and the choice made here comes back if the variable is
         # removed. The value Settings was shown is the variable's, not the stored one.
         config = env_settings.keep_locked(config, on_disk)
-        error = _trusted_proxies_error(config) or website.wrong(config)
+        error = _trusted_proxies_error(config) or website.wrong(config) or signup.wrong(config)
         if error:
             return Response(status=400, response=error)
-        config = website.keep_old(config)
+        config = signup.keep_old(website.keep_old(config))
         # A quality TRANSCODE_QUALITIES leaves out keeps its stored value, so it can't be
         # switched on here, and comes back as it was if the variable is removed.
         if isinstance(config.get('transcoding'), dict):
@@ -135,13 +135,6 @@ def get_or_update_config():
         live_transcode.probe_gpu_in_background(current_app._get_current_object())
         # The cache may have been turned off or made smaller.
         live_transcode.sweep_soon()
-
-        # Check if SteamGridDB API key was added and remove warning if present
-        steamgrid_api_key = config.get('integrations', {}).get('steamgriddb_api_key', '')
-        if steamgrid_api_key:
-            steamgridWarning = "SteamGridDB API key not configured. Game metadata features are unavailable. Click here to set it up."
-            if steamgridWarning in current_app.config['WARNINGS']:
-                current_app.config['WARNINGS'].remove(steamgridWarning)
 
         return Response(status=200)
 

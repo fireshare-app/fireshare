@@ -204,7 +204,7 @@ class SignInTest(DesktopTestCase):
 
     def test_what_a_server_says_to_anyone(self):
         r = self.api('GET', '/api/app/info')
-        self.assertEqual(set(r.json), {'fireshare', 'api', 'api_oldest', 'name', 'picture', 'hearth', 'voice', 'account_requests'})
+        self.assertEqual(set(r.json), {'fireshare', 'api', 'api_oldest', 'name', 'picture', 'hearth', 'voice', 'signup', 'account_requests'})
         self.assertTrue(1 <= r.json['api_oldest'] <= r.json['api'])
         self.assertEqual((r.json['hearth'], r.json['voice']), ('unset', False))
 
