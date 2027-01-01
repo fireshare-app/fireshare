@@ -136,13 +136,6 @@ def get_or_update_config():
         # The cache may have been turned off or made smaller.
         live_transcode.sweep_soon()
 
-        # Check if SteamGridDB API key was added and remove warning if present
-        steamgrid_api_key = config.get('integrations', {}).get('steamgriddb_api_key', '')
-        if steamgrid_api_key:
-            steamgridWarning = "SteamGridDB API key not configured. Game metadata features are unavailable. Click here to set it up."
-            if steamgridWarning in current_app.config['WARNINGS']:
-                current_app.config['WARNINGS'].remove(steamgridWarning)
-
         return Response(status=200)
 
 

@@ -322,29 +322,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
     const warnings = await WarningService.getAdminWarnings()
     if (Object.keys(warnings.data).length === 0) return
     for (const warning of warnings.data) {
-      if (warning.includes('SteamGridDB API key not configured')) {
-        setAlert({
-          open: true,
-          type: 'warning',
-          message: (
-            <span>
-              {warning.replace('Click here to set it up.', '')}
-              <a
-                href="#steamgrid-settings"
-                onClick={(e) => {
-                  e.preventDefault()
-                  focusSteamGridKeyField()
-                }}
-                style={{ color: '#66B2FF', textDecoration: 'underline', cursor: 'pointer', marginLeft: '4px' }}
-              >
-                Click here to set it up.
-              </a>
-            </span>
-          ),
-        })
-      } else {
-        setAlert({ open: true, type: 'warning', message: warning })
-      }
+      setAlert({ open: true, type: 'warning', message: warning })
       // Without the pause a second warning would replace the first at once.
       await new Promise((r) => setTimeout(r, 2000))
     }
