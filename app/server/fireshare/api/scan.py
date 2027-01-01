@@ -374,9 +374,10 @@ def get_game_scan_status():
 
 
 @api.route('/api/folder-suggestions')
-@login_required
+@require_perm(P.MANAGE_GAMES)
 def get_folder_suggestions():
-    """Get all pending folder suggestions"""
+    """Get all pending folder suggestions, for those who can act on them. They hold the
+    ids of private videos too, and a private video opens for anyone with its id."""
     from fireshare.cli import _load_suggestions
     suggestions = _load_suggestions()
     logger.info(f"Loaded suggestions file, keys: {len(suggestions.keys())}")

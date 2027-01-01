@@ -239,7 +239,8 @@ const Watch = ({ authenticated }) => {
       await VideoService.unlockVideo(id, passwordInput)
       setUnlocked(true)
     } catch (err) {
-      setPasswordError(err.response?.status === 403 ? 'Incorrect password.' : 'An error occurred.')
+      const messages = { 403: 'Incorrect password.', 429: 'Too many attempts. Try again in a few minutes.' }
+      setPasswordError(messages[err.response?.status] || 'An error occurred.')
       setPasswordLoading(false)
     }
   }

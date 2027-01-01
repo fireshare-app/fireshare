@@ -121,5 +121,35 @@ class SuggestionRoutesTest(AppTestCase):
         self.assertNotIn('Replay', self.app_config().get('ignored_suggestion_games') or [])
 
 
+class FolderSuggestionAccessTest(AppTestCase):
+    """A folder's suggestion holds the ids of the private videos in it, so only those
+    who can act on it may read it (GHSA-vgpj-g659-9xv8)."""
+
+    def setUp(self):
+        super().setUp()
+        from fireshare import permissions as P
+        self.video_id = self.add_video(b'clip', 'Halo/clip.mp4', private=True)
+        (self.data / 'game_suggestions.json').write_text(json.dumps({'_folders': {'Halo': {
+            'game_name': 'Halo', 'game_id': 1, 'steamgriddb_id': None, 'confidence': 1.0, 'source': 'local',
+            'video_ids': [self.video_id], 'video_count': 1}}}))
+        self.add_user('basic')
+        self.add_user('librarian', [P.MANAGE_LIBRARY, P.VIEW_PRIVATE])
+        self.add_user('games', [P.MANAGE_GAMES])
+
+    def test_they_are_refused_to_everyone_else(self):
+        self.assertEqual(self.client.get('/api/folder-suggestions').status_code, 401)
+        for name in ('basic', 'librarian'):
+            response = self.as_user(name).get('/api/folder-suggestions')
+            self.assertEqual(response.status_code, 403, name)
+            self.assertNotIn(self.video_id, response.get_data(as_text=True))
+
+    def test_those_who_manage_games_get_them(self):
+        self.login()
+        for client in (self.client, self.as_user('games')):
+            response = client.get('/api/folder-suggestions')
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.get_json()['Halo']['video_ids'], [self.video_id])
+
+
 if __name__ == '__main__':
     unittest.main()
