@@ -12,6 +12,7 @@ import { loadUiConfig } from '../../common/uiConfig'
 import { SButton, TextInput, menuItemSx, menuPaperSx } from '../settings/SettingsUI'
 import { showToast } from '../../common/trash'
 import { adminsOnly } from '../../common/website'
+import { signupLabel } from '../../common/signup'
 import { LIVE_COLORS as C, parseIso } from '../live/liveUi'
 import Comment from './Comment'
 import Composer from './Composer'
@@ -52,10 +53,10 @@ function Note({ icon: Icon, title, body, action }) {
 function SignIn({ collection }) {
   const navigate = useNavigate()
   const { pathname, search } = useLocation()
-  const [accountRequests, setAccountRequests] = React.useState(false)
+  const [signup, setSignup] = React.useState(null)
   React.useEffect(() => {
     loadUiConfig()
-      .then((config) => setAccountRequests(Boolean(config.account_requests)))
+      .then((config) => setSignup(signupLabel(config.account_signup)))
       .catch(() => {})
   }, [])
   const closed = adminsOnly()
@@ -81,9 +82,9 @@ function SignIn({ collection }) {
             ? 'Sign in to comment.'
             : 'Sign in to comment and react.'}
       </Box>
-      {!closed && accountRequests && (
-        <SButton size="sm" onClick={() => navigate('/request-account')}>
-          Request an account
+      {!closed && signup && (
+        <SButton size="sm" onClick={() => navigate(`/request-account?next=${encodeURIComponent(pathname + search)}`)}>
+          {signup}
         </SButton>
       )}
       {!closed && (

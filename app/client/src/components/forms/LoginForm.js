@@ -3,6 +3,7 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom'
 import { Box, Typography, TextField, Button, Divider } from '@mui/material'
 import { AuthService } from '../../services'
 import { loadUiConfig } from '../../common/uiConfig'
+import { signupLabel } from '../../common/signup'
 import SnackbarAlert from '../alert/SnackbarAlert'
 import logo from '../../assets/logo.png'
 
@@ -47,13 +48,13 @@ const LoginForm = function () {
   const [code, setCode] = React.useState('')
   const [loading, setLoading] = React.useState(false)
   const [alert, setAlert] = React.useState({ open: false })
-  // Whether an administrator lets people ask for an account.
-  const [accountRequests, setAccountRequests] = React.useState(false)
+  // The link to create an account or ask for one, where people can.
+  const [signup, setSignup] = React.useState(null)
   const navigate = useNavigate()
 
   React.useEffect(() => {
     loadUiConfig()
-      .then((config) => setAccountRequests(Boolean(config.account_requests)))
+      .then((config) => setSignup(signupLabel(config.account_signup)))
       .catch(() => {})
   }, [])
 
@@ -208,14 +209,14 @@ const LoginForm = function () {
           >
             {loading ? 'Signing in…' : 'Sign in'}
           </Button>
-          {accountRequests && (
+          {signup && (
             <Button
               fullWidth
               component={RouterLink}
-              to="/request-account"
+              to={`/request-account${window.location.search}`}
               sx={{ textTransform: 'none', color: '#66B2FF', fontSize: 14 }}
             >
-              Request an account
+              {signup}
             </Button>
           )}
         </Box>

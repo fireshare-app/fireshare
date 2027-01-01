@@ -23,7 +23,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 
 from .. import db, logger, live_streaming, account_rows, private_messages, user_storage
 from .. import permissions as perms
-from ..models import User
+from ..models import AccountSignup, User
 from . import api
 from .decorators import admin_required, json_body
 from .profile import _banner_path, remove_avatar_files
@@ -107,12 +107,27 @@ def _storage_limit_bytes(value):
 # Admin: list / create / update / delete
 # ---------------------------------------------------------------------------
 
+def access_json(only=perms.GRANTABLE_PERMISSIONS):
+    """The permissions there are, or only these, for a page to pick from: with their groups,
+    and the levels made of nothing else."""
+    return {
+        'permissions': [perms.permission_json(k) for k in perms.GRANTABLE_PERMISSIONS if k in only],
+        'groups': [{'key': k, 'label': label} for k, label, keys in perms.PERMISSION_GROUPS if set(keys) & set(only)],
+        'levels': {
+            name: [{'key': k, 'label': label, 'permissions': list(v)} for k, label, v in levels if set(v) <= set(only)]
+            for name, levels in perms.LEVELS.items()
+        },
+    }
+
+
 @api.route('/api/admin/users', methods=['GET'])
 @admin_required
 def list_users():
     users = User.query.order_by(User.id).all()
     stored = user_storage.stored_bytes()
     default_limit = user_storage.default_limit_bytes()
+    # Of the accounts people created themselves, the address each was from.
+    signup_ips = dict(db.session.query(AccountSignup.user_id, AccountSignup.ip).filter(AccountSignup.user_id.isnot(None)))
     # is_self is request-scoped, so it is added here rather than on the model —
     # the client uses it to grey out actions nobody may perform on themselves.
     return jsonify({
@@ -120,18 +135,14 @@ def list_users():
             u.admin_json() | {
                 'is_self': u.id == current_user.id,
                 'storage': user_storage.summary(u, default_limit, stored),
+                'signup_ip': signup_ips.get(u.id),
             }
             for u in users
         ],
         # What an account without a limit of its own gets, for the limit field.
         'default_storage_limit_bytes': default_limit,
         'default_storage_limit_pretty': user_storage.pretty_size(default_limit) if default_limit else None,
-        'permissions': [perms.permission_json(k) for k in perms.GRANTABLE_PERMISSIONS],
-        'groups': [{'key': k, 'label': label} for k, label, _ in perms.PERMISSION_GROUPS],
-        'levels': {
-            name: [{'key': k, 'label': label, 'permissions': list(v)} for k, label, v in levels]
-            for name, levels in perms.LEVELS.items()
-        },
+        **access_json(),
         'presets': [
             {'key': k, 'label': perms.PRESET_LABELS[k], 'permissions': list(v)}
             for k, v in perms.PRESETS.items()

@@ -128,6 +128,11 @@ const APP_TAB = {
   website: 'access',
   hearth_page_invite: 'access',
   allow_account_requests: 'access',
+  account_signup: 'access',
+  signup_permissions: 'access',
+  signup_per_address: 'access',
+  signup_days: 'access',
+  signup_per_hour: 'access',
   trusted_proxies: 'access',
 }
 const LEGACY_SIDEBAR_FLAGS = new Set(SIDEBAR_PAGES.map((p) => p.legacyFlag))

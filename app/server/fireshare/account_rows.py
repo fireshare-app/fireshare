@@ -13,7 +13,7 @@ by a version that left rows behind.
 """
 from sqlalchemy import select
 
-from . import db, logger, trash
+from . import db, logger, signup, trash
 
 # What happens to a row that names a deleted account: the column is emptied and the
 # row stays, or the row goes.
@@ -25,7 +25,7 @@ def _references():
     from .models import (Video, Image, Collection, CollectionVideo, CollectionMember, VideoWatch,
                          UploadToken, LiveChannel, LiveBroadcast, LiveChatMessage, LiveChatRestriction,
                          EditRender, VideoComment, CollectionComment, VideoMoment, VideoReaction, ShareLink, LiveMarker, LivePoll,
-                         LivePollVote, AppCapture, AppSession, ServerInvite, ServerInviteUse, RoomMessage, RoomReaction, RoomRead,
+                         LivePollVote, AppCapture, AppSession, ServerInvite, ServerInviteUse, AccountSignup, RoomMessage, RoomReaction, RoomRead,
                          PrivateDevice, PrivateFile, PrivateMail, PrivatePerson, PrivateTraffic)
     return [
         # Media and collections outlive whoever added them, with nobody named.
@@ -71,6 +71,8 @@ def _references():
         (AppCapture.user_id, DELETE),
         (ServerInvite.created_by, DELETE),
         (ServerInviteUse.user_id, DELETE),
+        # Where it was made from is remembered for a while (signup.mark_removed).
+        (AccountSignup.user_id, CLEAR),
         (RoomMessage.user_id, CLEAR),
         (RoomReaction.user_id, DELETE),
         (RoomRead.user_id, DELETE),
@@ -112,6 +114,7 @@ def forget(user_id):
     """Clear every row that names this account, in the caller's transaction (the
     caller deletes the account and commits). Returns how many rows each column had,
     by '<table>.<column>'."""
+    signup.mark_removed(user_id)
     cleared = {_name(column): _apply(column, action, column == user_id) for column, action in _references()}
     return cleared | _forget_gone_invites()
 
