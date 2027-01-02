@@ -39,7 +39,7 @@ const eyebrowStyle = {
   fontWeight: 600,
   letterSpacing: '0.08em',
   textTransform: 'uppercase',
-  color: '#66B2FF',
+  color: 'rgb(var(--fs-link))',
 }
 // Tall enough for the Sharing step, the longest, to show without scrolling.
 const DIALOG_HEIGHT = 620
@@ -48,7 +48,7 @@ const leadStyle = (marginBottom) => ({
   margin: `0 0 ${marginBottom}px`,
   fontSize: 14,
   lineHeight: 1.55,
-  color: '#B2BAC2',
+  color: 'rgb(var(--fs-muted))',
   maxWidth: 440,
 })
 const labelStyle = {
@@ -69,7 +69,7 @@ const inputSx = {
   color: '#FFFFFF',
   font: 'inherit',
   fontSize: 14,
-  outlineColor: '#3399FF',
+  outlineColor: 'rgb(var(--fs-accent))',
   '&::placeholder': { color: '#FFFFFF66', opacity: 1 },
   '&:disabled': { opacity: 0.6 },
 }
@@ -92,7 +92,7 @@ const iconTileStyle = (size, radius, background) => ({
   alignItems: 'center',
   justifyContent: 'center',
 })
-const bulletStyle = { display: 'flex', alignItems: 'center', gap: '12px', fontSize: 14, color: '#E7EBF0' }
+const bulletStyle = { display: 'flex', alignItems: 'center', gap: '12px', fontSize: 14, color: 'rgb(var(--fs-bright))' }
 const errorStyle = { margin: '8px 0 0', fontSize: 13, lineHeight: 1.45, color: '#FF8A8A' }
 
 // ── Small parts ────────────────────────────────────────────────────────────────
@@ -101,10 +101,10 @@ const BUTTON_VARIANTS = {
   primary: {
     padding: '0 18px',
     border: 0,
-    background: '#0072E5',
+    background: 'rgb(var(--fs-button))',
     color: '#FFFFFF',
     fontWeight: 700,
-    '&:hover:not(:disabled)': { background: '#0059B2' },
+    '&:hover:not(:disabled)': { background: 'rgb(var(--fs-accent-deep))' },
   },
   outline: {
     padding: '0 16px',
@@ -118,7 +118,7 @@ const BUTTON_VARIANTS = {
     padding: '0 12px',
     border: 0,
     background: 'transparent',
-    color: '#B2BAC2',
+    color: 'rgb(var(--fs-muted))',
     fontWeight: 600,
     '&:hover:not(:disabled)': { background: '#FFFFFF0D', color: '#FFFFFF' },
   },
@@ -126,9 +126,9 @@ const BUTTON_VARIANTS = {
     padding: '0 10px',
     border: 0,
     background: 'transparent',
-    color: '#66B2FF',
+    color: 'rgb(var(--fs-link))',
     fontWeight: 600,
-    '&:hover:not(:disabled)': { color: '#99CCF3', background: '#FFFFFF0D' },
+    '&:hover:not(:disabled)': { color: 'rgb(var(--fs-pale))', background: '#FFFFFF0D' },
   },
 }
 
@@ -150,7 +150,7 @@ const Btn = ({ variant = 'outline', height = 40, fontSize = 14, sx, children, ..
       gap: '6px',
       textDecoration: 'none',
       transition: 'background-color 0.15s, color 0.15s, border-color 0.15s',
-      '&:focus-visible': { outline: '2px solid #3399FF', outlineOffset: '2px' },
+      '&:focus-visible': { outline: '2px solid rgb(var(--fs-accent))', outlineOffset: '2px' },
       '&:disabled': { cursor: 'default', opacity: 0.6 },
       ...BUTTON_VARIANTS[variant],
       ...sx,
@@ -161,7 +161,7 @@ const Btn = ({ variant = 'outline', height = 40, fontSize = 14, sx, children, ..
   </Box>
 )
 
-const Icon = ({ size = 18, stroke = '#B2BAC2', width = 1.8, children }) => (
+const Icon = ({ size = 18, stroke = 'rgb(var(--fs-muted))', width = 1.8, children }) => (
   <svg
     width={size}
     height={size}
@@ -177,7 +177,7 @@ const Icon = ({ size = 18, stroke = '#B2BAC2', width = 1.8, children }) => (
   </svg>
 )
 
-const Check = ({ size, stroke = '#041223', width = 3 }) => (
+const Check = ({ size, stroke = 'rgb(var(--fs-panel))', width = 3 }) => (
   <Icon size={size} stroke={stroke} width={width}>
     <path d="M5 12.5l4.5 4.5L19 7.5" />
   </Icon>
@@ -199,7 +199,7 @@ const OnBadge = ({ children, height = 28 }) => (
       padding: '0 10px',
       borderRadius: '999px',
       background: '#FFFFFF',
-      color: '#041223',
+      color: 'rgb(var(--fs-panel))',
       fontSize: 12,
       fontWeight: 700,
       whiteSpace: 'nowrap',
@@ -632,7 +632,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
       <img src={logo} alt="" style={{ width: 56, height: 56, objectFit: 'contain' }} />
       <div>
         <h2 style={{ margin: '0 0 8px', fontSize: 28, fontWeight: 800, lineHeight: 1.2 }}>Welcome to Fireshare</h2>
-        <p style={{ margin: 0, fontSize: 15, lineHeight: 1.55, color: '#B2BAC2', maxWidth: 430 }}>
+        <p style={{ margin: 0, fontSize: 15, lineHeight: 1.55, color: 'rgb(var(--fs-muted))', maxWidth: 430 }}>
           Let's get your media library ready to share. {NUMBER_WORDS[total] || total} quick steps, and you can skip
           any of them.
         </p>
@@ -665,8 +665,8 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
 
   const twoFactorRow = (
     <div style={{ ...rowCardStyle, marginTop: 20 }}>
-      <span aria-hidden="true" style={iconTileStyle(40, '10px', '#3399FF1F')}>
-        <Icon size={20} stroke="#66B2FF">
+      <span aria-hidden="true" style={iconTileStyle(40, '10px', 'rgb(var(--fs-accent) / 0.122)')}>
+        <Icon size={20} stroke="rgb(var(--fs-link))">
           <path d="M12 3.5l7 3v5c0 4.3-2.9 7.9-7 9-4.1-1.1-7-4.7-7-9v-5z" />
           <path d="M9 12l2 2 4-4" />
         </Icon>
@@ -678,8 +678,8 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
             style={{
               padding: '2px 8px',
               borderRadius: '999px',
-              background: '#3399FF26',
-              color: '#99CCF3',
+              background: 'rgb(var(--fs-accent) / 0.149)',
+              color: 'rgb(var(--fs-pale))',
               fontSize: 11,
               fontWeight: 700,
             }}
@@ -687,7 +687,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
             Recommended
           </span>
         </span>
-        <span style={{ fontSize: 13, lineHeight: 1.4, color: '#B2BAC2' }}>
+        <span style={{ fontSize: 13, lineHeight: 1.4, color: 'rgb(var(--fs-muted))' }}>
           Also ask for a 6-digit code from an app like Google Authenticator or Authy.
         </span>
       </span>
@@ -836,7 +836,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
             onKeyDown={(e) => e.key === 'Enter' && primary()}
             sx={{ ...inputSx, fontFamily: MONO, fontSize: 18, letterSpacing: '0.2em' }}
           />
-          <span style={{ marginTop: 10, fontSize: 12, lineHeight: 1.45, color: '#B2BAC2' }}>
+          <span style={{ marginTop: 10, fontSize: 12, lineHeight: 1.45, color: 'rgb(var(--fs-muted))' }}>
             Can't scan it? Type this key into the app instead:
           </span>
           <span style={{ fontFamily: MONO, fontSize: 13, color: '#FFFFFF', overflowWrap: 'anywhere' }}>
@@ -851,7 +851,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
   // Under a field the server locks: why it can't be changed here.
   const lockLine = (key) =>
     locks[key] ? (
-      <span style={{ display: 'block', fontSize: 12, lineHeight: 1.45, color: '#8A9BAD' }}>
+      <span style={{ display: 'block', fontSize: 12, lineHeight: 1.45, color: 'rgb(var(--fs-faint))' }}>
         {lockNote(locks[key])}
       </span>
     ) : null
@@ -864,9 +864,9 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
         flexDirection: 'column',
         gap: '6px',
         padding: 14,
-        border: `1px solid ${selected ? '#3399FF' : '#FFFFFF26'}`,
+        border: `1px solid ${selected ? 'rgb(var(--fs-accent))' : '#FFFFFF26'}`,
         borderRadius: '10px',
-        background: selected ? '#3399FF14' : '#FFFFFF05',
+        background: selected ? 'rgb(var(--fs-accent) / 0.078)' : '#FFFFFF05',
         cursor: disabled ? 'default' : 'pointer',
         opacity: disabled && !selected ? 0.6 : 1,
       }}
@@ -879,11 +879,11 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
           disabled={disabled}
           onChange={onChoose}
           // Light, as in the mock: the app's dark color-scheme would grey the circle.
-          style={{ margin: 0, width: 16, height: 16, accentColor: '#3399FF', colorScheme: 'light' }}
+          style={{ margin: 0, width: 16, height: 16, accentColor: 'rgb(var(--fs-accent))', colorScheme: 'light' }}
         />
         {title}
       </span>
-      <span style={{ fontSize: 13, lineHeight: 1.45, color: '#B2BAC2' }}>{description}</span>
+      <span style={{ fontSize: 13, lineHeight: 1.45, color: 'rgb(var(--fs-muted))' }}>{description}</span>
     </label>
   )
   const legendStyle = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }
@@ -914,7 +914,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
         <span id={`${id}-label`} style={{ fontSize: 14, fontWeight: 600 }}>
           {title}
         </span>
-        <span style={{ fontSize: 13, color: '#B2BAC2' }}>{description}</span>
+        <span style={{ fontSize: 13, color: 'rgb(var(--fs-muted))' }}>{description}</span>
         {lockLine(lock)}
       </span>
       <Box
@@ -937,7 +937,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
           justifyContent: 'center',
           cursor: 'pointer',
           borderRadius: '8px',
-          '&:focus-visible': { outline: '2px solid #3399FF' },
+          '&:focus-visible': { outline: '2px solid rgb(var(--fs-accent))' },
           '&:disabled': { cursor: 'default', opacity: 0.6 },
         }}
       >
@@ -948,7 +948,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
             boxSizing: 'border-box',
             padding: 2,
             borderRadius: 11,
-            background: checked ? '#3399FF' : '#FFFFFF33',
+            background: checked ? 'rgb(var(--fs-accent))' : '#FFFFFF33',
             display: 'flex',
             transition: 'background-color 0.15s',
           }}
@@ -974,7 +974,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
       <h2 style={headingStyle}>Who can see your media?</h2>
       <p style={leadStyle(20)}>Pick what people see when they open your Fireshare.</p>
       {website.access === ADMINS ? (
-        <p style={{ ...leadStyle(16), color: '#E7EBF0' }}>
+        <p style={{ ...leadStyle(16), color: 'rgb(var(--fs-bright))' }}>
           Only administrators can use the website.{' '}
           {keys.includes('hearth') ? 'Change that in the Hearth step.' : 'Change that in Settings → Access.'}
         </p>
@@ -1042,7 +1042,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
           onChange={(e) => setDomain(e.target.value)}
           sx={inputSx}
         />
-        <span style={{ fontSize: 12, color: '#B2BAC2' }}>Used in the links you copy and share.</span>
+        <span style={{ fontSize: 12, color: 'rgb(var(--fs-muted))' }}>Used in the links you copy and share.</span>
         {lockLine('ui_config.shareable_link_domain')}
       </div>
       <FieldError>{error}</FieldError>
@@ -1064,7 +1064,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
         justifyContent: 'center',
         fontSize: 12,
         fontWeight: 600,
-        color: '#B2BAC2',
+        color: 'rgb(var(--fs-muted))',
       }}
     >
       {n}
@@ -1089,8 +1089,8 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
       {seen && (
         <>
           <div style={{ ...rowCardStyle, marginBottom: 20 }}>
-            <span aria-hidden="true" style={iconTileStyle(40, '10px', '#3399FF1F')}>
-              <Icon size={20} stroke="#66B2FF">
+            <span aria-hidden="true" style={iconTileStyle(40, '10px', 'rgb(var(--fs-accent) / 0.122)')}>
+              <Icon size={20} stroke="rgb(var(--fs-link))">
                 <circle cx="12" cy="12" r="8.5" />
                 <path d="M3.5 12h17M12 3.5c2.5 2.4 3.7 5.2 3.7 8.5s-1.2 6.1-3.7 8.5c-2.5-2.4-3.7-5.2-3.7-8.5s1.2-6.1 3.7-8.5z" />
               </Icon>
@@ -1099,7 +1099,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
               role="status"
               style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}
             >
-              <span style={{ fontSize: 13, color: '#B2BAC2' }}>Fireshare sees your address as</span>
+              <span style={{ fontSize: 13, color: 'rgb(var(--fs-muted))' }}>Fireshare sees your address as</span>
               <span style={{ fontFamily: MONO, fontSize: 16, fontWeight: 700, overflowWrap: 'anywhere' }}>
                 {proxyCount === null ? '–' : addressBehind(seen, proxyCount)}
               </span>
@@ -1125,7 +1125,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
               onKeyDown={(e) => e.key === 'Enter' && !busy && configLoaded && primary()}
               sx={{ ...inputSx, width: 96 }}
             />
-            <span id="wiz-proxies-help" style={{ fontSize: 13, lineHeight: 1.45, color: '#B2BAC2' }}>
+            <span id="wiz-proxies-help" style={{ fontSize: 13, lineHeight: 1.45, color: 'rgb(var(--fs-muted))' }}>
               If the address above is your proxy or server instead of you, raise this by one.
             </span>
           </div>
@@ -1142,7 +1142,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
         {proxySetups.map(([n, text]) => (
           <li key={n} style={bulletStyle}>
             <strong style={{ width: 24, flexShrink: 0, textAlign: 'center' }}>{n}</strong>
-            <span style={{ color: '#B2BAC2' }}>{text}</span>
+            <span style={{ color: 'rgb(var(--fs-muted))' }}>{text}</span>
           </li>
         ))}
       </ul>
@@ -1237,7 +1237,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
             gap: '2px',
             fontSize: 13,
             lineHeight: 1.45,
-            color: '#B2BAC2',
+            color: 'rgb(var(--fs-muted))',
           }}
         >
           <span style={{ fontSize: 14, fontWeight: 600, color: '#FFFFFF' }}>Not required</span>
@@ -1277,7 +1277,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
         {discordTest && (
           <span
             role="status"
-            style={{ fontSize: 12, lineHeight: 1.45, color: discordTest.ok ? '#B2BAC2' : '#FF8A8A' }}
+            style={{ fontSize: 12, lineHeight: 1.45, color: discordTest.ok ? 'rgb(var(--fs-muted))' : '#FF8A8A' }}
           >
             {discordTest.message}
           </span>
@@ -1308,7 +1308,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
             textAlign: 'left',
             cursor: 'pointer',
             '&:hover': { background: '#FFFFFF0D' },
-            '&:focus-visible': { outline: '2px solid #3399FF', outlineOffset: '-2px' },
+            '&:focus-visible': { outline: '2px solid rgb(var(--fs-accent))', outlineOffset: '-2px' },
           }}
         >
           Where do I find this link?
@@ -1328,21 +1328,21 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
               gap: '6px',
               fontSize: 13,
               lineHeight: 1.45,
-              color: '#B2BAC2',
+              color: 'rgb(var(--fs-muted))',
             }}
           >
             <li>
-              In Discord, open your server's <strong style={{ color: '#E7EBF0' }}>Server Settings</strong>
+              In Discord, open your server's <strong style={{ color: 'rgb(var(--fs-bright))' }}>Server Settings</strong>
             </li>
             <li>
-              Go to <strong style={{ color: '#E7EBF0' }}>Integrations</strong>, then{' '}
-              <strong style={{ color: '#E7EBF0' }}>Webhooks</strong>
+              Go to <strong style={{ color: 'rgb(var(--fs-bright))' }}>Integrations</strong>, then{' '}
+              <strong style={{ color: 'rgb(var(--fs-bright))' }}>Webhooks</strong>
             </li>
             <li>
-              Click <strong style={{ color: '#E7EBF0' }}>New Webhook</strong> and pick the channel to post in
+              Click <strong style={{ color: 'rgb(var(--fs-bright))' }}>New Webhook</strong> and pick the channel to post in
             </li>
             <li>
-              Click <strong style={{ color: '#E7EBF0' }}>Copy Webhook URL</strong> and paste it above
+              Click <strong style={{ color: 'rgb(var(--fs-bright))' }}>Copy Webhook URL</strong> and paste it above
             </li>
           </ol>
         )}
@@ -1352,21 +1352,21 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
 
   const clipRow = (icon, title, description, action) => (
     <div style={rowCardStyle}>
-      <span aria-hidden="true" style={iconTileStyle(40, '10px', '#3399FF1F')}>
-        <Icon size={20} stroke="#66B2FF">
+      <span aria-hidden="true" style={iconTileStyle(40, '10px', 'rgb(var(--fs-accent) / 0.122)')}>
+        <Icon size={20} stroke="rgb(var(--fs-link))">
           {icon}
         </Icon>
       </span>
       <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
         <span style={{ fontSize: 14, fontWeight: 700 }}>{title}</span>
-        <span style={{ fontSize: 13, lineHeight: 1.4, color: '#B2BAC2' }}>{description}</span>
+        <span style={{ fontSize: 13, lineHeight: 1.4, color: 'rgb(var(--fs-muted))' }}>{description}</span>
       </span>
       {action}
     </div>
   )
 
   const docsLink = (label) => (
-    <a href={`${HEARTH_DOCS}#ports-to-forward`} target="_blank" rel="noopener noreferrer" style={{ color: '#66B2FF', whiteSpace: 'nowrap' }}>
+    <a href={`${HEARTH_DOCS}#ports-to-forward`} target="_blank" rel="noopener noreferrer" style={{ color: 'rgb(var(--fs-link))', whiteSpace: 'nowrap' }}>
       {label}
     </a>
   )
@@ -1380,7 +1380,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
       title,
       description,
     })
-  const noteStyle = { margin: '10px 0 0', fontSize: 13, lineHeight: 1.45, color: '#B2BAC2' }
+  const noteStyle = { margin: '10px 0 0', fontSize: 13, lineHeight: 1.45, color: 'rgb(var(--fs-muted))' }
 
   const hearth = (
     <div>
@@ -1393,7 +1393,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
         <img src={flame} alt="" style={{ width: 40, height: 40, flexShrink: 0 }} />
         <span style={{ flex: '1 1 160px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
           <span style={{ fontSize: 14, fontWeight: 700 }}>Hearth</span>
-          <span style={{ fontSize: 13, lineHeight: 1.4, color: '#B2BAC2' }}>
+          <span style={{ fontSize: 13, lineHeight: 1.4, color: 'rgb(var(--fs-muted))' }}>
             Sign in with this server's address and your account.
           </span>
         </span>
@@ -1426,9 +1426,9 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
       {hearthOn && hearthVoice && !hearthDirect && (
         <>
           <p style={noteStyle}>
-            <strong style={{ color: '#E7EBF0' }}>Voice rooms and screen sharing won't work</strong> until you add these
+            <strong style={{ color: 'rgb(var(--fs-bright))' }}>Voice rooms and screen sharing won't work</strong> until you add these
             ports to docker-compose.yml, restart with{' '}
-            <code style={{ fontFamily: MONO, color: '#E7EBF0' }}>{HEARTH_RESTART}</code>, and forward them in your router.
+            <code style={{ fontFamily: MONO, color: 'rgb(var(--fs-bright))' }}>{HEARTH_RESTART}</code>, and forward them in your router.
             Text rooms don't need them. {docsLink('How to open the ports')}
           </p>
           <pre
@@ -1441,7 +1441,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
               fontFamily: MONO,
               fontSize: 13,
               lineHeight: 1.5,
-              color: '#E7EBF0',
+              color: 'rgb(var(--fs-bright))',
               overflowX: 'auto',
             }}
           >
@@ -1595,9 +1595,9 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
                   }}
                 />
               )}
-              <span style={{ flex: 1, fontSize: 14, color: isDone ? '#FFFFFF' : '#B2BAC2' }}>{step.label}</span>
+              <span style={{ flex: 1, fontSize: 14, color: isDone ? '#FFFFFF' : 'rgb(var(--fs-muted))' }}>{step.label}</span>
               {isDone ? (
-                <span style={{ paddingRight: 6, fontSize: 13, color: '#B2BAC2' }}>Done</span>
+                <span style={{ paddingRight: 6, fontSize: 13, color: 'rgb(var(--fs-muted))' }}>Done</span>
               ) : (
                 <Btn variant="link" height={32} fontSize={13} onClick={() => go(step.key)}>
                   Set up
@@ -1651,7 +1651,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', padding: '0 8px' }}>
         <span style={labelStyle}>Set up Fireshare</span>
-        <span style={{ fontSize: 13, color: '#B2BAC2' }}>About 3 minutes</span>
+        <span style={{ fontSize: 13, color: 'rgb(var(--fs-muted))' }}>About 3 minutes</span>
       </div>
       <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
         {steps.map((step, i) => {
@@ -1665,7 +1665,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
               <span
                 aria-hidden="true"
                 style={{
-                  ...iconTileStyle(26, '50%', '#0072E5'),
+                  ...iconTileStyle(26, '50%', 'rgb(var(--fs-button))'),
                   fontSize: 13,
                   fontWeight: 700,
                   color: '#FFFFFF',
@@ -1733,7 +1733,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
                   textAlign: 'left',
                   cursor: 'pointer',
                   '&:hover': { background: current ? '#FFFFFF0F' : '#FFFFFF08' },
-                  '&:focus-visible': { outline: '2px solid #3399FF' },
+                  '&:focus-visible': { outline: '2px solid rgb(var(--fs-accent))' },
                 }}
               >
                 {marker}
@@ -1742,7 +1742,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
                     style={{
                       fontSize: 14,
                       fontWeight: current ? 700 : 500,
-                      color: current ? '#FFFFFF' : isDone ? '#E7EBF0' : '#FFFFFFA6',
+                      color: current ? '#FFFFFF' : isDone ? 'rgb(var(--fs-bright))' : '#FFFFFFA6',
                     }}
                   >
                     {step.label}
@@ -1755,7 +1755,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
         })}
       </ol>
       <div style={{ marginTop: 'auto', padding: '0 8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        <span style={{ fontSize: 13, color: '#B2BAC2' }}>
+        <span style={{ fontSize: 13, color: 'rgb(var(--fs-muted))' }}>
           {doneCount} of {total} done
         </span>
         <div style={{ height: 4, borderRadius: 2, background: '#FFFFFF1A', overflow: 'hidden' }}>
@@ -1851,7 +1851,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
           boxSizing: 'border-box',
           display: 'flex',
           flexDirection: 'row',
-          background: '#041223',
+          background: 'rgb(var(--fs-panel))',
           backgroundImage: 'none',
           border: '1px solid #FFFFFF1A',
           borderRadius: '12px',
@@ -1895,13 +1895,13 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
             border: 0,
             borderRadius: '8px',
             background: 'transparent',
-            color: '#B2BAC2',
+            color: 'rgb(var(--fs-muted))',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             cursor: 'pointer',
             '&:hover': { background: '#FFFFFF0D', color: '#FFFFFF' },
-            '&:focus-visible': { outline: '2px solid #3399FF' },
+            '&:focus-visible': { outline: '2px solid rgb(var(--fs-accent))' },
           }}
         >
           <Icon size={18} stroke="currentColor" width={2}>

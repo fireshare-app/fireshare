@@ -21,15 +21,15 @@ export default function PlayerNote({ busy, children }) {
         maxWidth: 'calc(100% - 24px)',
         px: '14px',
         borderRadius: '999px',
-        bgcolor: 'rgba(4,18,35,0.88)',
-        border: '1px solid rgba(194, 224, 255, 0.11)',
+        bgcolor: 'rgb(var(--fs-panel) / 0.88)',
+        border: '1px solid rgb(var(--fs-line) / 0.11)',
         color: '#fff',
         fontSize: { xs: 12.5, sm: 13.5 },
         fontWeight: 600,
         pointerEvents: 'none',
       }}
     >
-      {busy && <CircularProgress size={16} thickness={5} sx={{ color: '#3399FF', flexShrink: 0 }} />}
+      {busy && <CircularProgress size={16} thickness={5} sx={{ color: 'rgb(var(--fs-accent))', flexShrink: 0 }} />}
       <span>{children}</span>
     </Box>
   )

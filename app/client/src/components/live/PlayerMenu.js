@@ -33,7 +33,7 @@ function QualityList({ rows, limited, onPick, sheet }) {
               fontSize: sheet ? 15 : 13.5,
               fontWeight: 600,
               opacity: row.off ? 0.42 : 1,
-              '&:hover, &:focus-visible': { bgcolor: 'rgba(194,224,255,0.12)' },
+              '&:hover, &:focus-visible': { bgcolor: 'rgb(var(--fs-line) / 0.12)' },
             }}
           >
             <CheckIcon sx={{ fontSize: 18, color: C.link, opacity: row.picked ? 1 : 0 }} />
@@ -140,7 +140,7 @@ export default function PlayerMenu({ quality, lowerDelay, open, onOpen }) {
             right: -5,
             px: '3px',
             borderRadius: '4px',
-            bgcolor: '#3399FF',
+            bgcolor: 'rgb(var(--fs-accent))',
             color: '#fff',
             fontSize: 9,
             fontWeight: 800,
@@ -163,8 +163,8 @@ export default function PlayerMenu({ quality, lowerDelay, open, onOpen }) {
             width: 264,
             p: '6px',
             borderRadius: '12px',
-            bgcolor: '#132F4C',
-            border: '1px solid #265D97',
+            bgcolor: 'rgb(var(--fs-raised))',
+            border: '1px solid rgb(var(--fs-edge))',
             boxShadow: '0 18px 44px rgba(0,0,0,0.55)',
             color: '#fff',
           }}
@@ -200,7 +200,7 @@ export default function PlayerMenu({ quality, lowerDelay, open, onOpen }) {
             role: 'dialog',
             'aria-label': title,
             sx: {
-              bgcolor: '#0A1929',
+              bgcolor: 'rgb(var(--fs-card))',
               backgroundImage: 'none',
               borderTop: `1px solid ${C.border}`,
               borderRadius: '16px 16px 0 0',

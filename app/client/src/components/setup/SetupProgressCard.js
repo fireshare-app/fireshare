@@ -16,7 +16,7 @@ const cardButton = {
   fontSize: 13,
   cursor: 'pointer',
   transition: 'background-color 0.15s, border-color 0.15s',
-  '&:focus-visible': { outline: '2px solid #3399FF', outlineOffset: '2px' },
+  '&:focus-visible': { outline: '2px solid rgb(var(--fs-accent))', outlineOffset: '2px' },
 }
 
 const RING_RADIUS = 20
@@ -43,15 +43,15 @@ export default function SetupProgressCard({ open, doneCount, total, onContinue, 
             padding: 0,
             border: 0,
             borderRadius: '50%',
-            background: '#3399FF1A',
+            background: 'rgb(var(--fs-accent) / 0.102)',
             color: '#FFFFFF',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             cursor: 'pointer',
             flexShrink: 0,
-            '&:hover': { background: '#3399FF33' },
-            '&:focus-visible': { outline: '2px solid #3399FF', outlineOffset: '2px' },
+            '&:hover': { background: 'rgb(var(--fs-accent) / 0.2)' },
+            '&:focus-visible': { outline: '2px solid rgb(var(--fs-accent))', outlineOffset: '2px' },
           }}
         >
           <svg
@@ -91,9 +91,9 @@ export default function SetupProgressCard({ open, doneCount, total, onContinue, 
         margin: '12px 12px 4px',
         flexShrink: 0,
         padding: '14px',
-        border: '1px solid #3399FF59',
+        border: '1px solid rgb(var(--fs-accent) / 0.349)',
         borderRadius: '10px',
-        background: '#3399FF1A',
+        background: 'rgb(var(--fs-accent) / 0.102)',
         color: '#FFFFFF',
         whiteSpace: 'normal',
         lineHeight: 'normal',
@@ -103,7 +103,7 @@ export default function SetupProgressCard({ open, doneCount, total, onContinue, 
       {confirming ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <span style={{ fontSize: 14, fontWeight: 700 }}>Hide the setup guide?</span>
-          <span style={{ fontSize: 12, lineHeight: 1.45, color: '#B2BAC2' }}>
+          <span style={{ fontSize: 12, lineHeight: 1.45, color: 'rgb(var(--fs-muted))' }}>
             It won't come back on its own. You can restart it from Settings.
           </span>
           <div style={{ display: 'flex', gap: '8px', marginTop: 4 }}>
@@ -132,9 +132,9 @@ export default function SetupProgressCard({ open, doneCount, total, onContinue, 
                 flex: 1,
                 border: 0,
                 background: '#FFFFFF',
-                color: '#041223',
+                color: 'rgb(var(--fs-panel))',
                 fontWeight: 700,
-                '&:hover': { background: '#E7EBF0' },
+                '&:hover': { background: 'rgb(var(--fs-bright))' },
               }}
             >
               Hide
@@ -146,7 +146,7 @@ export default function SetupProgressCard({ open, doneCount, total, onContinue, 
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
             <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '2px' }}>
               <span style={{ fontSize: 14, fontWeight: 700 }}>Finish setting up</span>
-              <span style={{ fontSize: 12, color: '#B2BAC2' }}>
+              <span style={{ fontSize: 12, color: 'rgb(var(--fs-muted))' }}>
                 {doneCount} of {total} steps done
               </span>
             </span>
@@ -162,14 +162,14 @@ export default function SetupProgressCard({ open, doneCount, total, onContinue, 
                 border: 0,
                 borderRadius: '8px',
                 background: 'transparent',
-                color: '#B2BAC2',
+                color: 'rgb(var(--fs-muted))',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 cursor: 'pointer',
                 flexShrink: 0,
                 '&:hover': { background: '#FFFFFF0D', color: '#FFFFFF' },
-                '&:focus-visible': { outline: '2px solid #3399FF' },
+                '&:focus-visible': { outline: '2px solid rgb(var(--fs-accent))' },
               }}
             >
               <svg
@@ -203,10 +203,10 @@ export default function SetupProgressCard({ open, doneCount, total, onContinue, 
             sx={{
               ...cardButton,
               border: 0,
-              background: '#0072E5',
+              background: 'rgb(var(--fs-button))',
               color: '#FFFFFF',
               fontWeight: 700,
-              '&:hover': { background: '#0059B2' },
+              '&:hover': { background: 'rgb(var(--fs-accent-deep))' },
             }}
           >
             Continue setup

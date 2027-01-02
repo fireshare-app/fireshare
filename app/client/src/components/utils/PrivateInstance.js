@@ -14,15 +14,15 @@ const PrivateInstance = () => (
       minHeight: '100%',
       px: 3,
       textAlign: 'center',
-      background: '#001E3C',
+      background: 'rgb(var(--fs-page))',
     }}
   >
     <Box sx={{ maxWidth: 420 }}>
-      <LockOutlinedIcon sx={{ fontSize: 40, color: 'rgba(194, 224, 255, 0.6)', mb: 1.5 }} />
+      <LockOutlinedIcon sx={{ fontSize: 40, color: 'rgb(var(--fs-line) / 0.6)', mb: 1.5 }} />
       <Typography variant="h5" sx={{ color: 'white', fontWeight: 700, mb: 1 }}>
         This Fireshare is private
       </Typography>
-      <Typography sx={{ color: 'rgba(194, 224, 255, 0.7)' }}>
+      <Typography sx={{ color: 'rgb(var(--fs-line) / 0.7)' }}>
         Its owner shares videos and images by direct link. Ask them for the link to what you want to see.
       </Typography>
     </Box>

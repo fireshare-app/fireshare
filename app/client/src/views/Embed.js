@@ -33,7 +33,7 @@ function Brand({ title, href, shown }) {
         alignItems: 'center',
         gap: '10px',
         color: '#fff',
-        background: 'linear-gradient(rgba(4,18,35,0.96), rgba(4,18,35,0.75) 45%, transparent)',
+        background: 'linear-gradient(rgb(var(--fs-panel) / 0.96), rgb(var(--fs-panel) / 0.75) 45%, transparent)',
         opacity: shown ? 1 : 0,
         visibility: shown ? 'visible' : 'hidden',
         transition: 'opacity .3s, visibility .3s',

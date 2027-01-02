@@ -92,7 +92,7 @@ export const EditSummary = ({ info, state, rendering, onRevert }) => {
       <div className="row">
         <div className="grow">
           <div style={{ fontSize: 14, fontWeight: 600 }}>{title}</div>
-          <div style={{ fontSize: 13, color: '#C3CEDA', marginTop: 2 }}>
+          <div style={{ fontSize: 13, color: 'rgb(var(--fs-soft))', marginTop: 2 }}>
             {lengths(length, state?.source?.duration ?? info.duration).join(' cut from the ')} original
           </div>
         </div>

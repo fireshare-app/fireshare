@@ -97,7 +97,7 @@ function Snippet({ text, label }) {
         mt: '10px',
         borderRadius: '9px',
         border: '1px solid rgba(255, 255, 255, 0.16)',
-        bgcolor: 'rgba(0, 10, 25, 0.35)',
+        bgcolor: 'rgb(var(--fs-void) / 0.35)',
       }}
     >
       <Box component="pre" sx={{ ...monoSx, flex: 1, minWidth: 0, m: 0, p: '10px 12px', overflowX: 'auto', color: C.soft, lineHeight: 1.6 }}>

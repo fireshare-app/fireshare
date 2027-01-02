@@ -16,9 +16,9 @@ export function ChatOnlyMark() {
         sx={{
           height: 17,
           fontSize: 10,
-          bgcolor: '#3399FF18',
-          color: '#66B2FF',
-          border: '1px solid #3399FF33',
+          bgcolor: 'rgb(var(--fs-accent) / 0.094)',
+          color: 'rgb(var(--fs-link))',
+          border: '1px solid rgb(var(--fs-accent) / 0.2)',
           '& .MuiChip-label': { px: 0.75 },
         }}
       />
@@ -40,11 +40,11 @@ export function ChatOnlyFilter({ count, active, onToggle }) {
           height: 28,
           fontSize: 12,
           cursor: 'pointer',
-          bgcolor: active ? '#3399FF22' : '#FFFFFF0D',
-          color: active ? '#66B2FF' : '#FFFFFF88',
+          bgcolor: active ? 'rgb(var(--fs-accent) / 0.133)' : '#FFFFFF0D',
+          color: active ? 'rgb(var(--fs-link))' : '#FFFFFF88',
           border: '1px solid',
-          borderColor: active ? '#3399FF66' : '#FFFFFF1E',
-          '&:hover': { bgcolor: active ? '#3399FF30' : '#FFFFFF16' },
+          borderColor: active ? 'rgb(var(--fs-accent) / 0.4)' : '#FFFFFF1E',
+          '&:hover': { bgcolor: active ? 'rgb(var(--fs-accent) / 0.188)' : '#FFFFFF16' },
         }}
       />
     </Tooltip>
@@ -63,10 +63,10 @@ export function PutInLibrary({ small, disabled, onClick }) {
             onClick={onClick}
             disabled={disabled}
             sx={{
-              border: '1px solid #3399FF44',
+              border: '1px solid rgb(var(--fs-accent) / 0.267)',
               borderRadius: 1,
-              color: '#66B2FF',
-              '&:hover': { bgcolor: '#3399FF12' },
+              color: 'rgb(var(--fs-link))',
+              '&:hover': { bgcolor: 'rgb(var(--fs-accent) / 0.071)' },
             }}
           >
             <LibraryAddIcon sx={{ fontSize: 20 }} />
@@ -80,9 +80,9 @@ export function PutInLibrary({ small, disabled, onClick }) {
             disabled={disabled}
             sx={{
               textTransform: 'none',
-              borderColor: '#3399FF44',
-              color: '#66B2FF',
-              '&:hover': { borderColor: '#3399FF', bgcolor: '#3399FF12' },
+              borderColor: 'rgb(var(--fs-accent) / 0.267)',
+              color: 'rgb(var(--fs-link))',
+              '&:hover': { borderColor: 'rgb(var(--fs-accent))', bgcolor: 'rgb(var(--fs-accent) / 0.071)' },
             }}
           >
             Show in Library

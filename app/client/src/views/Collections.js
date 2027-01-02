@@ -71,8 +71,8 @@ const Collections = ({ searchText, can = () => false }) => {
               whiteSpace: 'nowrap',
               color: 'white',
               borderRadius: '8px',
-              bgcolor: '#3399FF',
-              '&:hover': { bgcolor: '#1976D2' },
+              bgcolor: 'rgb(var(--fs-accent))',
+              '&:hover': { bgcolor: 'rgb(var(--fs-button-hover))' },
             }}
           >
             New Collection

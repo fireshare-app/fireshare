@@ -126,7 +126,7 @@ function ReplayChat({ messages: said, polls, time, onSeek, onHide, sx }) {
           py: '10px',
           fontSize: 12.5,
           color: C.muted,
-          bgcolor: 'rgba(194, 224, 255, 0.03)',
+          bgcolor: 'rgb(var(--fs-line) / 0.03)',
           borderBottom: `1px solid ${C.rowBorder}`,
         }}
       >
@@ -172,7 +172,7 @@ function ReplayChat({ messages: said, polls, time, onSeek, onHide, sx }) {
                 minWidth: 0,
                 fontSize: 14.5,
                 lineHeight: 1.45,
-                color: '#E7EBF0',
+                color: 'rgb(var(--fs-bright))',
                 overflowWrap: 'anywhere',
               }}
             >
@@ -294,7 +294,7 @@ export default function LiveVod() {
     <StreamHeader
       title={vodTitle(vod)}
       streamer={vod.streamer}
-      badge={<OverlayPill sx={{ bgcolor: 'rgba(194, 224, 255, 0.12)', height: 22, fontSize: 11.5 }}>VOD</OverlayPill>}
+      badge={<OverlayPill sx={{ bgcolor: 'rgb(var(--fs-line) / 0.12)', height: 22, fontSize: 11.5 }}>VOD</OverlayPill>}
       facts={[`${vod.views} view${vod.views === 1 ? '' : 's'}`, longDate(vod.started_at), clock(vod.duration)]}
       gameName={vod.game}
       game={vod.game_info}
@@ -339,7 +339,7 @@ export default function LiveVod() {
             pr: '6px',
             borderRadius: '9px',
             border: `1px solid ${C.border}`,
-            bgcolor: '#071425',
+            bgcolor: 'rgb(var(--fs-panel))',
           }}
         >
           <Box

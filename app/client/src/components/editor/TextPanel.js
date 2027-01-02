@@ -7,12 +7,12 @@ import { Note, Segmented, SwitchRow } from './ui'
 
 const COLORS = [
   ['#FFFFFF', 'White'],
-  ['#041223', 'Navy'],
+  ['rgb(var(--fs-panel))', 'Navy'],
   ['#FFDC48', 'Yellow'],
   ['#FF7A3C', 'Orange'],
   ['#FF5C7A', 'Red'],
   ['#4FD1C5', 'Teal'],
-  ['#66B2FF', 'Blue'],
+  ['rgb(var(--fs-link))', 'Blue'],
 ]
 const ALIGNS = ['left', 'center', 'right']
 /** The nine places: along the edges, a little in, and the middle. */

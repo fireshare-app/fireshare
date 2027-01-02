@@ -100,7 +100,7 @@ export function GameBlock({ name, game, label }) {
         textDecoration: 'none',
         transition: 'background-color 0.15s, border-color 0.15s',
         ...(linked && {
-          '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.07)', borderColor: 'rgba(194, 224, 255, 0.22)' },
+          '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.07)', borderColor: 'rgb(var(--fs-line) / 0.22)' },
           '&:focus-visible': { outline: `2px solid ${C.link}`, outlineOffset: 2 },
         }),
       }}
@@ -111,7 +111,14 @@ export function GameBlock({ name, game, label }) {
           src={game.icon_url}
           alt=""
           onError={() => setBroken(true)}
-          sx={{ width: 44, height: 44, borderRadius: '8px', objectFit: 'cover', flexShrink: 0, bgcolor: '#0A1929' }}
+          sx={{
+            width: 44,
+            height: 44,
+            borderRadius: '8px',
+            objectFit: 'cover',
+            flexShrink: 0,
+            bgcolor: 'rgb(var(--fs-card))',
+          }}
         />
       ) : (
         <Box

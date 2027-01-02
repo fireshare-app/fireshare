@@ -60,7 +60,8 @@ function StreamTile({ stream, now, onOpen }) {
           width: '100%',
           position: 'relative',
           aspectRatio: '16 / 9',
-          background: 'radial-gradient(ellipse at 30% 20%, #16467A 0%, #0B2545 45%, #050E1A 100%)',
+          background:
+            'radial-gradient(ellipse at 30% 20%, rgb(var(--fs-outline)) 0%, rgb(var(--fs-lift)) 45%, rgb(var(--fs-well)) 100%)',
         }}
       >
         {hero && (
@@ -111,20 +112,20 @@ function StreamTile({ stream, now, onOpen }) {
             LIVE
           </OverlayPill>
           {stream.private && (
-            <OverlayPill sx={{ bgcolor: 'rgba(2, 13, 26, 0.78)' }}>
+            <OverlayPill sx={{ bgcolor: 'rgb(var(--fs-well) / 0.78)' }}>
               <LockIcon sx={{ fontSize: 13 }} />
               Private
             </OverlayPill>
           )}
         </Box>
         <Box sx={{ position: 'absolute', left: 10, bottom: 10, display: 'flex', gap: '6px' }}>
-          <OverlayPill sx={{ bgcolor: 'rgba(2, 13, 26, 0.78)' }}>
+          <OverlayPill sx={{ bgcolor: 'rgb(var(--fs-well) / 0.78)' }}>
             <VisibilityIcon sx={{ fontSize: 14 }} />
             {stream.viewers}
           </OverlayPill>
         </Box>
         <Box sx={{ position: 'absolute', right: 10, bottom: 10 }}>
-          <OverlayPill sx={{ bgcolor: 'rgba(2, 13, 26, 0.78)', fontVariantNumeric: 'tabular-nums' }}>
+          <OverlayPill sx={{ bgcolor: 'rgb(var(--fs-well) / 0.78)', fontVariantNumeric: 'tabular-nums' }}>
             {clock(since)}
           </OverlayPill>
         </Box>

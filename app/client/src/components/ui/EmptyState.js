@@ -33,8 +33,8 @@ const actionBaseSx = {
 const primarySx = {
   ...actionBaseSx,
   color: 'white',
-  bgcolor: '#3399FF',
-  '&:hover': { bgcolor: '#1976D2' },
+  bgcolor: 'rgb(var(--fs-accent))',
+  '&:hover': { bgcolor: 'rgb(var(--fs-button-hover))' },
 }
 
 const secondarySx = {
@@ -94,7 +94,7 @@ function IconTile({ icon: Icon, size, className }) {
         mb: 1,
       }}
     >
-      {Icon && <Icon sx={{ fontSize: size.icon, color: '#C9D4E0' }} />}
+      {Icon && <Icon sx={{ fontSize: size.icon, color: 'rgb(var(--fs-soft))' }} />}
     </Box>
   )
 }
@@ -133,7 +133,7 @@ export default function EmptyState({
           // A faint light from above, centred on the icon, gives the panel depth
           // without competing with the content around it.
           background:
-            'radial-gradient(ellipse 60% 70% at 50% 0%, rgba(51, 153, 255, 0.07) 0%, rgba(51, 153, 255, 0) 70%), rgba(0, 0, 0, 0.22)',
+            'radial-gradient(ellipse 60% 70% at 50% 0%, rgb(var(--fs-accent) / 0.07) 0%, rgb(var(--fs-accent) / 0) 70%), rgba(0, 0, 0, 0.22)',
         }),
         ...sx,
       }}
@@ -148,7 +148,7 @@ export default function EmptyState({
           {title}
         </Typography>
         {description && (
-          <Typography className={name('description')} sx={{ fontSize: size.body, lineHeight: 1.6, color: '#B2BAC2', letterSpacing: 0 }}>
+          <Typography className={name('description')} sx={{ fontSize: size.body, lineHeight: 1.6, color: 'rgb(var(--fs-muted))', letterSpacing: 0 }}>
             {description}
           </Typography>
         )}

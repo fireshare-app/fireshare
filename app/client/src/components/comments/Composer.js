@@ -117,10 +117,14 @@ export default function Composer({
         <Box
           sx={{
             borderRadius: '10px',
-            border: `1px solid ${error ? '#FF7A86' : open || focus ? '#3399FF' : 'rgba(255,255,255,0.16)'}`,
+            border: `1px solid ${error ? '#FF7A86' : open || focus ? 'rgb(var(--fs-accent))' : 'rgba(255,255,255,0.16)'}`,
             bgcolor: 'rgba(255,255,255,0.04)',
             p: '9px 6px 7px 12px',
-            ...(bar && { minHeight: 40, bgcolor: '#020D1A', ...(!error && !focus && { borderColor: '#FFFFFF3D' }) }),
+            ...(bar && {
+              minHeight: 40,
+              bgcolor: 'rgb(var(--fs-well))',
+              ...(!error && !focus && { borderColor: '#FFFFFF3D' }),
+            }),
           }}
         >
           <Box

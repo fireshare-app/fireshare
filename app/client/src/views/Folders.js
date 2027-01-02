@@ -45,7 +45,7 @@ const ThumbHeroStrip = ({ folder }) => {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          bgcolor: '#001E3C',
+          bgcolor: 'rgb(var(--fs-page))',
         }}
       >
         <FolderIcon sx={{ fontSize: 48, color: '#FFFFFF33' }} />
@@ -53,7 +53,7 @@ const ThumbHeroStrip = ({ folder }) => {
     )
   }
 
-  const cellSx = { width: '100%', height: '100%', objectFit: 'cover', display: 'block', bgcolor: '#001E3C' }
+  const cellSx = { width: '100%', height: '100%', objectFit: 'cover', display: 'block', bgcolor: 'rgb(var(--fs-page))' }
   const stripItems = items.slice(1, 4)
 
   if (stripItems.length === 0) {
@@ -125,7 +125,7 @@ const ThumbCollage = ({ folder }) => {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          bgcolor: '#001E3C',
+          bgcolor: 'rgb(var(--fs-page))',
         }}
       >
         <FolderIcon sx={{ fontSize: 48, color: '#FFFFFF33' }} />
@@ -147,7 +147,7 @@ const ThumbCollage = ({ folder }) => {
   }
 
   // 2x2 grid (fewer cells fill remaining space by spanning)
-  const cellSx = { width: '100%', height: '100%', objectFit: 'cover', display: 'block', bgcolor: '#001E3C' }
+  const cellSx = { width: '100%', height: '100%', objectFit: 'cover', display: 'block', bgcolor: 'rgb(var(--fs-page))' }
 
   return (
     <Box
@@ -393,7 +393,7 @@ const Folders = ({ authenticated, isAdmin, searchText }) => {
                       <IconButton
                         sx={{
                           bgcolor: '#00000099',
-                          '&:hover': { background: '#2684FF88' },
+                          '&:hover': { background: 'rgb(var(--fs-accent-strong) / 0.533)' },
                         }}
                         aria-label="copy folder link"
                         size="small"

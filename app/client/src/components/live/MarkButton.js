@@ -71,8 +71,8 @@ function MarkedCard({ marked, onClose, sx }) {
       sx={{
         p: '14px',
         borderRadius: '12px',
-        bgcolor: '#132F4C',
-        border: '1px solid #265D97',
+        bgcolor: 'rgb(var(--fs-raised))',
+        border: '1px solid rgb(var(--fs-edge))',
         boxShadow: '0 18px 44px rgba(0,0,0,0.55)',
         color: '#fff',
         cursor: 'default',

@@ -126,7 +126,7 @@ const TonemapControls = ({ videoId, videoInfo, onInfoChange, onConverted, alertH
   }
 
   const status = converting
-    ? { text: `Converting to SDR with ${label(info.tonemap)}…`, color: '#4AA3FF' }
+    ? { text: `Converting to SDR with ${label(info.tonemap)}…`, color: 'rgb(var(--fs-accent))' }
     : info.sdr_error
       ? { text: `SDR copy failed: ${info.sdr_error}`, color: '#FF6B6B' }
       : info.has_sdr

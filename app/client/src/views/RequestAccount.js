@@ -115,14 +115,20 @@ const RequestAccount = ({ authenticated, account, loginAllowed }) => {
           px: 2,
           py: 6,
           background: `
-            radial-gradient(ellipse 80% 50% at 50% -10%, rgba(38, 132, 255, 0.12) 0%, transparent 70%),
-            #001E3C
+            radial-gradient(ellipse 80% 50% at 50% -10%, rgb(var(--fs-accent-strong) / 0.12) 0%, transparent 70%),
+            rgb(var(--fs-page))
           `,
         }}
       >
         <Paper
           variant="outlined"
-          sx={{ width: '100%', maxWidth: 460, p: { xs: 3, sm: 3.5 }, borderColor: '#1E4976', bgcolor: '#0A1929' }}
+          sx={{
+            width: '100%',
+            maxWidth: 460,
+            p: { xs: 3, sm: 3.5 },
+            borderColor: 'rgb(var(--fs-outline))',
+            bgcolor: 'rgb(var(--fs-card))',
+          }}
         >
           {done ? (
             <Stack spacing={2} alignItems="center" sx={{ textAlign: 'center', py: 2 }}>
@@ -130,11 +136,11 @@ const RequestAccount = ({ authenticated, account, loginAllowed }) => {
               <Typography sx={{ fontSize: 19, fontWeight: 700 }}>
                 {done === 'made' ? 'Your account is ready' : 'Request sent'}
               </Typography>
-              <Typography sx={{ fontSize: 13.5, color: '#B2BAC2' }}>
+              <Typography sx={{ fontSize: 13.5, color: 'rgb(var(--fs-muted))' }}>
                 {done === 'made'
                   ? 'Open Hearth, the desktop app, and sign in as '
                   : 'An administrator has to approve your account. Once they have, sign in as '}
-                <Box component="span" sx={{ fontFamily: 'monospace', color: '#66B2FF' }}>
+                <Box component="span" sx={{ fontFamily: 'monospace', color: 'rgb(var(--fs-link))' }}>
                   {username}
                 </Box>{' '}
                 with the password you chose.
@@ -148,7 +154,7 @@ const RequestAccount = ({ authenticated, account, loginAllowed }) => {
               <Stack spacing={2.25}>
                 <Stack spacing={0.75} alignItems="center" sx={{ textAlign: 'center' }}>
                   <Typography sx={{ fontSize: 20, fontWeight: 700 }}>{signupLabel(mode)}</Typography>
-                  <Typography sx={{ fontSize: 13.5, color: '#B2BAC2' }}>
+                  <Typography sx={{ fontSize: 13.5, color: 'rgb(var(--fs-muted))' }}>
                     {mode === OPEN
                       ? 'You can usually use it right away.'
                       : 'An administrator approves it before you can sign in.'}
@@ -171,12 +177,14 @@ const RequestAccount = ({ authenticated, account, loginAllowed }) => {
                         {picture ? 'Change picture' : 'Add a picture'}
                       </Button>
                       {picture && (
-                        <Button size="small" onClick={() => setPicture(null)} sx={{ color: '#B2BAC2' }}>
+                        <Button size="small" onClick={() => setPicture(null)} sx={{ color: 'rgb(var(--fs-muted))' }}>
                           Remove
                         </Button>
                       )}
                     </Box>
-                    <Typography sx={{ mt: 0.75, fontSize: 12.5, color: '#8A9BAD' }}>Optional, up to 5 MB.</Typography>
+                    <Typography sx={{ mt: 0.75, fontSize: 12.5, color: 'rgb(var(--fs-faint))' }}>
+                      Optional, up to 5 MB.
+                    </Typography>
                   </Box>
                   <input
                     ref={fileRef}
@@ -270,7 +278,7 @@ const RequestAccount = ({ authenticated, account, loginAllowed }) => {
                 <Button
                   component={RouterLink}
                   to={`/login${window.location.search}`}
-                  sx={{ color: '#B2BAC2', textTransform: 'none' }}
+                  sx={{ color: 'rgb(var(--fs-muted))', textTransform: 'none' }}
                 >
                   I already have an account
                 </Button>

@@ -45,7 +45,7 @@ export function ControlBar({ children, above, visible = true, sx }) {
         right: 12,
         bottom: 12,
         borderRadius: '12px',
-        bgcolor: 'rgba(10, 25, 41, 0.82)',
+        bgcolor: 'rgb(var(--fs-card) / 0.82)',
         backdropFilter: 'blur(8px)',
         px: '8px',
         pt: above ? '6px' : 0,

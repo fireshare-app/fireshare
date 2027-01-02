@@ -24,7 +24,7 @@ const iconButtonSx = {
   width: 32,
   height: 32,
   borderRadius: '8px',
-  color: '#DCE6F0',
+  color: 'rgb(var(--fs-bright))',
   '&:hover': { bgcolor: '#FFFFFF24', color: 'white' },
 }
 
@@ -71,12 +71,12 @@ const GameSuggestion = ({ name, iconUrl, busy, onAccept, onReject }) => (
       height: 26,
       pl: '6px',
       pr: '2px',
-      border: '1px dashed #66B2FF',
+      border: '1px dashed rgb(var(--fs-link))',
       borderRadius: '7px',
-      bgcolor: '#020A1480',
-      color: '#CFE6FF',
+      bgcolor: 'rgb(var(--fs-void) / 0.502)',
+      color: 'rgb(var(--fs-ice))',
       pointerEvents: 'auto',
-      '& button': { width: 24, height: 22, borderRadius: '5px', flexShrink: 0, '&:hover': { bgcolor: '#3399FF52' } },
+      '& button': { width: 24, height: 22, borderRadius: '5px', flexShrink: 0, '&:hover': { bgcolor: 'rgb(var(--fs-accent) / 0.322)' } },
       [NO_HOVER]: { height: 36, '& button': { width: 36, height: 32 } },
     }}
   >
@@ -120,7 +120,7 @@ const RenameField = ({ title, onDone }) => {
         minWidth: 0,
         pointerEvents: 'auto',
         background: '#000000B3',
-        border: '1px solid #66B2FF',
+        border: '1px solid rgb(var(--fs-link))',
         borderRadius: 6,
         outline: 'none',
         color: 'white',
@@ -237,7 +237,7 @@ const MediaCard = ({
           inset: 0,
           zIndex: 1,
           borderRadius: 'inherit',
-          '&.Mui-focusVisible': { boxShadow: 'inset 0 0 0 3px #66B2FF' },
+          '&.Mui-focusVisible': { boxShadow: 'inset 0 0 0 3px rgb(var(--fs-link))' },
         }}
       />
 
@@ -266,7 +266,7 @@ const MediaCard = ({
           px: '12px',
           pt: '30px',
           pb: '10px',
-          background: 'linear-gradient(to top, #020A14EB 0, #020A149E 58%, #020A1400 100%)',
+          background: 'linear-gradient(to top, rgb(var(--fs-void) / 0.922) 0, rgb(var(--fs-void) / 0.62) 58%, rgb(var(--fs-void) / 0) 100%)',
           // A click between the controls opens the card.
           pointerEvents: 'none',
         }}
@@ -327,7 +327,7 @@ const MediaCard = ({
             minHeight: 24,
             mt: '3px',
             fontSize: 13,
-            color: '#D3DDE8',
+            color: 'rgb(var(--fs-bright))',
             '& a': { pointerEvents: 'auto' },
           }}
         >
@@ -343,7 +343,7 @@ const MediaCard = ({
                 minWidth: 0,
                 color: 'white',
                 textDecoration: 'none',
-                ...(gameHref && { '&:hover': { color: '#99CCF3', textDecoration: 'underline' } }),
+                ...(gameHref && { '&:hover': { color: 'rgb(var(--fs-pale))', textDecoration: 'underline' } }),
               }}
             >
               {game.icon_url && game.icon_url !== failedIcon && (
@@ -414,12 +414,12 @@ const MediaCard = ({
                     mr: 'auto',
                     borderRadius: '8px',
                     bgcolor: 'white',
-                    color: '#04101F',
+                    color: 'rgb(var(--fs-panel))',
                     fontFamily: 'inherit',
                     fontSize: 13,
                     fontWeight: 600,
-                    '&:hover': { bgcolor: '#CFE6FF' },
-                    '&.Mui-focusVisible': { boxShadow: 'inset 0 0 0 2px #0072E5' },
+                    '&:hover': { bgcolor: 'rgb(var(--fs-ice))' },
+                    '&.Mui-focusVisible': { boxShadow: 'inset 0 0 0 2px rgb(var(--fs-button))' },
                   }}
                 >
                   <LinkIcon sx={{ fontSize: 18 }} />
@@ -459,7 +459,7 @@ const MediaCard = ({
             position: 'absolute',
             inset: 0,
             zIndex: 3,
-            border: '3px solid #3399FF',
+            border: '3px solid rgb(var(--fs-accent))',
             borderRadius: 'inherit',
             pointerEvents: 'none',
           }}

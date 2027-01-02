@@ -67,6 +67,8 @@ DEFAULT_CONFIG = {
     "show_images": True,
     "autoplay": False,
     "show_suggestions": True,
+    # The colors of the interface: one of the themes of the client's common/themes.js.
+    "theme": "navy",
     # Home lists only the signed-in user's own uploads instead of everyone's.
     "home_own_uploads_only": False,
     # How the cards on Home are laid out: "waterfall" runs them all together, "sections"

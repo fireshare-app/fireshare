@@ -19,8 +19,8 @@ import { embedUrl, endText, readStart, shareOrigin, startText } from './shareTex
 // One dialog for every way to share a video: its link, at a time or not; an embed; and, for
 // those who may edit it, links that end, and whether its own link works at all.
 
-const mono = { fontFamily: 'Consolas, Menlo, Monaco, monospace', fontSize: 13, color: '#CDD2D7' }
-const label = { fontSize: 13, fontWeight: 600, color: '#E7EBF0' }
+const mono = { fontFamily: 'Consolas, Menlo, Monaco, monospace', fontSize: 13, color: 'rgb(var(--fs-soft))' }
+const label = { fontSize: 13, fontWeight: 600, color: 'rgb(var(--fs-bright))' }
 const COPIED_MS = 2500
 const LIVES = [
   ['1 hour', 1],
@@ -68,7 +68,7 @@ function CopyBox({ value, disabled }) {
           px: '14px',
           borderRadius: '9px',
           border: `1px solid ${C.border}`,
-          bgcolor: '#0A1929',
+          bgcolor: 'rgb(var(--fs-card))',
         }}
       >
         <Box sx={{ ...mono, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{value}</Box>
@@ -109,8 +109,8 @@ function Tick({ on, onChange, children }) {
           width: 18,
           height: 18,
           borderRadius: '5px',
-          border: `2px solid ${on ? '#3399FF' : 'rgba(255,255,255,0.4)'}`,
-          bgcolor: on ? '#3399FF' : 'transparent',
+          border: `2px solid ${on ? 'rgb(var(--fs-accent))' : 'rgba(255,255,255,0.4)'}`,
+          bgcolor: on ? 'rgb(var(--fs-accent))' : 'transparent',
           display: 'grid',
           placeItems: 'center',
         }}
@@ -143,7 +143,7 @@ function StartAt({ on, onToggle, text, onText }) {
           px: '10px',
           borderRadius: '8px',
           border: `1px solid ${bad ? '#FF7A86' : C.border}`,
-          bgcolor: '#0A1929',
+          bgcolor: 'rgb(var(--fs-card))',
           color: '#fff',
           font: 'inherit',
           fontSize: 13.5,
@@ -151,7 +151,7 @@ function StartAt({ on, onToggle, text, onText }) {
           fontVariantNumeric: 'tabular-nums',
           opacity: on ? 1 : 0.4,
           outline: 0,
-          '&:focus': { borderColor: bad ? '#FF7A86' : '#3399FF' },
+          '&:focus': { borderColor: bad ? '#FF7A86' : 'rgb(var(--fs-accent))' },
         }}
       />
     </Box>
@@ -173,8 +173,8 @@ function Radio({ on, title, body, disabled, onClick }) {
         width: '100%',
         p: '12px 14px',
         borderRadius: '10px',
-        border: `1px solid ${on ? '#3399FF' : C.border}`,
-        bgcolor: on ? 'rgba(51,153,255,0.10)' : 'rgba(255,255,255,0.02)',
+        border: `1px solid ${on ? 'rgb(var(--fs-accent))' : C.border}`,
+        bgcolor: on ? 'rgb(var(--fs-accent) / 0.1)' : 'rgba(255,255,255,0.02)',
         color: '#fff',
         fontFamily: 'inherit',
         textAlign: 'left',
@@ -188,12 +188,12 @@ function Radio({ on, title, body, disabled, onClick }) {
           mt: '1px',
           flexShrink: 0,
           borderRadius: '50%',
-          border: `2px solid ${on ? '#3399FF' : 'rgba(255,255,255,0.4)'}`,
+          border: `2px solid ${on ? 'rgb(var(--fs-accent))' : 'rgba(255,255,255,0.4)'}`,
           display: 'grid',
           placeItems: 'center',
         }}
       >
-        {on && <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: '#3399FF' }} />}
+        {on && <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: 'rgb(var(--fs-accent))' }} />}
       </Box>
       <Box>
         <Box sx={{ fontSize: 14, fontWeight: 600 }}>{title}</Box>
@@ -337,7 +337,9 @@ function EmbedTab({ videoId, start, restricted, phone }) {
           Loop
         </Tick>
       </Box>
-      <Box sx={{ borderRadius: '10px', border: `1px solid ${C.border}`, bgcolor: '#0A1929', p: '12px 14px' }}>
+      <Box
+        sx={{ borderRadius: '10px', border: `1px solid ${C.border}`, bgcolor: 'rgb(var(--fs-card))', p: '12px 14px' }}
+      >
         <Box sx={{ ...mono, fontSize: 12.5, lineHeight: 1.6, overflowWrap: 'anywhere' }}>{code}</Box>
       </Box>
       <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: '-6px' }}>
@@ -372,7 +374,7 @@ function LinkRow({ link, first, fresh, copied, phone, asking, busy, onCopy, onAs
       sx={{
         p: '11px 10px 11px 14px',
         borderTop: first ? 0 : `1px solid ${C.rowBorder}`,
-        bgcolor: fresh ? 'rgba(51,153,255,0.10)' : 'transparent',
+        bgcolor: fresh ? 'rgb(var(--fs-accent) / 0.1)' : 'transparent',
       }}
     >
       <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px', opacity: over ? 0.6 : 1 }}>
@@ -536,7 +538,7 @@ function ExpiringTab({ videoId, phone, links, restricted, onSharing }) {
               listStyle: 'none',
               borderRadius: '12px',
               border: `1px solid ${C.rowBorder}`,
-              bgcolor: '#0A1929',
+              bgcolor: 'rgb(var(--fs-card))',
               overflow: 'hidden',
             }}
           >

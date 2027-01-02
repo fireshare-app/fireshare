@@ -34,7 +34,7 @@ function Stat({ label, value, detail, used, total }) {
         </Box>
       </Box>
       {total > 0 && (
-        <Box sx={{ mt: '10px', height: 5, borderRadius: 3, bgcolor: 'rgba(194,224,255,0.12)', overflow: 'hidden' }}>
+        <Box sx={{ mt: '10px', height: 5, borderRadius: 3, bgcolor: 'rgb(var(--fs-line) / 0.12)', overflow: 'hidden' }}>
           <Box sx={{ width: `${percent}%`, height: '100%', bgcolor: percent < 90 ? C.accent : percent < 100 ? '#FFA726' : '#F44336' }} />
         </Box>
       )}
@@ -53,8 +53,8 @@ const ShareCard = React.memo(function ShareCard({ share, selected, selecting, on
       sx={{
         position: 'relative',
         bgcolor: C.card,
-        border: `1px solid ${selected ? '#2684FF' : reported ? 'rgba(255,220,72,0.5)' : C.cardBorder}`,
-        boxShadow: selected ? '0 0 0 1px #2684FF' : 'none',
+        border: `1px solid ${selected ? 'rgb(var(--fs-accent-strong))' : reported ? 'rgba(255,220,72,0.5)' : C.cardBorder}`,
+        boxShadow: selected ? '0 0 0 1px rgb(var(--fs-accent-strong))' : 'none',
         borderRadius: '14px',
         overflow: 'hidden',
         color: '#fff',
@@ -85,8 +85,8 @@ const ShareCard = React.memo(function ShareCard({ share, selected, selecting, on
             width: 26,
             height: 26,
             borderRadius: '7px',
-            border: `2px solid ${selected ? '#2684FF' : 'rgba(255,255,255,0.75)'}`,
-            bgcolor: selected ? '#2684FF' : 'rgba(0,0,0,0.5)',
+            border: `2px solid ${selected ? 'rgb(var(--fs-accent-strong))' : 'rgba(255,255,255,0.75)'}`,
+            bgcolor: selected ? 'rgb(var(--fs-accent-strong))' : 'rgba(0,0,0,0.5)',
             color: '#fff',
             '&.Mui-focusVisible': { outline: `2px solid ${C.link}`, outlineOffset: 2 },
           }}
@@ -94,11 +94,11 @@ const ShareCard = React.memo(function ShareCard({ share, selected, selecting, on
           {selected && <CheckIcon sx={{ fontSize: 19 }} />}
         </ButtonBase>
         <Box sx={{ position: 'absolute', top: 12, right: 10, display: 'flex', gap: '6px', pointerEvents: 'none' }}>
-          {reported && <Box sx={{ ...badgeSx, bgcolor: C.warn, color: '#041223' }}>{plural(share.reports.length, 'report')}</Box>}
-          {share.paused && <Box sx={{ ...badgeSx, bgcolor: '#fff', color: '#041223' }}>{share.paused === 'day' ? 'Paused until tomorrow' : 'Paused this month'}</Box>}
+          {reported && <Box sx={{ ...badgeSx, bgcolor: C.warn, color: 'rgb(var(--fs-panel))' }}>{plural(share.reports.length, 'report')}</Box>}
+          {share.paused && <Box sx={{ ...badgeSx, bgcolor: '#fff', color: 'rgb(var(--fs-panel))' }}>{share.paused === 'day' ? 'Paused until tomorrow' : 'Paused this month'}</Box>}
         </Box>
         {(share.duration || unfinished) && (
-          <Box sx={{ ...badgeSx, position: 'absolute', right: 10, bottom: 10, bgcolor: 'rgba(0,10,25,0.78)', pointerEvents: 'none' }}>
+          <Box sx={{ ...badgeSx, position: 'absolute', right: 10, bottom: 10, bgcolor: 'rgb(var(--fs-void) / 0.78)', pointerEvents: 'none' }}>
             {unfinished ? 'Uploading' : clock(share.duration)}
           </Box>
         )}
@@ -404,7 +404,7 @@ export default function QuickShareAdmin({ searchText }) {
             <Box
               role="toolbar"
               aria-label="Selected"
-              sx={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', minHeight: 50, mb: '20px', p: '8px 8px 8px 16px', borderRadius: '10px', bgcolor: 'rgba(38,132,255,0.14)', border: '1px solid rgba(38,132,255,0.45)' }}
+              sx={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', minHeight: 50, mb: '20px', p: '8px 8px 8px 16px', borderRadius: '10px', bgcolor: 'rgb(var(--fs-accent-strong) / 0.14)', border: '1px solid rgb(var(--fs-accent-strong) / 0.45)' }}
             >
               <Box aria-live="polite" sx={{ fontSize: 14, fontWeight: 700, flex: phone ? '1 1 100%' : 'none' }}>
                 {chosen.length} selected

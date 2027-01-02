@@ -41,7 +41,7 @@ const toggleSx = {
     borderColor: '#FFFFFF26',
     textTransform: 'none',
     px: 2,
-    '&.Mui-selected': { color: 'white', bgcolor: '#3399FF33', '&:hover': { bgcolor: '#3399FF44' } },
+    '&.Mui-selected': { color: 'white', bgcolor: 'rgb(var(--fs-accent) / 0.2)', '&:hover': { bgcolor: 'rgb(var(--fs-accent) / 0.267)' } },
   },
 }
 
@@ -244,15 +244,15 @@ const CollectionDialog = ({ open, collection, onClose, onSaved, onDeleted }) => 
                       borderRadius: '10px',
                       cursor: saving ? 'default' : 'pointer',
                       border: '1px solid',
-                      borderColor: selected ? '#3399FF' : '#FFFFFF1F',
-                      bgcolor: selected ? '#3399FF1F' : '#FFFFFF08',
+                      borderColor: selected ? 'rgb(var(--fs-accent))' : '#FFFFFF1F',
+                      bgcolor: selected ? 'rgb(var(--fs-accent) / 0.122)' : '#FFFFFF08',
                       transition: 'border-color 0.15s ease, background-color 0.15s ease',
                       outline: 'none',
-                      '&:hover': { borderColor: selected ? '#3399FF' : '#FFFFFF44' },
-                      '&:focus-visible': { boxShadow: '0 0 0 2px #3399FF88' },
+                      '&:hover': { borderColor: selected ? 'rgb(var(--fs-accent))' : '#FFFFFF44' },
+                      '&:focus-visible': { boxShadow: '0 0 0 2px rgb(var(--fs-accent) / 0.533)' },
                     }}
                   >
-                    <Icon sx={{ fontSize: 20, mt: '1px', color: selected ? '#66B2FF' : '#FFFFFF80' }} />
+                    <Icon sx={{ fontSize: 20, mt: '1px', color: selected ? 'rgb(var(--fs-link))' : '#FFFFFF80' }} />
                     <Box>
                       <Typography sx={{ fontSize: 14, fontWeight: 700, color: 'white' }}>{label}</Typography>
                       <Typography sx={{ fontSize: 12, color: '#FFFFFF99', lineHeight: 1.4, mt: 0.25 }}>
@@ -447,7 +447,7 @@ const CollectionDialog = ({ open, collection, onClose, onSaved, onDeleted }) => 
           onClick={handleSave}
           variant="contained"
           disabled={!canSave}
-          sx={{ fontWeight: 600, px: 3, bgcolor: '#3399FF', '&:hover': { bgcolor: '#1976D2' } }}
+          sx={{ fontWeight: 600, px: 3, bgcolor: 'rgb(var(--fs-accent))', '&:hover': { bgcolor: 'rgb(var(--fs-button-hover))' } }}
         >
           {saving ? <CircularProgress size={16} sx={{ mr: 1, color: 'white' }} /> : null}
           {saving ? 'Saving…' : isEdit ? 'Save changes' : 'Create'}

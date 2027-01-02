@@ -81,7 +81,8 @@ export default function HearthPage({ authenticated, account, loginAllowed }) {
           pt: { xs: 4, sm: 5 },
           pb: 3,
           color: C.muted,
-          background: 'radial-gradient(ellipse 80% 50% at 50% -10%, rgba(38,132,255,0.2) 0%, transparent 70%), #06121f',
+          background:
+            'radial-gradient(ellipse 80% 50% at 50% -10%, rgb(var(--fs-accent-strong) / 0.2) 0%, transparent 70%), rgb(var(--fs-panel))',
         }}
       >
         <Box sx={{ width: '100%', maxWidth: 432, my: 'auto', textAlign: 'center' }}>
@@ -148,7 +149,7 @@ export default function HearthPage({ authenticated, account, loginAllowed }) {
               p: { xs: '18px', sm: '22px' },
               border: `1px solid ${C.cardBorder}`,
               borderRadius: '18px',
-              bgcolor: 'rgba(10, 25, 41, 0.72)',
+              bgcolor: 'rgb(var(--fs-card) / 0.72)',
             }}
           >
             <GetHearth main={!page.invite} />

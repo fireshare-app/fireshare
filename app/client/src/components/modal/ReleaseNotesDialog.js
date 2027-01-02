@@ -39,7 +39,7 @@ const markdownComponents = {
   h2: ({ children }) => (
     <Typography
       sx={{
-        color: '#2684FF',
+        color: 'rgb(var(--fs-accent-strong))',
         fontWeight: 700,
         fontSize: 10,
         textTransform: 'uppercase',
@@ -52,14 +52,14 @@ const markdownComponents = {
     </Typography>
   ),
   h3: ({ children }) => (
-    <Typography sx={{ color: 'rgba(194, 224, 255, 0.85)', fontWeight: 600, fontSize: 13, mt: 1.5, mb: 0.5 }}>
+    <Typography sx={{ color: 'rgb(var(--fs-line) / 0.85)', fontWeight: 600, fontSize: 13, mt: 1.5, mb: 0.5 }}>
       {children}
     </Typography>
   ),
   p: ({ children }) => (
     <Typography
       component="p"
-      sx={{ color: 'rgba(194, 224, 255, 0.65)', fontSize: 13, lineHeight: 1.7, mb: 0.75, mt: 0 }}
+      sx={{ color: 'rgb(var(--fs-line) / 0.65)', fontSize: 13, lineHeight: 1.7, mb: 0.75, mt: 0 }}
     >
       {children}
     </Typography>
@@ -68,7 +68,7 @@ const markdownComponents = {
     <Box
       component="ul"
       sx={{
-        color: 'rgba(194, 224, 255, 0.65)',
+        color: 'rgb(var(--fs-line) / 0.65)',
         fontSize: 13,
         pl: 2.5,
         mt: 0.25,
@@ -83,7 +83,7 @@ const markdownComponents = {
     <Box
       component="ol"
       sx={{
-        color: 'rgba(194, 224, 255, 0.65)',
+        color: 'rgb(var(--fs-line) / 0.65)',
         fontSize: 13,
         pl: 2.5,
         mt: 0.25,
@@ -105,29 +105,29 @@ const markdownComponents = {
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      sx={{ color: '#3399FF', textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}
+      sx={{ color: 'rgb(var(--fs-accent))', textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}
     >
       {children}
     </Box>
   ),
   strong: ({ children }) => (
-    <Box component="strong" sx={{ color: 'rgba(194, 224, 255, 0.9)', fontWeight: 600 }}>
+    <Box component="strong" sx={{ color: 'rgb(var(--fs-line) / 0.9)', fontWeight: 600 }}>
       {children}
     </Box>
   ),
   em: ({ children }) => (
-    <Box component="em" sx={{ color: 'rgba(194, 224, 255, 0.6)', fontStyle: 'italic' }}>
+    <Box component="em" sx={{ color: 'rgb(var(--fs-line) / 0.6)', fontStyle: 'italic' }}>
       {children}
     </Box>
   ),
   blockquote: ({ children }) => (
     <Box
       sx={{
-        borderLeft: '3px solid rgba(50, 153, 255, 0.4)',
+        borderLeft: '3px solid rgb(var(--fs-accent) / 0.4)',
         pl: 1.5,
         ml: 0,
         my: 1,
-        '& p': { color: 'rgba(194, 224, 255, 0.45)', fontStyle: 'italic' },
+        '& p': { color: 'rgb(var(--fs-line) / 0.45)', fontStyle: 'italic' },
       }}
     >
       {children}
@@ -148,7 +148,7 @@ const markdownComponents = {
           all: 'unset',
           fontFamily: 'monospace',
           fontSize: 12,
-          color: 'rgba(194, 224, 255, 0.8)',
+          color: 'rgb(var(--fs-line) / 0.8)',
           whiteSpace: 'pre',
         },
       }}
@@ -201,11 +201,11 @@ function ReleaseCard({ release, showDivider, isLatest }) {
           v{release.version}
         </Typography>
         {showName && (
-          <Typography sx={{ color: 'rgba(194, 224, 255, 0.75)', fontSize: 13, fontWeight: 600 }}>
+          <Typography sx={{ color: 'rgb(var(--fs-line) / 0.75)', fontSize: 13, fontWeight: 600 }}>
             {release.name}
           </Typography>
         )}
-        <Typography sx={{ color: 'rgba(194, 224, 255, 0.3)', fontSize: 12 }}>
+        <Typography sx={{ color: 'rgb(var(--fs-line) / 0.3)', fontSize: 12 }}>
           {formatDate(release.published_at)}
         </Typography>
       </Box>
@@ -229,13 +229,13 @@ function ReleaseCard({ release, showDivider, isLatest }) {
             display: 'inline-flex',
             alignItems: 'center',
             gap: 0.5,
-            color: 'rgba(194, 224, 255, 0.3)',
+            color: 'rgb(var(--fs-line) / 0.3)',
             fontSize: 12,
             mt: 1,
             mb: 1,
             textDecoration: 'none',
             transition: 'color 0.15s',
-            '&:hover': { color: '#3399FF' },
+            '&:hover': { color: 'rgb(var(--fs-accent))' },
           }}
         >
           View on GitHub
@@ -295,8 +295,8 @@ function ReleaseNotesDialog({ open, onClose, authenticated }) {
             onClick={handleClose}
             size="small"
             sx={{
-              color: 'rgba(194, 224, 255, 0.35)',
-              '&:hover': { color: 'rgba(194, 224, 255, 0.85)', bgcolor: 'rgba(194, 224, 255, 0.08)' },
+              color: 'rgb(var(--fs-line) / 0.35)',
+              '&:hover': { color: 'rgb(var(--fs-line) / 0.85)', bgcolor: 'rgb(var(--fs-line) / 0.08)' },
             }}
           >
             <CloseIcon sx={{ fontSize: 18 }} />
@@ -307,7 +307,7 @@ function ReleaseNotesDialog({ open, onClose, authenticated }) {
       <DialogContent sx={{ p: 0 }}>
         {loading && releases.length === 0 ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', py: 6 }}>
-            <CircularProgress size={28} sx={{ color: '#3399FF' }} />
+            <CircularProgress size={28} sx={{ color: 'rgb(var(--fs-accent))' }} />
           </Box>
         ) : (
           <>
@@ -321,21 +321,21 @@ function ReleaseNotesDialog({ open, onClose, authenticated }) {
             ))}
             <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
               {loading ? (
-                <CircularProgress size={22} sx={{ color: '#3399FF' }} />
+                <CircularProgress size={22} sx={{ color: 'rgb(var(--fs-accent))' }} />
               ) : hasMore ? (
                 <Button
                   onClick={() => fetchReleases(offset)}
                   variant="outlined"
                   size="small"
                   sx={{
-                    color: 'rgba(194, 224, 255, 0.55)',
-                    borderColor: 'rgba(194, 224, 255, 0.18)',
+                    color: 'rgb(var(--fs-line) / 0.55)',
+                    borderColor: 'rgb(var(--fs-line) / 0.18)',
                     borderRadius: '8px',
                     textTransform: 'none',
                     fontSize: 13,
                     '&:hover': {
-                      borderColor: 'rgba(194, 224, 255, 0.45)',
-                      bgcolor: 'rgba(194, 224, 255, 0.05)',
+                      borderColor: 'rgb(var(--fs-line) / 0.45)',
+                      bgcolor: 'rgb(var(--fs-line) / 0.05)',
                     },
                   }}
                 >
@@ -352,8 +352,8 @@ function ReleaseNotesDialog({ open, onClose, authenticated }) {
           onClick={handleClose}
           variant="contained"
           sx={{
-            bgcolor: '#3399FF',
-            '&:hover': { bgcolor: '#1976D2' },
+            bgcolor: 'rgb(var(--fs-accent))',
+            '&:hover': { bgcolor: 'rgb(var(--fs-button-hover))' },
             borderRadius: '8px',
             textTransform: 'none',
           }}

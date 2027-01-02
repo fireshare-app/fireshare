@@ -13,7 +13,7 @@ const PAGES_BY_KEY = Object.fromEntries(SIDEBAR_PAGES.map((p) => [p.key, p]))
 
 // Hidden rows sit on the nested tint. It is solid here, not translucent, so a
 // row picked up and carried over other rows doesn't show them through it.
-const HIDDEN_BG = '#071423'
+const HIDDEN_BG = 'rgb(var(--fs-panel))'
 
 // Rows are picked up by their handle rather than anywhere on the row, so on a
 // phone a finger on the label still scrolls the page and only the handle drags.
@@ -51,7 +51,7 @@ function PageRow({ page, enabled, landing, ruled, onToggle }) {
             placeItems: 'center',
             width: 28,
             height: 36,
-            color: '#6F7E8C',
+            color: 'rgb(var(--fs-dim))',
             cursor: 'grab',
             touchAction: 'none',
             '&:hover': { color: C.muted },

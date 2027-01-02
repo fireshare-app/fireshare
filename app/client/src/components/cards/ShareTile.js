@@ -36,7 +36,7 @@ const chipSx = {
   gap: '2px',
   height: 20,
   borderRadius: '6px',
-  bgcolor: 'rgba(0, 8, 20, 0.72)',
+  bgcolor: 'rgb(var(--fs-void) / 0.72)',
   color: '#fff',
   fontSize: 11.5,
   fontWeight: 600,
@@ -123,10 +123,10 @@ const ShareTile = ({ media: { type, item }, onOpen, onShowInLibrary, onDelete, o
             inset: 0,
             borderRadius: 'inherit',
             pointerEvents: 'none',
-            boxShadow: `inset 0 0 0 ${selected ? 2 : 1}px ${selected ? C.accent : 'rgba(194, 224, 255, 0.12)'}`,
+            boxShadow: `inset 0 0 0 ${selected ? 2 : 1}px ${selected ? C.accent : 'rgb(var(--fs-line) / 0.12)'}`,
             transition: 'box-shadow .15s',
           },
-          '&:hover::after': { boxShadow: `inset 0 0 0 ${selected ? 2 : 1}px ${selected ? C.accent : 'rgba(194, 224, 255, 0.38)'}` },
+          '&:hover::after': { boxShadow: `inset 0 0 0 ${selected ? 2 : 1}px ${selected ? C.accent : 'rgb(var(--fs-line) / 0.38)'}` },
         }}
       >
         <ButtonBase
@@ -136,7 +136,7 @@ const ShareTile = ({ media: { type, item }, onOpen, onShowInLibrary, onDelete, o
           onClick={(e) => (selecting ? onSelect(e.shiftKey) : onOpen())}
           sx={{ position: 'absolute', inset: 0, borderRadius: 'inherit', '&.Mui-focusVisible': { outline: `2px solid ${C.link}`, outlineOffset: -2 } }}
         >
-          <Kind sx={{ fontSize: 26, color: 'rgba(194, 224, 255, 0.22)' }} />
+          <Kind sx={{ fontSize: 26, color: 'rgb(var(--fs-line) / 0.22)' }} />
           {!broken && (
             <Box
               component="img"
@@ -176,7 +176,7 @@ const ShareTile = ({ media: { type, item }, onOpen, onShowInLibrary, onDelete, o
                 height: 28,
                 borderRadius: '8px',
                 color: '#fff',
-                bgcolor: 'rgba(0, 8, 20, 0.72)',
+                bgcolor: 'rgb(var(--fs-void) / 0.72)',
                 '&:hover, &.Mui-focusVisible': { bgcolor: C.primary },
               }}
             >

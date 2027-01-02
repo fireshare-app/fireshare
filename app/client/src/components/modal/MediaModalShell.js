@@ -26,7 +26,7 @@ export const inputSx = {
     borderRadius: '8px',
     '& fieldset': { borderColor: '#FFFFFF26' },
     '&:hover fieldset': { borderColor: '#FFFFFF55' },
-    '&.Mui-focused fieldset': { borderColor: '#3399FF' },
+    '&.Mui-focused fieldset': { borderColor: 'rgb(var(--fs-accent))' },
   },
   '& .MuiInputBase-input.Mui-disabled': {
     WebkitTextFillColor: 'rgba(255, 255, 255, 0.85)',

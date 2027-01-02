@@ -67,6 +67,10 @@ export const BroadcastIcon = icon(
     <path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8" />
   </>,
 )
+export const PaletteIcon = icon(
+  'PaletteIcon',
+  <path d="M12 3.5a8.5 8.5 0 0 0 0 17c1.3 0 1.9-.9 1.9-1.8 0-1.3-1-1.5-1-2.6 0-.9.7-1.6 1.7-1.6h2.2c2.1 0 3.7-1.5 3.7-3.7C20.5 6.6 16.7 3.5 12 3.5zM7.5 12h.01M9.3 8h.01M14.3 7.5h.01" />,
+)
 export const PlugIcon = icon('PlugIcon', <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0V8zM12 17v4" />)
 export const PlayCircleIcon = icon(
   'PlayCircleIcon',

@@ -31,11 +31,11 @@ const when = (value) => (Date.now() - new Date(value).getTime() < DAY ? ago(valu
 
 function Placeholder() {
   const line = (width, height, mt) => (
-    <Box sx={{ height, width, mt, borderRadius: '4px', bgcolor: '#132F4C' }} />
+    <Box sx={{ height, width, mt, borderRadius: '4px', bgcolor: 'rgb(var(--fs-raised))' }} />
   )
   return (
     <Box sx={{ borderRadius: '10px', bgcolor: C.chat, border: `1px solid ${C.rowBorder}` }}>
-      <Box sx={{ aspectRatio: '16 / 9', bgcolor: '#0B2545', borderRadius: '9px 9px 0 0' }} />
+      <Box sx={{ aspectRatio: '16 / 9', bgcolor: 'rgb(var(--fs-lift))', borderRadius: '9px 9px 0 0' }} />
       <Box sx={{ p: '14px 12px 16px' }}>
         {line('62%', 12)}
         {line('36%', 10, '10px')}

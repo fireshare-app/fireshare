@@ -58,23 +58,23 @@ const ForcePasswordChange = ({ currentUser, onChanged }) => {
           px: 2,
           py: 6,
           background: `
-            radial-gradient(ellipse 80% 50% at 50% -10%, rgba(38, 132, 255, 0.12) 0%, transparent 70%),
-            #001E3C
+            radial-gradient(ellipse 80% 50% at 50% -10%, rgb(var(--fs-accent-strong) / 0.12) 0%, transparent 70%),
+            rgb(var(--fs-page))
           `,
         }}
       >
         <Paper
           variant="outlined"
-          sx={{ width: '100%', maxWidth: 440, p: 3.5, borderColor: '#1E4976', bgcolor: '#0A1929' }}
+          sx={{ width: '100%', maxWidth: 440, p: 3.5, borderColor: 'rgb(var(--fs-outline))', bgcolor: 'rgb(var(--fs-card))' }}
         >
           <Box component="form" onSubmit={submit}>
             <Stack spacing={2.5}>
               <Stack spacing={1} alignItems="center" sx={{ textAlign: 'center' }}>
-                <LockResetIcon sx={{ fontSize: 34, color: '#66B2FF' }} />
+                <LockResetIcon sx={{ fontSize: 34, color: 'rgb(var(--fs-link))' }} />
                 <Typography sx={{ fontSize: 20, fontWeight: 700 }}>Choose your own password</Typography>
-                <Typography sx={{ fontSize: 13.5, color: '#B2BAC2' }}>
+                <Typography sx={{ fontSize: 13.5, color: 'rgb(var(--fs-muted))' }}>
                   The password on{' '}
-                  <Box component="span" sx={{ fontFamily: 'monospace', color: '#66B2FF' }}>
+                  <Box component="span" sx={{ fontFamily: 'monospace', color: 'rgb(var(--fs-link))' }}>
                     @{currentUser?.username}
                   </Box>{' '}
                   was set by an administrator. Pick one only you know to continue.
@@ -127,7 +127,7 @@ const ForcePasswordChange = ({ currentUser, onChanged }) => {
               <Button type="submit" variant="contained" size="large" disabled={!canSubmit} fullWidth>
                 {busy ? 'Saving…' : 'Set password and continue'}
               </Button>
-              <Button onClick={signOut} sx={{ color: '#B2BAC2' }} fullWidth>
+              <Button onClick={signOut} sx={{ color: 'rgb(var(--fs-muted))' }} fullWidth>
                 Sign out instead
               </Button>
             </Stack>

@@ -14,7 +14,7 @@ const fieldSx = {
     bgcolor: '#FFFFFF0D',
     '& fieldset': { borderColor: '#FFFFFF33' },
     '&:hover fieldset': { borderColor: '#FFFFFF66' },
-    '&.Mui-focused fieldset': { borderColor: '#90CAF9' },
+    '&.Mui-focused fieldset': { borderColor: 'rgb(var(--fs-pale))' },
   },
   '& .MuiFormHelperText-root': { color: '#EF5350' },
 }
@@ -74,7 +74,7 @@ const CollectionLockScreen = ({ reason, collection, onUnlocked }) => {
           opacity: 0.45,
         }}
       />
-      <Box sx={{ position: 'absolute', inset: 0, bgcolor: '#041223CC' }} />
+      <Box sx={{ position: 'absolute', inset: 0, bgcolor: 'rgb(var(--fs-panel) / 0.8)' }} />
       <Box
         sx={{
           position: 'relative',
@@ -126,7 +126,11 @@ const CollectionLockScreen = ({ reason, collection, onUnlocked }) => {
               variant="contained"
               onClick={unlock}
               disabled={busy || !password}
-              sx={{ bgcolor: '#1565C0', '&:hover': { bgcolor: '#0D47A1' }, py: 1.25 }}
+              sx={{
+                bgcolor: 'rgb(var(--fs-accent-deep))',
+                '&:hover': { bgcolor: 'rgb(var(--fs-accent-deepest))' },
+                py: 1.25,
+              }}
             >
               {busy ? <CircularProgress size={22} sx={{ color: 'white' }} /> : 'Unlock'}
             </Button>
@@ -146,7 +150,11 @@ const CollectionLockScreen = ({ reason, collection, onUnlocked }) => {
               fullWidth
               variant="contained"
               onClick={() => navigate('/login')}
-              sx={{ bgcolor: '#1565C0', '&:hover': { bgcolor: '#0D47A1' }, py: 1.25 }}
+              sx={{
+                bgcolor: 'rgb(var(--fs-accent-deep))',
+                '&:hover': { bgcolor: 'rgb(var(--fs-accent-deepest))' },
+                py: 1.25,
+              }}
             >
               Sign in
             </Button>

@@ -70,7 +70,11 @@ const DateField = ({ selectedDate, selectedTime, onDateChange, onTimeChange }) =
               size="small"
               variant="contained"
               onClick={() => setAnchor(null)}
-              sx={{ bgcolor: '#3399FF', '&:hover': { bgcolor: '#1976D2' }, minWidth: 60 }}
+              sx={{
+                bgcolor: 'rgb(var(--fs-accent))',
+                '&:hover': { bgcolor: 'rgb(var(--fs-button-hover))' },
+                minWidth: 60,
+              }}
             >
               Done
             </Button>

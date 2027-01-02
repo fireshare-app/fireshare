@@ -40,7 +40,7 @@ const DOCS_URL = 'https://github.com/fireshare-app/fireshare/blob/main/docs/Uplo
 const FIRESYNC_URL = 'https://github.com/fireshare-app/firesync/releases'
 
 // Matches the links on the Settings pages.
-const docsLinkStyle = { color: '#66B2FF', textDecoration: 'none', fontWeight: 500 }
+const docsLinkStyle = { color: 'rgb(var(--fs-link))', textDecoration: 'none', fontWeight: 500 }
 
 const AGO = /^(Just now|Yesterday|An hour ago|\d+ (minutes|hours) ago)$/
 
@@ -236,7 +236,7 @@ const UploadTokens = () => {
                 }
                 description={
                   <Box component="span" sx={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-                    <Box component="span" sx={{ ...monoSx, color: '#CDD2D7' }}>
+                    <Box component="span" sx={{ ...monoSx, color: 'rgb(var(--fs-soft))' }}>
                       {token.prefix}…
                     </Box>
                     <Box component="span" sx={{ fontSize: 12.5 }}>
@@ -353,7 +353,7 @@ const UploadTokens = () => {
               {revealed?.secret}
             </Typography>
             <Tooltip title="Copy">
-              <IconButton size="small" onClick={() => copy(revealed?.secret)} sx={{ color: '#66B2FF' }}>
+              <IconButton size="small" onClick={() => copy(revealed?.secret)} sx={{ color: 'rgb(var(--fs-link))' }}>
                 <ContentCopyIcon fontSize="small" />
               </IconButton>
             </Tooltip>

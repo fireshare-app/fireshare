@@ -125,14 +125,14 @@ export default function GamePicker({ value, onChange, autoFocus }) {
       slotProps={{
         paper: {
           sx: {
-            bgcolor: '#0b132b',
+            bgcolor: 'rgb(var(--fs-panel))',
             border: '1px solid #FFFFFF1A',
             borderRadius: '8px',
             color: 'white',
             boxShadow: '0 8px 32px #00000099',
             '& .MuiAutocomplete-noOptions, & .MuiAutocomplete-loading': { color: '#FFFFFF66' },
             '& .MuiAutocomplete-groupLabel': {
-              bgcolor: '#0b132b',
+              bgcolor: 'rgb(var(--fs-panel))',
               color: C.muted,
               fontSize: 13,
               lineHeight: '36px',
@@ -175,13 +175,16 @@ export default function GamePicker({ value, onChange, autoFocus }) {
             boxSizing: 'border-box',
             borderRadius: '9px',
             // As the Settings inputs (SettingsUI inputBaseSx); a picked game keeps a blue edge.
-            border: `1px solid ${value?.game_id ? 'rgba(102, 178, 255, 0.55)' : 'rgba(255, 255, 255, 0.16)'}`,
+            border: `1px solid ${value?.game_id ? 'rgb(var(--fs-link) / 0.55)' : 'rgba(255, 255, 255, 0.16)'}`,
             bgcolor: 'rgba(255, 255, 255, 0.04)',
             color: '#fff',
             fontSize: 14,
             transition: 'border-color 0.15s, box-shadow 0.15s',
-            '& input::placeholder': { color: '#8A9BAD', opacity: 1 },
-            '&.Mui-focused': { borderColor: '#3399FF', boxShadow: '0 0 0 3px rgba(51, 153, 255, 0.25)' },
+            '& input::placeholder': { color: 'rgb(var(--fs-faint))', opacity: 1 },
+            '&.Mui-focused': {
+              borderColor: 'rgb(var(--fs-accent))',
+              boxShadow: '0 0 0 3px rgb(var(--fs-accent) / 0.25)',
+            },
           }}
         />
       )}

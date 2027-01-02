@@ -160,9 +160,9 @@ export default function RelinkMovedFilesDialog({ open, onClose, alertHandler }) 
 
   const renderKindIcon = (kind) =>
     kind === 'video' ? (
-      <VideoLibraryIcon sx={{ fontSize: 18, color: '#66B2FF' }} />
+      <VideoLibraryIcon sx={{ fontSize: 18, color: 'rgb(var(--fs-link))' }} />
     ) : (
-      <PhotoLibraryIcon sx={{ fontSize: 18, color: '#66B2FF' }} />
+      <PhotoLibraryIcon sx={{ fontSize: 18, color: 'rgb(var(--fs-link))' }} />
     )
 
   let body
@@ -264,7 +264,7 @@ export default function RelinkMovedFilesDialog({ open, onClose, alertHandler }) 
           {matches.length > 0 &&
             'Nothing is moved on disk. Only each record’s path, folder and playback link change; posters, transcodes and views stay attached.'}
         </Typography>
-        <Button onClick={() => onClose(false)} disabled={applying} sx={{ color: '#B2BAC2' }}>
+        <Button onClick={() => onClose(false)} disabled={applying} sx={{ color: 'rgb(var(--fs-muted))' }}>
           {matches.length > 0 ? 'Cancel' : 'Close'}
         </Button>
         {matches.length > 0 && (

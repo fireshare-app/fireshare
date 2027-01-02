@@ -127,9 +127,9 @@ export function MoveDialog({ open, onClose, busy, count, noun, root, currentFold
             onClick={onConfirm}
             disabled={busy || !value}
             sx={{
-              bgcolor: '#3399FF',
-              '&:hover': { bgcolor: '#1976D2' },
-              '&.Mui-disabled': { bgcolor: '#3399FF44', color: '#FFFFFF44' },
+              bgcolor: 'rgb(var(--fs-accent))',
+              '&:hover': { bgcolor: 'rgb(var(--fs-button-hover))' },
+              '&.Mui-disabled': { bgcolor: 'rgb(var(--fs-accent) / 0.267)', color: '#FFFFFF44' },
             }}
           >
             {busy ? 'Moving…' : 'Move'}
@@ -321,7 +321,7 @@ export function BulkRenameDialog({ open, onClose, busy, count, noun, files, file
               return (
                 <Box key={fileKey(f)} sx={{ mb: 0.75 }}>
                   <Typography sx={{ ...previewLineSx, color: '#FFFFFF55' }}>{before}</Typography>
-                  <Typography sx={{ ...previewLineSx, color: '#3399FF' }}>→ {after || '(empty)'}</Typography>
+                  <Typography sx={{ ...previewLineSx, color: 'rgb(var(--fs-accent))' }}>→ {after || '(empty)'}</Typography>
                 </Box>
               )
             })}
@@ -360,7 +360,7 @@ export function SetUploaderDialog({ open, onClose, busy, count, noun, value, onC
         <UploaderPicker value={value} onChange={onChange} disabled={busy} />
       </DialogContent>
       <DialogActions sx={actionsSx}>
-        <Button onClick={onClose} disabled={busy} sx={{ color: '#B2BAC2' }}>
+        <Button onClick={onClose} disabled={busy} sx={{ color: 'rgb(var(--fs-muted))' }}>
           Cancel
         </Button>
         <Button onClick={onConfirm} variant="contained" disabled={busy}>

@@ -80,7 +80,15 @@ export default function ListControls({ filter, onFilter, order, onOrder, hideWat
         aria-pressed={hideWatched}
         onClick={() => onHideWatched(!hideWatched)}
         startIcon={hideWatched ? <CheckIcon /> : undefined}
-        sx={hideWatched ? { borderColor: '#3399FF', bgcolor: '#3399FF2E', '&:hover': { bgcolor: '#3399FF40' } } : {}}
+        sx={
+          hideWatched
+            ? {
+                borderColor: 'rgb(var(--fs-accent))',
+                bgcolor: 'rgb(var(--fs-accent) / 0.18)',
+                '&:hover': { bgcolor: 'rgb(var(--fs-accent) / 0.251)' },
+              }
+            : {}
+        }
       >
         Hide watched
       </SButton>

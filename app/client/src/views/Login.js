@@ -21,8 +21,8 @@ const Login = function ({ authenticated, account, loginAllowed }) {
           px: 2,
           // Subtle radial glow anchored top-center, matching the app's blue palette
           background: `
-            radial-gradient(ellipse 80% 50% at 50% -10%, rgba(38, 132, 255, 0.12) 0%, transparent 70%),
-            #001E3C
+            radial-gradient(ellipse 80% 50% at 50% -10%, rgb(var(--fs-accent-strong) / 0.12) 0%, transparent 70%),
+            rgb(var(--fs-page))
           `,
         }}
       >

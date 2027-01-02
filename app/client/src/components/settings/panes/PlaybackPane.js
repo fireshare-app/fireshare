@@ -113,7 +113,7 @@ export default function PlaybackPane({ draft, patch, transcodingEnabled, qualiti
           </SButton>
         }
       >
-        <Box sx={{ fontSize: 13, lineHeight: 1.5, color: '#CDD2D7' }}>
+        <Box sx={{ fontSize: 13, lineHeight: 1.5, color: 'rgb(var(--fs-soft))' }}>
           {transcodingEnabled
             ? 'Lower qualities come from transcoding, which is on for this server.'
             : 'Lower qualities come from transcoding, which is off on this server, so every video plays its source.'}

@@ -33,7 +33,7 @@ const TagBox = ({ tags, allTags, game, onChange }) => {
   return (
     <div className="tagbox">
       {tags.map((t) => {
-        const c = t.color || '#3399FF'
+        const c = t.color || 'rgb(var(--fs-accent))'
         return (
           <span key={t.id ?? `new-${t.name}`} className="chipw" style={{ background: `${c}26`, color: '#fff', boxShadow: `inset 3px 0 0 ${c}`, height: 24 }}>
             {tagName(t.name)}
@@ -89,7 +89,7 @@ const TagBox = ({ tags, allTags, game, onChange }) => {
                 setText('')
               }}
             >
-              {!t.create && <span style={{ width: 8, height: 8, borderRadius: 2, background: t.color || '#3399FF', flex: 'none' }} />}
+              {!t.create && <span style={{ width: 8, height: 8, borderRadius: 2, background: t.color || 'rgb(var(--fs-accent))', flex: 'none' }} />}
               {t.create || tagName(t.name)}
               {t.game && !t.create && <span style={{ marginLeft: 'auto', paddingLeft: 12, fontSize: 11, color: '#FFFFFF73' }}>{t.game.name}</span>}
             </button>

@@ -49,7 +49,7 @@ const RenderConfirm = ({ items, stats, memory, notify, onCancel, onRender, busy 
       {!memory?.refused && (
         <>
           <NotifyRow {...notify} />
-          <div className="note" style={{ color: '#CDD2D7' }}>
+          <div className="note" style={{ color: 'rgb(var(--fs-soft))' }}>
             You don't need to wait here. Viewers keep seeing the current version until the new one is ready, and you can follow it from any page.
           </div>
         </>

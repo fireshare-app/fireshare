@@ -38,7 +38,7 @@ export const scrollerOf = (el) => {
 }
 
 /** What a card looks like before its picture is there. */
-export const CARD_COLOR = '#0E2247'
+export const CARD_COLOR = 'rgb(var(--fs-lift))'
 
 // Mounts its card once it comes within reach of the viewport. Until then a box of the
 // card's shape holds its place, so the layout does not jump. With `unload` the card is

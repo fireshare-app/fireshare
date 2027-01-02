@@ -103,7 +103,11 @@ const TagMediaDialog = ({ open, what, gameId, onClose, onTag, alertHandler }) =>
           onClick={handleTag}
           variant="contained"
           disabled={picked.length === 0 || busy}
-          sx={{ borderRadius: '8px', bgcolor: '#3399FF', '&:hover': { bgcolor: '#1976D2' } }}
+          sx={{
+            borderRadius: '8px',
+            bgcolor: 'rgb(var(--fs-accent))',
+            '&:hover': { bgcolor: 'rgb(var(--fs-button-hover))' },
+          }}
         >
           Tag
         </Button>

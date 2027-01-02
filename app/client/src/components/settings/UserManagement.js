@@ -107,7 +107,7 @@ const tableSx = {
   borderRadius: '14px',
   bgcolor: C.card,
   '& tbody tr:last-child > *': { borderBottom: 0 },
-  '& tbody tr:hover > *': { bgcolor: 'rgba(194, 224, 255, 0.03)' },
+  '& tbody tr:hover > *': { bgcolor: 'rgb(var(--fs-line) / 0.03)' },
   '@container (max-width: 640px)': {
     '&, & tbody': { display: 'block' },
     '& thead': { display: 'none' },
@@ -137,7 +137,7 @@ const tableSx = {
 const thSx = {
   p: '12px 20px',
   borderBottom: `1px solid ${C.rowBorder}`,
-  bgcolor: 'rgba(194, 224, 255, 0.03)',
+  bgcolor: 'rgb(var(--fs-line) / 0.03)',
   textAlign: 'left',
   fontSize: 12,
   fontWeight: 600,
@@ -183,7 +183,7 @@ const roleSx = {
   fontSize: 12.5,
   fontWeight: 600,
   color: C.soft,
-  bgcolor: 'rgba(194, 224, 255, 0.07)',
+  bgcolor: 'rgb(var(--fs-line) / 0.07)',
   whiteSpace: 'nowrap',
   '& svg': { width: 14, height: 14 },
 }
@@ -222,7 +222,7 @@ function AccessCell({ user }) {
         sx={
           role
             ? roleSx
-            : { ...roleSx, bgcolor: 'transparent', border: '1px dashed rgba(194, 224, 255, 0.3)', color: C.muted }
+            : { ...roleSx, bgcolor: 'transparent', border: '1px dashed rgb(var(--fs-line) / 0.3)', color: C.muted }
         }
       >
         <Icon />
@@ -239,7 +239,7 @@ function StorageCell({ user }) {
   const storage = user.storage
   if (!storage) return null
   const percent = storage.used_percent
-  const barColor = percent == null || percent < 90 ? '#2684FF' : percent < 100 ? C.warn : C.danger
+  const barColor = percent == null || percent < 90 ? 'rgb(var(--fs-accent-strong))' : percent < 100 ? C.warn : C.danger
   return (
     <>
       <Box sx={{ fontSize: 13.5, color: C.soft, whiteSpace: 'nowrap' }}>
@@ -263,7 +263,7 @@ function StorageCell({ user }) {
             height: 4,
             maxWidth: 110,
             borderRadius: 2,
-            bgcolor: 'rgba(194, 224, 255, 0.12)',
+            bgcolor: 'rgb(var(--fs-line) / 0.12)',
             overflow: 'hidden',
           }}
         >
@@ -327,7 +327,7 @@ function UserIdentity({ user }) {
             display: 'grid',
             placeItems: 'center',
             flexShrink: 0,
-            border: '1.5px dashed #6F7E8C',
+            border: '1.5px dashed rgb(var(--fs-dim))',
             boxSizing: 'border-box',
             color: C.muted,
             fontSize: 13,
@@ -407,7 +407,7 @@ function UserIdentity({ user }) {
 }
 
 function UserRow({ user, menuOpen, onMenu }) {
-  const rowBg = menuOpen ? { bgcolor: 'rgba(194, 224, 255, 0.04)' } : {}
+  const rowBg = menuOpen ? { bgcolor: 'rgb(var(--fs-line) / 0.04)' } : {}
   const name = user.name || user.username
   return (
     <tr>
@@ -429,7 +429,7 @@ function UserRow({ user, menuOpen, onMenu }) {
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           onClick={(e) => onMenu(e.currentTarget)}
-          sx={menuOpen ? { bgcolor: 'rgba(194, 224, 255, 0.1)', color: '#fff' } : undefined}
+          sx={menuOpen ? { bgcolor: 'rgb(var(--fs-line) / 0.1)', color: '#fff' } : undefined}
         >
           <MoreIcon />
         </IconBtn>
@@ -459,7 +459,7 @@ function ListTabs({ value, onChange, options }) {
               pb: '12px',
               pt: '4px',
               mb: '-1px',
-              borderBottom: `2px solid ${on ? '#2684FF' : 'transparent'}`,
+              borderBottom: `2px solid ${on ? 'rgb(var(--fs-accent-strong))' : 'transparent'}`,
               fontFamily: 'inherit',
               fontSize: 14.5,
               fontWeight: 600,
@@ -470,7 +470,7 @@ function ListTabs({ value, onChange, options }) {
             }}
           >
             {opt.label}
-            <Box component="span" sx={{ fontWeight: 500, color: on ? '#99CCF3' : 'inherit' }}>
+            <Box component="span" sx={{ fontWeight: 500, color: on ? 'rgb(var(--fs-pale))' : 'inherit' }}>
               {opt.count}
             </Box>
           </ButtonBase>
@@ -554,13 +554,13 @@ const InviteLinkBlock = ({ url, onCopied }) => (
   <Box
     sx={{
       p: 1.5,
-      border: '1px solid #1E4976',
+      border: '1px solid rgb(var(--fs-outline))',
       borderLeft: '3px solid #FFDC48',
       borderRadius: '8px',
-      bgcolor: 'rgba(19,47,76,0.5)',
+      bgcolor: 'rgb(var(--fs-raised) / 0.5)',
     }}
   >
-    <Typography sx={{ fontSize: 12.5, color: '#B2BAC2', mb: 1 }}>
+    <Typography sx={{ fontSize: 12.5, color: 'rgb(var(--fs-muted))', mb: 1 }}>
       Send this link to the new user. It works once and expires in 7 days. Fireshare cannot show it again — reissue a
       new link if it gets lost.
     </Typography>
@@ -1041,7 +1041,7 @@ const UserManagement = ({ onRequestsLoaded }) => {
 
       {!onProfiles && (
         <Box component="details" sx={{ border: `1px solid ${C.cardBorder}`, borderRadius: '12px', p: '12px 16px' }}>
-          <Box component="summary" sx={{ fontSize: 13.5, fontWeight: 600, color: '#CDD2D7', cursor: 'pointer' }}>
+          <Box component="summary" sx={{ fontSize: 13.5, fontWeight: 600, color: 'rgb(var(--fs-soft))', cursor: 'pointer' }}>
             What can each access level do?
           </Box>
           <Box
@@ -1211,7 +1211,7 @@ const UserManagement = ({ onRequestsLoaded }) => {
               />
 
               <Box>
-                <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: '#B2BAC2', mb: 1 }}>ACCESS</Typography>
+                <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: 'rgb(var(--fs-muted))', mb: 1 }}>ACCESS</Typography>
                 <FormControlLabel
                   control={
                     <Switch
@@ -1238,7 +1238,7 @@ const UserManagement = ({ onRequestsLoaded }) => {
               </Box>
 
               <Box>
-                <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: '#B2BAC2', mb: 1 }}>PASSWORD</Typography>
+                <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: 'rgb(var(--fs-muted))', mb: 1 }}>PASSWORD</Typography>
                 <ToggleButtonGroup
                   size="small"
                   exclusive
@@ -1251,7 +1251,7 @@ const UserManagement = ({ onRequestsLoaded }) => {
                 </ToggleButtonGroup>
 
                 {form.mode === 'invite' ? (
-                  <Typography sx={{ fontSize: 12.5, color: '#B2BAC2' }}>
+                  <Typography sx={{ fontSize: 12.5, color: 'rgb(var(--fs-muted))' }}>
                     Fireshare generates a one-time link for you to pass on. You never see their password.
                   </Typography>
                 ) : (
@@ -1298,7 +1298,7 @@ const UserManagement = ({ onRequestsLoaded }) => {
             </Button>
           ) : (
             <>
-              <Button onClick={() => setAddOpen(false)} sx={{ color: '#B2BAC2' }}>
+              <Button onClick={() => setAddOpen(false)} sx={{ color: 'rgb(var(--fs-muted))' }}>
                 Cancel
               </Button>
               <Button
@@ -1355,7 +1355,7 @@ const UserManagement = ({ onRequestsLoaded }) => {
               )}
 
               <Box>
-                <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: '#B2BAC2', mb: 1 }}>STORAGE LIMIT</Typography>
+                <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: 'rgb(var(--fs-muted))', mb: 1 }}>STORAGE LIMIT</Typography>
                 <ToggleButtonGroup
                   size="small"
                   exclusive
@@ -1380,7 +1380,7 @@ const UserManagement = ({ onRequestsLoaded }) => {
                     sx={{ ...inputSx, display: 'block', mt: 2, width: 180 }}
                   />
                 )}
-                <Typography sx={{ mt: 1.25, fontSize: 12.5, lineHeight: 1.5, color: '#B2BAC2' }}>
+                <Typography sx={{ mt: 1.25, fontSize: 12.5, lineHeight: 1.5, color: 'rgb(var(--fs-muted))' }}>
                   {editUser.storageMode === 'default' &&
                     (editUser.admin
                       ? 'Administrators have no limit unless one is set here.'
@@ -1392,7 +1392,7 @@ const UserManagement = ({ onRequestsLoaded }) => {
                     'Counts the videos and images this account uploaded. Uploads past it are refused.'}
                 </Typography>
                 {editUser.storage && (
-                  <Typography sx={{ mt: 0.5, fontSize: 12.5, color: '#8A9BAD' }}>
+                  <Typography sx={{ mt: 0.5, fontSize: 12.5, color: 'rgb(var(--fs-faint))' }}>
                     Using {editUser.storage.used_pretty} now.
                   </Typography>
                 )}
@@ -1401,7 +1401,7 @@ const UserManagement = ({ onRequestsLoaded }) => {
           )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setEditUser(null)} sx={{ color: '#B2BAC2' }}>
+          <Button onClick={() => setEditUser(null)} sx={{ color: 'rgb(var(--fs-muted))' }}>
             Cancel
           </Button>
           <Button
@@ -1447,7 +1447,7 @@ const UserManagement = ({ onRequestsLoaded }) => {
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setPasswordUser(null)} sx={{ color: '#B2BAC2' }}>
+          <Button onClick={() => setPasswordUser(null)} sx={{ color: 'rgb(var(--fs-muted))' }}>
             Cancel
           </Button>
           <Button
@@ -1470,7 +1470,7 @@ const UserManagement = ({ onRequestsLoaded }) => {
       >
         <DialogTitle sx={dialogTitleSx}>Delete @{deleteUser?.username}?</DialogTitle>
         <DialogContent>
-          <DialogContentText sx={{ fontSize: 13.5, color: '#B2BAC2' }}>
+          <DialogContentText sx={{ fontSize: 13.5, color: 'rgb(var(--fs-muted))' }}>
             {deleteUser?.profile_only
               ? `If they post on ${deleteUser.created_by || 'the same service'} again, this profile is made again. To keep it out of sight, hide it instead.`
               : 'Their account is removed and any active session ends immediately.'}
@@ -1483,7 +1483,7 @@ const UserManagement = ({ onRequestsLoaded }) => {
           </Alert>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setDeleteUser(null)} sx={{ color: '#B2BAC2' }}>
+          <Button onClick={() => setDeleteUser(null)} sx={{ color: 'rgb(var(--fs-muted))' }}>
             Cancel
           </Button>
           <Button onClick={confirmDelete} color="error" variant="contained" disabled={busy}>
@@ -1502,7 +1502,7 @@ const UserManagement = ({ onRequestsLoaded }) => {
       >
         <DialogTitle sx={dialogTitleSx}>Disable everyone from {disableFrom}?</DialogTitle>
         <DialogContent>
-          <DialogContentText sx={{ fontSize: 13.5, color: '#B2BAC2' }}>
+          <DialogContentText sx={{ fontSize: 13.5, color: 'rgb(var(--fs-muted))' }}>
             These accounts were created from the same address:{' '}
             {sameAddress(disableFrom)
               .map((u) => `@${u.username}`)
@@ -1512,7 +1512,7 @@ const UserManagement = ({ onRequestsLoaded }) => {
           </DialogContentText>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setDisableFrom(null)} disabled={busy} sx={{ color: '#B2BAC2' }}>
+          <Button onClick={() => setDisableFrom(null)} disabled={busy} sx={{ color: 'rgb(var(--fs-muted))' }}>
             Cancel
           </Button>
           <Button onClick={confirmDisableFrom} color="error" variant="contained" disabled={busy}>

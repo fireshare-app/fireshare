@@ -1,6 +1,6 @@
 import React from 'react'
 import { Route, BrowserRouter as Router, Routes } from 'react-router-dom'
-import { createTheme, ThemeProvider } from '@mui/material/styles'
+import { ThemeProvider } from '@mui/material/styles'
 import { CssBaseline } from '@mui/material'
 import Login from './views/Login'
 import Watch from './views/Watch'
@@ -28,7 +28,7 @@ import RequestAccount from './views/RequestAccount'
 import HearthPage from './views/HearthPage'
 import Account from './views/Account'
 import Editor from './views/Editor'
-import darkTheme from './common/darkTheme'
+import { useMuiTheme } from './common/useTheme'
 import { getSetting } from './common/utils'
 import { loadUiConfig } from './common/uiConfig'
 import AuthWrapper from './components/utils/AuthWrapper'
@@ -40,8 +40,6 @@ import QuickShareEmbed from './views/QuickShareEmbed'
 import QuickShareView from './views/QuickShareView'
 import RendersTray from './components/renders/RendersTray'
 import TrashHost from './components/trash/TrashHost'
-
-const muitheme = createTheme(darkTheme)
 
 // Loaded on their own so hls.js and the chat stay out of the main bundle.
 const LiveStream = React.lazy(() => import('./views/LiveStream'))
@@ -67,6 +65,7 @@ const LazyLiveVod = (props) => (
 )
 
 export default function App() {
+  const muitheme = useMuiTheme()
   React.useEffect(() => {
     loadUiConfig().catch((err) => console.error(err))
   }, [])

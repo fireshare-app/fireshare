@@ -17,24 +17,24 @@ const formatEta = (seconds) => {
 const styles = {
   card: {
     m: 1,
-    border: '1px solid rgba(194, 224, 255, 0.18)',
+    border: '1px solid rgb(var(--fs-line) / 0.18)',
     borderRadius: '8px',
     display: 'flex',
     alignItems: 'center',
     backgroundColor: 'transparent',
-    ':hover': { backgroundColor: 'rgba(194, 224, 255, 0.08)' },
+    ':hover': { backgroundColor: 'rgb(var(--fs-line) / 0.08)' },
   },
   cardExpanded: { width: 222, px: 2, py: 1.5 },
   cardCollapsed: { width: 42, height: 40, justifyContent: 'center' },
   textPrimary: { fontFamily: 'monospace', fontWeight: 600, fontSize: 12, color: '#EBEBEB' },
   textSecondary: { fontFamily: 'monospace', fontSize: 10, color: '#999' },
-  textAccent: { color: '#2684FF' },
+  textAccent: { color: 'rgb(var(--fs-accent-strong))' },
   truncate: { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
   progressTrack: {
     width: '100%',
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'rgba(194, 224, 255, 0.1)',
+    backgroundColor: 'rgb(var(--fs-line) / 0.1)',
     overflow: 'hidden',
   },
 }
@@ -107,7 +107,7 @@ const TranscodingStatus = ({ open, authenticated }) => {
                       transition={{ duration: 0.6, ease: [0.25, 0.1, 0.25, 1] }}
                       style={{
                         height: '100%',
-                        backgroundColor: '#2684FF',
+                        backgroundColor: 'rgb(var(--fs-accent-strong))',
                         borderRadius: 4,
                       }}
                     />

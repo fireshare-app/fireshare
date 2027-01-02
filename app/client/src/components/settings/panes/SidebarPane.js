@@ -51,7 +51,7 @@ function SidebarPreview({ pages }) {
                 borderRadius: '8px',
                 fontSize: 14,
                 fontWeight: 600,
-                color: i === 0 ? '#fff' : '#CDD2D7',
+                color: i === 0 ? '#fff' : 'rgb(var(--fs-soft))',
                 backgroundImage: i === 0 ? 'linear-gradient(140deg, #BC00E6DF, #FF3729D9)' : 'none',
               }}
             >

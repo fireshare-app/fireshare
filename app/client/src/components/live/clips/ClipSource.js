@@ -33,7 +33,7 @@ export default function ClipSource({ source, videoId }) {
         textDecoration: 'none',
         ...(!gone && {
           '&:hover': { bgcolor: '#FFFFFF12', borderColor: '#FFFFFF33' },
-          '&:focus-visible': { outline: '2px solid #66B2FF', outlineOffset: 2 },
+          '&:focus-visible': { outline: '2px solid rgb(var(--fs-link))', outlineOffset: 2 },
         }),
       }}
     >
@@ -48,7 +48,7 @@ export default function ClipSource({ source, videoId }) {
             borderRadius: '6px',
             overflow: 'hidden',
             flexShrink: 0,
-            bgcolor: '#0B2545',
+            bgcolor: 'rgb(var(--fs-lift))',
           }}
         >
           {pictured && (

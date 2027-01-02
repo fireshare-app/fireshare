@@ -128,7 +128,7 @@ function Found({ found }) {
       aria-labelledby="found-title"
       PaperProps={{ sx: { ...dialogPaperSx, backgroundImage: 'none', width: 480, maxWidth: '100%', m: 2, p: { xs: '20px 16px', sm: '24px' }, color: '#fff' } }}
     >
-      <Box sx={{ width: 44, height: 44, flexShrink: 0, borderRadius: '12px', display: 'grid', placeItems: 'center', bgcolor: 'rgba(51,153,255,0.12)', color: C.link, mb: '14px' }}>
+      <Box sx={{ width: 44, height: 44, flexShrink: 0, borderRadius: '12px', display: 'grid', placeItems: 'center', bgcolor: 'rgb(var(--fs-accent) / 0.12)', color: C.link, mb: '14px' }}>
         <CloudUploadOutlinedIcon />
       </Box>
       <Box component="h2" id="found-title" sx={{ m: 0, fontSize: 19, fontWeight: 800, letterSpacing: '-0.01em' }}>
@@ -144,7 +144,7 @@ function Found({ found }) {
         {items.map((item) => (
           <Box
             key={item.id}
-            sx={{ display: 'flex', alignItems: 'center', gap: '12px', p: '10px', borderRadius: '10px', border: `1px solid ${C.rowBorder}`, bgcolor: '#0A1929' }}
+            sx={{ display: 'flex', alignItems: 'center', gap: '12px', p: '10px', borderRadius: '10px', border: `1px solid ${C.rowBorder}`, bgcolor: 'rgb(var(--fs-card))' }}
           >
             <Box
               component="img"

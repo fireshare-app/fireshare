@@ -80,7 +80,7 @@ const Compare = ({ engine, videoId, operator, mode }) => {
           <div aria-hidden="true" style={{ position: 'absolute', left: `${split}%`, top: 0, bottom: 0, width: 2, marginLeft: -1, background: '#fff', cursor: 'ew-resize' }} />
           <div
             aria-hidden="true"
-            style={{ position: 'absolute', left: `${split}%`, top: '50%', width: 34, height: 34, margin: '-17px 0 0 -17px', borderRadius: '50%', background: '#fff', display: 'grid', placeItems: 'center', color: '#041223', cursor: 'ew-resize' }}
+            style={{ position: 'absolute', left: `${split}%`, top: '50%', width: 34, height: 34, margin: '-17px 0 0 -17px', borderRadius: '50%', background: '#fff', display: 'grid', placeItems: 'center', color: 'rgb(var(--fs-panel))', cursor: 'ew-resize' }}
           >
             <Icon d={P.swap} size={20} />
           </div>
@@ -214,7 +214,7 @@ const Viewer = ({
                       >
                         <span className="grow">
                           <span style={{ display: 'block', color: '#fff', fontWeight: 600 }}>{o.name}</span>
-                          <span style={{ display: 'block', fontSize: 12, color: '#8A9BAD', marginTop: 2, lineHeight: 1.4 }}>{o.desc}</span>
+                          <span style={{ display: 'block', fontSize: 12, color: 'rgb(var(--fs-faint))', marginTop: 2, lineHeight: 1.4 }}>{o.desc}</span>
                         </span>
                         <span style={{ width: 16, flex: 'none', color: '#fff' }}>{o.key === preview ? '✓' : ''}</span>
                       </button>

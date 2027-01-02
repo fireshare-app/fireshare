@@ -96,10 +96,10 @@ const VideoFileRow = React.memo(function VideoFileRow({ file, isSelected, onTogg
       onClick={() => onToggle(file.video_id)}
       sx={{
         cursor: 'pointer',
-        bgcolor: isSelected ? '#3399FF14' : 'transparent',
-        '&:hover': { bgcolor: isSelected ? '#3399FF1E' : '#FFFFFF08' },
-        '&.Mui-selected': { bgcolor: '#3399FF14' },
-        '&.Mui-selected:hover': { bgcolor: '#3399FF1E' },
+        bgcolor: isSelected ? 'rgb(var(--fs-accent) / 0.078)' : 'transparent',
+        '&:hover': { bgcolor: isSelected ? 'rgb(var(--fs-accent) / 0.118)' : '#FFFFFF08' },
+        '&.Mui-selected': { bgcolor: 'rgb(var(--fs-accent) / 0.078)' },
+        '&.Mui-selected:hover': { bgcolor: 'rgb(var(--fs-accent) / 0.118)' },
       }}
     >
       {/* Checkbox */}
@@ -115,7 +115,7 @@ const VideoFileRow = React.memo(function VideoFileRow({ file, isSelected, onTogg
           size="small"
           checked={isSelected}
           onChange={() => {}}
-          sx={{ color: '#FFFFFF44', '&.Mui-checked': { color: '#3399FF' } }}
+          sx={{ color: '#FFFFFF44', '&.Mui-checked': { color: 'rgb(var(--fs-accent))' } }}
         />
       </TableCell>
 
@@ -518,11 +518,11 @@ export default function VideoFileManager({ setAlert }) {
             height: 28,
             fontSize: 12,
             cursor: 'pointer',
-            bgcolor: unattributedActive ? '#3399FF22' : '#FFFFFF0D',
-            color: unattributedActive ? '#66B2FF' : '#FFFFFF88',
+            bgcolor: unattributedActive ? 'rgb(var(--fs-accent) / 0.133)' : '#FFFFFF0D',
+            color: unattributedActive ? 'rgb(var(--fs-link))' : '#FFFFFF88',
             border: '1px solid',
-            borderColor: unattributedActive ? '#3399FF66' : '#FFFFFF1E',
-            '&:hover': { bgcolor: unattributedActive ? '#3399FF30' : '#FFFFFF16' },
+            borderColor: unattributedActive ? 'rgb(var(--fs-accent) / 0.4)' : '#FFFFFF1E',
+            '&:hover': { bgcolor: unattributedActive ? 'rgb(var(--fs-accent) / 0.188)' : '#FFFFFF16' },
           }}
         />
       </Tooltip>
@@ -993,8 +993,8 @@ export default function VideoFileManager({ setAlert }) {
             px: 2,
             py: 1.25,
             borderRadius: '8px',
-            bgcolor: '#1A3A5C',
-            border: '1px solid #3399FF33',
+            bgcolor: 'rgb(var(--fs-raised-hover))',
+            border: '1px solid rgb(var(--fs-accent) / 0.2)',
           }}
         >
           {!onlyEmptyFoldersSelected && (
@@ -1016,10 +1016,10 @@ export default function VideoFileManager({ setAlert }) {
                       setMoveModalOpen(true)
                     }}
                     sx={{
-                      border: '1px solid #3399FF44',
+                      border: '1px solid rgb(var(--fs-accent) / 0.267)',
                       borderRadius: 1,
-                      color: '#7FBFFF',
-                      '&:hover': { bgcolor: '#3399FF12' },
+                      color: 'rgb(var(--fs-sky))',
+                      '&:hover': { bgcolor: 'rgb(var(--fs-accent) / 0.071)' },
                     }}
                   >
                     <DriveFileMoveIcon sx={{ fontSize: 20 }} />
@@ -1036,10 +1036,10 @@ export default function VideoFileManager({ setAlert }) {
                       setUploaderDialogOpen(true)
                     }}
                     sx={{
-                      border: '1px solid #3399FF44',
+                      border: '1px solid rgb(var(--fs-accent) / 0.267)',
                       borderRadius: 1,
-                      color: '#7FBFFF',
-                      '&:hover': { bgcolor: '#3399FF12' },
+                      color: 'rgb(var(--fs-sky))',
+                      '&:hover': { bgcolor: 'rgb(var(--fs-accent) / 0.071)' },
                     }}
                   >
                     <PersonIcon sx={{ fontSize: 20 }} />
@@ -1053,10 +1053,10 @@ export default function VideoFileManager({ setAlert }) {
                     disabled={onlyEmptyFoldersSelected}
                     onClick={() => setRenameDialogOpen(true)}
                     sx={{
-                      border: '1px solid #3399FF44',
+                      border: '1px solid rgb(var(--fs-accent) / 0.267)',
                       borderRadius: 1,
-                      color: '#7FBFFF',
-                      '&:hover': { bgcolor: '#3399FF12' },
+                      color: 'rgb(var(--fs-sky))',
+                      '&:hover': { bgcolor: 'rgb(var(--fs-accent) / 0.071)' },
                     }}
                   >
                     <DriveFileRenameOutlineIcon sx={{ fontSize: 20 }} />
@@ -1070,10 +1070,10 @@ export default function VideoFileManager({ setAlert }) {
                     onClick={() => setSetPasswordDialogOpen(true)}
                     disabled={onlyEmptyFoldersSelected || actionLoading}
                     sx={{
-                      border: '1px solid #3399FF44',
+                      border: '1px solid rgb(var(--fs-accent) / 0.267)',
                       borderRadius: 1,
-                      color: '#7FBFFF',
-                      '&:hover': { bgcolor: '#3399FF12' },
+                      color: 'rgb(var(--fs-sky))',
+                      '&:hover': { bgcolor: 'rgb(var(--fs-accent) / 0.071)' },
                     }}
                   >
                     <LockIcon sx={{ fontSize: 20 }} />
@@ -1087,10 +1087,10 @@ export default function VideoFileManager({ setAlert }) {
                     onClick={() => setRemovePasswordDialogOpen(true)}
                     disabled={onlyEmptyFoldersSelected || actionLoading}
                     sx={{
-                      border: '1px solid #3399FF44',
+                      border: '1px solid rgb(var(--fs-accent) / 0.267)',
                       borderRadius: 1,
-                      color: '#7FBFFF',
-                      '&:hover': { bgcolor: '#3399FF12' },
+                      color: 'rgb(var(--fs-sky))',
+                      '&:hover': { bgcolor: 'rgb(var(--fs-accent) / 0.071)' },
                     }}
                   >
                     <LockOpenIcon sx={{ fontSize: 20 }} />
@@ -1201,9 +1201,9 @@ export default function VideoFileManager({ setAlert }) {
                       }}
                       sx={{
                         textTransform: 'none',
-                        borderColor: '#3399FF44',
-                        color: '#7FBFFF',
-                        '&:hover': { borderColor: '#3399FF99', bgcolor: '#3399FF12' },
+                        borderColor: 'rgb(var(--fs-accent) / 0.267)',
+                        color: 'rgb(var(--fs-sky))',
+                        '&:hover': { borderColor: 'rgb(var(--fs-accent) / 0.6)', bgcolor: 'rgb(var(--fs-accent) / 0.071)' },
                       }}
                     >
                       Move
@@ -1223,9 +1223,9 @@ export default function VideoFileManager({ setAlert }) {
                       }}
                       sx={{
                         textTransform: 'none',
-                        borderColor: '#3399FF44',
-                        color: '#7FBFFF',
-                        '&:hover': { borderColor: '#3399FF99', bgcolor: '#3399FF12' },
+                        borderColor: 'rgb(var(--fs-accent) / 0.267)',
+                        color: 'rgb(var(--fs-sky))',
+                        '&:hover': { borderColor: 'rgb(var(--fs-accent) / 0.6)', bgcolor: 'rgb(var(--fs-accent) / 0.071)' },
                       }}
                     >
                       Uploader
@@ -1242,9 +1242,9 @@ export default function VideoFileManager({ setAlert }) {
                       onClick={() => setRenameDialogOpen(true)}
                       sx={{
                         textTransform: 'none',
-                        borderColor: '#3399FF44',
-                        color: '#7FBFFF',
-                        '&:hover': { borderColor: '#3399FF99', bgcolor: '#3399FF12' },
+                        borderColor: 'rgb(var(--fs-accent) / 0.267)',
+                        color: 'rgb(var(--fs-sky))',
+                        '&:hover': { borderColor: 'rgb(var(--fs-accent) / 0.6)', bgcolor: 'rgb(var(--fs-accent) / 0.071)' },
                       }}
                     >
                       Rename
@@ -1258,10 +1258,10 @@ export default function VideoFileManager({ setAlert }) {
                       onClick={() => setSetPasswordDialogOpen(true)}
                       disabled={onlyEmptyFoldersSelected || actionLoading}
                       sx={{
-                        border: '1px solid #3399FF44',
+                        border: '1px solid rgb(var(--fs-accent) / 0.267)',
                         borderRadius: 1,
-                        color: '#7FBFFF',
-                        '&:hover': { bgcolor: '#3399FF12' },
+                        color: 'rgb(var(--fs-sky))',
+                        '&:hover': { bgcolor: 'rgb(var(--fs-accent) / 0.071)' },
                       }}
                     >
                       <LockIcon sx={{ fontSize: 20 }} />
@@ -1275,10 +1275,10 @@ export default function VideoFileManager({ setAlert }) {
                       onClick={() => setRemovePasswordDialogOpen(true)}
                       disabled={onlyEmptyFoldersSelected || actionLoading}
                       sx={{
-                        border: '1px solid #3399FF44',
+                        border: '1px solid rgb(var(--fs-accent) / 0.267)',
                         borderRadius: 1,
-                        color: '#7FBFFF',
-                        '&:hover': { bgcolor: '#3399FF12' },
+                        color: 'rgb(var(--fs-sky))',
+                        '&:hover': { bgcolor: 'rgb(var(--fs-accent) / 0.071)' },
                       }}
                     >
                       <LockOpenIcon sx={{ fontSize: 20 }} />
@@ -1681,7 +1681,7 @@ export default function VideoFileManager({ setAlert }) {
         anchorEl={colVisAnchor}
         onClose={() => setColVisAnchor(null)}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
-        slotProps={{ paper: { sx: { bgcolor: '#0e233a', border: '1px solid #FFFFFF18', p: 1.5, minWidth: 180 } } }}
+        slotProps={{ paper: { sx: { bgcolor: 'rgb(var(--fs-inset))', border: '1px solid #FFFFFF18', p: 1.5, minWidth: 180 } } }}
       >
         <Typography
           sx={{
@@ -1704,7 +1704,7 @@ export default function VideoFileManager({ setAlert }) {
             <Checkbox
               size="small"
               checked={!hiddenColumns.has(col)}
-              sx={{ color: '#FFFFFF44', '&.Mui-checked': { color: '#3399FF' }, p: 0.5 }}
+              sx={{ color: '#FFFFFF44', '&.Mui-checked': { color: 'rgb(var(--fs-accent))' }, p: 0.5 }}
             />
             <Typography sx={{ fontSize: 13, color: '#FFFFFFCC', ml: 0.5 }}>{col}</Typography>
           </Box>
@@ -1730,7 +1730,7 @@ export default function VideoFileManager({ setAlert }) {
                   indeterminate={someFilteredSelected}
                   checked={allFilteredSelected}
                   onChange={toggleSelectAll}
-                  sx={{ color: '#FFFFFF44', '&.Mui-checked, &.MuiCheckbox-indeterminate': { color: '#3399FF' } }}
+                  sx={{ color: '#FFFFFF44', '&.Mui-checked, &.MuiCheckbox-indeterminate': { color: 'rgb(var(--fs-accent))' } }}
                 />
               </TableCell>
               <TableCell padding="checkbox" sx={{ ...headCellSx, width: 32 }} />
@@ -1811,7 +1811,7 @@ export default function VideoFileManager({ setAlert }) {
                             fontSize: 12,
                             lineHeight: 1,
                             opacity: sortColumn === col ? 1 : 0.25,
-                            color: sortColumn === col ? '#3399FF' : 'inherit',
+                            color: sortColumn === col ? 'rgb(var(--fs-accent))' : 'inherit',
                           }}
                         >
                           {sortColumn === col ? (sortDir === 'asc' ? '↑' : '↓') : '↕'}
@@ -1868,7 +1868,7 @@ export default function VideoFileManager({ setAlert }) {
                           disabled={folderFileIds.length === 0 && isProtectedFolder(folder)}
                           sx={{
                             color: '#FFFFFF44',
-                            '&.Mui-checked, &.MuiCheckbox-indeterminate': { color: '#3399FF' },
+                            '&.Mui-checked, &.MuiCheckbox-indeterminate': { color: 'rgb(var(--fs-accent))' },
                           }}
                         />
                       </TableCell>
@@ -2125,7 +2125,7 @@ export default function VideoFileManager({ setAlert }) {
                             navigator.clipboard.writeText(bulkPasswordInput)
                             setAlert({ open: true, type: 'info', message: 'Copied to clipboard.' })
                           }}
-                          sx={{ color: '#FFFFFF66', '&:hover': { color: '#90CAF9' }, p: 0.5 }}
+                          sx={{ color: '#FFFFFF66', '&:hover': { color: 'rgb(var(--fs-pale))' }, p: 0.5 }}
                         >
                           <ContentCopyIcon sx={{ fontSize: 16 }} />
                         </IconButton>
@@ -2137,7 +2137,7 @@ export default function VideoFileManager({ setAlert }) {
                             const arr = crypto.getRandomValues(new Uint8Array(12))
                             setBulkPasswordInput(Array.from(arr, (b) => chars[b % chars.length]).join(''))
                           }}
-                          sx={{ color: '#FFFFFF66', '&:hover': { color: '#90CAF9' }, p: 0.5 }}
+                          sx={{ color: '#FFFFFF66', '&:hover': { color: 'rgb(var(--fs-pale))' }, p: 0.5 }}
                         >
                           <RefreshIcon sx={{ fontSize: 16 }} />
                         </IconButton>
@@ -2168,9 +2168,9 @@ export default function VideoFileManager({ setAlert }) {
               onClick={handleBulkSetPassword}
               disabled={actionLoading || !bulkPasswordInput.trim()}
               sx={{
-                bgcolor: '#3399FF',
-                '&:hover': { bgcolor: '#1976D2' },
-                '&.Mui-disabled': { bgcolor: '#3399FF44', color: '#FFFFFF44' },
+                bgcolor: 'rgb(var(--fs-accent))',
+                '&:hover': { bgcolor: 'rgb(var(--fs-button-hover))' },
+                '&.Mui-disabled': { bgcolor: 'rgb(var(--fs-accent) / 0.267)', color: '#FFFFFF44' },
               }}
             >
               {actionLoading ? 'Setting…' : 'Set Password'}

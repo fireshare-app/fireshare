@@ -100,7 +100,7 @@ const GameSearch = ({
       slotProps={{
         paper: {
           sx: {
-            bgcolor: '#0b132b',
+            bgcolor: 'rgb(var(--fs-panel))',
             border: '1px solid #FFFFFF1A',
             borderRadius: '8px',
             color: 'white',

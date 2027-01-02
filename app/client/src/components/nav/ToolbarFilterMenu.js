@@ -57,7 +57,7 @@ export default function ToolbarFilterMenu({ filters }) {
               width: 7,
               height: 7,
               borderRadius: '50%',
-              bgcolor: '#3399FF',
+              bgcolor: 'rgb(var(--fs-accent))',
             }}
           />
         )}
@@ -76,7 +76,7 @@ export default function ToolbarFilterMenu({ filters }) {
               maxWidth: 'calc(100vw - 24px)',
               p: 1.5,
               borderRadius: '8px',
-              backgroundColor: '#0b132b',
+              backgroundColor: 'rgb(var(--fs-panel))',
               border: '1px solid #FFFFFF1A',
               boxShadow: '0 8px 24px #00000066',
               backgroundImage: 'none',

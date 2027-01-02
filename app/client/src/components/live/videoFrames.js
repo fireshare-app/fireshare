@@ -63,7 +63,7 @@ export function FramePicture({ frame, sx }) {
       component="canvas"
       ref={ref}
       aria-hidden
-      sx={{ display: 'block', aspectRatio: '16 / 9', bgcolor: '#0B2545', ...sx }}
+      sx={{ display: 'block', aspectRatio: '16 / 9', bgcolor: 'rgb(var(--fs-lift))', ...sx }}
     />
   )
 }

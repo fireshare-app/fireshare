@@ -6,7 +6,7 @@ import EmptyState from '../ui/EmptyState'
 import { accepted, takes } from '../../common/quickShare'
 import { plural, sizeLabel } from '../../common/trash'
 
-const GLOW = 'radial-gradient(ellipse 60% 70% at 50% 0%, rgba(51,153,255,0.08) 0%, rgba(51,153,255,0) 70%)'
+const GLOW = 'radial-gradient(ellipse 60% 70% at 50% 0%, rgb(var(--fs-accent) / 0.08) 0%, rgb(var(--fs-accent) / 0) 70%)'
 const frameSx = { borderRadius: '16px', background: `${GLOW}, rgba(0,0,0,0.22)` }
 /** The same panel where there is no page of ours behind it. */
 export const embeddedPanelSx = {
@@ -15,7 +15,7 @@ export const embeddedPanelSx = {
   flexDirection: 'column',
   justifyContent: 'center',
   borderRadius: '16px',
-  background: `${GLOW}, linear-gradient(rgba(0,0,0,0.22), rgba(0,0,0,0.22)), #001E3C`,
+  background: `${GLOW}, linear-gradient(rgba(0,0,0,0.22), rgba(0,0,0,0.22)), rgb(var(--fs-page))`,
 }
 
 const limitsText = (info) =>
@@ -44,10 +44,10 @@ export default function DropCard({ embedded, info, over, onFile }) {
           ? {
               ...embeddedPanelSx,
               p: '14px',
-              '&::after': { content: '""', position: 'absolute', inset: 12, borderRadius: '10px', border: `2px dashed ${over ? C.accent : 'rgba(102,178,255,0.6)'}`, pointerEvents: 'none' },
+              '&::after': { content: '""', position: 'absolute', inset: 12, borderRadius: '10px', border: `2px dashed ${over ? C.accent : 'rgb(var(--fs-link) / 0.6)'}`, pointerEvents: 'none' },
             }
-          : { ...frameSx, border: `1.5px dashed ${over ? C.accent : 'rgba(102,178,255,0.42)'}` }),
-        ...(over && { backgroundColor: embedded ? '#0A2F58' : 'rgba(51,153,255,0.1)' }),
+          : { ...frameSx, border: `1.5px dashed ${over ? C.accent : 'rgb(var(--fs-link) / 0.42)'}` }),
+        ...(over && { backgroundColor: embedded ? 'rgb(var(--fs-raised))' : 'rgb(var(--fs-accent) / 0.1)' }),
         transition: 'border-color .15s, background-color .15s',
         position: 'relative',
         overflow: 'hidden',

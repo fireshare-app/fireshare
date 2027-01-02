@@ -10,19 +10,19 @@ import { lockNote, useSettingLock } from '../../common/settingLocks'
 // Colours are the navy theme's; status accents are white, warnings amber.
 
 export const SETTINGS_COLORS = {
-  card: '#0A1929',
-  cardBorder: 'rgba(194, 224, 255, 0.11)',
-  rowBorder: 'rgba(194, 224, 255, 0.08)',
-  nested: 'rgba(0, 10, 25, 0.35)',
-  raised: '#132F4C',
-  raisedBorder: '#265D97',
+  card: 'rgb(var(--fs-card))',
+  cardBorder: 'rgb(var(--fs-line) / 0.11)',
+  rowBorder: 'rgb(var(--fs-line) / 0.08)',
+  nested: 'rgb(var(--fs-void) / 0.35)',
+  raised: 'rgb(var(--fs-raised))',
+  raisedBorder: 'rgb(var(--fs-edge))',
   text: '#fff',
-  soft: '#E7EBF0',
-  muted: '#B2BAC2',
-  faint: '#8A9BAD',
-  link: '#66B2FF',
-  accent: '#3399FF',
-  primary: '#007FFF',
+  soft: 'rgb(var(--fs-bright))',
+  muted: 'rgb(var(--fs-muted))',
+  faint: 'rgb(var(--fs-faint))',
+  link: 'rgb(var(--fs-link))',
+  accent: 'rgb(var(--fs-accent))',
+  primary: 'rgb(var(--fs-primary))',
   warn: '#FFDC48',
   danger: '#FF99A2',
 }
@@ -390,7 +390,7 @@ export function SettingSwitch({ checked, onChange, id, label, disabled }) {
         borderRadius: '11px',
         border: 0,
         p: 0,
-        bgcolor: checked ? C.accent : '#2D3843',
+        bgcolor: checked ? C.accent : 'rgb(var(--fs-track))',
         cursor: 'pointer',
         flexShrink: 0,
         transition: 'background-color 0.15s',
@@ -432,7 +432,7 @@ export function SwitchRow({ id, title, description, checked, onChange, disabled,
 }
 
 const BUTTON_VARIANTS = {
-  primary: { bgcolor: C.primary, borderColor: C.primary, color: '#fff', '&:hover': { bgcolor: '#0072E5' } },
+  primary: { bgcolor: C.primary, borderColor: C.primary, color: '#fff', '&:hover': { bgcolor: 'rgb(var(--fs-button))' } },
   outline: {
     bgcolor: 'transparent',
     borderColor: 'rgba(255, 255, 255, 0.18)',
@@ -442,7 +442,7 @@ const BUTTON_VARIANTS = {
   ghost: {
     bgcolor: 'transparent',
     borderColor: 'transparent',
-    color: '#CDD2D7',
+    color: 'rgb(var(--fs-soft))',
     '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.07)' },
   },
   danger: {
@@ -542,7 +542,7 @@ export const inputBaseSx = (error) => ({
   '&:focus': {
     outline: 'none',
     borderColor: error ? '#FF7A86' : C.accent,
-    boxShadow: `0 0 0 3px ${error ? 'rgba(255, 122, 134, 0.25)' : 'rgba(51, 153, 255, 0.25)'}`,
+    boxShadow: `0 0 0 3px ${error ? 'rgba(255, 122, 134, 0.25)' : 'rgb(var(--fs-accent) / 0.25)'}`,
   },
   '&:disabled': { opacity: 0.6 },
 })
@@ -637,7 +637,7 @@ export function Segmented({ value, onChange, options, label, fullWidth, sx }) {
               fontWeight: 600,
               whiteSpace: 'nowrap',
               color: on ? '#fff' : C.muted,
-              bgcolor: on ? '#1E4976' : 'transparent',
+              bgcolor: on ? 'rgb(var(--fs-selected))' : 'transparent',
               boxShadow: on ? '0 1px 2px rgba(0, 0, 0, 0.35)' : 'none',
               transition: 'background-color 0.15s, color 0.15s',
               '& svg': { width: 15, height: 15 },
@@ -649,7 +649,7 @@ export function Segmented({ value, onChange, options, label, fullWidth, sx }) {
             {opt.icon}
             {opt.label}
             {opt.count !== undefined && (
-              <Box component="span" sx={{ color: on ? '#99CCF3' : 'inherit' }}>
+              <Box component="span" sx={{ color: on ? 'rgb(var(--fs-pale))' : 'inherit' }}>
                 {opt.count}
               </Box>
             )}
@@ -694,7 +694,7 @@ const PILL_TONES = {
   off: { color: C.muted, border: 'rgba(255, 255, 255, 0.14)', bg: 'transparent', dot: null },
   warn: { color: C.warn, border: 'rgba(255, 220, 72, 0.38)', bg: 'rgba(255, 220, 72, 0.08)', dot: C.warn },
   red: { color: C.danger, border: 'rgba(255, 122, 134, 0.38)', bg: 'rgba(255, 122, 134, 0.08)', dot: '#FF7A86' },
-  blue: { color: '#99CCF3', border: '#0059B2', bg: C.raised, dot: '#99CCF3' },
+  blue: { color: 'rgb(var(--fs-pale))', border: 'rgb(var(--fs-accent-deep))', bg: C.raised, dot: 'rgb(var(--fs-pale))' },
 }
 
 /** A status pill. White means on or healthy; amber needs attention; red is off or blocked. */
@@ -741,7 +741,7 @@ export function Pill({ tone = 'on', dot = true, children, sx }) {
 const TILE_TONES = {
   blue: { bg: C.raised, color: C.link },
   warn: { bg: 'rgba(255, 220, 72, 0.14)', color: C.warn },
-  muted: { bg: '#173A5E', color: C.muted },
+  muted: { bg: 'rgb(var(--fs-raised-hover))', color: C.muted },
 }
 
 export function IconTile({ children, size = 38, tone = 'blue', sx }) {
@@ -777,8 +777,8 @@ export function Note({ tone = 'warn', icon, children, action, sx }) {
         flexWrap: 'wrap',
         p: '16px 18px',
         borderRadius: '14px',
-        border: `1px solid ${warn ? 'rgba(255, 220, 72, 0.3)' : 'rgba(102, 178, 255, 0.3)'}`,
-        bgcolor: warn ? 'rgba(255, 220, 72, 0.06)' : 'rgba(51, 153, 255, 0.06)',
+        border: `1px solid ${warn ? 'rgba(255, 220, 72, 0.3)' : 'rgb(var(--fs-link) / 0.3)'}`,
+        bgcolor: warn ? 'rgba(255, 220, 72, 0.06)' : 'rgb(var(--fs-accent) / 0.06)',
         ...sx,
       }}
     >
@@ -876,12 +876,12 @@ export const menuPaperSx = {
   border: `1px solid ${C.raisedBorder}`,
   boxShadow: '0 18px 44px rgba(0, 0, 0, 0.55)',
   '& .MuiList-root': { p: 0 },
-  '& .MuiDivider-root': { my: '5px', mx: '4px', borderColor: 'rgba(194, 224, 255, 0.14)' },
+  '& .MuiDivider-root': { my: '5px', mx: '4px', borderColor: 'rgb(var(--fs-line) / 0.14)' },
   // The theme's menu hover (darkTheme MuiMenu) is navy on navy against this raised
   // paper, and outranks an item's own sx. Restated here, at the same rank and later,
   // it wins. A mouse-opened menu's focus isn't shown, only keyboard focus.
   '& .MuiMenuItem-root:focus': { bgcolor: 'transparent' },
-  '& .MuiMenuItem-root:hover, & .MuiMenuItem-root.Mui-focusVisible': { bgcolor: 'rgba(194, 224, 255, 0.12)' },
+  '& .MuiMenuItem-root:hover, & .MuiMenuItem-root.Mui-focusVisible': { bgcolor: 'rgb(var(--fs-line) / 0.12)' },
 }
 
 /** One item in a Settings menu: an icon, a label, and red when it destroys something. */
@@ -894,7 +894,7 @@ export const menuItemSx = (danger) => ({
   fontSize: 13.5,
   fontWeight: 500,
   color: danger ? C.danger : C.soft,
-  '& svg': { width: 16, height: 16, color: danger ? C.danger : '#99CCF3' },
+  '& svg': { width: 16, height: 16, color: danger ? C.danger : 'rgb(var(--fs-pale))' },
 })
 
 /** A search field with its magnifier inside, as on the Users and Folder rules pages. */

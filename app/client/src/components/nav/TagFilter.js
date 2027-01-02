@@ -55,8 +55,8 @@ const TagOption = (props) => {
             flexShrink: 0,
             borderRadius: '4px',
             border: '1.5px solid',
-            borderColor: isSelected ? '#3399FF' : '#FFFFFF55',
-            bgcolor: isSelected ? '#3399FF' : 'transparent',
+            borderColor: isSelected ? 'rgb(var(--fs-accent))' : '#FFFFFF55',
+            bgcolor: isSelected ? 'rgb(var(--fs-accent))' : 'transparent',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -66,7 +66,13 @@ const TagOption = (props) => {
         </Box>
         <Box
           aria-hidden="true"
-          sx={{ width: 8, height: 8, flexShrink: 0, borderRadius: '50%', bgcolor: data.color || '#2684FF' }}
+          sx={{
+            width: 8,
+            height: 8,
+            flexShrink: 0,
+            borderRadius: '50%',
+            bgcolor: data.color || 'rgb(var(--fs-accent-strong))',
+          }}
         />
         <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {children}

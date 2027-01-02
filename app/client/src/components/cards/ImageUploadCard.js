@@ -371,7 +371,7 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
                         ? '#BC00E6'
                         : 'transparent'
                       : details.separate && i === details.active
-                        ? '#2684FF'
+                        ? 'rgb(var(--fs-accent-strong))'
                         : 'transparent',
                   }}
                 />

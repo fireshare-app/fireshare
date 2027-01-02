@@ -96,7 +96,7 @@ const searchSx = {
     bgcolor: 'rgba(255, 255, 255, 0.04)',
     border: '1px solid rgba(255, 255, 255, 0.16)',
     transition: 'border-color 0.15s, box-shadow 0.15s',
-    '&.Mui-focused': { borderColor: C.accent, boxShadow: '0 0 0 3px rgba(51, 153, 255, 0.25)' },
+    '&.Mui-focused': { borderColor: C.accent, boxShadow: '0 0 0 3px rgb(var(--fs-accent) / 0.25)' },
   },
   // A search box, not a dropdown: no open/close arrow.
   '& .MuiAutocomplete-popupIndicator': { display: 'none' },
