@@ -7,6 +7,7 @@ import GetHearth from '../components/hearth/GetHearth'
 import { SButton, settingsLinkSx, SETTINGS_COLORS as C } from '../components/settings/SettingsUI'
 import { DisableDragDrop } from '../components/utils/GlobalDragDropOverlay'
 import { inviteUrl } from '../common/hearth'
+import { signupLabel } from '../common/signup'
 import { loadUiConfig } from '../common/uiConfig'
 import { HearthService } from '../services'
 

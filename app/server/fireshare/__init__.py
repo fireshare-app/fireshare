@@ -110,8 +110,8 @@ def update_config(path):
         for key in dict2:
             if key in dict1:
                 if isinstance(dict1[key], list): # If value is a list, we want special logic
-                    if isinstance(dict2[key], list): # if the "input" is a list, just do list + list
-                        dict1[key] = dict1[key] + dict2[key]
+                    if isinstance(dict2[key], list): # A saved list is the whole choice: adding the default's would bring back what was taken out of it
+                        dict1[key] = dict2[key]
                     else:
                         dict1[key].append(dict2[key])
                 elif isinstance(dict1[key], dict): # calling itself recursively

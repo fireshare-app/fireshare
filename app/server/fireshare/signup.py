@@ -27,8 +27,10 @@ from . import permissions as perms
 from .server_invites import NEVER_GIVEN as NEVER_INVITED
 
 MODES = OFF, APPROVAL, OPEN = ('off', 'approval', 'open')
-# Talking to people, and nothing that fills the disk or reaches someone who didn't ask for it.
-DEFAULT_PERMISSIONS = (perms.USE_ROOMS, perms.WRITE_IN_ROOMS, perms.USE_VOICE)
+# Uploader in the library, Member in Hearth, and a live room of their own: everything someone does
+# with their own things and with others here. What the uploads may take up is
+# default_user_storage_limit_gb. DEFAULT_CONFIG has the same list.
+DEFAULT_PERMISSIONS = (*perms.OWN_UPLOADS, *perms.HEARTH_MEMBER, perms.LIVE_STREAM)
 # Private media is no longer private when anyone can make an account that sees it.
 NEVER_GIVEN = NEVER_INVITED | {perms.VIEW_PRIVATE}
 MAY_GIVE = tuple(p for p in perms.GRANTABLE_PERMISSIONS if p not in NEVER_GIVEN)

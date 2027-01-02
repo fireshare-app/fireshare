@@ -97,7 +97,15 @@ class SettingTest(unittest.TestCase):
         for p in (perms.VIEW_PRIVATE, perms.EDIT_ANY, perms.DELETE_ANY, perms.MANAGE_ROOMS, perms.MODERATE_ROOMS, perms.INVITE_PEOPLE):
             self.assertNotIn(p, given)
         self.assertIsNotNone(signup.wrong(every))
-        self.assertEqual(signup.permissions({}), ['use_rooms', 'write_in_rooms', 'use_voice'])
+
+    def test_new_accounts_are_uploaders_and_members_who_can_go_live(self):
+        from fireshare import permissions as perms, signup
+        from fireshare.constants import DEFAULT_CONFIG
+        for config in ({}, DEFAULT_CONFIG):
+            given = signup.permissions(config)
+            self.assertEqual(given, ['upload', 'edit_own', 'delete_own', 'use_rooms', 'write_in_rooms', 'use_voice',
+                                     'share_screen', 'private_messages', 'live_stream'])
+            self.assertEqual(perms.levels_of(given), {'library': 'uploader', 'hearth': 'member'})
 
 
 class SavingTest(SignupCase):
@@ -158,7 +166,8 @@ class OpenTest(SignupCase):
         self.assertEqual(r.headers['Cache-Control'], 'no-store')
         user = self.user('newbie')
         self.assertEqual((user['name'], user['admin'], user['signup_ip']), ('New Person', False, HOME))
-        self.assertEqual(user['permissions'], ['use_rooms', 'use_voice', 'write_in_rooms'])
+        self.assertEqual(user['permissions'], ['delete_own', 'edit_own', 'live_stream', 'private_messages', 'share_screen',
+                                               'upload', 'use_rooms', 'use_voice', 'write_in_rooms'])
         self.assertIsNone(self.user('owner')['signup_ip'])
 
     def test_it_gets_what_the_administrator_chose_and_nothing_it_asks_for(self):

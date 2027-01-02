@@ -70,6 +70,12 @@ class UpdateConfigTest(unittest.TestCase):
         self.assertEqual(config['app_config']['image_defaults'], {'private': False})
         self.assertEqual(config['setup_wizard'], {'status': 'dismissed'})
 
+    def test_a_saved_list_stays_as_it_is_over_restarts(self):
+        for chosen in (['use_rooms'], []):
+            self.path.write_text(json.dumps({'app_config': {'signup_permissions': chosen}}))
+            self.update()
+            self.assertEqual(self.update()['app_config']['signup_permissions'], chosen)
+
     def test_a_damaged_file_is_backed_up_and_reset(self):
         self.path.write_text('{not json')
         config = self.update()
