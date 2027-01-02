@@ -4,9 +4,10 @@ import './dateCards.css'
 export const SpotlightContext = React.createContext({ kept: null, toggle: () => {} })
 
 // The pointer passes over dates on its way elsewhere, and while the page is scrolled.
-const ON_MS = 80
-// And over the gaps between the cards on its way from a date to one of its own.
-const OFF_MS = 220
+const ON_MS = 30
+// And over the gaps between the cards on its way from a date to one of its own. Anywhere else
+// the lights come back at once.
+const GAP_MS = 80
 
 /**
  * Turns the lights down on all but one group of a Waterfall's cards: while its date is
@@ -46,7 +47,7 @@ const Spotlight = ({ groups, off = false, children }) => {
     } else if (group !== undefined && group === over) {
       clearTimeout(timer.current)
     } else {
-      later(null, OFF_MS)
+      later(null, group === undefined ? GAP_MS : 0)
     }
   }
 
@@ -67,7 +68,7 @@ const Spotlight = ({ groups, off = false, children }) => {
           [data-group="${lit}"] .dc.poster .print { opacity: 0 }
         `}</style>
       )}
-      <div onPointerOver={handlePointerOver} onPointerLeave={() => later(null, OFF_MS)}>
+      <div onPointerOver={handlePointerOver} onPointerLeave={() => later(null, 0)}>
         {children}
       </div>
     </SpotlightContext.Provider>

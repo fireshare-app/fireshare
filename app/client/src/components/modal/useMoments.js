@@ -1,7 +1,7 @@
 import React from 'react'
 import { MomentService } from '../../services'
 
-const EMPTY = { moments: [], canAdd: false }
+const EMPTY = { moments: [], canAdd: false, loading: true }
 
 /** A video's moments, what can be done with them, and `reload`, for when it was cut. `comments` is useComments': one that
  * starts with a time is a moment too, so a change to those reads the list again. */
@@ -13,9 +13,9 @@ export default function useMoments(videoId, comments) {
     asked.current += 1
     const mine = asked.current
     return MomentService.list(videoId).then(
-      ({ data: d }) => mine === asked.current && setData({ moments: d.moments, canAdd: d.can_add }),
+      ({ data: d }) => mine === asked.current && setData({ moments: d.moments, canAdd: d.can_add, loading: false }),
       // Left as it was: there is a video to watch either way.
-      () => {},
+      () => mine === asked.current && setData((d) => ({ ...d, loading: false })),
     )
   }, [videoId])
 

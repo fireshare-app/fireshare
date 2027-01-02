@@ -22,6 +22,8 @@
 :where(.mm button:not(.media-skin *)){font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer}
 :where(.mm button:not(.media-skin *),.mm a):focus-visible{outline:2px solid #66B2FF;outline-offset:2px}
 .mm :is(.go,.alt,.ib,.link):disabled{opacity:.5;cursor:default}
+/* The whole row waits only for a moment, and would flash. */
+.mm .foot :disabled :is(.go,.alt,.ib){opacity:1}
 .mm .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .mm .sp{margin-left:auto}
 .mm h2{margin:0;font-size:20px;line-height:26px;font-weight:700;letter-spacing:-.01em;overflow-wrap:anywhere;text-wrap:balance}
@@ -31,6 +33,7 @@
 .mm .left{display:flex;flex-direction:column;min-width:0;min-height:0;background:#020D1A}
 .mm .stage{position:relative;flex:1;min-height:0;overflow:hidden;background:#020D1A}
 .mm .stage>.media-skin{border-radius:0}
+.mm .still{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .mm .zoom{position:absolute;right:12px;bottom:12px;z-index:10;background:#000000CC}
 
 .mm .eve{flex:none;padding:12px 16px 14px;border-top:1px solid #FFFFFF1A}
@@ -56,6 +59,10 @@
 .mm .by{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:13px;line-height:20px;color:#B2BAC2;flex-wrap:wrap}
 .mm .by a{color:#fff;font-weight:600;text-decoration:none}
 .mm .by a:hover{text-decoration:underline}
+.mm .wait{display:block;border-radius:5px;background:#C2E0FF26;animation:mm-appear .15s .1s both,mm-pulse 1.4s .25s ease-in-out infinite}
+/* Not at once: what is here within a moment needs no place held. */
+@keyframes mm-appear{from{opacity:0}}
+@keyframes mm-pulse{50%{opacity:.5}}
 .mm .desc{margin:10px 0 0;font-size:14px;line-height:20px;color:#DCE6F0;white-space:pre-wrap;overflow-wrap:anywhere}
 
 .mm .mhead{display:flex;align-items:center;gap:8px;min-height:24px;margin-bottom:4px}
@@ -123,6 +130,8 @@
 .mm .pal i{display:block;height:32px;border-radius:7px;border:1px solid #FFFFFF2E;margin-bottom:5px}
 .mm .pal button:hover{color:#fff}
 
+/* Only switches the buttons on and off: the row lays them out as if it were not there. */
+.mm .foot fieldset{display:contents}
 .mm .foot{flex:none;display:flex;align-items:center;gap:4px;min-height:60px;padding:0 10px 0 14px;border-top:1px solid #FFFFFF1A;background:#041223}
 .mm .ib{width:32px;height:32px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;flex:none;color:#DCE6F0}
 .mm .ib:hover{background:#FFFFFF1F;color:#fff}
@@ -177,4 +186,4 @@
   .mm .foot span.sp{display:none}
   .mm .foot .ib{flex:1 1 20%;margin:0}
 }
-@media (prefers-reduced-motion:reduce){.mm .file button svg,.mm.late.stripped{transition:none}.mm.late .left .eve{animation:none}}
+@media (prefers-reduced-motion:reduce){.mm .file button svg,.mm.late.stripped{transition:none}.mm .wait{animation:none}.mm.late .left .eve{animation:none}}

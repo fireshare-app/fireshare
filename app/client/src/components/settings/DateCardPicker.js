@@ -37,8 +37,9 @@ function useSomeMedia() {
   return media
 }
 
-/** How the dates on Home look, chosen from what they look like. `setting`: as for SettingRow. */
-export default function DateCardPicker({ value, onChange, setting }) {
+/** How the dates on Home look, chosen from what they look like. `darkens`: whether pointing at one
+ * there does anything. `setting`: as for SettingRow. */
+export default function DateCardPicker({ value, onChange, setting, darkens = true }) {
   const lock = useSettingLock(setting)
   const media = useSomeMedia()
   const name = React.useId()
@@ -62,8 +63,8 @@ export default function DateCardPicker({ value, onChange, setting }) {
         Date cards
       </Box>
       <Box sx={{ mt: '2px', fontSize: 13, lineHeight: 1.5, color: C.muted }}>
-        How each new date looks among the videos and images on Home, for everyone. Point at one there to darken
-        everything from other days.
+        How each new date looks among the videos and images on Home, for everyone.
+        {darkens && ' Point at one there to darken everything from other days.'}
       </Box>
       <Box
         role="radiogroup"

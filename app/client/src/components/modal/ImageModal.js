@@ -36,6 +36,7 @@ import {
   MediaHeading,
   MediaPanel,
   SessionStrip,
+  Waiting,
   inputSx,
   labelSx,
   useStepKeys,
@@ -169,7 +170,8 @@ function Recording({ recording, onVisit }) {
 /**
  * An image in the window: it on the stage, which zooms, and beside it what it is of, when it
  * was taken and what it is made of. MediaViewer gives `item`, { id, details, context, edit }:
- * first as the page lists it, then another with all there is.
+ * first as the page lists it, then another with all there is. A `brief` one has only what its
+ * session says of it; the actions wait for the rest.
  *
  * Editing takes the panel's place. Title, description and date are saved together with
  * Save; game, tags, visibility and uploader take effect as soon as they change. Each change
@@ -177,6 +179,7 @@ function Recording({ recording, onVisit }) {
  */
 const ImageModal = ({ item, authenticated, alertHandler, onClose, onStep, onVisit, onUpdate }) => {
   const { id } = item
+  const brief = Boolean(item.brief)
   const isMobile = useMediaQuery(useTheme().breakpoints.down('sm'))
   const [details, setDetails] = React.useState(item.details)
   const [context, setContext] = React.useState(item.context)
@@ -500,12 +503,17 @@ const ImageModal = ({ item, authenticated, alertHandler, onClose, onStep, onVisi
         date={savedCreatedAt}
         views={details.view_count}
         description={savedDescription}
+        waiting={brief}
       />
       <Recording recording={context.recording} onVisit={onVisit} />
       {context.session && isTall(details.info) && <SessionStrip session={context.session} id={id} onVisit={onVisit} />}
       <SizeRow info={details.info} extension={details.extension} />
-      <Colors colors={context.colors} alertHandler={alertHandler} />
-      <GameCard game={game} />
+      {context.pending ? (
+        <Waiting height={77} borderRadius={10} />
+      ) : (
+        <Colors colors={context.colors} alertHandler={alertHandler} />
+      )}
+      {brief ? <Waiting height={68} borderRadius={10} /> : <GameCard game={game} />}
       <Chips tags={tags} />
     </>
   )
@@ -714,6 +722,7 @@ const ImageModal = ({ item, authenticated, alertHandler, onClose, onStep, onVisi
           heading={editMode ? 'Edit details' : 'Details'}
           onClose={onClose}
           actions={editMode ? editActions : viewActions}
+          waiting={brief}
         >
           <div className="scroll">{editMode ? editBody : viewBody}</div>
         </MediaPanel>

@@ -2,6 +2,8 @@ import React from 'react'
 import { Box, useMediaQuery, useTheme } from '@mui/material'
 
 const GAP = 12
+// Between the sections of one that has them.
+const SECTION_GAP = 32
 // The narrowest a card gets beside others: what a wide one (MAX_RATIO) needs to fit its title
 // on two lines, its details and its actions under the checkbox and the length.
 export const CARD_WIDTH = 360
@@ -83,6 +85,58 @@ function LazyCard({ ratio, maxHeight, group, unload, scroller, children }) {
   )
 }
 
+// One waterfall: every card in the shortest column so far. `headed`: the first is the heading of
+// the others. A slim one has the next right under it, where there would be a hole.
+const Columns = React.memo(({ items, headed, columnCount, columnWidth, minColumn, renderItem, unload, scroller }) => {
+  const columns = React.useMemo(() => {
+    // In column widths, so a resize that keeps the number of columns moves little or nothing.
+    const gap = GAP / minColumn
+    const heights = new Array(columnCount).fill(0)
+    const cols = Array.from({ length: columnCount }, () => [])
+    items.forEach((entry, i) => {
+      let c = 0
+      const underHeading = headed && i === 1 && cols[0][0].ratio > MAX_RATIO
+      if (!underHeading) for (let k = 1; k < columnCount; k++) if (heights[k] < heights[c] - 0.01) c = k
+      const ratio = itemRatio(entry, columnCount)
+      cols[c].push({ entry, ratio })
+      heights[c] += Math.min(1 / ratio, (entry.maxHeight ?? Infinity) / columnWidth) + gap
+    })
+    return cols
+  }, [items, headed, columnCount, columnWidth, minColumn])
+
+  return (
+    <Box sx={{ display: 'flex', gap: `${GAP}px`, alignItems: 'flex-start', width: '100%' }}>
+      {columns.map((column, index) => (
+        <Box key={index} sx={{ display: 'flex', flexDirection: 'column', gap: `${GAP}px`, flex: '1 1 0', minWidth: 0 }}>
+          {column.map(({ entry, ratio }) => (
+            <LazyCard
+              key={itemKey(entry)}
+              ratio={ratio}
+              maxHeight={entry.maxHeight}
+              group={entry.group}
+              unload={unload}
+              scroller={scroller}
+            >
+              {renderItem(entry, columnCount)}
+            </LazyCard>
+          ))}
+        </Box>
+      ))}
+    </Box>
+  )
+})
+
+/** The items of each group that follow each other, as [{ key, items }]. */
+const sectionsOf = (items) => {
+  const sections = []
+  items.forEach((entry) => {
+    const key = entry.group ?? 'all'
+    if (sections[sections.length - 1]?.key !== key) sections.push({ key, items: [] })
+    sections[sections.length - 1].items.push(entry)
+  })
+  return sections
+}
+
 /**
  * Cards in columns, each at its own shape. Every card drops into the shortest column so
  * far, ties going to the leftmost: a run of equal 16:9 videos reads left to right like a
@@ -90,15 +144,18 @@ function LazyCard({ ratio, maxHeight, group, unload, scroller, children }) {
  *
  * items: [{ type: 'video' | 'image', item }], memoized, as listMedia makes them. Anything else
  * among them brings a `key` and ratio(columnCount), and may have a `maxHeight` in pixels.
- * `group`: which cards belong together, for Spotlight.
+ * `group`: which cards belong together, for Spotlight and for `sectioned`.
  * minColumn: the narrowest a column may be. A phone gets one full-width column, and a tablet
  * never fewer than two.
  * renderItem: (entry, columnCount) => the card. Memoized, or every card is drawn again whenever
  * the page is.
  * onColumns: told the number of columns, before they are seen.
  * unload: drop cards far out of view, for long lists of pictures.
+ * sectioned: each group is a waterfall of its own, under the one before it, and its first entry
+ * is its heading. Without groups it is one waterfall as ever.
  */
-const Waterfall = React.memo(({ items, minColumn = CARD_WIDTH, renderItem, onColumns, unload = false }) => {
+const Waterfall = React.memo((props) => {
+  const { items, minColumn = CARD_WIDTH, renderItem, onColumns, unload = false, sectioned = false } = props
   const ref = React.useRef()
   const scroller = React.useRef(null)
   const [width, setWidth] = React.useState(0)
@@ -126,42 +183,31 @@ const Waterfall = React.memo(({ items, minColumn = CARD_WIDTH, renderItem, onCol
 
   const columnWidth = Math.ceil((width - GAP * (columnCount - 1)) / columnCount / WIDTH_STEP) * WIDTH_STEP
 
-  const columns = React.useMemo(() => {
-    // In column widths, so a resize that keeps the number of columns moves little or nothing.
-    const gap = GAP / minColumn
-    const heights = new Array(columnCount).fill(0)
-    const cols = Array.from({ length: columnCount }, () => [])
-    items.forEach((entry) => {
-      let c = 0
-      for (let k = 1; k < columnCount; k++) if (heights[k] < heights[c] - 0.01) c = k
-      const ratio = itemRatio(entry, columnCount)
-      cols[c].push({ entry, ratio })
-      heights[c] += Math.min(1 / ratio, (entry.maxHeight ?? Infinity) / columnWidth) + gap
-    })
-    return cols
-  }, [items, columnCount, columnWidth, minColumn])
+  const sections = React.useMemo(() => (sectioned ? sectionsOf(items) : [{ key: 'all', items }]), [items, sectioned])
 
   return (
-    <Box ref={ref} sx={{ display: 'flex', gap: `${GAP}px`, alignItems: 'flex-start', width: '100%' }}>
+    <Box
+      ref={ref}
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: `${columnCount === 1 ? GAP : SECTION_GAP}px`,
+        width: '100%',
+      }}
+    >
       {width > 0 &&
-        columns.map((column, index) => (
-          <Box
-            key={index}
-            sx={{ display: 'flex', flexDirection: 'column', gap: `${GAP}px`, flex: '1 1 0', minWidth: 0 }}
-          >
-            {column.map(({ entry, ratio }) => (
-              <LazyCard
-                key={itemKey(entry)}
-                ratio={ratio}
-                maxHeight={entry.maxHeight}
-                group={entry.group}
-                unload={unload}
-                scroller={scroller}
-              >
-                {renderItem(entry, columnCount)}
-              </LazyCard>
-            ))}
-          </Box>
+        sections.map((section) => (
+          <Columns
+            key={section.key}
+            items={section.items}
+            headed={sectioned}
+            columnCount={columnCount}
+            columnWidth={columnWidth}
+            minColumn={minColumn}
+            renderItem={renderItem}
+            unload={unload}
+            scroller={scroller}
+          />
         ))}
     </Box>
   )

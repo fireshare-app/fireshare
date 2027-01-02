@@ -983,6 +983,7 @@ function MainNavbar({
           searchText,
           cardSize: CARD_WIDTH,
           dateCards: uiConfig.home_date_cards,
+          homeLayout: uiConfig.home_layout,
           selectedFolder: effectiveFolder,
           onFolderChange: handleFolderChange,
           onFoldersLoaded: handleFoldersLoaded,

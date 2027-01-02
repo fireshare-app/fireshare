@@ -18,11 +18,11 @@
   border-radius: inherit;
   background: var(--shade);
   opacity: 0;
-  transition: opacity 0.28s ease;
+  transition: opacity 0.08s ease-out;
   pointer-events: none;
 }
 main {
-  transition: background-color 0.28s ease;
+  transition: background-color 0.08s ease-out;
 }
 body[data-spotlight] .dims::after {
   opacity: var(--dark);
@@ -174,7 +174,7 @@ body[data-spotlight] main {
   inset: 0;
   isolation: isolate;
   background: var(--light);
-  transition: opacity 0.28s ease;
+  transition: opacity 0.08s ease-out;
 }
 .dc.poster .print img {
   filter: grayscale(1) brightness(1.2) contrast(1.25);

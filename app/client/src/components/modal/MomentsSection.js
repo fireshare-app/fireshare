@@ -92,13 +92,14 @@ function AddButton({ clock, onAdd }) {
 
 /** The video's moments, in order, with the one being played marked. Whoever may edit the
  * video adds their own here, and nobody else sees it while there are none. `data` is
- * useMoments'. */
-export default function MomentsSection({ data, clock, duration, onSeek }) {
-  const { moments, canAdd } = data
+ * useMoments'; `expected`, that they can likely add some, keeps the heading's place until it is
+ * known. */
+export default function MomentsSection({ data, clock, duration, onSeek, expected = false }) {
+  const { moments, canAdd, loading } = data
   // The key of the one being changed, or { at } for a new one.
   const [editing, setEditing] = React.useState(null)
   const current = usePlayClock(clock, (time) => momentKey(momentAt(moments, time, duration)))
-  if (!canAdd && moments.length === 0) return null
+  if (!canAdd && moments.length === 0 && !(loading && expected)) return null
 
   const remove = (m) =>
     data
