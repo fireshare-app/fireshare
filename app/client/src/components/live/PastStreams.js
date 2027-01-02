@@ -115,7 +115,7 @@ export function VodDeleteDialog({ vod, open, onClose, onDeleted }) {
       “{vod && vodTitle(vod)}” and its chat replay are deleted for good, from this server and from S3 storage if it was moved
       there. This can’t be undone.
       {failed && (
-        <Box component="span" sx={{ display: 'block', mt: 1.5, color: '#FF99A2' }}>
+        <Box component="span" sx={{ display: 'block', mt: 1.5, color: 'var(--fs-bad, #FF99A2)' }}>
           It couldn’t be deleted. Try again.
         </Box>
       )}

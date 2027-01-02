@@ -153,7 +153,7 @@ export default function SeekBar({ value, duration, buffered = 0, onScrub, onSeek
           width: '100%',
           height: active ? 7 : 4,
           borderRadius: '99px',
-          bgcolor: 'rgba(255,255,255,0.2)',
+          bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.2)',
           transition: `height .2s ${ease}`,
         }}
       >
@@ -164,7 +164,7 @@ export default function SeekBar({ value, duration, buffered = 0, onScrub, onSeek
             right: 'auto',
             width: `${bufPct}%`,
             borderRadius: 'inherit',
-            bgcolor: 'rgba(255,255,255,0.2)',
+            bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.2)',
             transition: `width .15s ${ease}`,
           }}
         />
@@ -211,7 +211,7 @@ export default function SeekBar({ value, duration, buffered = 0, onScrub, onSeek
           bgcolor: '#fff',
           boxShadow: '0 0 0 1px rgba(0,0,0,0.1), 0 1px 3px 0 rgba(0,0,0,0.35), 0 1px 2px -1px rgba(0,0,0,0.35)',
           outline: '4px solid',
-          outlineColor: keyFocus ? 'rgba(255,255,255,0.3)' : 'transparent',
+          outlineColor: keyFocus ? 'rgb(var(--fs-tint, var(--fs-text)) / 0.3)' : 'transparent',
           opacity: active || keyFocus ? 1 : 0,
           transform: `translate(-50%, -50%) scale(${dragging ? 0.9 : active || keyFocus ? 1 : 0.8})`,
           transition: dragging
@@ -237,7 +237,7 @@ export default function SeekBar({ value, duration, buffered = 0, onScrub, onSeek
           bottom: `calc(50% + ${heat ? 52 : 46}px)`,
           fontSize: 13,
           lineHeight: 1.2,
-          color: '#fff',
+          color: 'rgb(var(--fs-text))',
           fontVariantNumeric: 'tabular-nums',
           textShadow: '0 1px 2px rgba(0,0,0,0.6)',
           whiteSpace: 'nowrap',

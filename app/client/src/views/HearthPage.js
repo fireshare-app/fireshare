@@ -101,7 +101,7 @@ export default function HearthPage({ authenticated, account, loginAllowed }) {
               color: '#fff',
               fontSize: 32,
               fontWeight: 700,
-              boxShadow: '0 0 0 1px rgba(255,255,255,0.1), 0 18px 44px rgba(0,0,0,0.45)',
+              boxShadow: '0 0 0 1px rgb(var(--fs-tint, var(--fs-text)) / 0.1), 0 18px 44px rgba(0,0,0,0.45)',
             }}
           >
             {page.picture ? (
@@ -119,7 +119,7 @@ export default function HearthPage({ authenticated, account, loginAllowed }) {
             component="h1"
             sx={{
               m: 0,
-              color: '#fff',
+              color: 'rgb(var(--fs-text))',
               fontWeight: 800,
               fontSize: Array.from(page.name).length > 22 ? { xs: 25, sm: 30 } : { xs: 32, sm: 40 },
               lineHeight: 1.12,

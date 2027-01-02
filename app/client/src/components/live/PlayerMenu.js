@@ -54,7 +54,7 @@ function QualityList({ rows, limited, onPick, sheet }) {
             border: '1px solid rgba(255,220,72,0.3)',
             fontSize: 12.5,
             lineHeight: 1.45,
-            color: '#FFE58A',
+            color: 'var(--fs-warn, #FFE58A)',
           }}
         >
           The server is making as many sizes as it can right now. Try again in a few minutes.
@@ -128,7 +128,7 @@ export default function PlayerMenu({ quality, lowerDelay, open, onOpen }) {
       <ControlButton
         label={title}
         onClick={() => onOpen(!open)}
-        sx={open ? { bgcolor: 'rgba(255,255,255,0.10)' } : undefined}
+        sx={open ? { bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.10)' } : undefined}
       >
         <SettingsRoundedIcon sx={{ fontSize: '20px !important' }} />
       </ControlButton>
@@ -166,7 +166,7 @@ export default function PlayerMenu({ quality, lowerDelay, open, onOpen }) {
             bgcolor: 'rgb(var(--fs-raised))',
             border: '1px solid rgb(var(--fs-edge))',
             boxShadow: '0 18px 44px rgba(0,0,0,0.55)',
-            color: '#fff',
+            color: 'rgb(var(--fs-text))',
           }}
         >
           {list && (
@@ -205,12 +205,12 @@ export default function PlayerMenu({ quality, lowerDelay, open, onOpen }) {
               borderTop: `1px solid ${C.border}`,
               borderRadius: '16px 16px 0 0',
               p: '8px 16px 20px',
-              color: '#fff',
+              color: 'rgb(var(--fs-text))',
             },
           }}
         >
           <Box
-            sx={{ width: 36, height: 4, borderRadius: 2, bgcolor: 'rgba(255,255,255,0.22)', mx: 'auto', mb: '12px' }}
+            sx={{ width: 36, height: 4, borderRadius: 2, bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.22)', mx: 'auto', mb: '12px' }}
           />
           <Box sx={{ fontSize: 16, fontWeight: 700, mb: '8px' }}>{list ? 'Quality' : title}</Box>
           {list}

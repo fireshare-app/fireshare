@@ -128,7 +128,7 @@ Every setting on the Settings pages (the ones Fireshare keeps in `data/config.js
 | `PUBLIC_UPLOAD_FOLDER_NAME` | `app_config.public_upload_folder_name` | General → Public upload folder | a folder name (no `/`) | `public uploads` | locks |
 | `ALLOW_PUBLIC_FOLDER_SELECTION` | `app_config.allow_public_folder_selection` | General → Let visitors choose a folder | true / false | `true` | locks |
 | `ALLOW_PUBLIC_GAME_TAG` | `app_config.allow_public_game_tag` | General → Let visitors tag a game | true / false | `true` | locks |
-| `THEME` | `ui_config.theme` | Theme → Theme | `navy`, `slate`, `carbon`, `ember`, `dusk` | `navy` | locks |
+| `THEME` | `ui_config.theme` | Theme → Theme | `navy`, `slate`, `carbon`, `ember`, `dusk`, `win98`, `solarized` | `navy` | locks |
 | `HOME_OWN_UPLOADS_ONLY` | `ui_config.home_own_uploads_only` | General → Show only your own uploads on Home | true / false | `false` | locks |
 | `HOME_LAYOUT` | `ui_config.home_layout` | Theme → Layout | `waterfall`, or `sections` (shown as Sectioned Waterfall) for a waterfall of its own for each day | `waterfall` | locks |
 | `HOME_DATE_CARDS` | `ui_config.home_date_cards` | Theme → Date cards | `cutout`, `poster`, `week`, `month` (shown as Calendar), `tearoff`, or as a slim strip: `cutout-small`, `poster-small`, `ticket` | `poster-small` | locks |

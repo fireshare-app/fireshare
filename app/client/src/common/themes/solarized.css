@@ -1,0 +1,12 @@
+/* Solarized Light is its palette (themes.js). This is the page you are on, in Solarized's own
+   magenta and orange instead of Fireshare's. */
+[data-theme='solarized'] .MuiListItemButton-root.Mui-selected {
+  background-image: linear-gradient(140deg, #c42c75, #c04512) !important;
+}
+[data-theme='solarized'] nav[aria-label='Settings'] button::before {
+  background: linear-gradient(180deg, #d33682, #cb4b16) !important;
+}
+/* Where a game has no art */
+[data-theme='solarized'] .mm .game .art {
+  background-color: rgb(var(--fs-track));
+}

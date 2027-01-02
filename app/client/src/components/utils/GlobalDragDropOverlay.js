@@ -134,11 +134,11 @@ export default function GlobalDragDropOverlay({ children }) {
                     bgcolor: 'rgb(var(--fs-accent-strong) / 0.08)',
                   }}
                 >
-                  <CloudUploadIcon sx={{ fontSize: 72, color: '#fff', mb: 2 }} />
-                  <Typography variant="h5" sx={{ color: 'white', fontWeight: 700 }}>
+                  <CloudUploadIcon sx={{ fontSize: 72, color: 'rgb(var(--fs-text))', mb: 2 }} />
+                  <Typography variant="h5" sx={{ color: 'rgb(var(--fs-text))', fontWeight: 700 }}>
                     Drop to Upload
                   </Typography>
-                  <Typography sx={{ color: '#FFFFFF99', mt: 1 }}>Release to start uploading</Typography>
+                  <Typography sx={{ color: 'rgb(var(--fs-text) / max(0.6, var(--fs-least, 0)))', mt: 1 }}>Release to start uploading</Typography>
                 </Box>
               </Box>,
               document.body,

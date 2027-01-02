@@ -29,12 +29,12 @@ export const pillSx = {
   fontFamily: 'inherit',
   fontSize: 13.5,
   fontWeight: 600,
-  color: '#fff',
+  color: 'rgb(var(--fs-text))',
   whiteSpace: 'nowrap',
   flexShrink: 0,
-  border: '1px solid #FFFFFF26',
-  bgcolor: '#FFFFFF0D',
-  '&:hover': { bgcolor: '#FFFFFF1A', borderColor: '#FFFFFF44' },
+  border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.149)',
+  bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)',
+  '&:hover': { bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.102)', borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.267)' },
   '&.Mui-focusVisible': { borderColor: 'rgb(var(--fs-accent))' },
   '& svg': { fontSize: 18 },
 }
@@ -97,8 +97,8 @@ export default function Reactions({ data, signedIn, small }) {
               ...size,
               px: 0,
               width: small ? 40 : 34,
-              color: anchor ? '#fff' : '#FFFFFFB3',
-              bgcolor: anchor ? '#FFFFFF1F' : pillSx.bgcolor,
+              color: anchor ? 'rgb(var(--fs-text))' : 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))',
+              bgcolor: anchor ? 'rgb(var(--fs-tint, var(--fs-text)) / 0.122)' : pillSx.bgcolor,
             }}
           >
             <AddReactionOutlinedIcon />

@@ -163,7 +163,7 @@ const LinkGameDialog = ({ open, what, onClose, onLink, alertHandler }) => {
         />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose} sx={{ borderRadius: '8px', color: 'white' }}>
+        <Button onClick={onClose} sx={{ borderRadius: '8px', color: 'rgb(var(--fs-text))' }}>
           Cancel
         </Button>
         <Button

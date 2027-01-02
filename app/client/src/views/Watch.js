@@ -347,11 +347,11 @@ const Watch = ({ authenticated }) => {
                 px: 3,
               }}
             >
-              <LockIcon sx={{ fontSize: 48, color: '#fff' }} />
-              <Typography variant="h6" sx={{ fontWeight: 700, color: 'white', textAlign: 'center' }}>
+              <LockIcon sx={{ fontSize: 48, color: 'rgb(var(--fs-text))' }} />
+              <Typography variant="h6" sx={{ fontWeight: 700, color: 'rgb(var(--fs-text))', textAlign: 'center' }}>
                 Password Protected
               </Typography>
-              <Typography sx={{ fontSize: 14, color: '#FFFFFFB3', textAlign: 'center' }}>
+              <Typography sx={{ fontSize: 14, color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))', textAlign: 'center' }}>
                 Enter the password to watch this video.
               </Typography>
               <TextField
@@ -366,13 +366,13 @@ const Watch = ({ authenticated }) => {
                 helperText={passwordError || ''}
                 sx={{
                   '& .MuiOutlinedInput-root': {
-                    color: 'white',
-                    bgcolor: '#FFFFFF0D',
-                    '& fieldset': { borderColor: '#FFFFFF33' },
-                    '&:hover fieldset': { borderColor: '#FFFFFF66' },
+                    color: 'rgb(var(--fs-text))',
+                    bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)',
+                    '& fieldset': { borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.2)' },
+                    '&:hover fieldset': { borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.4)' },
                     '&.Mui-focused fieldset': { borderColor: 'rgb(var(--fs-pale))' },
                   },
-                  '& .MuiFormHelperText-root': { color: '#EF5350' },
+                  '& .MuiFormHelperText-root': { color: 'var(--fs-bad, #EF5350)' },
                 }}
               />
               <Button
@@ -382,7 +382,7 @@ const Watch = ({ authenticated }) => {
                 disabled={passwordLoading || !passwordInput}
                 sx={{ bgcolor: 'rgb(var(--fs-accent-deep))', '&:hover': { bgcolor: 'rgb(var(--fs-accent-deepest))' }, py: 1.25 }}
               >
-                {passwordLoading ? <CircularProgress size={22} sx={{ color: 'white' }} /> : 'Unlock'}
+                {passwordLoading ? <CircularProgress size={22} sx={{ color: 'rgb(var(--fs-text))' }} /> : 'Unlock'}
               </Button>
             </Box>
           </Box>
@@ -391,7 +391,7 @@ const Watch = ({ authenticated }) => {
           sx={{
             flexShrink: 0,
             bgcolor: 'rgb(var(--fs-panel))',
-            borderTop: '1px solid #FFFFFF14',
+            borderTop: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.078)',
             px: { xs: 2, sm: 3 },
             py: 2,
             display: 'flex',
@@ -414,7 +414,7 @@ const Watch = ({ authenticated }) => {
                 sx={{
                   fontWeight: 900,
                   fontSize: { xs: 16, sm: 21 },
-                  color: 'white',
+                  color: 'rgb(var(--fs-text))',
                   lineHeight: 1.3,
                   letterSpacing: '-0.03em',
                   overflow: 'hidden',
@@ -426,14 +426,14 @@ const Watch = ({ authenticated }) => {
               </Typography>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1, sm: 1.5 }, flexWrap: 'wrap' }}>
                 {views != null && (
-                  <Typography sx={{ fontSize: 14, color: '#FFFFFF55' }}>
+                  <Typography sx={{ fontSize: 14, color: 'rgb(var(--fs-text) / max(0.333, var(--fs-least, 0)))' }}>
                     {views.toLocaleString()} {views === 1 ? 'view' : 'views'}
                   </Typography>
                 )}
                 {details?.recorded_at && (
                   <>
-                    <Typography sx={{ fontSize: 14, color: '#FFFFFF55' }}>|</Typography>
-                    <Typography sx={{ fontSize: 14, color: '#FFFFFF55' }}>
+                    <Typography sx={{ fontSize: 14, color: 'rgb(var(--fs-text) / max(0.333, var(--fs-least, 0)))' }}>|</Typography>
+                    <Typography sx={{ fontSize: 14, color: 'rgb(var(--fs-text) / max(0.333, var(--fs-least, 0)))' }}>
                       {new Date(details.recorded_at).toLocaleDateString('en-US', {
                         month: 'short',
                         day: 'numeric',
@@ -444,14 +444,14 @@ const Watch = ({ authenticated }) => {
                 )}
                 {details?.uploader && (
                   <>
-                    <Typography sx={{ fontSize: 14, color: '#FFFFFF55' }}>|</Typography>
+                    <Typography sx={{ fontSize: 14, color: 'rgb(var(--fs-text) / max(0.333, var(--fs-least, 0)))' }}>|</Typography>
                     <UploaderMention uploader={details.uploader} size={20} />
                   </>
                 )}
                 {details?.credited_to && (
                   <>
-                    <Typography sx={{ fontSize: 14, color: '#FFFFFF55' }}>|</Typography>
-                    <Typography sx={{ fontSize: 14, color: '#FFFFFF55', minWidth: 0, overflowWrap: 'anywhere' }}>
+                    <Typography sx={{ fontSize: 14, color: 'rgb(var(--fs-text) / max(0.333, var(--fs-least, 0)))' }}>|</Typography>
+                    <Typography sx={{ fontSize: 14, color: 'rgb(var(--fs-text) / max(0.333, var(--fs-least, 0)))', minWidth: 0, overflowWrap: 'anywhere' }}>
                       Posted by {details.credited_to}
                     </Typography>
                   </>
@@ -469,8 +469,8 @@ const Watch = ({ authenticated }) => {
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 0.75,
-                    bgcolor: gamePillColor ? `rgba(${gamePillColor.join(',')}, 0.15)` : '#FFFFFF14',
-                    border: `1px solid ${gamePillColor ? `rgba(${gamePillColor.join(',')}, 0.5)` : '#FFFFFF26'}`,
+                    bgcolor: gamePillColor ? `rgba(${gamePillColor.join(',')}, 0.15)` : 'rgb(var(--fs-tint, var(--fs-text)) / 0.078)',
+                    border: `1px solid ${gamePillColor ? `rgba(${gamePillColor.join(',')}, 0.5)` : 'rgb(var(--fs-tint, var(--fs-text)) / 0.149)'}`,
                     borderRadius: '8px',
                     px: 1,
                     py: 0.35,
@@ -478,7 +478,7 @@ const Watch = ({ authenticated }) => {
                     ...(selectedGame.steamgriddb_id && {
                       cursor: 'pointer',
                       '&:hover': {
-                        bgcolor: gamePillColor ? `rgba(${gamePillColor.join(',')}, 0.4)` : '#FFFFFF22',
+                        bgcolor: gamePillColor ? `rgba(${gamePillColor.join(',')}, 0.4)` : 'rgb(var(--fs-tint, var(--fs-text)) / 0.133)',
                       },
                     }),
                   }}
@@ -490,7 +490,7 @@ const Watch = ({ authenticated }) => {
                       style={{ width: 20, height: 20, objectFit: 'contain', borderRadius: 3, flexShrink: 0 }}
                     />
                   )}
-                  <Typography sx={{ fontSize: 12, color: 'white', whiteSpace: 'nowrap' }}>
+                  <Typography sx={{ fontSize: 12, color: 'rgb(var(--fs-text))', whiteSpace: 'nowrap' }}>
                     {selectedGame.name}
                   </Typography>
                 </Box>
@@ -499,14 +499,14 @@ const Watch = ({ authenticated }) => {
           </Box>
 
           {details?.info?.description && (
-            <Typography sx={{ fontSize: 14, color: '#FFFFFFB3', lineHeight: 1.6 }}>
+            <Typography sx={{ fontSize: 14, color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))', lineHeight: 1.6 }}>
               {details.info.description}
             </Typography>
           )}
 
           {details?.clip_of && <ClipSource source={details.clip_of} videoId={details.video_id} />}
 
-          <Divider sx={{ borderColor: '#FFFFFF14' }} />
+          <Divider sx={{ borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.078)' }} />
 
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <Box sx={{ flex: 1, minWidth: 0 }}>

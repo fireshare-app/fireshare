@@ -22,8 +22,8 @@ const squareSx = {
   width: 42,
   height: 42,
   borderRadius: '9px',
-  border: '1px solid rgba(255, 255, 255, 0.18)',
-  color: '#fff',
+  border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.18)',
+  color: 'rgb(var(--fs-text))',
 }
 
 const formatTotal = (seconds) => {
@@ -106,7 +106,7 @@ function About({ collection, videos, playable, watchedCount, resume, onPlay, onC
         className="cl-cover"
         style={thumb ? { backgroundImage: `url(${thumb})` } : { background: placeholderGradient(collection.uuid) }}
       >
-        {!thumb && <CollectionsBookmarkIcon sx={{ fontSize: 52, color: '#FFFFFF40' }} />}
+        {!thumb && <CollectionsBookmarkIcon sx={{ fontSize: 52, color: 'rgb(var(--fs-text) / max(0.251, var(--fs-least, 0)))' }} />}
       </div>
       <div style={{ minWidth: 0 }}>
         <h1>{collection.title}</h1>

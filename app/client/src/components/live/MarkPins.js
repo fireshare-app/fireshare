@@ -86,7 +86,7 @@ export default function MarkPins({ markers, duration, frames, onSeek, onWant }) 
                     overflow: 'hidden',
                     bgcolor: 'rgb(var(--fs-raised))',
                     border: '1px solid rgb(var(--fs-edge))',
-                    color: '#fff',
+                    color: 'rgb(var(--fs-text))',
                     textAlign: 'left',
                     boxShadow: '0 14px 34px rgba(0,0,0,0.55)',
                     pointerEvents: 'none',

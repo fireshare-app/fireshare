@@ -754,7 +754,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
           px: listMode ? '16px' : '40px',
           pt: listMode ? '16px' : '40px',
           pb: listMode ? '24px' : '56px',
-          color: '#fff',
+          color: 'rgb(var(--fs-text))',
         }}
       >
         {pageWidth === null ? null : listMode ? (

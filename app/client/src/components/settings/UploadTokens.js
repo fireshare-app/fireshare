@@ -338,14 +338,14 @@ const UploadTokens = () => {
             sx={{
               ...rowBoxSx,
               alignItems: 'center',
-              bgcolor: '#00000059',
+              bgcolor: 'var(--fs-shade, #00000059)',
             }}
           >
             <Typography
               sx={{
                 fontFamily: 'monospace',
                 fontSize: 13,
-                color: 'white',
+                color: 'rgb(var(--fs-text))',
                 wordBreak: 'break-all',
                 flexGrow: 1,
               }}
@@ -367,10 +367,10 @@ const UploadTokens = () => {
             sx={{
               ...rowBoxSx,
               display: 'block',
-              bgcolor: '#00000059',
+              bgcolor: 'var(--fs-shade, #00000059)',
               fontFamily: 'monospace',
               fontSize: 12,
-              color: '#FFFFFFD9',
+              color: 'rgb(var(--fs-text) / 0.851)',
               overflowX: 'auto',
               m: 0,
               whiteSpace: 'pre',

@@ -14,7 +14,7 @@ import './mediaModal.css'
 
 export const labelSx = {
   fontSize: 11,
-  color: '#FFFFFFB3',
+  color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))',
   textTransform: 'uppercase',
   letterSpacing: '0.08em',
   mb: 0.75,
@@ -22,15 +22,15 @@ export const labelSx = {
 
 export const inputSx = {
   '& .MuiOutlinedInput-root': {
-    color: 'white',
-    bgcolor: '#FFFFFF0D',
+    color: 'rgb(var(--fs-text))',
+    bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)',
     borderRadius: '8px',
-    '& fieldset': { borderColor: '#FFFFFF26' },
-    '&:hover fieldset': { borderColor: '#FFFFFF55' },
+    '& fieldset': { borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.149)' },
+    '&:hover fieldset': { borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.333)' },
     '&.Mui-focused fieldset': { borderColor: 'rgb(var(--fs-accent))' },
   },
   '& .MuiInputBase-input.Mui-disabled': {
-    WebkitTextFillColor: 'rgba(255, 255, 255, 0.85)',
+    WebkitTextFillColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.85)',
   },
 }
 
@@ -38,8 +38,8 @@ export const rowBoxSx = {
   display: 'flex',
   alignItems: 'center',
   gap: 1,
-  bgcolor: '#FFFFFF0D',
-  border: '1px solid #FFFFFF26',
+  bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)',
+  border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.149)',
   borderRadius: '8px',
   px: 1.5,
   py: 1,

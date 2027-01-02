@@ -1469,9 +1469,9 @@ const Editor = ({ authenticated, isAdmin }) => {
               <span className="grow" />
               {timelineSummary}
               <span className="e-vsep" style={{ height: 20, margin: '0 6px' }} />
-              <Icon d={P.minus} size={18} style={{ color: '#FFFFFF99' }} />
+              <Icon d={P.minus} size={18} style={{ color: 'rgb(var(--fs-text) / max(0.6, var(--fs-least, 0)))' }} />
               <input className="zoom" type="range" min="1" max="10" step="0.5" value={zoom} onChange={(e) => setZoom(Number(e.target.value))} aria-label="Timeline zoom" />
-              <Icon d={P.plus} size={18} style={{ color: '#FFFFFF99' }} />
+              <Icon d={P.plus} size={18} style={{ color: 'rgb(var(--fs-text) / max(0.6, var(--fs-least, 0)))' }} />
             </div>
             <Timeline
               engine={engine}

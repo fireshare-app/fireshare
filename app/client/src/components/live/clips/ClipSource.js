@@ -27,18 +27,18 @@ export default function ClipSource({ source, videoId }) {
         gap: '12px',
         p: gone ? '8px 14px 8px 12px' : '6px 12px 6px 6px',
         borderRadius: '10px',
-        border: '1px solid #FFFFFF1A',
-        bgcolor: '#FFFFFF08',
-        color: '#fff',
+        border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.102)',
+        bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.031)',
+        color: 'rgb(var(--fs-text))',
         textDecoration: 'none',
         ...(!gone && {
-          '&:hover': { bgcolor: '#FFFFFF12', borderColor: '#FFFFFF33' },
+          '&:hover': { bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.071)', borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.2)' },
           '&:focus-visible': { outline: '2px solid rgb(var(--fs-link))', outlineOffset: 2 },
         }),
       }}
     >
       {gone ? (
-        <ContentCutIcon sx={{ fontSize: 17, color: '#FFFFFF80' }} />
+        <ContentCutIcon sx={{ fontSize: 17, color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))' }} />
       ) : (
         <Box
           sx={{
@@ -81,7 +81,7 @@ export default function ClipSource({ source, videoId }) {
         </Box>
       )}
       <Box sx={{ minWidth: 0 }}>
-        <Box sx={{ fontSize: 12.5, color: '#FFFFFF80', whiteSpace: 'nowrap' }}>
+        <Box sx={{ fontSize: 12.5, color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))', whiteSpace: 'nowrap' }}>
           {gone ? (
             'Clipped from a stream by'
           ) : (

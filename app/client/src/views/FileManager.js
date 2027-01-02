@@ -21,15 +21,15 @@ const FileManager = ({ authenticated, isAdmin }) => {
           gap: 2,
           py: 8,
           px: 3,
-          border: '1px solid #FFFFFF14',
+          border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.078)',
           borderRadius: '16px',
-          background: '#00000040',
+          background: 'var(--fs-shade, #00000040)',
           m: 4,
         }}
       >
-        <LockOutlinedIcon sx={{ fontSize: 56, color: '#FFFFFF33' }} />
+        <LockOutlinedIcon sx={{ fontSize: 56, color: 'rgb(var(--fs-text) / max(0.2, var(--fs-least, 0)))' }} />
         <Box sx={{ textAlign: 'center' }}>
-          <Typography sx={{ fontWeight: 700, fontSize: 20, color: 'white', mb: 0.5 }}>
+          <Typography sx={{ fontWeight: 700, fontSize: 20, color: 'rgb(var(--fs-text))', mb: 0.5 }}>
             {authenticated
               ? 'The file manager is available to administrators only'
               : 'You must be authenticated to access this page'}
@@ -51,10 +51,10 @@ const FileManager = ({ authenticated, isAdmin }) => {
           '& .MuiTab-root': {
             minHeight: 36,
             textTransform: 'none',
-            color: '#FFFFFF88',
+            color: 'rgb(var(--fs-text) / max(0.533, var(--fs-least, 0)))',
             fontSize: 13,
             fontWeight: 600,
-            '&.Mui-selected': { color: '#FFFFFFEE' },
+            '&.Mui-selected': { color: 'rgb(var(--fs-text) / 0.933)' },
           },
           '& .MuiTabs-indicator': { bgcolor: 'rgb(var(--fs-accent))' },
         }}

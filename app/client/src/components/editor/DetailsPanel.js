@@ -35,7 +35,7 @@ const TagBox = ({ tags, allTags, game, onChange }) => {
       {tags.map((t) => {
         const c = t.color || 'rgb(var(--fs-accent))'
         return (
-          <span key={t.id ?? `new-${t.name}`} className="chipw" style={{ background: `${c}26`, color: '#fff', boxShadow: `inset 3px 0 0 ${c}`, height: 24 }}>
+          <span key={t.id ?? `new-${t.name}`} className="chipw" style={{ background: `${c}26`, color: 'rgb(var(--fs-text))', boxShadow: `inset 3px 0 0 ${c}`, height: 24 }}>
             {tagName(t.name)}
             <button type="button" aria-label={`Remove the tag ${tagName(t.name)}`} onClick={() => onChange(tags.filter((x) => x !== t))}>
               ×
@@ -82,7 +82,7 @@ const TagBox = ({ tags, allTags, game, onChange }) => {
               type="button"
               role="option"
               aria-selected={i === active}
-              style={i === active ? { background: '#FFFFFF0D' } : undefined}
+              style={i === active ? { background: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)' } : undefined}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 pick(t)
@@ -91,7 +91,7 @@ const TagBox = ({ tags, allTags, game, onChange }) => {
             >
               {!t.create && <span style={{ width: 8, height: 8, borderRadius: 2, background: t.color || 'rgb(var(--fs-accent))', flex: 'none' }} />}
               {t.create || tagName(t.name)}
-              {t.game && !t.create && <span style={{ marginLeft: 'auto', paddingLeft: 12, fontSize: 11, color: '#FFFFFF73' }}>{t.game.name}</span>}
+              {t.game && !t.create && <span style={{ marginLeft: 'auto', paddingLeft: 12, fontSize: 11, color: 'rgb(var(--fs-text) / max(0.451, var(--fs-least, 0)))' }}>{t.game.name}</span>}
             </button>
           ))}
         </div>
@@ -130,7 +130,7 @@ const DetailsPanel = ({ details, allTags, uploaders, posterUrl, thumbnail, onCha
               {details.game.icon_url ? (
                 <img src={details.game.icon_url} alt="" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />
               ) : (
-                <span style={{ width: 24, height: 24, borderRadius: 4, background: '#FFFFFF14', flex: 'none' }} aria-hidden="true" />
+                <span style={{ width: 24, height: 24, borderRadius: 4, background: 'rgb(var(--fs-tint, var(--fs-text)) / 0.078)', flex: 'none' }} aria-hidden="true" />
               )}
               <span className="grow" style={{ fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 {details.game.name}
@@ -156,14 +156,14 @@ const DetailsPanel = ({ details, allTags, uploaders, posterUrl, thumbnail, onCha
             Recorded
           </div>
           <div className="row2">
-            <input className="inp2" type="date" value={details.date} aria-label="Recorded date" style={{ colorScheme: 'dark' }} onChange={(e) => onChange({ date: e.target.value })} />
+            <input className="inp2" type="date" value={details.date} aria-label="Recorded date" style={{ colorScheme: 'var(--fs-scheme, dark)' }} onChange={(e) => onChange({ date: e.target.value })} />
             <input
               className="inp2"
               type="time"
               value={details.time}
               aria-label="Recorded time"
               disabled={!details.date}
-              style={{ colorScheme: 'dark', width: 130, flex: 'none' }}
+              style={{ colorScheme: 'var(--fs-scheme, dark)', width: 130, flex: 'none' }}
               onChange={(e) => onChange({ time: e.target.value })}
             />
           </div>

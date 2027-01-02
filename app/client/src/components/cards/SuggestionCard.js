@@ -28,7 +28,7 @@ const SuggestionCard = ({ video, onSelect }) => {
         bgcolor: 'transparent',
         transition: 'background 0.15s ease',
         alignItems: 'flex-start',
-        '&:hover': { bgcolor: '#FFFFFF0D' },
+        '&:hover': { bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)' },
       }}
     >
       <Box
@@ -39,7 +39,7 @@ const SuggestionCard = ({ video, onSelect }) => {
           borderRadius: '6px',
           overflow: 'hidden',
           aspectRatio: '16 / 9',
-          bgcolor: '#FFFFFF08',
+          bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.031)',
         }}
       >
         <Skeleton
@@ -82,7 +82,7 @@ const SuggestionCard = ({ video, onSelect }) => {
               lineHeight: 1,
             }}
           >
-            <Typography sx={{ fontSize: 11, fontWeight: 600, color: 'white', fontFamily: 'monospace' }}>
+            <Typography sx={{ fontSize: 11, fontWeight: 600, color: 'rgb(var(--fs-text))', fontFamily: 'monospace' }}>
               {toHHMMSS(duration)}
             </Typography>
           </Box>
@@ -94,7 +94,7 @@ const SuggestionCard = ({ video, onSelect }) => {
           sx={{
             fontSize: 13,
             fontWeight: 600,
-            color: 'white',
+            color: 'rgb(var(--fs-text))',
             lineHeight: 1.35,
             overflow: 'hidden',
             textOverflow: 'ellipsis',
@@ -119,7 +119,7 @@ const SuggestionCard = ({ video, onSelect }) => {
             <Typography
               sx={{
                 fontSize: 12,
-                color: '#FFFFFFB3',
+                color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
@@ -130,7 +130,7 @@ const SuggestionCard = ({ video, onSelect }) => {
           </Box>
         )}
         {recordedAt && (
-          <Typography sx={{ fontSize: 12, color: '#FFFFFF66' }}>
+          <Typography sx={{ fontSize: 12, color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))' }}>
             {recordedAt}
           </Typography>
         )}

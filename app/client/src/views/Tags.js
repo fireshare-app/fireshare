@@ -310,8 +310,8 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
                       style={{ width: 22, height: 22, objectFit: 'contain', borderRadius: 4 }}
                     />
                   )}
-                  <Typography sx={{ fontWeight: 700, fontSize: 16, color: 'white' }}>{section.title}</Typography>
-                  <Typography sx={{ fontSize: 13, color: '#FFFFFF80' }}>
+                  <Typography sx={{ fontWeight: 700, fontSize: 16, color: 'rgb(var(--fs-text))' }}>{section.title}</Typography>
+                  <Typography sx={{ fontSize: 13, color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))' }}>
                     {section.tags.length} tag{section.tags.length !== 1 ? 's' : ''}
                   </Typography>
                 </Box>
@@ -419,7 +419,7 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
                                         : tag.name.length <= 10
                                           ? 20
                                           : 17,
-                                color: 'white',
+                                color: 'rgb(var(--fs-text))',
                                 textAlign: 'center',
                                 lineHeight: 1.2,
                                 fontFamily:
@@ -432,7 +432,7 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
                             <Typography
                               sx={{
                                 fontSize: 13,
-                                color: '#FFFFFFB3',
+                                color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))',
                                 textAlign: 'center',
                                 textTransform: 'uppercase',
                                 letterSpacing: '0.08em',
@@ -457,7 +457,7 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
             Delete {selectedTags.size} Tag{selectedTags.size > 1 ? 's' : ''}?
           </DialogTitle>
           <DialogContent>
-            <Typography sx={{ mb: 2, fontSize: 14, color: '#FFFFFFB3' }}>
+            <Typography sx={{ mb: 2, fontSize: 14, color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))' }}>
               Are you sure you want to delete the selected tag{selectedTags.size > 1 ? 's' : ''}?
             </Typography>
             <FormControlLabel
@@ -477,7 +477,7 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
                 setDeleteDialogOpen(false)
                 setDeleteAssociatedVideos(false)
               }}
-              sx={{ borderRadius: '8px', color: 'white', borderColor: 'white' }}
+              sx={{ borderRadius: '8px', color: 'rgb(var(--fs-text))', borderColor: 'rgb(var(--fs-text))' }}
             >
               Cancel
             </Button>
@@ -543,7 +543,7 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
                   <TextField {...params} size="small" placeholder="General: not tied to a game" sx={inputSx} />
                 )}
               />
-              <Typography sx={{ mt: 0.75, fontSize: 12, color: '#FFFFFF80' }}>
+              <Typography sx={{ mt: 0.75, fontSize: 12, color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))' }}>
                 Tags for a game are listed first when you tag one of its clips.
               </Typography>
             </Box>
@@ -557,7 +557,7 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
                   borderRadius: 1,
                   bgcolor: newTagColor,
                   cursor: 'pointer',
-                  border: '2px solid rgba(255,255,255,0.3)',
+                  border: '2px solid rgb(var(--fs-tint, var(--fs-text)) / 0.3)',
                 }}
               />
               <TagChip name={newTagName || 'Preview'} color={newTagColor} />
@@ -577,8 +577,8 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
                 styles={{
                   default: {
                     picker: { background: '#1e1e2e', boxShadow: '0 4px 20px rgba(0,0,0,0.5)' },
-                    label: { color: '#FFFFFFB3' },
-                    hash: { color: '#FFFFFFB3', background: '#2a2a3e' },
+                    label: { color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))' },
+                    hash: { color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))', background: '#2a2a3e' },
                     input: { color: '#fff', background: '#2a2a3e', border: '1px solid #444', boxShadow: 'none' },
                   },
                 }}
@@ -586,7 +586,7 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
             </Popover>
           </DialogContent>
           <DialogActions>
-            <Button onClick={closeTagDialog} sx={{ borderRadius: '8px', color: 'white', borderColor: 'white' }}>
+            <Button onClick={closeTagDialog} sx={{ borderRadius: '8px', color: 'rgb(var(--fs-text))', borderColor: 'rgb(var(--fs-text))' }}>
               Cancel
             </Button>
             <Button

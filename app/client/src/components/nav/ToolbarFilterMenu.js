@@ -37,14 +37,14 @@ export default function ToolbarFilterMenu({ filters }) {
         sx={{
           position: 'relative',
           border: '1px solid',
-          borderColor: anchorEl ? '#FFFFFF55' : '#FFFFFF33',
+          borderColor: anchorEl ? 'rgb(var(--fs-tint, var(--fs-text)) / 0.333)' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.2)',
           borderRadius: '8px',
           height: '38px',
           width: '38px',
           flexShrink: 0,
-          bgcolor: anchorEl ? '#FFFFFF18' : 'transparent',
-          color: '#FFFFFFCC',
-          '&:hover': { borderColor: '#FFFFFF66', bgcolor: '#FFFFFF0D' },
+          bgcolor: anchorEl ? 'rgb(var(--fs-tint, var(--fs-text)) / 0.094)' : 'transparent',
+          color: 'rgb(var(--fs-text) / 0.8)',
+          '&:hover': { borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.4)', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)' },
         }}
       >
         <TuneIcon fontSize="small" />
@@ -77,7 +77,7 @@ export default function ToolbarFilterMenu({ filters }) {
               p: 1.5,
               borderRadius: '8px',
               backgroundColor: 'rgb(var(--fs-panel))',
-              border: '1px solid #FFFFFF1A',
+              border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.102)',
               boxShadow: '0 8px 24px #00000066',
               backgroundImage: 'none',
             },
@@ -93,7 +93,7 @@ export default function ToolbarFilterMenu({ filters }) {
                   fontWeight: 600,
                   letterSpacing: '0.06em',
                   textTransform: 'uppercase',
-                  color: '#FFFFFF66',
+                  color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))',
                   mb: 0.5,
                 }}
               >

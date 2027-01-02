@@ -26,9 +26,9 @@ import { dialogPaperSx, dialogTitleSx, inputSx, labelSx, rowBoxSx, toggleGroupSx
 import UploaderPicker from '../user/UploaderPicker'
 import { RENAME_OPERATIONS, applyRenameOperation, countOf } from './fileManagerUtils'
 
-const cancelButtonSx = { color: '#FFFFFF88', textTransform: 'none' }
+const cancelButtonSx = { color: 'rgb(var(--fs-text) / max(0.533, var(--fs-least, 0)))', textTransform: 'none' }
 const actionsSx = { px: 3, pb: 2, gap: 1 }
-const fieldLabelProps = { sx: { color: '#FFFFFF66' } }
+const fieldLabelProps = { sx: { color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))' } }
 
 const busyIcon = (busy, icon) => (busy ? <CircularProgress size={14} color="inherit" /> : icon)
 
@@ -43,7 +43,7 @@ export function ConfirmDialog({ open, onClose, busy, title, children, confirmLab
     >
       <DialogTitle sx={dialogTitleSx}>{title}</DialogTitle>
       <DialogContent>
-        <DialogContentText sx={{ color: '#FFFFFFAA' }}>{children}</DialogContentText>
+        <DialogContentText sx={{ color: 'rgb(var(--fs-text) / max(0.667, var(--fs-least, 0)))' }}>{children}</DialogContentText>
       </DialogContent>
       <DialogActions sx={actionsSx}>
         <Button onClick={onClose} disabled={busy} sx={cancelButtonSx}>
@@ -69,7 +69,7 @@ export function ConfirmDialog({ open, onClose, busy, title, children, confirmLab
 export function MoveDialog({ open, onClose, busy, count, noun, root, currentFolders, options, value, onChange, onConfirm }) {
   return (
     <Modal open={open} onClose={() => !busy && onClose()}>
-      <Box
+      <Box className="fs-window"
         sx={{
           position: 'absolute',
           top: '50%',
@@ -80,14 +80,14 @@ export function MoveDialog({ open, onClose, busy, count, noun, root, currentFold
           ...dialogPaperSx,
         }}
       >
-        <Typography variant="h6" sx={{ fontWeight: 800, color: 'white', mb: 2.5 }}>
+        <Typography variant="h6" sx={{ fontWeight: 800, color: 'rgb(var(--fs-text))', mb: 2.5 }}>
           Move {countOf(count, noun)}...
         </Typography>
 
         {currentFolders.size === 1 && (
           <Box sx={{ mb: 2 }}>
             <Typography sx={labelSx}>Current location</Typography>
-            <Box sx={{ ...rowBoxSx, fontSize: 14, fontFamily: 'Inter, sans-serif', color: '#FFFFFFCC' }}>
+            <Box sx={{ ...rowBoxSx, fontSize: 14, fontFamily: 'Inter, sans-serif', color: 'rgb(var(--fs-text) / 0.8)' }}>
               {`/${root}/${[...currentFolders][0]}/`}
             </Box>
           </Box>
@@ -113,9 +113,9 @@ export function MoveDialog({ open, onClose, busy, count, noun, root, currentFold
             onClick={onClose}
             disabled={busy}
             sx={{
-              color: 'white',
-              borderColor: '#FFFFFF44',
-              '&:hover': { borderColor: 'white', bgcolor: '#FFFFFF12' },
+              color: 'rgb(var(--fs-text))',
+              borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.267)',
+              '&:hover': { borderColor: 'rgb(var(--fs-text))', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.071)' },
             }}
           >
             Cancel
@@ -129,7 +129,7 @@ export function MoveDialog({ open, onClose, busy, count, noun, root, currentFold
             sx={{
               bgcolor: 'rgb(var(--fs-accent))',
               '&:hover': { bgcolor: 'rgb(var(--fs-button-hover))' },
-              '&.Mui-disabled': { bgcolor: 'rgb(var(--fs-accent) / 0.267)', color: '#FFFFFF44' },
+              '&.Mui-disabled': { bgcolor: 'rgb(var(--fs-accent) / 0.267)', color: 'rgb(var(--fs-text) / max(0.267, var(--fs-least, 0)))' },
             }}
           >
             {busy ? 'Moving…' : 'Move'}
@@ -151,7 +151,7 @@ export function CreateFolderDialog({ open, onClose, busy, root, onRootChange, na
     >
       <DialogTitle sx={dialogTitleSx}>Create New Folder</DialogTitle>
       <DialogContent>
-        <DialogContentText sx={{ color: '#FFFFFFAA', mb: 2 }}>
+        <DialogContentText sx={{ color: 'rgb(var(--fs-text) / max(0.667, var(--fs-least, 0)))', mb: 2 }}>
           Enter a name for the new folder. It will be created in the root of your {root} directory.
         </DialogContentText>
         {onRootChange && (
@@ -192,7 +192,7 @@ export function CreateFolderDialog({ open, onClose, busy, root, onRootChange, na
           onClick={onConfirm}
           disabled={busy || !name.trim()}
           startIcon={busyIcon(busy, <CreateNewFolderIcon />)}
-          sx={{ textTransform: 'none', '&.Mui-disabled': { bgcolor: 'rgba(255,255,255,0.12)', color: '#FFFFFF44' } }}
+          sx={{ textTransform: 'none', '&.Mui-disabled': { bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.12)', color: 'rgb(var(--fs-text) / max(0.267, var(--fs-least, 0)))' } }}
         >
           {busy ? 'Creating…' : 'Create Folder'}
         </Button>
@@ -293,8 +293,8 @@ export function BulkRenameDialog({ open, onClose, busy, count, noun, files, file
         )}
 
         {op.value === 'smart_clean' && (
-          <Box sx={{ mb: 2, bgcolor: '#FFFFFF06', borderRadius: '6px', p: 1.5, border: '1px solid #FFFFFF12' }}>
-            <Typography sx={{ fontSize: 12, color: '#FFFFFF88', lineHeight: 1.6 }}>
+          <Box sx={{ mb: 2, bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.024)', borderRadius: '6px', p: 1.5, border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.071)' }}>
+            <Typography sx={{ fontSize: 12, color: 'rgb(var(--fs-text) / max(0.533, var(--fs-least, 0)))', lineHeight: 1.6 }}>
               Removes non-alphanumeric characters, strips standalone leading/trailing numbers, and capitalizes the
               first letter of each word.
             </Typography>
@@ -302,12 +302,12 @@ export function BulkRenameDialog({ open, onClose, busy, count, noun, files, file
         )}
 
         {previewFiles.length > 0 && (
-          <Box sx={{ bgcolor: '#FFFFFF06', borderRadius: '6px', p: 1.5, border: '1px solid #FFFFFF12' }}>
+          <Box sx={{ bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.024)', borderRadius: '6px', p: 1.5, border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.071)' }}>
             <Typography
               sx={{
                 fontSize: 11,
                 fontWeight: 700,
-                color: '#FFFFFF55',
+                color: 'rgb(var(--fs-text) / max(0.333, var(--fs-least, 0)))',
                 mb: 1,
                 textTransform: 'uppercase',
                 letterSpacing: '0.05em',
@@ -320,7 +320,7 @@ export function BulkRenameDialog({ open, onClose, busy, count, noun, files, file
               const after = rename(before)
               return (
                 <Box key={fileKey(f)} sx={{ mb: 0.75 }}>
-                  <Typography sx={{ ...previewLineSx, color: '#FFFFFF55' }}>{before}</Typography>
+                  <Typography sx={{ ...previewLineSx, color: 'rgb(var(--fs-text) / max(0.333, var(--fs-least, 0)))' }}>{before}</Typography>
                   <Typography sx={{ ...previewLineSx, color: 'rgb(var(--fs-accent))' }}>→ {after || '(empty)'}</Typography>
                 </Box>
               )
@@ -352,7 +352,7 @@ export function SetUploaderDialog({ open, onClose, busy, count, noun, value, onC
     <Dialog open={open} onClose={() => !busy && onClose()} fullWidth maxWidth="xs" PaperProps={{ sx: dialogPaperSx }}>
       <DialogTitle sx={dialogTitleSx}>Set uploader</DialogTitle>
       <DialogContent>
-        <DialogContentText sx={{ color: '#FFFFFFAA', fontSize: 13.5, mb: 2 }}>
+        <DialogContentText sx={{ color: 'rgb(var(--fs-text) / max(0.667, var(--fs-least, 0)))', fontSize: 13.5, mb: 2 }}>
           Attribute {count} selected {noun}
           {count === 1 ? '' : 's'} to an account. This is how library content indexed from disk gets an owner, so it
           appears on their profile and comes under their edit and delete permissions.

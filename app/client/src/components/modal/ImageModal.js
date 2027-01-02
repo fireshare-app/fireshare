@@ -578,23 +578,23 @@ const ImageModal = ({ item, authenticated, alertHandler, onClose, onStep, onVisi
             display: 'flex',
             alignItems: 'center',
             gap: 1.5,
-            bgcolor: '#FFFFFF0D',
-            border: '1px solid #FFFFFF26',
+            bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)',
+            border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.149)',
             borderRadius: '8px',
             px: 1.5,
             py: 1,
             cursor: 'pointer',
             font: 'inherit',
             textAlign: 'left',
-            '&:hover': { borderColor: '#FFFFFF55' },
+            '&:hover': { borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.333)' },
           }}
         >
           {privateView ? (
-            <VisibilityOffIcon sx={{ color: '#FF6B6B', fontSize: 20 }} />
+            <VisibilityOffIcon sx={{ color: 'var(--fs-bad, #FF6B6B)', fontSize: 20 }} />
           ) : (
-            <VisibilityIcon sx={{ color: '#4caf50', fontSize: 20 }} />
+            <VisibilityIcon sx={{ color: 'var(--fs-good, #4caf50)', fontSize: 20 }} />
           )}
-          <Typography sx={{ color: 'white', fontSize: 14, flex: 1 }}>{privateView ? 'Private' : 'Public'}</Typography>
+          <Typography sx={{ color: 'rgb(var(--fs-text))', fontSize: 14, flex: 1 }}>{privateView ? 'Private' : 'Public'}</Typography>
         </Box>
       </Box>
       {!uploaderForbidden && (
@@ -679,7 +679,7 @@ const ImageModal = ({ item, authenticated, alertHandler, onClose, onStep, onVisi
             }}
           >
             <ChevronLeftIcon
-              sx={{ color: 'white', fontSize: 44, opacity: 0.75, filter: 'drop-shadow(0 0 4px rgba(0,0,0,0.8))' }}
+              sx={{ color: 'rgb(var(--fs-text))', fontSize: 44, opacity: 0.75, filter: 'drop-shadow(0 0 4px rgba(0,0,0,0.8))' }}
             />
           </Box>
           <Box
@@ -697,7 +697,7 @@ const ImageModal = ({ item, authenticated, alertHandler, onClose, onStep, onVisi
             }}
           >
             <ChevronRightIcon
-              sx={{ color: 'white', fontSize: 44, opacity: 0.75, filter: 'drop-shadow(0 0 4px rgba(0,0,0,0.8))' }}
+              sx={{ color: 'rgb(var(--fs-text))', fontSize: 44, opacity: 0.75, filter: 'drop-shadow(0 0 4px rgba(0,0,0,0.8))' }}
             />
           </Box>
         </>

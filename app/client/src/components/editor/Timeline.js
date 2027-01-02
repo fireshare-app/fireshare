@@ -105,7 +105,7 @@ const TextLane = ({ lay, texts, selected, readOnly, onSelect, onChange, onSeek }
 
 /** The sound of one segment, along the foot of its card in the edit lane. */
 const CARD_WAVE_H = 20
-const cardWaveColor = () => ['rgba(255,255,255,.75)', true]
+const cardWaveColor = () => ['rgb(var(--fs-tint, var(--fs-text)) / .75)', true]
 const cardWaveHeight = (v) => Math.round(1 + level(v) * (CARD_WAVE_H - 3))
 const CardWave = ({ peaks, from, to, duration }) => {
   const part = React.useMemo(() => {
@@ -245,7 +245,7 @@ const Timeline = ({
     (frac) => {
       const t = frac * duration
       const hit = lay.items.find((it) => (it.source || '') === source && t >= it.in && t <= it.out)
-      return hit ? [colors[hit.id], true] : ['rgba(255,255,255,.2)', false]
+      return hit ? [colors[hit.id], true] : ['rgb(var(--fs-tint, var(--fs-text)) / .2)', false]
     },
     [lay, colors, duration, source],
   )
@@ -253,7 +253,7 @@ const Timeline = ({
   const trackColor = (index) => (frac) => {
     const t = frac * duration
     const hit = onLane.find((it) => t >= it.in && t <= it.out)
-    return hit && trackAudible(index) ? [colors[hit.id], true] : ['rgba(255,255,255,.28)', false]
+    return hit && trackAudible(index) ? [colors[hit.id], true] : ['rgb(var(--fs-tint, var(--fs-text)) / .28)', false]
   }
   const laneH = Math.max(14, Math.floor(60 / Math.max(tracks.length, 1)))
   const trackHeight = (db) => (v) => Math.max(1, Math.round(level(v, db) * (laneH - 2)))

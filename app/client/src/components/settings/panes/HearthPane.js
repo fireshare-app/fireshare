@@ -57,7 +57,7 @@ function Hint({ children }) {
         fontSize: 13,
         lineHeight: 1.5,
         color: C.muted,
-        '& b': { color: '#fff' },
+        '& b': { color: 'rgb(var(--fs-text))' },
         '& a': settingsLinkSx,
         '& svg': { mt: '2px', flexShrink: 0 },
       }}
@@ -96,7 +96,7 @@ function Snippet({ text, label }) {
         alignItems: 'flex-start',
         mt: '10px',
         borderRadius: '9px',
-        border: '1px solid rgba(255, 255, 255, 0.16)',
+        border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.16)',
         bgcolor: 'rgb(var(--fs-void) / 0.35)',
       }}
     >
@@ -132,7 +132,7 @@ function PortsTable() {
       <tbody>
         {HEARTH_PORTS.map(({ port, protocol, use }) => (
           <tr key={port}>
-            <Box component="td" sx={{ ...monoSx, color: '#fff', whiteSpace: 'nowrap' }}>
+            <Box component="td" sx={{ ...monoSx, color: 'rgb(var(--fs-text))', whiteSpace: 'nowrap' }}>
               {port} {protocol}
             </Box>
             <td>{use}</td>
@@ -199,7 +199,7 @@ function HearthSwitch({ hearth, set, needsPorts }) {
                 <PortsTable />
               </>
             }
-            sx={{ '& b': { color: '#fff' }, '& code': { ...monoSx, color: C.soft } }}
+            sx={{ '& b': { color: 'rgb(var(--fs-text))' }, '& code': { ...monoSx, color: C.soft } }}
           />
         )}
         <Hint>

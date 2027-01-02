@@ -17,11 +17,12 @@ const DateField = ({ selectedDate, selectedTime, onDateChange, onTimeChange }) =
   return (
     <>
       <Box
+        className="fs-date"
         onClick={(e) => setAnchor(e.currentTarget)}
-        sx={{ ...rowBoxSx, cursor: 'pointer', py: 1.1, '&:hover': { borderColor: '#FFFFFF55' } }}
+        sx={{ ...rowBoxSx, cursor: 'pointer', py: 1.1, '&:hover': { borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.333)' } }}
       >
-        <CalendarMonthIcon sx={{ color: '#FFFFFF66', fontSize: 20 }} />
-        <Typography sx={{ color: display ? 'white' : '#FFFFFF4D', fontSize: 14, flex: 1 }}>
+        <CalendarMonthIcon sx={{ color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))', fontSize: 20 }} />
+        <Typography sx={{ color: display ? 'rgb(var(--fs-text))' : 'rgb(var(--fs-text) / max(0.302, var(--fs-least, 0)))', fontSize: 14, flex: 1 }}>
           {display || 'Pick a date…'}
         </Typography>
         {selectedDate && (
@@ -32,7 +33,7 @@ const DateField = ({ selectedDate, selectedTime, onDateChange, onTimeChange }) =
               onDateChange(null)
               onTimeChange('')
             }}
-            sx={{ color: '#FFFFFF66', '&:hover': { color: 'white' }, p: 0.25 }}
+            sx={{ color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))', '&:hover': { color: 'rgb(var(--fs-text))' }, p: 0.25 }}
           >
             <CloseIcon sx={{ fontSize: 16 }} />
           </IconButton>
@@ -59,7 +60,7 @@ const DateField = ({ selectedDate, selectedTime, onDateChange, onTimeChange }) =
             endMonth={new Date(new Date().getFullYear() + 1, 11)}
           />
           <Box sx={{ px: 1, pb: 1, display: 'flex', alignItems: 'center', gap: 1.5 }}>
-            <Typography sx={{ color: '#FFFFFFB3', fontSize: 13 }}>Time</Typography>
+            <Typography sx={{ color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))', fontSize: 13 }}>Time</Typography>
             <input
               type="time"
               value={selectedTime}

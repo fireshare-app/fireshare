@@ -77,7 +77,7 @@ function BlockedWords({ words, onChange }) {
                     size="small"
                     aria-label={`Remove ${w}`}
                     onClick={() => onChange(words.filter((x) => x !== w))}
-                    sx={{ p: '3px', ml: '4px', color: C.muted, '&:hover': { color: '#fff' } }}
+                    sx={{ p: '3px', ml: '4px', color: C.muted, '&:hover': { color: 'rgb(var(--fs-text))' } }}
                   >
                     <CloseIcon sx={{ fontSize: 15 }} />
                   </IconButton>

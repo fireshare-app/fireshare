@@ -56,21 +56,21 @@ const labelStyle = {
   fontWeight: 600,
   letterSpacing: '0.08em',
   textTransform: 'uppercase',
-  color: '#FFFFFFB3',
+  color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))',
 }
 const fieldStyle = { display: 'flex', flexDirection: 'column', gap: '6px' }
 const inputSx = {
   height: 42,
   boxSizing: 'border-box',
   padding: '0 12px',
-  background: '#FFFFFF0D',
-  border: '1px solid #FFFFFF26',
+  background: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)',
+  border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.149)',
   borderRadius: '8px',
-  color: '#FFFFFF',
+  color: 'rgb(var(--fs-text))',
   font: 'inherit',
   fontSize: 14,
   outlineColor: 'rgb(var(--fs-accent))',
-  '&::placeholder': { color: '#FFFFFF66', opacity: 1 },
+  '&::placeholder': { color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))', opacity: 1 },
   '&:disabled': { opacity: 0.6 },
 }
 const rowCardStyle = {
@@ -78,9 +78,9 @@ const rowCardStyle = {
   alignItems: 'center',
   gap: '12px',
   padding: '14px',
-  border: '1px solid #FFFFFF1A',
+  border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.102)',
   borderRadius: '10px',
-  background: '#FFFFFF05',
+  background: 'rgb(var(--fs-tint, var(--fs-text)) / 0.02)',
 }
 const iconTileStyle = (size, radius, background) => ({
   width: size,
@@ -93,7 +93,7 @@ const iconTileStyle = (size, radius, background) => ({
   justifyContent: 'center',
 })
 const bulletStyle = { display: 'flex', alignItems: 'center', gap: '12px', fontSize: 14, color: 'rgb(var(--fs-bright))' }
-const errorStyle = { margin: '8px 0 0', fontSize: 13, lineHeight: 1.45, color: '#FF8A8A' }
+const errorStyle = { margin: '8px 0 0', fontSize: 13, lineHeight: 1.45, color: 'var(--fs-bad, #FF8A8A)' }
 
 // ── Small parts ────────────────────────────────────────────────────────────────
 
@@ -108,11 +108,11 @@ const BUTTON_VARIANTS = {
   },
   outline: {
     padding: '0 16px',
-    border: '1px solid #FFFFFF26',
+    border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.149)',
     background: 'transparent',
-    color: '#FFFFFF',
+    color: 'rgb(var(--fs-text))',
     fontWeight: 600,
-    '&:hover:not(:disabled)': { background: '#FFFFFF0D', borderColor: '#FFFFFF40' },
+    '&:hover:not(:disabled)': { background: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)', borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.251)' },
   },
   ghost: {
     padding: '0 12px',
@@ -120,7 +120,7 @@ const BUTTON_VARIANTS = {
     background: 'transparent',
     color: 'rgb(var(--fs-muted))',
     fontWeight: 600,
-    '&:hover:not(:disabled)': { background: '#FFFFFF0D', color: '#FFFFFF' },
+    '&:hover:not(:disabled)': { background: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)', color: 'rgb(var(--fs-text))' },
   },
   link: {
     padding: '0 10px',
@@ -128,7 +128,7 @@ const BUTTON_VARIANTS = {
     background: 'transparent',
     color: 'rgb(var(--fs-link))',
     fontWeight: 600,
-    '&:hover:not(:disabled)': { color: 'rgb(var(--fs-pale))', background: '#FFFFFF0D' },
+    '&:hover:not(:disabled)': { color: 'rgb(var(--fs-pale))', background: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)' },
   },
 }
 
@@ -198,7 +198,7 @@ const OnBadge = ({ children, height = 28 }) => (
       height,
       padding: '0 10px',
       borderRadius: '999px',
-      background: '#FFFFFF',
+      background: 'rgb(var(--fs-text))',
       color: 'rgb(var(--fs-panel))',
       fontSize: 12,
       fontWeight: 700,
@@ -212,7 +212,7 @@ const OnBadge = ({ children, height = 28 }) => (
 
 const Bullet = ({ icon, children }) => (
   <li style={bulletStyle}>
-    <span aria-hidden="true" style={iconTileStyle(32, '8px', '#FFFFFF0D')}>
+    <span aria-hidden="true" style={iconTileStyle(32, '8px', 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)')}>
       <Icon>{icon}</Icon>
     </span>
     {children}
@@ -839,7 +839,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
           <span style={{ marginTop: 10, fontSize: 12, lineHeight: 1.45, color: 'rgb(var(--fs-muted))' }}>
             Can't scan it? Type this key into the app instead:
           </span>
-          <span style={{ fontFamily: MONO, fontSize: 13, color: '#FFFFFF', overflowWrap: 'anywhere' }}>
+          <span style={{ fontFamily: MONO, fontSize: 13, color: 'rgb(var(--fs-text))', overflowWrap: 'anywhere' }}>
             {(mfaSetup?.secret || '').match(/.{1,4}/g)?.join(' ')}
           </span>
         </div>
@@ -864,9 +864,9 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
         flexDirection: 'column',
         gap: '6px',
         padding: 14,
-        border: `1px solid ${selected ? 'rgb(var(--fs-accent))' : '#FFFFFF26'}`,
+        border: `1px solid ${selected ? 'rgb(var(--fs-accent))' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.149)'}`,
         borderRadius: '10px',
-        background: selected ? 'rgb(var(--fs-accent) / 0.078)' : '#FFFFFF05',
+        background: selected ? 'rgb(var(--fs-accent) / 0.078)' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.02)',
         cursor: disabled ? 'default' : 'pointer',
         opacity: disabled && !selected ? 0.6 : 1,
       }}
@@ -907,7 +907,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
         justifyContent: 'space-between',
         gap: '16px',
         padding: '2px 6px 2px 14px',
-        borderTop: first ? 0 : '1px solid #FFFFFF14',
+        borderTop: first ? 0 : '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.078)',
       }}
     >
       <span style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
@@ -948,7 +948,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
             boxSizing: 'border-box',
             padding: 2,
             borderRadius: 11,
-            background: checked ? 'rgb(var(--fs-accent))' : '#FFFFFF33',
+            background: checked ? 'rgb(var(--fs-accent))' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.2)',
             display: 'flex',
             transition: 'background-color 0.15s',
           }}
@@ -996,7 +996,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
           <div style={{ marginTop: 8 }}>{lockLine('app_config.website_access')}</div>
         </fieldset>
       )}
-      <div style={{ border: '1px solid #FFFFFF1A', borderRadius: '10px', marginBottom: 16 }}>
+      <div style={{ border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.102)', borderRadius: '10px', marginBottom: 16 }}>
         {switchRow({
           id: 'wiz-public',
           title: 'Make new uploads public',
@@ -1028,7 +1028,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
       <div style={fieldStyle}>
         <label htmlFor="wiz-domain" style={labelStyle}>
           Your Fireshare address{' '}
-          <span style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 500, color: '#FFFFFF80' }}>
+          <span style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 500, color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))' }}>
             (optional)
           </span>
         </label>
@@ -1058,7 +1058,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
         flexShrink: 0,
         boxSizing: 'border-box',
         borderRadius: '50%',
-        border: '1px solid #FFFFFF33',
+        border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.2)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -1130,7 +1130,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
             </span>
           </div>
           {tooMany && (
-            <p role="status" style={{ margin: '8px 0 0', fontSize: 13, lineHeight: 1.45, color: '#FFD08A' }}>
+            <p role="status" style={{ margin: '8px 0 0', fontSize: 13, lineHeight: 1.45, color: 'var(--fs-warn, #FFD08A)' }}>
               {tooMany}
             </p>
           )}
@@ -1175,7 +1175,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
             rel="noopener noreferrer"
             height={32}
             fontSize={13}
-            sx={{ padding: '0 12px', color: '#FFFFFF', '&:hover': { color: '#FFFFFF' } }}
+            sx={{ padding: '0 12px', color: 'rgb(var(--fs-text))', '&:hover': { color: 'rgb(var(--fs-text))' } }}
           >
             Open SteamGridDB
             <ExternalIcon />
@@ -1218,12 +1218,12 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
           alignItems: 'flex-start',
           gap: '12px',
           padding: '12px 14px',
-          border: '1px solid #FFFFFF1A',
+          border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.102)',
           borderRadius: '10px',
-          background: '#FFFFFF05',
+          background: 'rgb(var(--fs-tint, var(--fs-text)) / 0.02)',
         }}
       >
-        <span aria-hidden="true" style={iconTileStyle(32, '8px', '#FFFFFF0D')}>
+        <span aria-hidden="true" style={iconTileStyle(32, '8px', 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)')}>
           <Icon>
             <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
             <circle cx="9" cy="10" r="1.6" />
@@ -1240,7 +1240,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
             color: 'rgb(var(--fs-muted))',
           }}
         >
-          <span style={{ fontSize: 14, fontWeight: 600, color: '#FFFFFF' }}>Not required</span>
+          <span style={{ fontSize: 14, fontWeight: 600, color: 'rgb(var(--fs-text))' }}>Not required</span>
           Skip this and you can still add games yourself and upload your own art from the Games page.
         </span>
       </div>
@@ -1277,7 +1277,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
         {discordTest && (
           <span
             role="status"
-            style={{ fontSize: 12, lineHeight: 1.45, color: discordTest.ok ? 'rgb(var(--fs-muted))' : '#FF8A8A' }}
+            style={{ fontSize: 12, lineHeight: 1.45, color: discordTest.ok ? 'rgb(var(--fs-muted))' : 'var(--fs-bad, #FF8A8A)' }}
           >
             {discordTest.message}
           </span>
@@ -1285,7 +1285,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
         {lockLine('integrations.discord_webhook_url')}
       </div>
       <FieldError>{error}</FieldError>
-      <div style={{ marginTop: 16, border: '1px solid #FFFFFF1A', borderRadius: '10px', overflow: 'hidden' }}>
+      <div style={{ marginTop: 16, border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.102)', borderRadius: '10px', overflow: 'hidden' }}>
         <Box
           component="button"
           type="button"
@@ -1300,14 +1300,14 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
             gap: '12px',
             padding: '10px 14px',
             border: 0,
-            background: '#FFFFFF08',
-            color: '#FFFFFF',
+            background: 'rgb(var(--fs-tint, var(--fs-text)) / 0.031)',
+            color: 'rgb(var(--fs-text))',
             font: 'inherit',
             fontSize: 14,
             fontWeight: 600,
             textAlign: 'left',
             cursor: 'pointer',
-            '&:hover': { background: '#FFFFFF0D' },
+            '&:hover': { background: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)' },
             '&:focus-visible': { outline: '2px solid rgb(var(--fs-accent))', outlineOffset: '-2px' },
           }}
         >
@@ -1405,14 +1405,14 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
               rel="noopener noreferrer"
               height={36}
               fontSize={13}
-              sx={{ padding: '0 14px', color: '#FFFFFF', '&:hover': { color: '#FFFFFF' } }}
+              sx={{ padding: '0 14px', color: 'rgb(var(--fs-text))', '&:hover': { color: 'rgb(var(--fs-text))' } }}
             >
               {name}
             </Btn>
           ))}
         </div>
       </div>
-      <div style={{ border: '1px solid #FFFFFF1A', borderRadius: '10px', marginTop: 12, padding: '8px 0' }}>
+      <div style={{ border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.102)', borderRadius: '10px', marginTop: 12, padding: '8px 0' }}>
         {switchRow({
           id: 'wiz-hearth',
           title: 'Turn on rooms, voice and screen sharing',
@@ -1436,8 +1436,8 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
               margin: '8px 0 0',
               padding: '10px 14px',
               borderRadius: '10px',
-              border: '1px solid #FFFFFF1A',
-              background: '#00000033',
+              border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.102)',
+              background: 'var(--fs-shade, #00000033)',
               fontFamily: MONO,
               fontSize: 13,
               lineHeight: 1.5,
@@ -1529,7 +1529,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
             rel="noopener noreferrer"
             height={36}
             fontSize={13}
-            sx={{ padding: '0 14px', color: '#FFFFFF', '&:hover': { color: '#FFFFFF' } }}
+            sx={{ padding: '0 14px', color: 'rgb(var(--fs-text))', '&:hover': { color: 'rgb(var(--fs-text))' } }}
           >
             Get Firesync
             <ExternalIcon />
@@ -1553,7 +1553,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
     <div>
       <span
         aria-hidden="true"
-        style={{ ...iconTileStyle(44, '50%', '#FFFFFF'), marginBottom: 16 }}
+        style={{ ...iconTileStyle(44, '50%', 'rgb(var(--fs-text))'), marginBottom: 16 }}
       >
         <Check size={24} width={2.6} />
       </span>
@@ -1561,7 +1561,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
       <p style={leadStyle(20)}>
         Fireshare is ready to share. Anything you skipped is waiting in Settings whenever you want it.
       </p>
-      <ul style={{ listStyle: 'none', margin: 0, padding: 0, border: '1px solid #FFFFFF1A', borderRadius: '10px' }}>
+      <ul style={{ listStyle: 'none', margin: 0, padding: 0, border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.102)', borderRadius: '10px' }}>
         {steps.map((step, i) => {
           const isDone = done.includes(step.key)
           return (
@@ -1575,11 +1575,11 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
                 minHeight: 34,
                 boxSizing: 'border-box',
                 padding: '0 8px 0 14px',
-                borderTop: i === 0 ? 0 : '1px solid #FFFFFF14',
+                borderTop: i === 0 ? 0 : '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.078)',
               }}
             >
               {isDone ? (
-                <span aria-hidden="true" style={iconTileStyle(20, '50%', '#FFFFFF')}>
+                <span aria-hidden="true" style={iconTileStyle(20, '50%', 'rgb(var(--fs-text))')}>
                   <Check size={12} width={3.2} />
                 </span>
               ) : (
@@ -1591,11 +1591,11 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
                     flexShrink: 0,
                     boxSizing: 'border-box',
                     borderRadius: '50%',
-                    border: '1.5px dashed #FFFFFF66',
+                    border: '1.5px dashed rgb(var(--fs-tint, var(--fs-text)) / 0.4)',
                   }}
                 />
               )}
-              <span style={{ flex: 1, fontSize: 14, color: isDone ? '#FFFFFF' : 'rgb(var(--fs-muted))' }}>{step.label}</span>
+              <span style={{ flex: 1, fontSize: 14, color: isDone ? 'rgb(var(--fs-text))' : 'rgb(var(--fs-muted))' }}>{step.label}</span>
               {isDone ? (
                 <span style={{ paddingRight: 6, fontSize: 13, color: 'rgb(var(--fs-muted))' }}>Done</span>
               ) : (
@@ -1641,8 +1641,8 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
         flexShrink: 0,
         boxSizing: 'border-box',
         padding: '28px 14px 24px',
-        background: '#FFFFFF05',
-        borderRight: '1px solid #FFFFFF14',
+        background: 'rgb(var(--fs-tint, var(--fs-text)) / 0.02)',
+        borderRight: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.078)',
         borderRadius: '11px 0 0 11px',
         display: 'flex',
         flexDirection: 'column',
@@ -1668,7 +1668,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
                   ...iconTileStyle(26, '50%', 'rgb(var(--fs-button))'),
                   fontSize: 13,
                   fontWeight: 700,
-                  color: '#FFFFFF',
+                  color: 'rgb(var(--fs-text))',
                 }}
               >
                 {n}
@@ -1676,7 +1676,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
             )
           } else if (isDone) {
             marker = (
-              <span aria-hidden="true" style={iconTileStyle(26, '50%', '#FFFFFF')}>
+              <span aria-hidden="true" style={iconTileStyle(26, '50%', 'rgb(var(--fs-text))')}>
                 <Check size={15} />
               </span>
             )
@@ -1687,9 +1687,9 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
                 style={{
                   ...iconTileStyle(26, '50%', 'transparent'),
                   boxSizing: 'border-box',
-                  border: '1.5px dashed #FFFFFF66',
+                  border: '1.5px dashed rgb(var(--fs-tint, var(--fs-text)) / 0.4)',
                   fontSize: 13,
-                  color: '#FFFFFF99',
+                  color: 'rgb(var(--fs-text) / max(0.6, var(--fs-least, 0)))',
                 }}
               >
                 –
@@ -1702,10 +1702,10 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
                 style={{
                   ...iconTileStyle(26, '50%', 'transparent'),
                   boxSizing: 'border-box',
-                  border: '1.5px solid #FFFFFF33',
+                  border: '1.5px solid rgb(var(--fs-tint, var(--fs-text)) / 0.2)',
                   fontSize: 13,
                   fontWeight: 600,
-                  color: '#FFFFFFA6',
+                  color: 'rgb(var(--fs-text) / max(0.651, var(--fs-least, 0)))',
                 }}
               >
                 {n}
@@ -1727,12 +1727,12 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
                   padding: '8px',
                   border: 0,
                   borderRadius: '8px',
-                  background: current ? '#FFFFFF0F' : 'transparent',
+                  background: current ? 'rgb(var(--fs-tint, var(--fs-text)) / 0.059)' : 'transparent',
                   color: 'inherit',
                   font: 'inherit',
                   textAlign: 'left',
                   cursor: 'pointer',
-                  '&:hover': { background: current ? '#FFFFFF0F' : '#FFFFFF08' },
+                  '&:hover': { background: current ? 'rgb(var(--fs-tint, var(--fs-text)) / 0.059)' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.031)' },
                   '&:focus-visible': { outline: '2px solid rgb(var(--fs-accent))' },
                 }}
               >
@@ -1742,12 +1742,12 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
                     style={{
                       fontSize: 14,
                       fontWeight: current ? 700 : 500,
-                      color: current ? '#FFFFFF' : isDone ? 'rgb(var(--fs-bright))' : '#FFFFFFA6',
+                      color: current ? 'rgb(var(--fs-text))' : isDone ? 'rgb(var(--fs-bright))' : 'rgb(var(--fs-text) / max(0.651, var(--fs-least, 0)))',
                     }}
                   >
                     {step.label}
                   </span>
-                  {isSkipped && <span style={{ fontSize: 11, color: '#FFFFFF99' }}>Skipped</span>}
+                  {isSkipped && <span style={{ fontSize: 11, color: 'rgb(var(--fs-text) / max(0.6, var(--fs-least, 0)))' }}>Skipped</span>}
                 </span>
               </Box>
             </li>
@@ -1758,7 +1758,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
         <span style={{ fontSize: 13, color: 'rgb(var(--fs-muted))' }}>
           {doneCount} of {total} done
         </span>
-        <div style={{ height: 4, borderRadius: 2, background: '#FFFFFF1A', overflow: 'hidden' }}>
+        <div style={{ height: 4, borderRadius: 2, background: 'rgb(var(--fs-tint, var(--fs-text)) / 0.102)', overflow: 'hidden' }}>
           <div
             style={{
               height: '100%',
@@ -1853,7 +1853,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
           flexDirection: 'row',
           background: 'rgb(var(--fs-panel))',
           backgroundImage: 'none',
-          border: '1px solid #FFFFFF1A',
+          border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.102)',
           borderRadius: '12px',
           boxShadow: '0 16px 48px #00000099',
           // Visible so the wizard can sit above the top edge; the rail and the main
@@ -1863,7 +1863,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
           // The mock sits in a plain page, so its text uses the browser's normal line
           // height, not the 1.5 the app's body sets.
           lineHeight: 'normal',
-          color: '#FFFFFF',
+          color: 'rgb(var(--fs-text))',
           textAlign: 'left',
           '& strong': { fontWeight: 700 },
         },
@@ -1900,7 +1900,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
             alignItems: 'center',
             justifyContent: 'center',
             cursor: 'pointer',
-            '&:hover': { background: '#FFFFFF0D', color: '#FFFFFF' },
+            '&:hover': { background: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)', color: 'rgb(var(--fs-text))' },
             '&:focus-visible': { outline: '2px solid rgb(var(--fs-accent))' },
           }}
         >
@@ -1926,7 +1926,7 @@ export default function SetupWizardDialog({ open, initialState, onClose, onUploa
             display: 'flex',
             alignItems: 'center',
             padding: '14px 20px 14px 28px',
-            borderTop: '1px solid #FFFFFF14',
+            borderTop: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.078)',
           }}
         >
           {footer}

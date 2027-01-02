@@ -129,7 +129,7 @@ function Hint({ children, tone }) {
         fontSize: 13,
         lineHeight: 1.5,
         color: C.muted,
-        '& b': { color: '#fff' },
+        '& b': { color: 'rgb(var(--fs-text))' },
         '& svg': { mt: '2px', flexShrink: 0, color: tone === 'warn' ? C.warn : 'inherit' },
       }}
     >
@@ -284,7 +284,7 @@ export default function LiveStreamingPane({ draft, saved, patch, onAlert, onOpen
               room ? (
                 <>
                   Your room is{' '}
-                  <Box component={RouterLink} to={roomPath(room)} sx={{ color: '#fff' }}>
+                  <Box component={RouterLink} to={roomPath(room)} sx={{ color: 'rgb(var(--fs-text))' }}>
                     /live/{room}
                   </Box>
                   . Title, game and who can watch are set there, under Stream setup.
@@ -520,7 +520,7 @@ export default function LiveStreamingPane({ draft, saved, patch, onAlert, onOpen
                   px: '12px',
                   py: '9px',
                   borderRadius: '9px',
-                  border: '1px solid rgba(255,255,255,0.10)',
+                  border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.10)',
                   color: C.muted,
                 }}
               >

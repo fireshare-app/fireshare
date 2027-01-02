@@ -51,12 +51,12 @@ const TrashCard = React.memo(function TrashCard({ item, who, selected, selecting
   return (
     <Box
       onClick={selecting ? () => onSelect(item) : undefined}
-      sx={{ position: 'relative', bgcolor: '#00000066', borderRadius: { xs: 0, sm: '12px' }, color: '#fff', cursor: selecting ? 'pointer' : 'default' }}
+      sx={{ position: 'relative', bgcolor: 'var(--fs-shade, #00000066)', borderRadius: { xs: 0, sm: '12px' }, color: 'rgb(var(--fs-text))', cursor: selecting ? 'pointer' : 'default' }}
     >
       {selected && (
         <Box sx={{ position: 'absolute', inset: 0, border: '2px solid rgb(var(--fs-accent-strong))', borderRadius: { xs: 0, sm: '12px' }, zIndex: 3, pointerEvents: 'none' }} />
       )}
-      <Box sx={{ position: 'relative', aspectRatio: '16 / 9', overflow: 'hidden', bgcolor: 'rgb(var(--fs-outline) / 0.2)', borderRadius: { xs: 0, sm: '12px 12px 0 0' } }}>
+      <Box className="on-media" sx={{ position: 'relative', aspectRatio: '16 / 9', overflow: 'hidden', bgcolor: 'rgb(var(--fs-outline) / 0.2)', borderRadius: { xs: 0, sm: '12px 12px 0 0' } }}>
         <Poster item={item} />
         {item.type === 'video' && <Box sx={badgeSx}>{toHHMMSS(item.duration || 0)}</Box>}
         <ButtonBase
@@ -74,7 +74,7 @@ const TrashCard = React.memo(function TrashCard({ item, who, selected, selecting
             width: 26,
             height: 26,
             borderRadius: '7px',
-            border: `2px solid ${selected ? 'rgb(var(--fs-accent-strong))' : 'rgba(255,255,255,0.75)'}`,
+            border: `2px solid ${selected ? 'rgb(var(--fs-accent-strong))' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.75)'}`,
             bgcolor: selected ? 'rgb(var(--fs-accent-strong))' : 'rgba(0,0,0,0.5)',
             color: '#fff',
             '&.Mui-focusVisible': { outline: `2px solid ${C.link}`, outlineOffset: 2 },
@@ -95,7 +95,7 @@ const TrashCard = React.memo(function TrashCard({ item, who, selected, selecting
             fontSize: 12.5,
             fontWeight: 700,
             bgcolor: soon ? '#5A1722' : 'rgba(0,0,0,0.75)',
-            color: soon ? '#FFC2C8' : '#fff',
+            color: soon ? 'var(--fs-bad, #FFC2C8)' : '#fff',
           }}
         >
           {plural(item.days_left, 'day')} left
@@ -106,9 +106,9 @@ const TrashCard = React.memo(function TrashCard({ item, who, selected, selecting
           {item.title}
         </Box>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px', mt: '9px', pr: '8px' }}>
-          <Box sx={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: '8px', fontSize: 13, color: '#FFFFFF80', whiteSpace: 'nowrap' }}>
+          <Box sx={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: '8px', fontSize: 13, color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))', whiteSpace: 'nowrap' }}>
             {who && item.deleted_by && (
-              <Box {...hover} sx={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#fff', fontWeight: 500, minWidth: 0 }}>
+              <Box {...hover} sx={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'rgb(var(--fs-text))', fontWeight: 500, minWidth: 0 }}>
                 <UserAvatar user={item.deleted_by} size={18} radius="50%" play={overPerson} />
                 <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {item.deleted_by.name}
@@ -262,7 +262,7 @@ export default function Trash({ isAdmin, currentUser, searchText }) {
   const selecting = chosen.length > 0
   return (
     <Box>
-      <Box sx={{ color: '#fff', px: { xs: 2, sm: 0 } }}>
+      <Box sx={{ color: 'rgb(var(--fs-text))', px: { xs: 2, sm: 0 } }}>
         <Box sx={{ display: 'flex', alignItems: { xs: 'stretch', sm: 'center' }, flexDirection: { xs: 'column', sm: 'row' }, gap: { xs: '14px', sm: '20px' }, mb: '20px' }}>
           <Box sx={{ flex: 1 }}>
             <Box component="h1" sx={{ m: 0, fontSize: 24, fontWeight: 800, letterSpacing: '-0.02em' }}>

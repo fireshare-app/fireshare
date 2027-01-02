@@ -91,7 +91,7 @@ function ShareRow({ url }) {
             setCopied(true)
             setTimeout(() => setCopied(false), 1500)
           }}
-          sx={{ width: 32, height: 32, borderRadius: '7px', color: C.muted, '&:hover': { color: '#fff' } }}
+          sx={{ width: 32, height: 32, borderRadius: '7px', color: C.muted, '&:hover': { color: 'rgb(var(--fs-text))' } }}
         >
           <ContentCopyIcon sx={{ fontSize: 18 }} />
         </ButtonBase>
@@ -152,7 +152,7 @@ function SavingStopped({ seconds }) {
         fontSize: 14,
       }}
     >
-      <WarningAmberIcon sx={{ fontSize: 20, color: '#FFB74D' }} />
+      <WarningAmberIcon sx={{ fontSize: 20, color: 'var(--fs-warn, #FFB74D)' }} />
       <Box>
         {seconds
           ? `We had to stop saving your stream because the server is out of storage space. You’re still live, and the first ${clock(seconds)} will be kept.`
@@ -177,6 +177,7 @@ function useElapsed(since) {
 function RoomFull({ max }) {
   return (
     <Box
+      className="on-media"
       sx={{
         width: '100%',
         aspectRatio: { xs: '4 / 3', sm: '16 / 9' },
@@ -205,6 +206,7 @@ function RoomFull({ max }) {
 function StreamHidden({ onShow }) {
   return (
     <Box
+      className="on-media"
       sx={{
         width: '100%',
         aspectRatio: { xs: '4 / 3', sm: '16 / 9' },

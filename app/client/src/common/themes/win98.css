@@ -1,0 +1,655 @@
+/* Windows 98: square, gray and beveled, on a teal desktop. Colours: themes.js. */
+[data-theme='win98'] {
+  --face: #c0c0c0;
+  --up: inset -1px -1px #0a0a0a, inset 1px 1px #fff, inset -2px -2px #808080, inset 2px 2px #dfdfdf;
+  --down: inset -1px -1px #fff, inset 1px 1px #0a0a0a, inset -2px -2px #dfdfdf, inset 2px 2px #808080;
+  --sunken: inset -1px -1px #fff, inset 1px 1px #808080, inset -2px -2px #dfdfdf, inset 2px 2px #0a0a0a;
+  --window: inset -1px -1px #0a0a0a, inset 1px 1px #dfdfdf, inset -2px -2px #808080, inset 2px 2px #fff;
+  --bar: linear-gradient(90deg, #000080, #1084d0);
+  --dither: repeating-conic-gradient(#fff 0 25%, #c0c0c0 0 50%) 0 0 / 2px 2px;
+  --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' shape-rendering='crispEdges'%3E%3Cpath d='M11 4h1v3h-1v1h-1v1H9v1H8v1H7v1H6v-1H5v-1H4V6h1v1h1v1h1V7h1V6h1V5h2z'/%3E%3C/svg%3E");
+  --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' shape-rendering='crispEdges'%3E%3Cpath fill='%23c0c0c0' d='M0 0h16v16H0z'/%3E%3Cpath fill='%23fff' d='M1 1h13v1H2v12H1z'/%3E%3Cpath fill='%23808080' d='M14 1h1v14H1v-1h13z'/%3E%3Cpath fill='%230a0a0a' d='M15 0h1v16H0v-1h15z'/%3E%3Cpath d='M4 6h7v1H4zM5 7h5v1H5zM6 8h3v1H6zM7 9h1v1H7z'/%3E%3C/svg%3E");
+}
+[data-theme='win98'] body {
+  background: #008080;
+}
+[data-theme='win98'] *:not(.dc *, code, pre, [class*='media-'], .media-skin *) {
+  font-family: 'Pixelated MS Sans Serif', Tahoma, 'MS Sans Serif', Geneva, Verdana, sans-serif !important;
+  letter-spacing: 0 !important;
+}
+[data-theme='win98'] *:not(.dc *, .media-skin *) {
+  text-transform: none !important;
+}
+[data-theme='win98'] *:not(.media-skin, .media-skin *),
+[data-theme='win98'] *:not(.media-skin *)::before,
+[data-theme='win98'] *:not(.media-skin *)::after {
+  border-radius: 0 !important;
+}
+
+/* ---- Windows: the sidebar, the bar on top, dialogs, menus ---- */
+[data-theme='win98']
+  :is(
+    .MuiDrawer-paper,
+    .MuiAppBar-root,
+    .MuiDialog-paper,
+    .MuiMenu-paper,
+    .MuiPopover-paper,
+    .fs-window,
+    .ed .menu,
+    .ed .toast,
+    .rtoast,
+    .MuiAutocomplete-paper
+  ),
+[data-theme='win98'] [class$='-menu']:has(> [class$='-menuList']) {
+  background: var(--face) !important;
+  color: #000;
+  border: 0 !important;
+  box-shadow: var(--window) !important;
+}
+[data-theme='win98'] :is(.MuiDrawer-paper, .MuiDialog-paper, .MuiMenu-paper) {
+  padding: 3px;
+}
+[data-theme='win98'] .MuiDrawer-docked .MuiDrawer-paper > div {
+  width: 100%;
+}
+[data-theme='win98'] .MuiBackdrop-root:not(.MuiBackdrop-invisible) {
+  background: rgb(0 0 0 / 0.35);
+}
+[data-theme='win98'] .MuiDialogTitle-root {
+  margin-bottom: 12px;
+  padding: 5px 8px !important;
+  background: var(--bar) !important;
+  color: #fff !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  line-height: 18px !important;
+  --fs-text: 255 255 255;
+  --fs-muted: 255 255 255;
+}
+/* The first line of a plain dialog is its title */
+[data-theme='win98'] .fs-window > .MuiTypography-h6:first-child {
+  margin: -29px -29px 20px;
+  padding: 5px 8px;
+  background: var(--bar);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 18px;
+}
+
+/* Signing in, with nothing else on the page */
+[data-theme='win98'] .fs-alone {
+  background: #008080 !important;
+}
+[data-theme='win98'] .fs-alone > :is(.MuiPaper-root, .MuiBox-root) {
+  background: var(--face) !important;
+  border: 0 !important;
+  box-shadow: var(--window) !important;
+}
+
+/* A group of settings has an etched line around it */
+[data-theme='win98'] .fs-box {
+  background: none !important;
+  border: 1px solid #808080 !important;
+  box-shadow:
+    1px 1px #fff,
+    inset 1px 1px #fff !important;
+}
+[data-theme='win98'] .fs-box[role='region'] {
+  background: var(--face) !important;
+  border: 0 !important;
+  box-shadow: var(--window) !important;
+}
+[data-theme='win98'] .MuiDivider-root {
+  border-color: #808080 !important;
+  box-shadow: 0 1px #fff;
+}
+
+/* ---- The page: the desktop under pictures, a window for the rest ---- */
+[data-theme='win98'] main {
+  background: var(--face);
+}
+[data-theme='win98']
+  main:is(
+    [data-page='/home'],
+    [data-page='/videos'],
+    [data-page='/images'],
+    [data-page='/collections'],
+    [data-page='/folder']
+  ) {
+  background: #008080;
+  --fs-text: 255 255 255;
+  --fs-bright: 255 255 255;
+  --fs-soft: 255 255 255;
+  --fs-muted: 255 255 255;
+  --fs-link: 255 255 170;
+  --fs-ink: #fff;
+  --fs-shade: #005a5a;
+}
+
+/* ---- Cards are windows ---- */
+[data-theme='win98'] .on-media:has(> .card-foot) {
+  border: 3px solid var(--face);
+  box-shadow:
+    0 0 0 1px #dfdfdf,
+    1px 1px 0 1px #0a0a0a;
+  overflow: visible !important;
+}
+[data-theme='win98'] .card-foot {
+  top: 0 !important;
+  display: flex;
+  flex-direction: column;
+  padding: 0 !important;
+  background: none !important;
+  color: #000;
+  --fs-text: 0 0 0;
+  --fs-bright: 0 0 0;
+  --fs-pale: 0 0 128;
+}
+[data-theme='win98'] .card-foot > div {
+  padding: 4px 6px;
+  background: var(--face);
+}
+[data-theme='win98'] .card-foot > div:nth-of-type(1) {
+  flex: none;
+  align-items: center !important;
+  min-height: 0 !important;
+  padding: 3px 5px;
+  background: var(--bar);
+  color: #fff;
+  --fs-text: 255 255 255;
+  --fs-bright: 255 255 255;
+}
+[data-theme='win98'] .card-foot > div:nth-of-type(2) {
+  margin-top: auto !important;
+}
+[data-theme='win98'] .card-foot .card-title {
+  -webkit-line-clamp: 1 !important;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 17px;
+}
+[data-theme='win98'] .card-foot .card-actions {
+  padding: 0 4px;
+}
+[data-theme='win98'] .card-foot .card-actions > div > div {
+  padding: 2px 0 4px;
+}
+[data-theme='win98'] :is(.card-chips, .card-check) {
+  margin-top: 23px;
+}
+[data-theme='win98'] .dc {
+  box-shadow:
+    0 0 0 1px #dfdfdf,
+    1px 1px 0 1px #0a0a0a;
+}
+
+/* ---- The window of a video ---- */
+[data-theme='win98'] .mm {
+  border: 3px solid var(--face);
+  background: var(--face);
+  box-shadow:
+    0 0 0 1px #dfdfdf,
+    1px 1px 0 1px #0a0a0a;
+}
+[data-theme='win98'] .mm .top {
+  height: 34px;
+  align-items: flex-end;
+  gap: 0;
+  padding: 0 4px 0 8px;
+  border-bottom: 1px solid #fff;
+  background: var(--face);
+}
+[data-theme='win98'] .mm .top .tab,
+[data-theme='win98'] .MuiTab-root {
+  position: relative;
+  height: 24px;
+  min-height: 24px !important;
+  padding: 0 12px;
+  border: 0;
+  background: var(--face);
+  color: #000 !important;
+  font-size: 12px;
+  font-weight: 400;
+  box-shadow:
+    inset 1px 1px #fff,
+    inset -1px 0 #0a0a0a,
+    inset -2px 0 #808080;
+}
+[data-theme='win98'] .mm .top .tab.on,
+[data-theme='win98'] .MuiTab-root.Mui-selected {
+  z-index: 1;
+  height: 28px !important;
+  min-height: 28px !important;
+  margin-bottom: -1px;
+  background: var(--face);
+}
+[data-theme='win98'] .mm .top .ib {
+  align-self: center;
+}
+[data-theme='win98'] .mm .top .ib.sp {
+  margin-right: 0;
+}
+[data-theme='win98'] .MuiTabs-root {
+  min-height: 0;
+  border-bottom: 1px solid #fff !important;
+}
+[data-theme='win98'] .MuiTabs-flexContainer {
+  align-items: flex-end;
+}
+[data-theme='win98'] .MuiTabs-indicator {
+  display: none;
+}
+@media (min-width: 941px) {
+  /* A title bar over all of it, with the close button in it */
+  [data-theme='win98'] .mm {
+    position: relative;
+    padding-top: 24px;
+  }
+  [data-theme='win98'] .mm::before {
+    content: attr(aria-label);
+    position: absolute;
+    inset: 0 0 auto;
+    height: 22px;
+    padding: 0 60px 0 6px;
+    overflow: hidden;
+    background: var(--bar);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 22px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  [data-theme='win98'] .mm .top .ib[aria-label^='Close'] {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 18px;
+    height: 16px;
+    margin: 0;
+  }
+  [data-theme='win98'] .mm .top .ib[aria-label^='Close'] svg {
+    width: 12px;
+    height: 12px;
+  }
+}
+[data-theme='win98'] .mm :is(a.game, .file) {
+  background: var(--face);
+  box-shadow: var(--up);
+}
+[data-theme='win98'] .mm a.game {
+  padding-left: 2px;
+}
+[data-theme='win98'] .mm a.game .art {
+  margin: 6px 0 6px 4px;
+  background-color: #808080;
+  box-shadow: var(--sunken);
+}
+[data-theme='win98'] .mm .file button:hover {
+  background: none;
+}
+
+/* ---- Buttons ---- */
+[data-theme='win98']
+  :is(
+    .fs-btn,
+    .MuiButton-root,
+    .MuiToggleButton-root,
+    .MuiPaginationItem-root,
+    .fs-seg button,
+    .mm .go,
+    .mm .alt,
+    .mm .ib,
+    .card-actions button,
+    .MuiDrawer-paper .MuiButtonBase-root:not(.MuiListItemButton-root, .MuiIconButton-root),
+    .MuiDrawer-paper [class*='MuiBox-root']:has(> .MuiListItemButton-root),
+    .MuiIconButton-colorPrimary,
+    main .MuiIconButton-sizeMedium:not(.media-skin *, .on-media *),
+    .MuiAppBar-root .MuiIconButton-root:not([aria-label='open drawer']),
+    main button.MuiBox-root:not([role], .media-skin *, .on-media *),
+    .ed :is(.obtn, .mk, .ib2, .wbtn, .tb, .e-back, .e-tool, .seg2 button, .sq)
+  ) {
+  background: var(--face) !important;
+  color: #000 !important;
+  border-color: transparent !important;
+  box-shadow: var(--up) !important;
+  font-weight: 400 !important;
+}
+/* What is pressed by itself */
+[data-theme='win98'] :is(.fs-btn[data-variant='primary'], .MuiButton-contained, .mm .go, .ed .wbtn):not(:disabled) {
+  box-shadow:
+    var(--up),
+    0 0 0 1px #000 !important;
+  font-weight: 700 !important;
+}
+[data-theme='win98']
+  :is(
+    .fs-btn,
+    .MuiButton-root,
+    .MuiToggleButton-root,
+    .mm .go,
+    .mm .alt,
+    .mm .ib,
+    .fs-seg button,
+    .card-actions button,
+    .MuiDrawer-paper .MuiButtonBase-root:not(.MuiListItemButton-root),
+    .ed :is(.obtn, .mk, .ib2, .wbtn, .tb, .e-back, .e-tool, .seg2 button)
+  ):active:not(:disabled) {
+  box-shadow: var(--down) !important;
+}
+[data-theme='win98']
+  :is(
+    .fs-seg button[aria-pressed='true'],
+    .MuiToggleButton-root.Mui-selected,
+    .mm .alt.on,
+    .ed :is(.tb.on, .ib2.on, .e-tool.on, .seg2 button.on, .mk.set)
+  ) {
+  background: var(--dither) !important;
+  box-shadow: var(--down) !important;
+}
+[data-theme='win98'] :is(.fs-btn, .ed .obtn)[data-variant='danger'],
+[data-theme='win98'] .ed .obtn.danger {
+  color: #a00000 !important;
+}
+/* Gray words with a white edge, as a button that is off */
+[data-theme='win98']
+  :is(.fs-btn.Mui-disabled, .MuiButton-root.Mui-disabled, .ed :is(.obtn, .wbtn, .tb, .ib2, .mk):disabled) {
+  opacity: 1 !important;
+  color: #707070 !important;
+  text-shadow: 1px 1px #fff;
+}
+[data-theme='win98'] :is(button, a, [role='button']):focus-visible:not(.media-skin *) {
+  outline: 1px dotted #000 !important;
+  outline-offset: -5px !important;
+}
+[data-theme='win98'] .fs-seg,
+[data-theme='win98'] .ed .seg2 {
+  gap: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+/* The boxes at the foot of the sidebar */
+[data-theme='win98'] .MuiDrawer-paper [class*='MuiBox-root']:has(> [class*='MuiBox-root'] > .MuiIconButton-root),
+[data-theme='win98'] .MuiDrawer-paper [class*='MuiBox-root']:has(> .MuiIconButton-root + .MuiIconButton-root) {
+  border-color: #808080;
+}
+
+/* ---- Fields ---- */
+[data-theme='win98']
+  :is(
+    input:not(
+      [type='radio'],
+      [type='checkbox'],
+      [type='range'],
+      [type='color'],
+      .MuiInputBase-input,
+      [role='combobox']
+    ),
+    textarea:not(.MuiInputBase-input),
+    select,
+    .mm .field,
+    .MuiOutlinedInput-root,
+    .ed .linkf,
+    .fs-date,
+    .fs-field
+  ):not(.media-skin *, .fs-field *),
+[data-theme='win98'] [class$='-control'] {
+  background-color: #fff !important;
+  color: #000 !important;
+  border-color: transparent !important;
+  box-shadow: var(--sunken) !important;
+  --fs-text: 0 0 0;
+  --fs-muted: 48 48 48;
+}
+[data-theme='win98'] :is(input, textarea, select):focus:not(.media-skin *) {
+  outline: none !important;
+}
+[data-theme='win98'] .MuiOutlinedInput-notchedOutline {
+  border: 0 !important;
+}
+[data-theme='win98'] select {
+  padding-right: 24px !important;
+  appearance: none;
+  background: #fff var(--arrow) no-repeat right 3px center / 18px calc(100% - 6px) !important;
+}
+[data-theme='win98'] [class$='-indicatorContainer']:last-child {
+  align-self: stretch;
+  width: 20px;
+  margin: 2px;
+  padding: 0;
+  background: var(--arrow) center / 100% 100% no-repeat;
+}
+[data-theme='win98'] [class$='-indicatorContainer']:last-child svg {
+  display: none;
+}
+[data-theme='win98']
+  :is(input[type='radio'], input[type='checkbox']):not(
+    .media-skin *,
+    .MuiCheckbox-root *,
+    .MuiRadio-root *,
+    .MuiSwitch-root *
+  ) {
+  accent-color: #000080;
+}
+
+/* The name of a field, over its edge */
+[data-theme='win98'] .MuiInputLabel-shrink {
+  padding: 0 5px;
+  margin-left: -5px;
+  background: var(--face);
+  color: #000 !important;
+}
+[data-theme='win98'] .MuiSelect-icon {
+  top: 3px;
+  right: 3px;
+  width: 18px;
+  height: calc(100% - 6px);
+  background: var(--arrow) center / 100% 100% no-repeat;
+  transform: none;
+}
+[data-theme='win98'] .MuiSelect-icon path {
+  display: none;
+}
+[data-theme='win98'] .fireshare-rdp {
+  background: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+/* MUI's own check boxes and switches */
+[data-theme='win98'] .MuiCheckbox-root svg {
+  width: 16px;
+  height: 16px;
+  margin: 2px;
+  background: #fff;
+  box-shadow: var(--sunken);
+}
+[data-theme='win98'] .MuiCheckbox-root path {
+  display: none;
+}
+[data-theme='win98'] .MuiCheckbox-root.Mui-checked svg {
+  background: #fff var(--check);
+}
+[data-theme='win98'] .MuiCheckbox-indeterminate svg {
+  background: linear-gradient(#000, #000) center / 8px 2px no-repeat #fff;
+}
+[data-theme='win98'] .MuiSwitch-root {
+  width: 16px;
+  height: 16px;
+  margin: 0 8px;
+  padding: 0;
+}
+[data-theme='win98'] .MuiSwitch-track {
+  background: #fff !important;
+  opacity: 1 !important;
+  box-shadow: var(--sunken);
+}
+[data-theme='win98'] .MuiSwitch-switchBase {
+  padding: 0;
+  transform: none !important;
+}
+[data-theme='win98'] .MuiSwitch-thumb {
+  width: 16px;
+  height: 16px;
+  background: none;
+  box-shadow: none;
+}
+[data-theme='win98'] .Mui-checked .MuiSwitch-thumb {
+  background: var(--check);
+}
+
+/* A switch is a check box */
+[data-theme='win98'] :is([role='switch'], .ed .sw):not(.media-skin *) {
+  width: 16px !important;
+  height: 16px !important;
+  background: #fff !important;
+  box-shadow: var(--sunken) !important;
+}
+[data-theme='win98'] :is([role='switch'], .ed .sw):not(.media-skin *)::after {
+  inset: 0 !important;
+  width: auto !important;
+  height: auto !important;
+  transform: none !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+[data-theme='win98'] :is([role='switch'][aria-checked='true'], .ed .sw.on):not(.media-skin *)::after {
+  content: '' !important;
+  background: var(--check) !important;
+}
+
+/* ---- Lists ---- */
+[data-theme='win98'] .MuiListItemButton-root {
+  height: 34px !important;
+}
+[data-theme='win98'] .MuiListItemText-primary {
+  font-size: 13px !important;
+  font-weight: 400 !important;
+}
+[data-theme='win98'] nav[aria-label='Settings'] button {
+  height: 28px;
+  font-size: 13px;
+  font-weight: 400;
+}
+[data-theme='win98'] nav[aria-label='Settings'] button::before {
+  display: none;
+}
+[data-theme='win98']
+  :is(
+    .MuiListItemButton-root.Mui-selected,
+    nav[aria-label='Settings'] button[aria-current='page'],
+    .MuiMenuItem-root:is(:hover, :focus, .Mui-selected),
+    .MuiAutocomplete-option:is(.Mui-focused, [aria-selected='true']),
+    .ed button.mi:hover
+  ) {
+  background: #000080 !important;
+  color: #fff !important;
+}
+[data-theme='win98']
+  :is(
+    .MuiListItemButton-root.Mui-selected,
+    nav[aria-label='Settings'] button[aria-current='page'],
+    .MuiMenuItem-root:is(:hover, :focus, .Mui-selected)
+  )
+  :is(svg, .MuiListItemIcon-root) {
+  color: #fff !important;
+}
+[data-theme='win98'] nav[aria-label='Settings'] button[aria-current='page'] [aria-label='Unsaved changes'] {
+  background: #ffff00;
+}
+[data-theme='win98'] .MuiListItemButton-root:not(.Mui-selected):hover {
+  background: none !important;
+  box-shadow:
+    inset 1px 1px #fff,
+    inset -1px -1px #808080;
+}
+[data-theme='win98'] [class$='-menuList'] {
+  padding: 3px !important;
+}
+[data-theme='win98'] [class$='-option']:is(:hover, [aria-selected='true']) {
+  background: #000080 !important;
+  color: #fff !important;
+}
+[data-theme='win98'] .MuiMenuItem-root {
+  min-height: 24px !important;
+  padding-block: 3px !important;
+  font-size: 12px !important;
+}
+[data-theme='win98'] .MuiMenuItem-root:not(:hover, :focus, .Mui-selected) {
+  background: none !important;
+}
+[data-theme='win98'] .MuiTooltip-tooltip {
+  background: #ffffe1 !important;
+  color: #000 !important;
+  border: 1px solid #000;
+}
+
+/* A table is a list view: gray column heads over white rows */
+[data-theme='win98'] .MuiTableContainer-root {
+  background: #fff;
+  border: 0;
+  box-shadow: var(--sunken);
+  padding: 2px;
+}
+[data-theme='win98'] .MuiTableCell-head {
+  background: var(--face) !important;
+  color: #000 !important;
+  font-weight: 400 !important;
+  border: 0;
+  box-shadow: var(--up);
+}
+[data-theme='win98'] .MuiTableBody-root :is(.MuiTableRow-root, .MuiTableCell-root) {
+  border: 0;
+}
+
+/* ---- The editor ---- */
+[data-theme='win98'] .ed {
+  background: #808080;
+}
+[data-theme='win98'] .ed .e-trans {
+  align-self: stretch;
+  max-width: none !important;
+  height: 50px;
+  margin: 0 -20px -8px;
+  width: auto;
+  padding: 0 12px;
+  background: var(--face);
+  box-shadow: inset 0 1px #fff;
+}
+[data-theme='win98'] .ed :is(.tb, .ib2.ghost, .e-tool):not(:hover, .on, .play) {
+  box-shadow: none !important;
+}
+[data-theme='win98'] .ed .tb.play {
+  width: 34px;
+  height: 34px;
+}
+
+/* ---- Scroll bars, with their arrows ---- */
+[data-theme='win98'] ::-webkit-scrollbar {
+  width: 16px;
+  height: 16px;
+}
+[data-theme='win98'] ::-webkit-scrollbar-track {
+  background: var(--dither);
+}
+[data-theme='win98'] ::-webkit-scrollbar-corner {
+  background: var(--face);
+}
+[data-theme='win98'] ::-webkit-scrollbar-thumb {
+  border: 0;
+  border-radius: 0;
+  background: var(--face);
+  box-shadow: var(--up);
+}
+[data-theme='win98'] ::-webkit-scrollbar-button:vertical:end:increment {
+  display: block;
+  height: 16px;
+  background: var(--arrow);
+}
+[data-theme='win98'] ::-webkit-scrollbar-button:vertical:start:decrement {
+  display: block;
+  height: 16px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' shape-rendering='crispEdges'%3E%3Cpath fill='%23c0c0c0' d='M0 0h16v16H0z'/%3E%3Cpath fill='%23fff' d='M1 1h13v1H2v12H1z'/%3E%3Cpath fill='%23808080' d='M14 1h1v14H1v-1h13z'/%3E%3Cpath fill='%230a0a0a' d='M15 0h1v16H0v-1h15z'/%3E%3Cpath d='M7 6h1v1H7zM6 7h3v1H6zM5 8h5v1H5zM4 9h7v1H4z'/%3E%3C/svg%3E");
+}

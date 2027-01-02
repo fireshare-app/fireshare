@@ -228,7 +228,7 @@ const TagVideos = ({ cardSize, authenticated, can, searchText }) => {
             sx={{
               fontWeight: 800,
               fontSize: { xs: 36, sm: 52 },
-              color: 'white',
+              color: 'rgb(var(--fs-text))',
               letterSpacing: '-0.5px',
               lineHeight: 1,
               fontFamily: '"Montserrat",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif',

@@ -29,7 +29,7 @@ export function StandalonePage({ action, home = '/', children }) {
         <Box
           component={RouterLink}
           to={home}
-          sx={{ display: 'flex', alignItems: 'center', gap: 1.5, color: '#fff', textDecoration: 'none', fontSize: { xs: 19, sm: 22 }, fontWeight: 700 }}
+          sx={{ display: 'flex', alignItems: 'center', gap: 1.5, color: 'rgb(var(--fs-text))', textDecoration: 'none', fontSize: { xs: 19, sm: 22 }, fontWeight: 700 }}
         >
           <Box component="img" src={logo} alt="" sx={{ height: 34 }} />
           Fireshare

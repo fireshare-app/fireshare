@@ -151,12 +151,12 @@ const zoomBounds = (type, value) => {
 const checkerboardSx = {
   backgroundColor: 'rgb(var(--fs-inset))',
   backgroundImage:
-    'linear-gradient(45deg, #FFFFFF14 25%, transparent 25%), linear-gradient(-45deg, #FFFFFF14 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #FFFFFF14 75%), linear-gradient(-45deg, transparent 75%, #FFFFFF14 75%)',
+    'linear-gradient(45deg, rgb(var(--fs-tint, var(--fs-text)) / 0.078) 25%, transparent 25%), linear-gradient(-45deg, rgb(var(--fs-tint, var(--fs-text)) / 0.078) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgb(var(--fs-tint, var(--fs-text)) / 0.078) 75%), linear-gradient(-45deg, transparent 75%, rgb(var(--fs-tint, var(--fs-text)) / 0.078) 75%)',
   backgroundSize: '16px 16px',
   backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0',
 }
 
-const noteSx = { display: 'flex', alignItems: 'center', gap: 0.75, fontSize: 12, color: '#FFFFFF99' }
+const noteSx = { display: 'flex', alignItems: 'center', gap: 0.75, fontSize: 12, color: 'rgb(var(--fs-text) / max(0.6, var(--fs-least, 0)))' }
 
 const sizeNote = (type, width, height) => {
   const spec = ASSET_SPECS[type]
@@ -186,19 +186,19 @@ const sizeNote = (type, width, height) => {
 }
 
 const NoteIcon = ({ severity }) => {
-  if (severity === 'warning') return <WarningAmberIcon sx={{ fontSize: 15, color: '#FFB74D' }} />
-  if (severity === 'ok') return <CheckCircleOutlineIcon sx={{ fontSize: 15, color: '#66BB6A' }} />
-  return <InfoOutlinedIcon sx={{ fontSize: 15, color: '#FFFFFF66' }} />
+  if (severity === 'warning') return <WarningAmberIcon sx={{ fontSize: 15, color: 'var(--fs-warn, #FFB74D)' }} />
+  if (severity === 'ok') return <CheckCircleOutlineIcon sx={{ fontSize: 15, color: 'var(--fs-good, #66BB6A)' }} />
+  return <InfoOutlinedIcon sx={{ fontSize: 15, color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))' }} />
 }
 
 const actionButtonSx = {
-  color: 'white',
-  borderColor: '#FFFFFF44',
+  color: 'rgb(var(--fs-text))',
+  borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.267)',
   textTransform: 'none',
   // The theme pulls every small button 8px left so text buttons sit flush with
   // their content; side by side in a row that would swallow the gap between them.
   ml: 0,
-  '&:hover': { borderColor: 'white', bgcolor: '#FFFFFF12' },
+  '&:hover': { borderColor: 'rgb(var(--fs-text))', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.071)' },
 }
 
 /**
@@ -280,24 +280,24 @@ const AssetCropField = ({ type, value, onChange, currentUrl, disabled = false })
       />
 
       <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 2, mb: 0.75 }}>
-        <Typography sx={{ fontSize: 13, fontWeight: 700, color: 'white', letterSpacing: '0.04em' }}>
+        <Typography sx={{ fontSize: 13, fontWeight: 700, color: 'rgb(var(--fs-text))', letterSpacing: '0.04em' }}>
           {spec.label}
           {spec.required ? (
             <Box component="span" sx={{ color: 'rgb(var(--fs-accent))', ml: 0.5 }}>
               *
             </Box>
           ) : (
-            <Box component="span" sx={{ color: '#FFFFFF66', fontWeight: 400, ml: 1 }}>
+            <Box component="span" sx={{ color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))', fontWeight: 400, ml: 1 }}>
               optional
             </Box>
           )}
         </Typography>
-        <Typography sx={{ fontSize: 12, color: '#FFFFFF80', whiteSpace: 'nowrap' }}>
+        <Typography sx={{ fontSize: 12, color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))', whiteSpace: 'nowrap' }}>
           {spec.aspect ? 'Recommended ' : 'Up to '}
           {spec.width} × {spec.height}
         </Typography>
       </Box>
-      <Typography sx={{ fontSize: 12, color: '#FFFFFF80', mb: 1.25 }}>{spec.hint}</Typography>
+      <Typography sx={{ fontSize: 12, color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))', mb: 1.25 }}>{spec.hint}</Typography>
 
       {value ? (
         <Box>
@@ -307,7 +307,7 @@ const AssetCropField = ({ type, value, onChange, currentUrl, disabled = false })
               ...frameSx(type, value),
               borderRadius: '8px',
               overflow: 'hidden',
-              border: '1px solid #FFFFFF26',
+              border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.149)',
               ...(transparent ? checkerboardSx : { bgcolor: '#000000' }),
             }}
           >
@@ -344,7 +344,7 @@ const AssetCropField = ({ type, value, onChange, currentUrl, disabled = false })
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mt: 1, flexWrap: 'wrap' }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flex: 1, minWidth: 180 }}>
-              <Typography sx={{ fontSize: 12, color: '#FFFFFF80' }}>Zoom</Typography>
+              <Typography sx={{ fontSize: 12, color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))' }}>Zoom</Typography>
               <Slider
                 size="small"
                 min={bounds.min}
@@ -373,7 +373,7 @@ const AssetCropField = ({ type, value, onChange, currentUrl, disabled = false })
             </Box>
           </Box>
           {note ? (
-            <Box sx={{ ...noteSx, mt: 0.75, color: note.severity === 'warning' ? '#FFB74D' : '#FFFFFF99' }}>
+            <Box sx={{ ...noteSx, mt: 0.75, color: note.severity === 'warning' ? 'var(--fs-warn, #FFB74D)' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.6)' }}>
               <NoteIcon severity={note.severity} />
               <span>{note.text}</span>
             </Box>
@@ -388,7 +388,7 @@ const AssetCropField = ({ type, value, onChange, currentUrl, disabled = false })
               height: 150,
               borderRadius: '8px',
               overflow: 'hidden',
-              border: '1px solid #FFFFFF26',
+              border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.149)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -408,7 +408,7 @@ const AssetCropField = ({ type, value, onChange, currentUrl, disabled = false })
             />
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 1, gap: 2 }}>
-            <Typography sx={{ fontSize: 12, color: '#FFFFFF80' }}>Current image</Typography>
+            <Typography sx={{ fontSize: 12, color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))' }}>Current image</Typography>
             <Button
               size="small"
               variant="outlined"
@@ -427,8 +427,8 @@ const AssetCropField = ({ type, value, onChange, currentUrl, disabled = false })
           sx={{
             height: 110,
             borderRadius: '8px',
-            border: '1px dashed #FFFFFF40',
-            bgcolor: '#FFFFFF08',
+            border: '1px dashed rgb(var(--fs-tint, var(--fs-text)) / 0.251)',
+            bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.031)',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
@@ -441,16 +441,16 @@ const AssetCropField = ({ type, value, onChange, currentUrl, disabled = false })
               : { borderColor: 'rgb(var(--fs-accent))', bgcolor: 'rgb(var(--fs-accent) / 0.078)' },
           }}
         >
-          <UploadFileIcon sx={{ color: '#FFFFFF80' }} />
-          <Typography sx={{ fontSize: 13, color: 'white', fontWeight: 600 }}>Choose image</Typography>
-          <Typography sx={{ fontSize: 12, color: '#FFFFFF66' }}>
+          <UploadFileIcon sx={{ color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))' }} />
+          <Typography sx={{ fontSize: 13, color: 'rgb(var(--fs-text))', fontWeight: 600 }}>Choose image</Typography>
+          <Typography sx={{ fontSize: 12, color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))' }}>
             PNG, JPEG, WebP or ICO, up to {MAX_UPLOAD_MB}MB
           </Typography>
         </Box>
       )}
 
       {error ? (
-        <Box sx={{ ...noteSx, mt: 0.75, color: '#EF5350' }}>
+        <Box sx={{ ...noteSx, mt: 0.75, color: 'var(--fs-bad, #EF5350)' }}>
           <WarningAmberIcon sx={{ fontSize: 15 }} />
           <span>{error}</span>
         </Box>

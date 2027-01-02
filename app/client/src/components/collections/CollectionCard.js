@@ -27,13 +27,13 @@ const CollectionCard = ({ collection, onOpen, onEdit }) => {
       }}
     >
       <Box
-        className="collection-art"
+        className="collection-art on-media"
         sx={{
           position: 'relative',
           aspectRatio: '4 / 3',
           borderRadius: '12px',
           overflow: 'hidden',
-          border: '1px solid #FFFFFF1A',
+          border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.102)',
           background: showImage ? '#000' : placeholderGradient(collection.uuid),
           boxShadow: '0 4px 16px #00000066',
           transition: 'transform 0.2s ease, box-shadow 0.2s ease',
@@ -50,7 +50,7 @@ const CollectionCard = ({ collection, onOpen, onEdit }) => {
           />
         ) : (
           <Box sx={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <CollectionsBookmarkIcon sx={{ fontSize: 56, color: '#FFFFFF40' }} />
+            <CollectionsBookmarkIcon sx={{ fontSize: 56, color: 'rgb(var(--fs-text) / max(0.251, var(--fs-least, 0)))' }} />
           </Box>
         )}
         <Box
@@ -73,7 +73,7 @@ const CollectionCard = ({ collection, onOpen, onEdit }) => {
               backdropFilter: 'blur(4px)',
             }}
           >
-            <LockIcon sx={{ fontSize: 40, color: 'white' }} />
+            <LockIcon sx={{ fontSize: 40, color: 'rgb(var(--fs-text))' }} />
           </Box>
         ) : (
           <Box
@@ -95,13 +95,13 @@ const CollectionCard = ({ collection, onOpen, onEdit }) => {
                 height: 56,
                 borderRadius: '50%',
                 bgcolor: '#000000AA',
-                border: '1px solid #FFFFFF40',
+                border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.251)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
               }}
             >
-              <PlayArrowRoundedIcon sx={{ fontSize: 36, color: 'white' }} />
+              <PlayArrowRoundedIcon sx={{ fontSize: 36, color: 'rgb(var(--fs-text))' }} />
             </Box>
           </Box>
         )}
@@ -117,7 +117,7 @@ const CollectionCard = ({ collection, onOpen, onEdit }) => {
             py: 0.25,
             borderRadius: '6px',
             bgcolor: '#000000B3',
-            color: 'white',
+            color: '#fff',
             fontSize: 12,
             fontWeight: 600,
           }}
@@ -142,7 +142,7 @@ const CollectionCard = ({ collection, onOpen, onEdit }) => {
                 '@media (hover: none)': { opacity: 1 },
                 transition: 'opacity 0.2s ease',
                 bgcolor: '#000000A0',
-                color: 'white',
+                color: '#fff',
                 '&:hover': { bgcolor: '#000000D0' },
               }}
             >
@@ -156,7 +156,7 @@ const CollectionCard = ({ collection, onOpen, onEdit }) => {
           sx={{
             fontWeight: 700,
             fontSize: 15,
-            color: 'white',
+            color: 'rgb(var(--fs-text))',
             lineHeight: 1.3,
             overflow: 'hidden',
             textOverflow: 'ellipsis',
@@ -165,7 +165,7 @@ const CollectionCard = ({ collection, onOpen, onEdit }) => {
         >
           {collection.title}
         </Typography>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.25, color: '#FFFFFF80' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.25, color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))' }}>
           <Icon sx={{ fontSize: 14 }} />
           <Typography sx={{ fontSize: 13, color: 'inherit' }}>{accessLabel(collection)}</Typography>
         </Box>

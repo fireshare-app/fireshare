@@ -40,7 +40,7 @@ const ColorPanel = ({ source, tonemap, caps, compare, onTonemap, onCompare, edit
           <div className="card2">
             <div className="row2" style={{ gap: 10, alignItems: 'flex-start' }}>
               <span className="hdr">HDR</span>
-              <span style={{ fontSize: 13, lineHeight: 1.5, color: '#FFFFFFB3' }}>{format}. Most screens show it washed out.</span>
+              <span style={{ fontSize: 13, lineHeight: 1.5, color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))' }}>{format}. Most screens show it washed out.</span>
             </div>
             <Segmented
               label="How the edit plays"
@@ -73,15 +73,15 @@ const ColorPanel = ({ source, tonemap, caps, compare, onTonemap, onCompare, edit
                 </div>
                 {device && (
                   <div className="row2" style={{ gap: 8 }}>
-                    <span className="pillgray" style={{ color: '#fff' }}>
+                    <span className="pillgray" style={{ color: 'rgb(var(--fs-text))' }}>
                       {device}
                     </span>
-                    <span style={{ fontSize: 12, color: '#FFFFFF99' }}>
+                    <span style={{ fontSize: 12, color: 'rgb(var(--fs-text) / max(0.6, var(--fs-least, 0)))' }}>
                       {TONEMAP_LABELS[tonemap]} runs on {device === 'GPU' ? 'your GPU with libplacebo' : 'the CPU'}
                     </span>
                   </div>
                 )}
-                {op?.note && <span style={{ fontSize: 12, color: '#F5C3A3', lineHeight: 1.5 }}>{op.note}</span>}
+                {op?.note && <span style={{ fontSize: 12, color: 'var(--fs-warn, #F5C3A3)', lineHeight: 1.5 }}>{op.note}</span>}
                 <p style={{ margin: 0, fontSize: 13, lineHeight: 1.55, color: 'rgb(var(--fs-soft))' }}>{TONEMAP_DESCRIPTIONS[tonemap]}</p>
               </>
             )}
@@ -102,7 +102,7 @@ const ColorPanel = ({ source, tonemap, caps, compare, onTonemap, onCompare, edit
                 ['off', 'Result only'],
               ]}
             />
-            <span style={{ fontSize: 12, color: '#FFFFFF80' }}>
+            <span style={{ fontSize: 12, color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))' }}>
               {compare === 'split'
                 ? 'Pause, then drag the line in the viewer. Scrub the timeline to check bright and dark scenes.'
                 : 'Pause to see the frame as the tone map makes it.'}

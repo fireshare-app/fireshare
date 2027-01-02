@@ -4,10 +4,10 @@
 /* ---- A video in the list ---- */
 .cl-list{display:flex;flex-direction:column;gap:2px}
 /* A row out of view isn't laid out or painted; the size is what it is taken for until then. */
-.cl-row{position:relative;display:flex;align-items:center;gap:14px;padding:8px;border-radius:10px;color:#fff;font-variant-numeric:tabular-nums;
+.cl-row{position:relative;display:flex;align-items:center;gap:14px;padding:8px;border-radius:10px;color:rgb(var(--fs-text));font-variant-numeric:tabular-nums;
   content-visibility:auto;contain-intrinsic-size:auto 88px}
 .cl-row.held{content-visibility:visible;user-select:none;-webkit-user-select:none}
-.cl-row:hover,.cl-row:has(.cl-open:focus-visible){background:#FFFFFF0D}
+.cl-row:hover,.cl-row:has(.cl-open:focus-visible){background:rgb(var(--fs-tint, var(--fs-text)) / 0.051)}
 .cl-row.gone{opacity:.5}
 .cl-row.now,.cl-row.now:hover{background:rgb(var(--fs-accent) / 0.141)}
 .cl-n{display:none;flex:none;width:26px;text-align:center;font-size:13px;font-weight:600;color:rgb(var(--fs-faint))}
@@ -18,12 +18,12 @@
 .cl-row.seen .cl-pic img{opacity:.5}
 .cl-pic .len{position:absolute;right:5px;bottom:5px;padding:0 5px;border-radius:4px;background:#000000CC;font-size:11px;line-height:17px;font-weight:600}
 .cl-pic .len.up{bottom:8px}
-.cl-pic .far{position:absolute;left:0;right:0;bottom:0;height:3px;background:#FFFFFF40}
+.cl-pic .far{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgb(var(--fs-tint, var(--fs-text)) / 0.251)}
 .cl-pic .far i{display:block;height:100%;background:rgb(var(--fs-accent))}
 .cl-pic .lock{position:absolute;inset:0;display:grid;place-items:center;background:rgb(var(--fs-panel) / 0.722)}
 .cl-pic .asks{position:absolute;top:5px;left:5px;display:grid;place-items:center;width:20px;height:18px;border-radius:4px;background:#000000CC;z-index:2}
 .cl-words{flex:1;min-width:0}
-.cl-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:14px;line-height:19px;font-weight:600;color:#fff;text-decoration:none;overflow-wrap:anywhere}
+.cl-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:14px;line-height:19px;font-weight:600;color:rgb(var(--fs-text));text-decoration:none;overflow-wrap:anywhere}
 .cl-row.seen .cl-title{color:rgb(var(--fs-muted))}
 /* The title's link covers the row, over all but its menu and a badge with something to say. */
 .cl-open::after{content:"";position:absolute;inset:0;z-index:1;border-radius:10px}
@@ -33,14 +33,14 @@
 .cl-meta{display:flex;flex-wrap:wrap;margin:3px 0 0 -15px;clip-path:inset(0 0 0 15px);font-size:12.5px;line-height:17px;color:rgb(var(--fs-faint))}
 .cl-meta>span::before,.cl-facts>span::before{content:"·";display:inline-block;width:15px;text-align:center}
 .cl-meta .left{color:rgb(var(--fs-link))}
-.cl-meta .warn{color:#FFDC48}
+.cl-meta .warn{color:var(--fs-warn, #FFDC48)}
 .cl-note{display:none;margin-top:4px;font-size:13px;line-height:18px;color:rgb(var(--fs-muted));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cl-more{position:relative;z-index:2;flex:none;display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:8px;background:none;color:rgb(var(--fs-muted));cursor:pointer;opacity:0}
 .cl-row:hover .cl-more,.cl-more:focus-visible,.cl-more[aria-expanded=true]{opacity:1}
-.cl-more:hover{background:#FFFFFF1A;color:#fff}
+.cl-more:hover{background:rgb(var(--fs-tint, var(--fs-text)) / 0.102);color:rgb(var(--fs-text))}
 .cl-more:focus-visible{outline:2px solid rgb(var(--fs-link));outline-offset:-2px}
 .cl-grip{flex:none;display:grid;place-items:center;width:28px;height:44px;border-radius:6px;color:rgb(var(--fs-faint));cursor:grab;touch-action:none}
-.cl-grip:hover{background:#FFFFFF14;color:#fff}
+.cl-grip:hover{background:rgb(var(--fs-tint, var(--fs-text)) / 0.078);color:rgb(var(--fs-text))}
 .cl-grip:active{cursor:grabbing}
 @media (hover:none){.cl-more{opacity:1}}
 @container collection-page (min-width:600px){
@@ -59,14 +59,14 @@
   .cl-tools .find,.cl-tools .manage{flex-basis:100%}
   .cl-tools>button,.cl-tools .manage>button{flex:1}
 }
-.cl-arrange{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 10px 10px 14px;border-radius:10px;border:1px solid rgb(var(--fs-accent) / 0.349);background:rgb(var(--fs-accent) / 0.102);color:#fff;font-size:13.5px;line-height:19px}
+.cl-arrange{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 10px 10px 14px;border-radius:10px;border:1px solid rgb(var(--fs-accent) / 0.349);background:rgb(var(--fs-accent) / 0.102);color:rgb(var(--fs-text));font-size:13.5px;line-height:19px}
 .cl-arrange>span{flex:1 1 220px}
 
 /* ---- The collection's page: what it is at the side, its videos beside that ---- */
-.cl-page{box-sizing:border-box;max-width:1360px;margin:0 auto;padding:16px;display:grid;grid-template-columns:minmax(0,1fr);gap:24px;align-items:start;color:#fff}
+.cl-page{box-sizing:border-box;max-width:1360px;margin:0 auto;padding:16px;display:grid;grid-template-columns:minmax(0,1fr);gap:24px;align-items:start;color:rgb(var(--fs-text))}
 .cl-page *,.cl-watch *{box-sizing:border-box}
 .cl-about{display:grid;gap:16px;min-width:0}
-.cl-cover{width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;display:grid;place-items:center;background-position:center;background-size:cover;box-shadow:inset 0 0 0 1px #FFFFFF1F}
+.cl-cover{width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;display:grid;place-items:center;background-position:center;background-size:cover;box-shadow:inset 0 0 0 1px rgb(var(--fs-tint, var(--fs-text)) / 0.122)}
 .cl-about h1{margin:0;font-size:24px;line-height:30px;font-weight:700;letter-spacing:-.015em;overflow-wrap:anywhere;text-wrap:balance}
 .cl-facts{display:flex;flex-wrap:wrap;align-items:center;margin:8px 0 0 -15px;clip-path:inset(-4px -4px -4px 15px);font-size:13.5px;line-height:20px;color:rgb(var(--fs-muted))}
 .cl-facts svg{width:15px;height:15px;margin-right:5px;vertical-align:-2.5px}
@@ -75,10 +75,10 @@
 .cl-do .play{flex:1;min-width:0}
 .cl-seen{margin-top:16px;font-size:13px;line-height:18px;color:rgb(var(--fs-muted))}
 .cl-seen .line{display:flex;justify-content:space-between;gap:12px}
-.cl-seen .bar{height:4px;margin-top:8px;border-radius:2px;background:#FFFFFF26;overflow:hidden}
+.cl-seen .bar{height:4px;margin-top:8px;border-radius:2px;background:rgb(var(--fs-tint, var(--fs-text)) / 0.149);overflow:hidden}
 .cl-seen .bar i{display:block;height:100%;border-radius:2px;background:rgb(var(--fs-accent))}
 .cl-next{margin-top:10px;font-size:13px;line-height:18px;color:rgb(var(--fs-muted));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cl-next b{font-weight:600;color:#fff}
+.cl-next b{font-weight:600;color:rgb(var(--fs-text))}
 .cl-desc{margin:16px 0 0;font-size:14px;line-height:21px;color:rgb(var(--fs-bright));white-space:pre-line;overflow-wrap:anywhere}
 .cl-videos{min-width:0;display:grid;gap:12px}
 @container collection-page (min-width:600px){
@@ -95,7 +95,7 @@
 }
 
 /* ---- Its player ---- */
-.cl-watch{display:grid;grid-template-columns:minmax(0,1fr);color:#fff}
+.cl-watch{display:grid;grid-template-columns:minmax(0,1fr);color:rgb(var(--fs-text))}
 .cl-stage{position:relative;width:100%;aspect-ratio:var(--ar);max-height:max(240px,calc(100vh - 130px));overflow:hidden;background:#000}
 .cl-stage>.media-skin{border-radius:0}
 .cl-info{min-width:0;padding:14px 16px 0}
@@ -103,14 +103,14 @@
 .cl-info .under{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;margin-top:8px}
 .cl-info .under>div{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .cl-info .under>.cl-facts{margin-top:0;gap:0}
-.cl-info .cl-desc{margin-top:14px;padding:12px 14px;border-radius:10px;background:#FFFFFF0D}
-.cl-tabs{display:flex;gap:20px;margin:16px 16px 0;border-bottom:1px solid #FFFFFF1A}
+.cl-info .cl-desc{margin-top:14px;padding:12px 14px;border-radius:10px;background:rgb(var(--fs-tint, var(--fs-text)) / 0.051)}
+.cl-tabs{display:flex;gap:20px;margin:16px 16px 0;border-bottom:1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.102)}
 .cl-tabs button{height:42px;margin-bottom:-1px;padding:0;border:0;border-bottom:2px solid transparent;background:none;color:rgb(var(--fs-muted));font:inherit;font-size:14px;font-weight:600;cursor:pointer}
-.cl-tabs button[aria-selected=true]{color:#fff;border-color:rgb(var(--fs-accent))}
+.cl-tabs button[aria-selected=true]{color:rgb(var(--fs-text));border-color:rgb(var(--fs-accent))}
 .cl-tabs button:focus-visible{outline:2px solid rgb(var(--fs-link));outline-offset:-2px}
 .cl-side{min-width:0;padding:12px 8px 24px}
 .cl-side .head{display:flex;align-items:center;gap:6px;padding:0 4px}
-.cl-side .head .to{flex:1;min-width:0;color:#fff;text-decoration:none}
+.cl-side .head .to{flex:1;min-width:0;color:rgb(var(--fs-text));text-decoration:none}
 .cl-side .head b{display:block;font-size:15.5px;line-height:20px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cl-side .head .to:hover b{text-decoration:underline}
 .cl-side .head small{display:block;font-size:12.5px;line-height:17px;color:rgb(var(--fs-muted));font-variant-numeric:tabular-nums}
@@ -138,11 +138,11 @@
     grid-template-areas:"stage side" "info side" "talk side"}
   .cl-stage{grid-area:stage}
   .cl-info{grid-area:info}
-  .cl-talk{grid-area:talk;max-width:860px;margin-top:24px;padding-top:24px;border-top:1px solid #FFFFFF1A;width:100%}
+  .cl-talk{grid-area:talk;max-width:860px;margin-top:24px;padding-top:24px;border-top:1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.102);width:100%}
   .cl-tabs{display:none}
   /* Beside the player the list scrolls by itself, so the player stays. */
   .cl-side{grid-area:side;position:sticky;top:24px;display:flex;flex-direction:column;max-height:max(360px,calc(100vh - 48px));padding:12px 6px 0;
-    border:1px solid #FFFFFF1A;border-radius:12px;background:#FFFFFF08;overflow:hidden}
+    border:1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.102);border-radius:12px;background:rgb(var(--fs-tint, var(--fs-text)) / 0.031);overflow:hidden}
   .cl-side .cl-list{flex:1;min-height:0;overflow-y:auto;padding:0 2px 8px}
   .cl-side .cl-row{flex:none;gap:10px;padding:6px}
   .cl-side .cl-row,.cl-side .cl-list{contain-intrinsic-size:auto 78px}
@@ -160,4 +160,4 @@
 .cl-locked::before{content:"";position:absolute;inset:0;background:rgb(var(--fs-panel) / 0.851)}
 .cl-locked>form{position:relative;display:flex;flex-direction:column;align-items:center;gap:12px;width:100%;max-width:320px;text-align:center}
 .cl-locked b{font-size:15.5px}
-.cl-locked .bad{font-size:13px;color:#FF99A2}
+.cl-locked .bad{font-size:13px;color:var(--fs-bad, #FF99A2)}

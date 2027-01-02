@@ -86,7 +86,7 @@ export function Banner({ children, action }) {
         border: '1px solid rgba(255, 122, 134, 0.38)',
         fontSize: 13,
         lineHeight: 1.5,
-        color: '#FFD0D4',
+        color: 'var(--fs-bad, #FFD0D4)',
       }}
     >
       <ErrorOutlineIcon sx={{ fontSize: 19, color: C.danger, flexShrink: 0 }} />
@@ -110,8 +110,8 @@ function TimeField({ label, value, onStep, disabled }) {
           pl: '12px',
           pr: '3px',
           borderRadius: '9px',
-          border: '1px solid rgba(255, 255, 255, 0.16)',
-          bgcolor: 'rgba(255, 255, 255, 0.04)',
+          border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.16)',
+          bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.04)',
           opacity: disabled ? 0.6 : 1,
         }}
       >
@@ -128,7 +128,7 @@ function TimeField({ label, value, onStep, disabled }) {
               borderRadius: '7px',
               fontSize: 17,
               color: C.muted,
-              '&:hover': { bgcolor: 'rgba(255,255,255,0.08)', color: '#fff' },
+              '&:hover': { bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.08)', color: 'rgb(var(--fs-text))' },
             }}
           >
             {d < 0 ? '−' : '+'}
@@ -162,10 +162,10 @@ const cutSx = {
   fontFamily: 'inherit',
   fontSize: 12.5,
   fontWeight: 700,
-  color: '#fff',
+  color: 'rgb(var(--fs-text))',
   whiteSpace: 'nowrap',
-  bgcolor: 'rgba(255,255,255,0.14)',
-  '&:hover': { bgcolor: 'rgba(255,255,255,0.24)' },
+  bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.14)',
+  '&:hover': { bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.24)' },
 }
 
 /** The video being cut, playing from any moment on the strip (`limits`), not only what the
@@ -310,7 +310,7 @@ const Preview = React.forwardRef(function Preview(
               <CircularProgress
                 size={34}
                 sx={{
-                  color: '#fff',
+                  color: 'rgb(var(--fs-text))',
                   '@keyframes clip-wait': { from: { opacity: 0 }, to: { opacity: 1 } },
                   animation: 'clip-wait .2s .35s both',
                 }}
@@ -391,7 +391,7 @@ const Preview = React.forwardRef(function Preview(
               <Box sx={{ fontSize: 14, fontWeight: 600 }}>There is nothing to clip</Box>
             ) : (
               <>
-                <CircularProgress size={26} sx={{ color: '#fff' }} />
+                <CircularProgress size={26} sx={{ color: 'rgb(var(--fs-text))' }} />
                 <Box sx={{ fontSize: 14, fontWeight: 600, mt: '12px' }}>Holding on to the last 90 seconds</Box>
                 <Box sx={{ fontSize: 13, color: C.muted, mt: '2px' }}>You can name it while this finishes.</Box>
               </>
@@ -496,7 +496,7 @@ function Saved({ clip, picture, phone, backLabel, onClose }) {
               width: 36,
               height: 36,
               borderRadius: '50%',
-              bgcolor: '#fff',
+              bgcolor: 'rgb(var(--fs-text))',
               color: 'rgb(var(--fs-panel))',
               display: 'grid',
               placeItems: 'center',
@@ -524,7 +524,7 @@ function Saved({ clip, picture, phone, backLabel, onClose }) {
             pr: '8px',
             borderRadius: '8px',
             border: `1px solid ${C.border}`,
-            bgcolor: 'rgba(255,255,255,0.02)',
+            bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.02)',
           }}
         >
           <Box
@@ -549,7 +549,7 @@ function Saved({ clip, picture, phone, backLabel, onClose }) {
               setCopied(true)
               setTimeout(() => setCopied(false), 1500)
             }}
-            sx={{ color: C.muted, '&:hover': { color: '#fff' } }}
+            sx={{ color: C.muted, '&:hover': { color: 'rgb(var(--fs-text))' } }}
           >
             {copied ? <CheckIcon sx={{ fontSize: 17 }} /> : <ContentCopyIcon sx={{ fontSize: 17 }} />}
           </IconButton>
@@ -843,7 +843,7 @@ function Clipper({ phone, capture, vod, at, token, stream, messages, onSaved, on
           ) : (
             <>
               Saved to your videos and credited to{' '}
-              <Box component="b" sx={{ color: '#fff', fontWeight: 600 }}>
+              <Box component="b" sx={{ color: 'rgb(var(--fs-text))', fontWeight: 600 }}>
                 {host}
               </Box>
               , who can delete clips of their streams.
@@ -910,14 +910,14 @@ function Clipper({ phone, capture, vod, at, token, stream, messages, onSaved, on
           alignItems: 'center',
           gap: 1,
           p: phone ? '12px 16px' : '14px 24px',
-          borderTop: '1px solid #FFFFFF14',
+          borderTop: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.078)',
           flexShrink: 0,
         }}
       >
         <Box sx={{ flex: 1, minWidth: 0, fontSize: 13, color: C.muted }}>
           {!capturing && !lost && (
             <>
-              <Box component="b" sx={{ color: '#fff', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+              <Box component="b" sx={{ color: 'rgb(var(--fs-text))', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
                 {clock(Math.round(length))}
               </Box>
               {phone ? '' : ' long'}
@@ -934,7 +934,7 @@ function Clipper({ phone, capture, vod, at, token, stream, messages, onSaved, on
           variant="primary"
           type="submit"
           disabled={busy || capturing || lost || full || length < MIN_SECONDS - 0.5}
-          startIcon={busy ? <CircularProgress size={14} sx={{ color: '#fff' }} /> : undefined}
+          startIcon={busy ? <CircularProgress size={14} sx={{ color: 'rgb(var(--fs-text))' }} /> : undefined}
           sx={phone ? { height: 42, px: '22px', fontSize: 14 } : undefined}
         >
           {busy ? 'Saving…' : error && !lost ? 'Try again' : 'Save clip'}
@@ -980,7 +980,7 @@ export default function ClipDialog({ open, onClose, onMade, capture, ...rest }) 
       PaperProps={{
         sx: {
           ...PaperProps.sx,
-          color: '#fff',
+          color: 'rgb(var(--fs-text))',
           backgroundImage: 'none',
           overflow: 'hidden',
           ...(!fullScreen && { width: saved ? 480 : 964, maxHeight: 'calc(100% - 32px)', m: 2 }),

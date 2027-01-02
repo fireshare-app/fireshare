@@ -59,10 +59,10 @@ const AddClips = ({ videoId, segments, onClose, onAdd }) => {
       onClose={onClose}
       foot={
         <>
-          <span className="grow" style={{ fontSize: 13, alignSelf: 'center', color: '#FFFFFF99' }}>
+          <span className="grow" style={{ fontSize: 13, alignSelf: 'center', color: 'rgb(var(--fs-text) / max(0.6, var(--fs-least, 0)))' }}>
             {count ? (
               <>
-                <b style={{ color: '#fff' }}>{count} picked</b> · {fmtShort(picked.reduce((sum, v) => sum + v.duration, 0))}
+                <b style={{ color: 'rgb(var(--fs-text))' }}>{count} picked</b> · {fmtShort(picked.reduce((sum, v) => sum + v.duration, 0))}
                 {left <= 0 && ` · an edit holds ${MAX_SEGMENTS} segments`}
               </>
             ) : (
@@ -81,7 +81,7 @@ const AddClips = ({ videoId, segments, onClose, onAdd }) => {
       <div className="db" style={{ gap: 16, minHeight: 0 }}>
         <div className="row2">
           <div className="tcf" style={{ flex: 1 }}>
-            <Icon d={P.search} size={18} style={{ color: '#FFFFFF66' }} />
+            <Icon d={P.search} size={18} style={{ color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))' }} />
             <input
               data-first
               placeholder="Search your library"

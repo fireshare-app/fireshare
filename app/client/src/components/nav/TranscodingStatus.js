@@ -26,7 +26,7 @@ const styles = {
   },
   cardExpanded: { width: 222, px: 2, py: 1.5 },
   cardCollapsed: { width: 42, height: 40, justifyContent: 'center' },
-  textPrimary: { fontFamily: 'monospace', fontWeight: 600, fontSize: 12, color: '#EBEBEB' },
+  textPrimary: { fontFamily: 'monospace', fontWeight: 600, fontSize: 12, color: 'var(--fs-ink, #EBEBEB)' },
   textSecondary: { fontFamily: 'monospace', fontSize: 10, color: '#999' },
   textAccent: { color: 'rgb(var(--fs-accent-strong))' },
   truncate: { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
@@ -142,7 +142,7 @@ const TranscodingStatus = ({ open, authenticated }) => {
         <IconButton sx={{ p: 0.5, pointerEvents: 'all' }}>
           <SyncIcon
             sx={{
-              color: '#EBEBEB',
+              color: 'var(--fs-ink, #EBEBEB)',
               animation: 'spin 1.5s linear infinite',
               '@keyframes spin': {
                 '0%': { transform: 'rotate(360deg)' },

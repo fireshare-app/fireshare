@@ -6,14 +6,14 @@ import PictureChoices from './PictureChoices'
 const bar = (width, color, height = 4) => <Box sx={{ width, height, borderRadius: 99, bgcolor: color }} />
 
 /** A small Fireshare in a theme's own colours. */
-const ThemePicture = ({ theme }) => (
+const ThemePicture = ({ theme, look = theme.picture || {} }) => (
   <Box
     style={themeVariables(theme)}
     sx={{
       display: 'grid',
       gridTemplateColumns: '27% minmax(0, 1fr)',
       aspectRatio: '16 / 9',
-      bgcolor: 'rgb(var(--fs-page))',
+      background: look.page || 'rgb(var(--fs-page))',
       boxShadow: 'inset 0 0 0 1px rgb(var(--fs-line) / 0.14)',
       borderRadius: 'inherit',
     }}
@@ -26,9 +26,11 @@ const ThemePicture = ({ theme }) => (
         p: '10px 8px',
         bgcolor: 'rgb(var(--fs-card))',
         borderRight: '1px solid rgb(var(--fs-line) / 0.14)',
+        ...look.box,
+        borderRadius: 0,
       }}
     >
-      <Box sx={{ height: 9, borderRadius: '3px', backgroundImage: 'linear-gradient(140deg, #BC00E6DF, #FF3729D9)' }} />
+      <Box sx={{ height: 9, borderRadius: '3px', background: look.chosen || 'linear-gradient(140deg, #BC00E6DF, #FF3729D9)' }} />
       {bar('80%', 'rgb(var(--fs-muted))')}
       {bar('62%', 'rgb(var(--fs-muted))')}
       {bar('72%', 'rgb(var(--fs-muted))')}
@@ -43,9 +45,14 @@ const ThemePicture = ({ theme }) => (
           borderRadius: '7px',
           bgcolor: 'rgb(var(--fs-card))',
           border: '1px solid rgb(var(--fs-line) / 0.14)',
+          ...look.box,
         }}
       >
-        {bar('58%', '#fff', 5)}
+        {look.title ? (
+          <Box sx={{ height: 9, m: '-6px -6px 0', background: look.title }} />
+        ) : (
+          bar('58%', 'rgb(var(--fs-text))', 5)
+        )}
         {bar('86%', 'rgb(var(--fs-faint))')}
         <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px', mt: '3px' }}>
           <Box sx={{ width: 34, height: 12, borderRadius: '4px', bgcolor: 'rgb(var(--fs-primary))' }} />

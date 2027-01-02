@@ -35,7 +35,7 @@ const rowSx = {
   gap: 1.5,
   px: 1.5,
   py: 1.25,
-  borderTop: '1px solid #FFFFFF14',
+  borderTop: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.078)',
 }
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
@@ -168,7 +168,7 @@ export default function RelinkMovedFilesDialog({ open, onClose, alertHandler }) 
   let body
   if (failedToStart) {
     body = (
-      <Typography sx={{ ...helperTextSx, color: '#FF99A2' }}>{String(failedToStart)}</Typography>
+      <Typography sx={{ ...helperTextSx, color: 'var(--fs-bad, #FF99A2)' }}>{String(failedToStart)}</Typography>
     )
   } else if (scanning) {
     const total = status?.total || 0
@@ -183,12 +183,12 @@ export default function RelinkMovedFilesDialog({ open, onClose, alertHandler }) 
         <LinearProgress
           variant={total > 0 ? 'determinate' : 'indeterminate'}
           value={total > 0 ? (100 * current) / total : undefined}
-          sx={{ borderRadius: 2, height: 6, bgcolor: '#FFFFFF14' }}
+          sx={{ borderRadius: 2, height: 6, bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.078)' }}
         />
       </Box>
     )
   } else if (status?.error) {
-    body = <Typography sx={{ ...helperTextSx, color: '#FF99A2' }}>The scan failed: {status.error}</Typography>
+    body = <Typography sx={{ ...helperTextSx, color: 'var(--fs-bad, #FF99A2)' }}>The scan failed: {status.error}</Typography>
   } else if (missingCount === 0 && matches.length === 0) {
     body = (
       <Typography sx={helperTextSx}>
@@ -201,12 +201,12 @@ export default function RelinkMovedFilesDialog({ open, onClose, alertHandler }) 
         <Typography sx={helperTextSx}>
           Hashed {plural(result?.hashed || 0, 'file')} across {plural(result?.folders || 0, 'folder')} in{' '}
           {result?.seconds ?? 0}s.{' '}
-          <Box component="span" sx={{ color: 'white', fontWeight: 600 }}>
+          <Box component="span" sx={{ color: 'rgb(var(--fs-text))', fontWeight: 600 }}>
             {matches.length} of {matches.length + unmatched.length}
           </Box>{' '}
           missing {matches.length + unmatched.length === 1 ? 'file was' : 'files were'} found at a new location.
         </Typography>
-        <Box sx={{ border: '1px solid #FFFFFF14', borderRadius: '10px', overflow: 'hidden' }}>
+        <Box sx={{ border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.078)', borderRadius: '10px', overflow: 'hidden' }}>
           {matches.map((m) => {
             const key = `${m.kind}:${m.id}`
             return (
@@ -219,18 +219,18 @@ export default function RelinkMovedFilesDialog({ open, onClose, alertHandler }) 
                 />
                 {renderKindIcon(m.kind)}
                 <Box sx={{ flex: 1, minWidth: 0 }}>
-                  <Typography sx={{ fontSize: 14, fontWeight: 600, color: 'white', ...monoSx, fontFamily: 'inherit' }}>
+                  <Typography sx={{ fontSize: 14, fontWeight: 600, color: 'rgb(var(--fs-text))', ...monoSx, fontFamily: 'inherit' }}>
                     {m.title}
                     {m.copies > 1 && (
-                      <Box component="span" sx={{ ml: 1, fontSize: 12, fontWeight: 500, color: '#FFDC48' }}>
+                      <Box component="span" sx={{ ml: 1, fontSize: 12, fontWeight: 500, color: 'var(--fs-warn, #FFDC48)' }}>
                         {m.copies} identical copies, first one used
                       </Box>
                     )}
                   </Typography>
-                  <Typography sx={{ ...monoSx, color: '#FFFFFF80', textDecoration: m.same_place ? 'none' : 'line-through' }}>
+                  <Typography sx={{ ...monoSx, color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))', textDecoration: m.same_place ? 'none' : 'line-through' }}>
                     {m.old_path}
                   </Typography>
-                  <Typography sx={{ ...monoSx, color: '#6AE79C' }}>
+                  <Typography sx={{ ...monoSx, color: 'var(--fs-good, #6AE79C)' }}>
                     {m.same_place ? 'Back at its original location' : m.new_path}
                   </Typography>
                 </Box>
@@ -239,14 +239,14 @@ export default function RelinkMovedFilesDialog({ open, onClose, alertHandler }) 
           })}
           {unmatched.map((u) => (
             <Box key={`${u.kind}:${u.id}`} sx={{ ...rowSx, opacity: 0.6, '&:first-of-type': { borderTop: 'none' } }}>
-              <WarningAmberIcon sx={{ fontSize: 20, color: '#DEA500', mx: 0.5 }} />
+              <WarningAmberIcon sx={{ fontSize: 20, color: 'var(--fs-warn, #DEA500)', mx: 0.5 }} />
               {renderKindIcon(u.kind)}
               <Box sx={{ flex: 1, minWidth: 0 }}>
-                <Typography sx={{ fontSize: 14, fontWeight: 600, color: 'white', ...monoSx, fontFamily: 'inherit' }}>
+                <Typography sx={{ fontSize: 14, fontWeight: 600, color: 'rgb(var(--fs-text))', ...monoSx, fontFamily: 'inherit' }}>
                   {u.title}
                 </Typography>
-                <Typography sx={{ ...monoSx, color: '#FFFFFF80' }}>{u.old_path}</Typography>
-                <Typography sx={{ ...monoSx, color: '#FFDC48' }}>No file with this content found</Typography>
+                <Typography sx={{ ...monoSx, color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))' }}>{u.old_path}</Typography>
+                <Typography sx={{ ...monoSx, color: 'var(--fs-warn, #FFDC48)' }}>No file with this content found</Typography>
               </Box>
             </Box>
           ))}

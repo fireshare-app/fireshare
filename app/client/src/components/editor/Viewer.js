@@ -80,7 +80,7 @@ const Compare = ({ engine, videoId, operator, mode }) => {
           <div aria-hidden="true" style={{ position: 'absolute', left: `${split}%`, top: 0, bottom: 0, width: 2, marginLeft: -1, background: '#fff', cursor: 'ew-resize' }} />
           <div
             aria-hidden="true"
-            style={{ position: 'absolute', left: `${split}%`, top: '50%', width: 34, height: 34, margin: '-17px 0 0 -17px', borderRadius: '50%', background: '#fff', display: 'grid', placeItems: 'center', color: 'rgb(var(--fs-panel))', cursor: 'ew-resize' }}
+            style={{ position: 'absolute', left: `${split}%`, top: '50%', width: 34, height: 34, margin: '-17px 0 0 -17px', borderRadius: '50%', background: 'rgb(var(--fs-text))', display: 'grid', placeItems: 'center', color: 'rgb(var(--fs-panel))', cursor: 'ew-resize' }}
           >
             <Icon d={P.swap} size={20} />
           </div>
@@ -213,10 +213,10 @@ const Viewer = ({
                         style={{ alignItems: 'flex-start', padding: '8px 14px' }}
                       >
                         <span className="grow">
-                          <span style={{ display: 'block', color: '#fff', fontWeight: 600 }}>{o.name}</span>
+                          <span style={{ display: 'block', color: 'rgb(var(--fs-text))', fontWeight: 600 }}>{o.name}</span>
                           <span style={{ display: 'block', fontSize: 12, color: 'rgb(var(--fs-faint))', marginTop: 2, lineHeight: 1.4 }}>{o.desc}</span>
                         </span>
-                        <span style={{ width: 16, flex: 'none', color: '#fff' }}>{o.key === preview ? '✓' : ''}</span>
+                        <span style={{ width: 16, flex: 'none', color: 'rgb(var(--fs-text))' }}>{o.key === preview ? '✓' : ''}</span>
                       </button>
                     ))}
                     <div className="msep" />
@@ -342,7 +342,7 @@ const GoneCover = ({ engine, clips, lay }) => {
   const name = lay.items.find((it) => it.id === itemId)?.name
   return (
     <div className="gonev">
-      <Icon d={P.warn} size={28} style={{ color: '#F5834A' }} />
+      <Icon d={P.warn} size={28} style={{ color: 'var(--fs-warn, #F5834A)' }} />
       <span>{name ? `“${name}”` : 'This clip’s video'} was deleted from the library</span>
     </div>
   )

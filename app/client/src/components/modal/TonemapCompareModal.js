@@ -38,7 +38,7 @@ export const OperatorInfo = ({ operator, sx }) => {
     <Tooltip title={text} placement="top" arrow enterTouchDelay={0}>
       <InfoOutlinedIcon
         onClick={(e) => e.stopPropagation()}
-        sx={{ fontSize: 15, color: '#FFFFFF80', cursor: 'help', flex: 'none', '&:hover': { color: '#fff' }, ...sx }}
+        sx={{ fontSize: 15, color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))', cursor: 'help', flex: 'none', '&:hover': { color: 'rgb(var(--fs-text))' }, ...sx }}
       />
     </Tooltip>
   )
@@ -55,9 +55,9 @@ const deviceBadgeSx = (device) => ({
   fontWeight: 700,
   letterSpacing: '0.06em',
   borderRadius: '4px',
-  color: device === 'gpu' ? '#4CC08A' : '#FFFFFFB3',
-  border: `1px solid ${device === 'gpu' ? '#4CC08A88' : '#FFFFFF33'}`,
-  bgcolor: device === 'gpu' ? '#4CC08A14' : '#FFFFFF0A',
+  color: device === 'gpu' ? 'var(--fs-good, #4CC08A)' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.702)',
+  border: `1px solid ${device === 'gpu' ? '#4CC08A88' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.2)'}`,
+  bgcolor: device === 'gpu' ? '#4CC08A14' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.039)',
   '& .MuiChip-label': { px: 0.75 },
 })
 
@@ -255,15 +255,15 @@ const CompareSlider = ({ leftSrc, rightSrc, leftLabel, rightLabel, width, height
       {!ready && !failed && (
         <Box sx={{ ...overlaySx, bgcolor: 'rgb(var(--fs-card))', flexDirection: 'column', gap: 1.5 }}>
           <CircularProgress size={32} sx={{ color: 'rgb(var(--fs-accent))' }} />
-          <Typography sx={{ color: '#FFFFFFB3', fontSize: 13 }}>Loading the preview…</Typography>
-          <Typography sx={{ color: '#FFFFFF66', fontSize: 12 }}>
+          <Typography sx={{ color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))', fontSize: 13 }}>Loading the preview…</Typography>
+          <Typography sx={{ color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))', fontSize: 12 }}>
             The first render of a frame takes the server a few seconds per operator.
           </Typography>
         </Box>
       )}
       {failed && (
         <Box sx={overlaySx}>
-          <Typography sx={{ color: '#FF6B6B', fontSize: 13 }}>One of the renders failed; see the server log</Typography>
+          <Typography sx={{ color: 'var(--fs-bad, #FF6B6B)', fontSize: 13 }}>One of the renders failed; see the server log</Typography>
         </Box>
       )}
     </Box>
@@ -381,8 +381,8 @@ const TonemapCompareModal = ({
           display: 'flex',
           flexDirection: 'column',
           bgcolor: 'rgb(var(--fs-panel))',
-          color: '#fff',
-          border: '1px solid #FFFFFF1F',
+          color: 'rgb(var(--fs-text))',
+          border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.122)',
           borderRadius: '14px',
           overflow: 'hidden',
           outline: 'none',
@@ -398,13 +398,13 @@ const TonemapCompareModal = ({
             pl: 2.5,
             pr: 7,
             py: 1.5,
-            borderBottom: '1px solid #FFFFFF1F',
+            borderBottom: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.122)',
             flexWrap: 'wrap',
           }}
         >
           <Box sx={{ flex: 1, minWidth: 200 }}>
             <Typography sx={{ fontWeight: 700, fontSize: 17 }}>Compare tone mapping</Typography>
-            <Typography sx={{ fontSize: 12, color: '#FFFFFFA6', fontFamily: 'monospace' }}>
+            <Typography sx={{ fontSize: 12, color: 'rgb(var(--fs-text) / max(0.651, var(--fs-least, 0)))', fontFamily: 'monospace' }}>
               {videoInfo?.title} · HDR · {width}x{height}
             </Typography>
           </Box>
@@ -428,7 +428,7 @@ const TonemapCompareModal = ({
             size="small"
             onClick={onClose}
             disabled={busy}
-            sx={{ position: 'absolute', top: 14, right: 12, color: '#FFFFFFB3' }}
+            sx={{ position: 'absolute', top: 14, right: 12, color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))' }}
             aria-label="Close"
           >
             <CloseIcon />
@@ -463,11 +463,11 @@ const TonemapCompareModal = ({
                   sx={{
                     textAlign: 'left',
                     border: '1px solid',
-                    borderColor: checked ? 'rgb(var(--fs-accent))' : '#FFFFFF1F',
+                    borderColor: checked ? 'rgb(var(--fs-accent))' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.122)',
                     boxShadow: checked ? 'inset 0 0 0 1px rgb(var(--fs-accent))' : 'none',
                     borderRadius: '10px',
                     bgcolor: 'rgb(var(--fs-card))',
-                    color: op.available ? '#fff' : '#FFFFFF55',
+                    color: op.available ? 'rgb(var(--fs-text))' : 'rgb(var(--fs-text) / max(0.333, var(--fs-least, 0)))',
                     p: 1,
                     cursor: op.available ? 'pointer' : 'default',
                     display: 'flex',
@@ -484,7 +484,7 @@ const TonemapCompareModal = ({
                         height: 13,
                         borderRadius: '50%',
                         border: '2px solid',
-                        borderColor: checked ? 'rgb(var(--fs-accent))' : '#FFFFFF80',
+                        borderColor: checked ? 'rgb(var(--fs-accent))' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.502)',
                         flex: 'none',
                         background: checked
                           ? 'radial-gradient(circle, rgb(var(--fs-accent)) 45%, transparent 50%)'
@@ -528,7 +528,7 @@ const TonemapCompareModal = ({
                         flex: 1,
                         minWidth: 0,
                         fontSize: 10.5,
-                        color: '#FFFFFFA6',
+                        color: 'rgb(var(--fs-text) / max(0.651, var(--fs-least, 0)))',
                         fontFamily: 'monospace',
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',
@@ -551,7 +551,7 @@ const TonemapCompareModal = ({
               sx={{
                 fontFamily: 'monospace',
                 fontSize: 11.5,
-                color: '#FFFFFFA6',
+                color: 'rgb(var(--fs-text) / max(0.651, var(--fs-least, 0)))',
                 letterSpacing: '0.08em',
                 textTransform: 'uppercase',
                 mr: 0.5,
@@ -568,14 +568,14 @@ const TonemapCompareModal = ({
                 sx={{
                   fontFamily: 'monospace',
                   fontSize: 12.5,
-                  color: frame === t ? 'rgb(var(--fs-accent))' : '#fff',
-                  bgcolor: frame === t ? '#FFFFFF14' : 'transparent',
-                  border: `1px solid ${frame === t ? 'rgb(var(--fs-accent))' : '#FFFFFF33'}`,
-                  '&:hover': { bgcolor: '#FFFFFF1A' },
+                  color: frame === t ? 'rgb(var(--fs-accent))' : 'rgb(var(--fs-text))',
+                  bgcolor: frame === t ? 'rgb(var(--fs-tint, var(--fs-text)) / 0.078)' : 'transparent',
+                  border: `1px solid ${frame === t ? 'rgb(var(--fs-accent))' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.2)'}`,
+                  '&:hover': { bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.102)' },
                 }}
               />
             ))}
-            {framesLoading && <CircularProgress size={14} sx={{ color: '#FFFFFF80' }} />}
+            {framesLoading && <CircularProgress size={14} sx={{ color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))' }} />}
             <Box sx={{ ml: 'auto', display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
               {[
                 ['frame', 'Full frame', 'The whole frame, scaled to fit'],
@@ -604,11 +604,11 @@ const TonemapCompareModal = ({
             </Box>
           </Box>
 
-          {framesError && <Typography sx={{ color: '#FF6B6B', fontSize: 13 }}>{framesError}</Typography>}
+          {framesError && <Typography sx={{ color: 'var(--fs-bad, #FF6B6B)', fontSize: 13 }}>{framesError}</Typography>}
 
           {/* Left side picker */}
           <Box
-            sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', fontSize: 13, color: '#FFFFFFA6' }}
+            sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', fontSize: 13, color: 'rgb(var(--fs-text) / max(0.651, var(--fs-least, 0)))' }}
           >
             <span>Left of the handle:</span>
             <select
@@ -616,9 +616,9 @@ const TonemapCompareModal = ({
               onChange={(e) => setLeft(e.target.value)}
               aria-label="Left side of the comparison"
               style={{
-                background: '#FFFFFF0D',
-                color: 'white',
-                border: '1px solid #FFFFFF26',
+                background: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)',
+                color: 'rgb(var(--fs-text))',
+                border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.149)',
                 borderRadius: 6,
                 padding: '4px 8px',
                 fontSize: 13,
@@ -632,7 +632,7 @@ const TonemapCompareModal = ({
               ))}
             </select>
             <span style={{ marginLeft: 'auto' }}>
-              Right of the handle: <b style={{ color: '#fff' }}>{selected ? nameOf(selected) : '—'}</b>
+              Right of the handle: <b style={{ color: 'rgb(var(--fs-text))' }}>{selected ? nameOf(selected) : '—'}</b>
               {sameSides && ' · pick a different operator on either side to see a difference'}
             </span>
           </Box>
@@ -652,7 +652,7 @@ const TonemapCompareModal = ({
             </Box>
           )}
           {frame != null && !selected && !framesLoading && (
-            <Typography sx={{ color: '#FFFFFFA6', fontSize: 13 }}>
+            <Typography sx={{ color: 'rgb(var(--fs-text) / max(0.651, var(--fs-least, 0)))', fontSize: 13 }}>
               No tone map operator is available on this server.
             </Typography>
           )}
@@ -702,11 +702,11 @@ const TonemapCompareModal = ({
             flexWrap: 'wrap',
             px: 2.5,
             py: 1.5,
-            borderTop: '1px solid #FFFFFF1F',
+            borderTop: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.122)',
             bgcolor: 'rgb(var(--fs-card))',
           }}
         >
-          <Typography sx={{ fontSize: 13, color: '#FFFFFFA6', flex: 1, minWidth: 200 }}>
+          <Typography sx={{ fontSize: 13, color: 'rgb(var(--fs-text) / max(0.651, var(--fs-least, 0)))', flex: 1, minWidth: 200 }}>
             {busy ? (
               <>
                 <CircularProgress size={12} sx={{ color: 'rgb(var(--fs-accent))', mr: 1, verticalAlign: 'middle' }} />
@@ -714,12 +714,12 @@ const TonemapCompareModal = ({
               </>
             ) : current ? (
               <>
-                Current: <b style={{ color: '#fff' }}>{nameOf(current)}</b>
+                Current: <b style={{ color: 'rgb(var(--fs-text))' }}>{nameOf(current)}</b>
                 {canApply ? ' · applying rebuilds the SDR copy and every transcode' : ' · SDR ready'}
               </>
             ) : (
               <>
-                No tone map · plays the <b style={{ color: '#fff' }}>HDR original</b>
+                No tone map · plays the <b style={{ color: 'rgb(var(--fs-text))' }}>HDR original</b>
               </>
             )}
           </Typography>
@@ -750,16 +750,16 @@ const TonemapCompareModal = ({
 // these sit in flex rows with gaps, so that margin is zeroed.
 const ghostBtnSx = {
   ml: 0,
-  color: '#fff',
-  borderColor: '#FFFFFF33',
+  color: 'rgb(var(--fs-text))',
+  borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.2)',
   textTransform: 'none',
-  '&:hover': { borderColor: '#FFFFFF80', bgcolor: '#FFFFFF11' },
-  '&.Mui-disabled': { color: '#FFFFFF55', borderColor: '#FFFFFF1A' },
+  '&:hover': { borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.502)', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.067)' },
+  '&.Mui-disabled': { color: 'rgb(var(--fs-text) / max(0.333, var(--fs-least, 0)))', borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.102)' },
 }
 
 const dangerBtnSx = {
   ml: 0,
-  color: '#F5A37C',
+  color: 'var(--fs-warn, #F5A37C)',
   borderColor: '#F0824A66',
   textTransform: 'none',
   '&:hover': { borderColor: '#F0824A', bgcolor: '#F0824A1F' },

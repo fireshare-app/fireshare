@@ -23,7 +23,7 @@ const CardEditButton = ({ label, onClick }) => (
       right: 8,
       zIndex: 2,
       bgcolor: '#00000099',
-      color: 'white',
+      color: '#fff',
       transition: 'opacity 0.2s ease',
       '&:hover': { bgcolor: '#000000D9' },
       '@media (hover: hover)': {

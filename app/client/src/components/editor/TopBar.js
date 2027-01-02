@@ -71,7 +71,7 @@ const TopBar = ({
         {phase === 'editing' && (
           <>
             <span className="chg">
-              <i style={changes ? undefined : { background: '#FFFFFF4D' }} />
+              <i style={changes ? undefined : { background: 'rgb(var(--fs-tint, var(--fs-text)) / 0.302)' }} />
               {changes ? `${changes} unsaved change${changes === 1 ? '' : 's'}` : 'No unsaved changes'}
             </span>
             <span style={{ position: 'relative', display: 'inline-flex' }}>

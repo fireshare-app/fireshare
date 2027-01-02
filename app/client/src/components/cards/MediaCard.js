@@ -25,7 +25,7 @@ const iconButtonSx = {
   height: 32,
   borderRadius: '8px',
   color: 'rgb(var(--fs-bright))',
-  '&:hover': { bgcolor: '#FFFFFF24', color: 'white' },
+  '&:hover': { bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.141)', color: 'rgb(var(--fs-text))' },
 }
 
 /** "Feb 12", or "Mar 2022" for a date in another year, to fit beside a game's name. */
@@ -38,7 +38,7 @@ const shortDate = (date) =>
   )
 
 /** A small dark label on the picture: a length, "Private", "Password", "Photo". */
-export const CardChip = ({ Icon, color = 'white', children }) => (
+export const CardChip = ({ Icon, color = 'rgb(var(--fs-text))', children }) => (
   <Box
     sx={{
       display: 'inline-flex',
@@ -123,7 +123,7 @@ const RenameField = ({ title, onDone }) => {
         border: '1px solid rgb(var(--fs-link))',
         borderRadius: 6,
         outline: 'none',
-        color: 'white',
+        color: '#fff',
         font: 'inherit',
         fontSize: 16,
         fontWeight: 600,
@@ -188,6 +188,7 @@ const MediaCard = ({
   return (
     <Box
       ref={cardRef}
+      className="on-media"
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
       data-open={Boolean(menuAnchorEl)}
@@ -199,7 +200,7 @@ const MediaCard = ({
         borderRadius: { xs: 0, sm: '12px' },
         overflow: 'hidden',
         bgcolor: CARD_COLOR,
-        color: 'white',
+        color: 'rgb(var(--fs-text))',
         '& .card-title': { WebkitLineClamp: '1' },
         '@media (hover: hover)': {
           '&:hover .card-actions': showActions,
@@ -244,10 +245,11 @@ const MediaCard = ({
       {!editMode && badge}
 
       <Box
+        className="card-chips"
         sx={{ position: 'absolute', top: 8, right: 8, zIndex: 2, display: 'flex', gap: '4px', pointerEvents: 'none' }}
       >
         {privateView && (
-          <CardChip Icon={VisibilityOffIcon} color="#FFB4AB">
+          <CardChip Icon={VisibilityOffIcon} color="var(--fs-bad, #FFB4AB)">
             Private
           </CardChip>
         )}
@@ -257,6 +259,7 @@ const MediaCard = ({
       <SelectionCheckbox editMode={editMode} selected={selected} onToggle={onSelect} />
 
       <Box
+        className="card-foot"
         sx={{
           position: 'absolute',
           left: 0,
@@ -310,7 +313,7 @@ const MediaCard = ({
                 width: 44,
                 height: 44,
                 m: '-12px -10px -12px 0',
-                color: 'white',
+                color: 'rgb(var(--fs-text))',
                 pointerEvents: 'auto',
               }}
             >
@@ -341,7 +344,7 @@ const MediaCard = ({
                 alignItems: 'center',
                 gap: '7px',
                 minWidth: 0,
-                color: 'white',
+                color: 'rgb(var(--fs-text))',
                 textDecoration: 'none',
                 ...(gameHref && { '&:hover': { color: 'rgb(var(--fs-pale))', textDecoration: 'underline' } }),
               }}
@@ -413,7 +416,7 @@ const MediaCard = ({
                     pr: '12px',
                     mr: 'auto',
                     borderRadius: '8px',
-                    bgcolor: 'white',
+                    bgcolor: 'rgb(var(--fs-text))',
                     color: 'rgb(var(--fs-panel))',
                     fontFamily: 'inherit',
                     fontSize: 13,
@@ -431,7 +434,7 @@ const MediaCard = ({
                       aria-label={privateView ? 'Make public' : 'Make private'}
                       title={privateView ? 'Make public' : 'Make private'}
                       onClick={onTogglePrivacy}
-                      sx={{ ...iconButtonSx, ...(privateView && { color: '#FFB4AB' }) }}
+                      sx={{ ...iconButtonSx, ...(privateView && { color: 'var(--fs-bad, #FFB4AB)' }) }}
                     >
                       {privateView ? (
                         <VisibilityOffIcon sx={{ fontSize: 19 }} />

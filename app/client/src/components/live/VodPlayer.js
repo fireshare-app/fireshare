@@ -21,7 +21,7 @@ import { clock } from './liveUi'
 
 const BUCKETS = 120
 
-const timeSx = { fontSize: 13, fontVariantNumeric: 'tabular-nums', color: '#fff', flexShrink: 0 }
+const timeSx = { fontSize: 13, fontVariantNumeric: 'tabular-nums', color: 'rgb(var(--fs-text))', flexShrink: 0 }
 
 // How far the video has loaded past where it's playing.
 function bufferedEnd(video) {
@@ -117,6 +117,7 @@ const VodPlayer = React.forwardRef(function VodPlayer(
       onFocusCapture={controls.poke}
       onKeyDownCapture={controls.poke}
       onClick={toggle}
+      className="on-media"
       sx={{
         position: 'relative',
         bgcolor: '#000',

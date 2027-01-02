@@ -21,7 +21,7 @@ const tagSx = {
   px: '6px',
   borderRadius: '5px',
   bgcolor: 'rgb(var(--fs-well) / 0.85)',
-  color: '#fff',
+  color: 'rgb(var(--fs-text))',
   fontSize: 12.5,
   fontWeight: 800,
 }
@@ -52,6 +52,7 @@ export default function StreamCard({ title, poster, views, duration, date, perso
       <ButtonBase
         onClick={onOpen}
         aria-label={`Watch ${title}`}
+        className="on-media"
         sx={{
           display: 'block',
           width: '100%',
@@ -101,7 +102,7 @@ export default function StreamCard({ title, poster, views, duration, date, perso
             {person && (
               <Box
                 {...hover}
-                sx={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#fff', fontWeight: 500, minWidth: 0 }}
+                sx={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'rgb(var(--fs-text))', fontWeight: 500, minWidth: 0 }}
               >
                 <Avatar name={person.name} src={person.avatar_url} size={18} play={overPerson} />
                 <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -116,7 +117,7 @@ export default function StreamCard({ title, poster, views, duration, date, perso
           aria-label="More"
           aria-haspopup="menu"
           onClick={(e) => setAnchor(e.currentTarget)}
-          sx={{ color: anchor ? '#fff' : C.muted }}
+          sx={{ color: anchor ? 'rgb(var(--fs-text))' : C.muted }}
         >
           <MoreVertIcon sx={{ fontSize: 18 }} />
         </IconButton>

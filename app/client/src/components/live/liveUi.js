@@ -22,11 +22,11 @@ export const LIVE_COLORS = {
   raised: 'rgb(var(--fs-raised))',
   muted: 'rgb(var(--fs-muted))',
   faint: 'rgb(var(--fs-faint))',
-  meta: '#FFFFFF66',
+  meta: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))',
   link: 'rgb(var(--fs-link))',
   primary: 'rgb(var(--fs-primary))',
   red: '#E5243B',
-  danger: '#FF99A2',
+  danger: 'var(--fs-bad, #FF99A2)',
 }
 const C = LIVE_COLORS
 
@@ -53,11 +53,11 @@ export const ROLE_BADGES = {
 const NAME_COLORS = [
   ['#4A2A9A', '#C9B6FF'],
   ['#1E4A7A', '#9CC8FF'],
-  ['#7A3B1E', '#FFC79C'],
+  ['#7A3B1E', 'var(--fs-warn, #FFC79C)'],
   ['#1E6B5A', '#A6F0DF'],
   ['#5C3A5C', '#F0B8F0'],
   ['#3A4A5C', '#CDD2D7'],
-  ['#6B5A1E', '#F5E19C'],
+  ['#6B5A1E', 'var(--fs-warn, #F5E19C)'],
   ['#2A5C8A', '#B8DCFF'],
 ]
 export function nameColors(name) {
@@ -101,7 +101,7 @@ export function Avatar({ name, src, size = 22, sx, play }) {
         height: size,
         borderRadius: '50%',
         bgcolor: bg,
-        color: '#fff',
+        color: 'rgb(var(--fs-text))',
         fontSize: Math.round(size * 0.48),
         fontWeight: 800,
         display: 'inline-flex',
@@ -186,7 +186,7 @@ export function MetaLine({ children }) {
       {items.map((child, i) => (
         <React.Fragment key={i}>
           {i > 0 && (
-            <Box component="span" sx={{ color: '#FFFFFF33' }}>
+            <Box component="span" sx={{ color: 'rgb(var(--fs-text) / max(0.2, var(--fs-least, 0)))' }}>
               |
             </Box>
           )}
@@ -216,7 +216,7 @@ export function GamePill({ name, game }) {
         borderRadius: '6px',
         border: '1px solid rgb(var(--fs-link) / 0.55)',
         bgcolor: 'rgba(30, 64, 175, 0.25)',
-        color: '#fff',
+        color: 'rgb(var(--fs-text))',
         fontSize: 12.5,
         fontWeight: 500,
       }}
@@ -252,7 +252,7 @@ export const PanelButton = React.forwardRef(function PanelButton({ children, ico
         px: '14px',
         borderRadius: '8px',
         border: `1px solid ${danger ? 'rgba(255, 99, 115, 0.55)' : 'rgb(var(--fs-line) / 0.22)'}`,
-        color: danger ? C.danger : '#fff',
+        color: danger ? C.danger : 'rgb(var(--fs-text))',
         fontSize: 14,
         fontWeight: 600,
         fontFamily: 'inherit',

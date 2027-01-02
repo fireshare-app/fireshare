@@ -312,6 +312,7 @@ export default function LivePlayer({
       onMouseMove={controls.poke}
       onMouseLeave={controls.hide}
       onClick={choosing ? undefined : toggle}
+      className="on-media"
       sx={{
         position: 'relative',
         bgcolor: '#000',
@@ -344,7 +345,7 @@ export default function LivePlayer({
       {waiting && !needsTap && (
         <CircularProgress
           size={44}
-          sx={{ position: 'absolute', zIndex: 2, top: '50%', left: '50%', mt: '-22px', ml: '-22px', color: '#fff' }}
+          sx={{ position: 'absolute', zIndex: 2, top: '50%', left: '50%', mt: '-22px', ml: '-22px', color: 'rgb(var(--fs-text))' }}
         />
       )}
       {(needsTap || (muted && playing && !quiet)) && (
@@ -363,7 +364,7 @@ export default function LivePlayer({
             height: 32,
             borderRadius: '8px',
             bgcolor: 'rgb(var(--fs-well) / 0.85)',
-            color: '#fff',
+            color: 'rgb(var(--fs-text))',
             fontWeight: 700,
             fontSize: 13,
           }}
@@ -389,7 +390,7 @@ export default function LivePlayer({
             borderRadius: '8px',
             bgcolor: 'rgb(var(--fs-card) / 0.82)',
             backdropFilter: 'blur(8px)',
-            color: '#fff',
+            color: 'rgb(var(--fs-text))',
             fontWeight: 700,
             fontSize: 13,
             opacity: controls.visible ? 1 : 0,
@@ -418,11 +419,11 @@ export default function LivePlayer({
             height: 30,
             borderRadius: '8px',
             gap: '7px',
-            color: '#fff',
+            color: 'rgb(var(--fs-text))',
             fontSize: 12.5,
             fontWeight: 800,
             letterSpacing: '0.04em',
-            '&:hover': { bgcolor: 'rgba(255,255,255,0.10)' },
+            '&:hover': { bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.10)' },
           }}
         >
           <Box

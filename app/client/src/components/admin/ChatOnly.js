@@ -40,11 +40,11 @@ export function ChatOnlyFilter({ count, active, onToggle }) {
           height: 28,
           fontSize: 12,
           cursor: 'pointer',
-          bgcolor: active ? 'rgb(var(--fs-accent) / 0.133)' : '#FFFFFF0D',
-          color: active ? 'rgb(var(--fs-link))' : '#FFFFFF88',
+          bgcolor: active ? 'rgb(var(--fs-accent) / 0.133)' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)',
+          color: active ? 'rgb(var(--fs-link))' : 'rgb(var(--fs-text) / max(0.533, var(--fs-least, 0)))',
           border: '1px solid',
-          borderColor: active ? 'rgb(var(--fs-accent) / 0.4)' : '#FFFFFF1E',
-          '&:hover': { bgcolor: active ? 'rgb(var(--fs-accent) / 0.188)' : '#FFFFFF16' },
+          borderColor: active ? 'rgb(var(--fs-accent) / 0.4)' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.118)',
+          '&:hover': { bgcolor: active ? 'rgb(var(--fs-accent) / 0.188)' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.086)' },
         }}
       />
     </Tooltip>

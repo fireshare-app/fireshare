@@ -68,7 +68,7 @@ function GameArt({ game }) {
         flexShrink: 0,
         fontSize: 11,
         fontWeight: 700,
-        color: '#fff',
+        color: 'rgb(var(--fs-text))',
         bgcolor: showImage ? 'transparent' : ART_COLORS[Math.abs(hash(game.name)) % ART_COLORS.length],
       }}
     >
@@ -93,8 +93,8 @@ const searchSx = {
     py: '0 !important',
     borderRadius: '9px',
     fontSize: 14,
-    bgcolor: 'rgba(255, 255, 255, 0.04)',
-    border: '1px solid rgba(255, 255, 255, 0.16)',
+    bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.04)',
+    border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.16)',
     transition: 'border-color 0.15s, box-shadow 0.15s',
     '&.Mui-focused': { borderColor: C.accent, boxShadow: '0 0 0 3px rgb(var(--fs-accent) / 0.25)' },
   },

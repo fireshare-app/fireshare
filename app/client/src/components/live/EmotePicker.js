@@ -45,7 +45,7 @@ export default function EmotePicker({ anchor, where = 'chat', onClose, onPick })
   const [query, setQuery] = React.useState('')
   const q = query.trim().toLowerCase()
   const emotes = q ? list.filter((e) => e.code.toLowerCase().includes(q)) : list
-  const cell = { height: 38, borderRadius: '6px', '&:hover, &:focus-visible': { bgcolor: 'rgba(255,255,255,0.08)' } }
+  const cell = { height: 38, borderRadius: '6px', '&:hover, &:focus-visible': { bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.08)' } }
   const heading = {
     px: '4px',
     pt: '10px',

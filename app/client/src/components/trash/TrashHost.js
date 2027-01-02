@@ -22,8 +22,8 @@ const actionSx = {
   whiteSpace: 'nowrap',
   flexShrink: 0,
   color: 'inherit',
-  bgcolor: 'rgba(255,255,255,0.16)',
-  '&:hover, &.Mui-focusVisible': { bgcolor: 'rgba(255,255,255,0.28)' },
+  bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.16)',
+  '&:hover, &.Mui-focusVisible': { bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.28)' },
 }
 
 function Toast({ toast }) {
@@ -82,12 +82,12 @@ function Confirm({ confirm }) {
       role="alertdialog"
       aria-labelledby="for-good-title"
       aria-describedby="for-good-body"
-      PaperProps={{ sx: { ...dialogPaperSx, backgroundImage: 'none', width: 420, maxWidth: '100%', m: 2, p: { xs: 3, sm: 4 }, color: '#fff' } }}
+      PaperProps={{ sx: { ...dialogPaperSx, backgroundImage: 'none', width: 420, maxWidth: '100%', m: 2, p: { xs: 3, sm: 4 }, color: 'rgb(var(--fs-text))' } }}
     >
       <Box component="h2" id="for-good-title" sx={{ m: 0, fontSize: 20, fontWeight: 800, lineHeight: 1.35 }}>
         {shown.title}
       </Box>
-      <Box id="for-good-body" sx={{ fontSize: 14, color: '#FFFFFFB3', lineHeight: 1.6, mt: 1.5, mb: 3.5 }}>
+      <Box id="for-good-body" sx={{ fontSize: 14, color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))', lineHeight: 1.6, mt: 1.5, mb: 3.5 }}>
         {shown.body}
       </Box>
       <Box sx={{ display: 'flex', gap: 1.5 }}>
@@ -126,7 +126,7 @@ function Found({ found }) {
       open={Boolean(found)}
       onClose={closeFound}
       aria-labelledby="found-title"
-      PaperProps={{ sx: { ...dialogPaperSx, backgroundImage: 'none', width: 480, maxWidth: '100%', m: 2, p: { xs: '20px 16px', sm: '24px' }, color: '#fff' } }}
+      PaperProps={{ sx: { ...dialogPaperSx, backgroundImage: 'none', width: 480, maxWidth: '100%', m: 2, p: { xs: '20px 16px', sm: '24px' }, color: 'rgb(var(--fs-text))' } }}
     >
       <Box sx={{ width: 44, height: 44, flexShrink: 0, borderRadius: '12px', display: 'grid', placeItems: 'center', bgcolor: 'rgb(var(--fs-accent) / 0.12)', color: C.link, mb: '14px' }}>
         <CloudUploadOutlinedIcon />
@@ -150,7 +150,7 @@ function Found({ found }) {
               component="img"
               src={`${getUrl()}${item.poster_url}`}
               alt=""
-              sx={{ width: 104, aspectRatio: '16 / 9', objectFit: 'cover', borderRadius: '6px', bgcolor: '#FFFFFF0D', flexShrink: 0 }}
+              sx={{ width: 104, aspectRatio: '16 / 9', objectFit: 'cover', borderRadius: '6px', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)', flexShrink: 0 }}
             />
             <Box sx={{ flex: 1, minWidth: 0 }}>
               <Box sx={{ fontSize: 14, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.title}</Box>

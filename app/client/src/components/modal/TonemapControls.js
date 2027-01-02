@@ -7,18 +7,18 @@ const btnSx = {
   ml: 0, // the theme's small-button -8px margin would eat the row's gap
   fontSize: 12,
   textTransform: 'none',
-  color: '#fff',
-  borderColor: '#FFFFFF44',
+  color: 'rgb(var(--fs-text))',
+  borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.267)',
   px: 2.25,
   py: 0.75,
   minHeight: 34,
-  '&:hover': { borderColor: '#FFFFFF99', bgcolor: '#FFFFFF11' },
-  '&.Mui-disabled': { color: '#FFFFFF55', borderColor: '#FFFFFF1A' },
+  '&:hover': { borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.6)', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.067)' },
+  '&.Mui-disabled': { color: 'rgb(var(--fs-text) / max(0.333, var(--fs-least, 0)))', borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.102)' },
 }
 
 const dangerBtnSx = {
   ...btnSx,
-  color: '#F5A37C',
+  color: 'var(--fs-warn, #F5A37C)',
   borderColor: '#F0824A66',
   '&:hover': { borderColor: '#F0824A', bgcolor: '#F0824A1F' },
 }
@@ -128,10 +128,10 @@ const TonemapControls = ({ videoId, videoInfo, onInfoChange, onConverted, alertH
   const status = converting
     ? { text: `Converting to SDR with ${label(info.tonemap)}…`, color: 'rgb(var(--fs-accent))' }
     : info.sdr_error
-      ? { text: `SDR copy failed: ${info.sdr_error}`, color: '#FF6B6B' }
+      ? { text: `SDR copy failed: ${info.sdr_error}`, color: 'var(--fs-bad, #FF6B6B)' }
       : info.has_sdr
-        ? { text: `Plays as SDR · ${label(info.tonemap)}`, color: '#4CC08A' }
-        : { text: 'Plays the HDR original, which looks washed out on most displays', color: '#FFFFFF99' }
+        ? { text: `Plays as SDR · ${label(info.tonemap)}`, color: 'var(--fs-good, #4CC08A)' }
+        : { text: 'Plays the HDR original, which looks washed out on most displays', color: 'rgb(var(--fs-text) / max(0.6, var(--fs-least, 0)))' }
 
   return (
     <Box
@@ -141,8 +141,8 @@ const TonemapControls = ({ videoId, videoInfo, onInfoChange, onConverted, alertH
         gap: 1.5,
         p: 2,
         borderRadius: '10px',
-        bgcolor: '#FFFFFF08',
-        border: '1px solid #FFFFFF14',
+        bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.031)',
+        border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.078)',
       }}
     >
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap' }}>
@@ -153,7 +153,7 @@ const TonemapControls = ({ videoId, videoInfo, onInfoChange, onConverted, alertH
             height: 20,
             fontSize: 10.5,
             fontWeight: 600,
-            color: '#F0824A',
+            color: 'var(--fs-warn, #F0824A)',
             border: '1px solid #F0824A',
             bgcolor: 'transparent',
             '& .MuiChip-label': { px: 0.9 },
@@ -169,9 +169,9 @@ const TonemapControls = ({ videoId, videoInfo, onInfoChange, onConverted, alertH
         aria-label="Tone map operator"
         style={{
           width: '100%',
-          background: '#FFFFFF0D',
-          color: 'white',
-          border: '1px solid #FFFFFF26',
+          background: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)',
+          color: 'rgb(var(--fs-text))',
+          border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.149)',
           borderRadius: 8,
           padding: '9px 10px',
           fontSize: 14,
@@ -192,7 +192,7 @@ const TonemapControls = ({ videoId, videoInfo, onInfoChange, onConverted, alertH
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mt: -0.5 }}>
           <DeviceBadge op={selectedOp} />
           <OperatorInfo operator={selectedOp.id} />
-          <Typography sx={{ fontSize: 12, color: '#FFFFFF99', lineHeight: 1.4 }}>
+          <Typography sx={{ fontSize: 12, color: 'rgb(var(--fs-text) / max(0.6, var(--fs-least, 0)))', lineHeight: 1.4 }}>
             {selectedOp.device === 'gpu'
               ? `${label(selectedOp.id)} runs on your GPU`
               : `${label(selectedOp.id)} runs on the CPU`}
@@ -219,7 +219,7 @@ const TonemapControls = ({ videoId, videoInfo, onInfoChange, onConverted, alertH
             size="small"
             variant="text"
             onClick={() => setConfirmRemove(true)}
-            sx={{ ml: 'auto', fontSize: 12, textTransform: 'none', color: '#F5A37C', px: 1 }}
+            sx={{ ml: 'auto', fontSize: 12, textTransform: 'none', color: 'var(--fs-warn, #F5A37C)', px: 1 }}
           >
             Remove tone map
           </Button>

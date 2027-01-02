@@ -20,17 +20,17 @@ const Search = ({ searchHandler, placeholder, sx, autoFocus }) => {
         InputProps={{
           startAdornment: (
             <InputAdornment position="start">
-              <SearchIcon sx={{ color: '#FFFFFF60' }} />
+              <SearchIcon sx={{ color: 'rgb(var(--fs-text) / max(0.376, var(--fs-least, 0)))' }} />
             </InputAdornment>
           ),
           sx: {
             borderRadius: '8px',
-            bgcolor: '#FFFFFF0D',
-            color: 'white',
-            '& fieldset': { borderColor: '#FFFFFF26' },
-            '&:hover fieldset': { borderColor: '#FFFFFF55' },
+            bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)',
+            color: 'rgb(var(--fs-text))',
+            '& fieldset': { borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.149)' },
+            '&:hover fieldset': { borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.333)' },
             '&.Mui-focused fieldset': { borderColor: 'rgb(var(--fs-accent))' },
-            '& input::placeholder': { color: '#FFFFFF60', opacity: 1 },
+            '& input::placeholder': { color: 'rgb(var(--fs-text) / max(0.376, var(--fs-least, 0)))', opacity: 1 },
           },
         }}
       />

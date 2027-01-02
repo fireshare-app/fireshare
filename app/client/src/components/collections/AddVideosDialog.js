@@ -110,7 +110,7 @@ const AddVideosDialog = ({ open, collection, existingIds, currentUser, can = () 
       <DialogTitle sx={{ ...dialogTitleSx, px: 3, pt: 2.5, pb: 1, display: 'flex', alignItems: 'center', gap: 1 }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           Add videos
-          <Typography sx={{ fontSize: 13, color: '#FFFFFF80', fontWeight: 400 }} noWrap>
+          <Typography sx={{ fontSize: 13, color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))', fontWeight: 400 }} noWrap>
             to {collection?.title}
           </Typography>
         </Box>
@@ -118,7 +118,7 @@ const AddVideosDialog = ({ open, collection, existingIds, currentUser, can = () 
           onClick={onClose}
           size="small"
           disabled={saving}
-          sx={{ color: '#FFFFFF66', '&:hover': { color: 'white', bgcolor: '#FFFFFF14' } }}
+          sx={{ color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))', '&:hover': { color: 'rgb(var(--fs-text))', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.078)' } }}
         >
           <CloseIcon fontSize="small" />
         </IconButton>
@@ -134,7 +134,7 @@ const AddVideosDialog = ({ open, collection, existingIds, currentUser, can = () 
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">
-                <SearchIcon sx={{ color: '#FFFFFF66' }} fontSize="small" />
+                <SearchIcon sx={{ color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))' }} fontSize="small" />
               </InputAdornment>
             ),
           }}
@@ -143,7 +143,7 @@ const AddVideosDialog = ({ open, collection, existingIds, currentUser, can = () 
           size="small"
           onClick={toggleAllVisible}
           disabled={!selectable.length || saving}
-          sx={{ ml: 0, color: '#FFFFFFB3', textTransform: 'none' }}
+          sx={{ ml: 0, color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))', textTransform: 'none' }}
         >
           {allVisibleSelected ? 'Clear these' : `Select all${query ? ' matches' : ''}`}
         </Button>
@@ -159,7 +159,7 @@ const AddVideosDialog = ({ open, collection, existingIds, currentUser, can = () 
             <CircularProgress size={28} />
           </Box>
         ) : filtered.length === 0 ? (
-          <Typography sx={{ textAlign: 'center', color: '#FFFFFF66', py: 6 }}>
+          <Typography sx={{ textAlign: 'center', color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))', py: 6 }}>
             {query ? 'No videos match your search.' : 'Your library has no videos yet.'}
           </Typography>
         ) : (
@@ -184,7 +184,7 @@ const AddVideosDialog = ({ open, collection, existingIds, currentUser, can = () 
                     bgcolor: selectedSet.has(video.video_id) ? 'rgb(var(--fs-accent) / 0.102)' : 'transparent',
                     '&:hover': disabled
                       ? {}
-                      : { bgcolor: selectedSet.has(video.video_id) ? 'rgb(var(--fs-accent) / 0.149)' : '#FFFFFF0A' },
+                      : { bgcolor: selectedSet.has(video.video_id) ? 'rgb(var(--fs-accent) / 0.149)' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.039)' },
                   }}
                 >
                   <Checkbox checked={checked} disabled={disabled} sx={checkboxSx} tabIndex={-1} />
@@ -215,7 +215,7 @@ const AddVideosDialog = ({ open, collection, existingIds, currentUser, can = () 
                           px: 0.5,
                           borderRadius: '3px',
                           bgcolor: '#000000CC',
-                          color: 'white',
+                          color: '#fff',
                           fontSize: 10,
                           fontWeight: 600,
                         }}
@@ -225,7 +225,7 @@ const AddVideosDialog = ({ open, collection, existingIds, currentUser, can = () 
                     )}
                   </Box>
                   <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <Typography noWrap sx={{ fontSize: 14, fontWeight: 600, color: 'white' }}>
+                    <Typography noWrap sx={{ fontSize: 14, fontWeight: 600, color: 'rgb(var(--fs-text))' }}>
                       {video.info?.title || 'Untitled'}
                     </Typography>
                     <Box
@@ -235,7 +235,7 @@ const AddVideosDialog = ({ open, collection, existingIds, currentUser, can = () 
                         flexWrap: 'wrap',
                         columnGap: 0.75,
                         rowGap: 0.1,
-                        color: '#FFFFFF80',
+                        color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))',
                         fontSize: 12,
                         // Each piece wraps whole on a narrow screen instead of in fragments.
                         '& > *': { whiteSpace: 'nowrap' },
@@ -261,7 +261,7 @@ const AddVideosDialog = ({ open, collection, existingIds, currentUser, can = () 
               )
             })}
             {filtered.length > RENDER_LIMIT && (
-              <Typography sx={{ textAlign: 'center', color: '#FFFFFF66', fontSize: 13, py: 2 }}>
+              <Typography sx={{ textAlign: 'center', color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))', fontSize: 13, py: 2 }}>
                 Showing {RENDER_LIMIT} of {filtered.length}. Search to narrow it down.
               </Typography>
             )}
@@ -269,13 +269,13 @@ const AddVideosDialog = ({ open, collection, existingIds, currentUser, can = () 
         )}
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2.5, pt: 1.5, gap: 1 }}>
-        <Typography sx={{ mr: 'auto', fontSize: 13, color: '#FFFFFF99' }}>
+        <Typography sx={{ mr: 'auto', fontSize: 13, color: 'rgb(var(--fs-text) / max(0.6, var(--fs-least, 0)))' }}>
           {selected.length ? `${selected.length} selected` : ''}
         </Typography>
         <Button
           onClick={onClose}
           disabled={saving}
-          sx={{ color: '#FFFFFF80', '&:hover': { color: 'white', bgcolor: '#FFFFFF0F' } }}
+          sx={{ color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))', '&:hover': { color: 'rgb(var(--fs-text))', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.059)' } }}
         >
           Cancel
         </Button>
@@ -290,7 +290,7 @@ const AddVideosDialog = ({ open, collection, existingIds, currentUser, can = () 
             '&:hover': { bgcolor: 'rgb(var(--fs-button-hover))' },
           }}
         >
-          {saving ? <CircularProgress size={16} sx={{ mr: 1, color: 'white' }} /> : null}
+          {saving ? <CircularProgress size={16} sx={{ mr: 1, color: 'rgb(var(--fs-text))' }} /> : null}
           {selected.length > 1 ? `Add ${selected.length} videos` : 'Add video'}
         </Button>
       </DialogActions>

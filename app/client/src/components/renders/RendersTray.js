@@ -100,7 +100,7 @@ const Row = ({ job, onDone }) => {
   return (
     <div className="rj">
       <span className="th" style={{ backgroundImage: `url(${poster})` }}>
-        <span className="ov" style={done ? undefined : { color: '#F5A37C', background: 'rgba(0,0,0,.45)' }}>
+        <span className="ov" style={done ? undefined : { color: 'var(--fs-warn, #F5A37C)', background: 'rgba(0,0,0,.45)' }}>
           <Svg d={done ? P.check : P.warn} />
         </span>
       </span>

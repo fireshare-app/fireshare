@@ -59,6 +59,7 @@ const SetupPassword = () => {
   return (
     <DisableDragDrop>
       <Box
+        className="fs-alone"
         sx={{
           display: 'flex',
           alignItems: 'center',
@@ -84,10 +85,10 @@ const SetupPassword = () => {
 
           {!checking && tokenError && (
             <Stack spacing={2} alignItems="center" sx={{ textAlign: 'center', py: 2 }}>
-              <ErrorOutlineIcon sx={{ fontSize: 46, color: '#FF6B6B' }} />
+              <ErrorOutlineIcon sx={{ fontSize: 46, color: 'var(--fs-bad, #FF6B6B)' }} />
               <Typography sx={{ fontSize: 19, fontWeight: 700 }}>Link not usable</Typography>
               <Typography sx={{ fontSize: 13.5, color: 'rgb(var(--fs-muted))' }}>{tokenError}</Typography>
-              <Typography sx={{ fontSize: 13, color: 'rgba(255,255,255,0.4)' }}>
+              <Typography sx={{ fontSize: 13, color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))' }}>
                 Ask an administrator to send you a new setup link.
               </Typography>
               <Button component={RouterLink} to="/login" variant="outlined" sx={{ mt: 1 }}>
@@ -98,7 +99,7 @@ const SetupPassword = () => {
 
           {!checking && !tokenError && done && (
             <Stack spacing={2} alignItems="center" sx={{ textAlign: 'center', py: 2 }}>
-              <CheckCircleOutlineIcon sx={{ fontSize: 46, color: '#1DB45A' }} />
+              <CheckCircleOutlineIcon sx={{ fontSize: 46, color: 'var(--fs-good, #1DB45A)' }} />
               <Typography sx={{ fontSize: 19, fontWeight: 700 }}>Password set</Typography>
               <Typography sx={{ fontSize: 13.5, color: 'rgb(var(--fs-muted))' }}>
                 Taking you to the sign-in page…
@@ -150,7 +151,7 @@ const SetupPassword = () => {
                 />
 
                 {error && (
-                  <Typography sx={{ fontSize: 13, color: '#FF6B6B' }}>{error}</Typography>
+                  <Typography sx={{ fontSize: 13, color: 'var(--fs-bad, #FF6B6B)' }}>{error}</Typography>
                 )}
 
                 <Button type="submit" variant="contained" size="large" disabled={!canSubmit} fullWidth>

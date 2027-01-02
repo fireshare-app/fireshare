@@ -28,27 +28,27 @@ export function sortFiles(files, column, dir) {
 }
 
 export const headCellSx = {
-  color: '#FFFFFF99',
+  color: 'rgb(var(--fs-text) / max(0.6, var(--fs-least, 0)))',
   fontSize: 11,
   fontWeight: 700,
   letterSpacing: '0.05em',
   textTransform: 'uppercase',
-  borderBottom: '1px solid #FFFFFF18',
+  borderBottom: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.094)',
   bgcolor: 'rgb(var(--fs-inset))',
   py: 1.25,
   whiteSpace: 'nowrap',
 }
 
 export const bodyCellSx = {
-  borderBottom: '1px solid #FFFFFF0D',
+  borderBottom: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.051)',
   py: 0.75,
   fontSize: 13,
-  color: '#FFFFFFCC',
+  color: 'rgb(var(--fs-text) / 0.8)',
 }
 
 export const folderRowSx = {
-  bgcolor: '#FFFFFF06',
-  borderTop: '2px solid #FFFFFF1E',
+  bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.024)',
+  borderTop: '2px solid rgb(var(--fs-tint, var(--fs-text)) / 0.118)',
   '&:first-of-type': { borderTop: 'none' },
 }
 

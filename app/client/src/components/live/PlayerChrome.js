@@ -24,9 +24,9 @@ export function ControlButton({ label, onClick, children, sx }) {
           width: 34,
           height: 34,
           borderRadius: '8px',
-          color: '#fff',
+          color: 'rgb(var(--fs-text))',
           '& svg': { fontSize: 22 },
-          '&:hover': { bgcolor: 'rgba(255,255,255,0.10)' },
+          '&:hover': { bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.10)' },
           ...sx,
         }}
       >
@@ -87,7 +87,7 @@ export function VolumeControl({ muted, volume, onMute, onVolume }) {
           aria-label="Volume"
           value={muted ? 0 : Math.round(volume * 100)}
           onChange={(_, v) => onVolume(v / 100)}
-          sx={{ color: '#fff', '& .MuiSlider-thumb': { width: 12, height: 12 } }}
+          sx={{ color: 'rgb(var(--fs-text))', '& .MuiSlider-thumb': { width: 12, height: 12 } }}
         />
       </Box>
     </Box>

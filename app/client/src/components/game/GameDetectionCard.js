@@ -81,8 +81,8 @@ export default function GameDetectionCard({ videoId, suggestion, onComplete, car
             lineHeight: 0,
           }}
         >
-          <CheckIcon sx={{ color: '#4caf50', fontSize: 20 }} />
-          <Typography variant="body2" sx={{ color: '#4caf50', fontWeight: 600 }}>
+          <CheckIcon sx={{ color: 'var(--fs-good, #4caf50)', fontSize: 20 }} />
+          <Typography variant="body2" sx={{ color: 'var(--fs-good, #4caf50)', fontWeight: 600 }}>
             Linked to {suggestion.game_name}
           </Typography>
         </Box>
@@ -118,7 +118,7 @@ export default function GameDetectionCard({ videoId, suggestion, onComplete, car
           <Typography
             variant="body2"
             sx={{
-              color: 'rgba(255, 255, 255, 0.95)',
+              color: 'rgb(var(--fs-text) / 0.95)',
               fontSize: '0.875rem',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
@@ -134,7 +134,7 @@ export default function GameDetectionCard({ videoId, suggestion, onComplete, car
             onClick={handleAccept}
             disabled={loading}
             sx={{
-              color: '#4caf50',
+              color: 'var(--fs-good, #4caf50)',
               bgcolor: 'rgba(76, 175, 80, 0.1)',
               '&:hover': {
                 bgcolor: 'rgba(76, 175, 80, 0.2)',

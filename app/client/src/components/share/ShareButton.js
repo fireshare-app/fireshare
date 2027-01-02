@@ -13,7 +13,7 @@ export default function ShareButton({ short, onClick, open, sx }) {
       sx={{
         ...pillSx,
         ...(short ? { px: 0, width: 36 } : { px: '14px' }),
-        ...(open && { bgcolor: '#FFFFFF1F' }),
+        ...(open && { bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.122)' }),
         ...sx,
       }}
     >

@@ -6,6 +6,7 @@
  *
  * From the darkest:
  *
+ *   text          what is read first
  *   void          laid over things to darken them       track         the groove of a switch or a bar
  *   well          behind pictures and videos            outline       a border that is seen
  *   panel         panels and dialogs                    edge          a border that stands out
@@ -20,6 +21,12 @@
  * and for what can be clicked or is chosen, from the darkest: accent-deepest, accent-deep,
  * button-hover, button, primary, accent-strong, accent, link, sky, pale, ice.
  *
+ * A `light` theme turns that order around. Pictures and videos stay on dark in it, with MEDIA_THEME's
+ * colours, by the class `on-media`. Its `status` is for red, yellow and green words, which are pale
+ * everywhere else: var(--fs-bad, #FF99A2).
+ *
+ * A theme with more than colours has a stylesheet too, themes/<value>.css, under [data-theme].
+ *
  * Red, green and yellow mean something and the logo's gradient is the logo's, so those are the same
  * in every theme and written where they are used. So are colours that are data, like a tag's.
  */
@@ -29,6 +36,7 @@ export const THEMES = [
     label: 'Navy',
     description: 'Deep blue, as Fireshare has always been.',
     colors: {
+      text: '#FFFFFF',
       void: '#000A14',
       well: '#020D1A',
       panel: '#041223',
@@ -67,6 +75,7 @@ export const THEMES = [
     label: 'Slate',
     description: 'Dark gray with a hint of blue.',
     colors: {
+      text: '#FFFFFF',
       void: '#05080E',
       well: '#070B11',
       panel: '#11151B',
@@ -105,6 +114,7 @@ export const THEMES = [
     label: 'Carbon',
     description: 'Almost black, with no tint.',
     colors: {
+      text: '#FFFFFF',
       void: '#030404',
       well: '#050506',
       panel: '#0C0D0E',
@@ -143,6 +153,7 @@ export const THEMES = [
     label: 'Ember',
     description: 'Warm charcoal and orange.',
     colors: {
+      text: '#FFFFFF',
       void: '#0A0605',
       well: '#0C0907',
       panel: '#171311',
@@ -181,6 +192,7 @@ export const THEMES = [
     label: 'Dusk',
     description: 'Violet gray and violet.',
     colors: {
+      text: '#FFFFFF',
       void: '#080611',
       well: '#0B0914',
       panel: '#15131F',
@@ -214,6 +226,95 @@ export const THEMES = [
       ice: '#E4DFFE',
     },
   },
+  {
+    value: 'win98',
+    label: 'Windows 98',
+    description: 'Gray, beveled and teal.',
+    light: true,
+    status: { bad: '#A00000', warn: '#633C00', good: '#004A00' },
+    picture: {
+      page: '#008080',
+      box: { borderRadius: 0, boxShadow: 'inset -1px -1px #0a0a0a, inset 1px 1px #fff, inset -2px -2px #808080' },
+      chosen: '#000080',
+      title: 'linear-gradient(90deg, #000080, #1084d0)',
+    },
+    colors: {
+      text: '#000000',
+      void: '#C0C0C0',
+      well: '#FFFFFF',
+      panel: '#C0C0C0',
+      card: '#C0C0C0',
+      page: '#C0C0C0',
+      inset: '#CCCCCC',
+      lift: '#DFDFDF',
+      raised: '#C0C0C0',
+      'raised-hover': '#D0D0D0',
+      selected: '#DFDFDF',
+      track: '#808080',
+      outline: '#808080',
+      edge: '#606060',
+      'line-dim': '#A0A0A0',
+      line: '#000000',
+      dim: '#4A4A4A',
+      faint: '#3C3C3C',
+      muted: '#303030',
+      soft: '#1A1A1A',
+      bright: '#000000',
+      'accent-deepest': '#000050',
+      'accent-deep': '#000060',
+      'button-hover': '#1010A0',
+      button: '#000080',
+      primary: '#000080',
+      'accent-strong': '#000080',
+      accent: '#000080',
+      link: '#0000C0',
+      sky: '#000080',
+      pale: '#000080',
+      ice: '#000060',
+    },
+  },
+  {
+    value: 'solarized',
+    label: 'Solarized Light',
+    description: 'Cream paper and soft ink.',
+    light: true,
+    status: { bad: '#B82422', warn: '#755600', good: '#4F5C00' },
+    tint: '#5C4B1F',
+    colors: {
+      text: '#073642',
+      void: '#FDF6E3',
+      well: '#FFFBF0',
+      panel: '#FDF6E3',
+      card: '#EEE8D5',
+      page: '#FDF6E3',
+      inset: '#EEE8D5',
+      lift: '#E6DFCA',
+      raised: '#E0D9C4',
+      'raised-hover': '#D6CEB8',
+      selected: '#FFFBF0',
+      track: '#B9B5A3',
+      outline: '#CFC8B4',
+      edge: '#B5AE9A',
+      'line-dim': '#CFC8B4',
+      line: '#586E75',
+      dim: '#5F757D',
+      faint: '#4A6068',
+      muted: '#47606A',
+      soft: '#3F5A63',
+      bright: '#0B3C49',
+      'accent-deepest': '#164F75',
+      'accent-deep': '#185C8E',
+      'button-hover': '#185C8E',
+      button: '#1C6CA6',
+      primary: '#1C6CA6',
+      'accent-strong': '#1C6CA6',
+      accent: '#1C6CA6',
+      link: '#1A6296',
+      sky: '#1A6296',
+      pale: '#1A5C89',
+      ice: '#164F75',
+    },
+  },
 ]
 
 /** The theme for a value of ui_config.theme, or the first for one this version does not know. */
@@ -222,5 +323,31 @@ export const themeOf = (value) => THEMES.find((theme) => theme.value === value) 
 const channels = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(' ')
 
 /** A theme's colours as CSS variables, for the page or for one element to have them as its own. */
-export const themeVariables = (theme) =>
-  Object.fromEntries(Object.entries(theme.colors).map(([name, hex]) => [`--fs-${name}`, channels(hex)]))
+export const themeVariables = (theme) => ({
+  ...Object.fromEntries(Object.entries(theme.colors).map(([name, hex]) => [`--fs-${name}`, channels(hex)])),
+  '--fs-bad': theme.status?.bad ?? 'initial',
+  '--fs-warn': theme.status?.warn ?? 'initial',
+  '--fs-good': theme.status?.good ?? 'initial',
+  // What hairlines and see-through boxes are a tint of, where that is not the color of text.
+  '--fs-tint': theme.tint ? channels(theme.tint) : 'initial',
+  // The number on a clip in the editor, whose own color is the same in every theme.
+  '--fs-on-data': theme.light ? '#001A33' : 'initial',
+  // Words drawn in the color of lines, which is too weak for them on light.
+  '--fs-quiet': theme.light ? channels(theme.colors.faint) : 'initial',
+  '--fs-ink': theme.light ? 'rgb(var(--fs-text))' : 'initial',
+  '--fs-shade': theme.light ? 'rgb(var(--fs-text) / 0.07)' : 'initial',
+  '--fs-scheme': theme.light ? 'light' : 'dark',
+  // See-through text is harder to read on light: it is never fainter than this there.
+  '--fs-least': theme.light ? '0.74' : '0',
+})
+
+// What is drawn over a picture or a video, or around one.
+const MEDIA = '.on-media, .mm .left, .media-skin, .dc, .ed .e-stage'
+
+/** For a light theme, the rule that keeps everything on a picture in a dark theme's colours. */
+export const mediaStyle = (theme) =>
+  theme.light
+    ? `${MEDIA}{color:#fff;${Object.entries(themeVariables(themeOf('slate')))
+        .map(([name, value]) => `${name}:${value}`)
+        .join(';')}}`
+    : ''

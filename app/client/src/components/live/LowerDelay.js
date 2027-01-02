@@ -89,7 +89,7 @@ export default function LowerDelay({ on, onChange, sheet }) {
             border: '1px solid rgba(255,220,72,0.3)',
             fontSize: 12.5,
             lineHeight: 1.45,
-            color: '#FFE58A',
+            color: 'var(--fs-warn, #FFE58A)',
           }}
         >
           The video may stop to load more often, mostly on Wi-Fi, mobile data or a slow connection. If it does, turn
@@ -109,7 +109,7 @@ export default function LowerDelay({ on, onChange, sheet }) {
             </ButtonBase>
             <ButtonBase
               onClick={() => answer(false)}
-              sx={{ ...button, color: '#fff', '&:hover, &:focus-visible': { bgcolor: 'rgba(255,255,255,0.10)' } }}
+              sx={{ ...button, color: 'rgb(var(--fs-text))', '&:hover, &:focus-visible': { bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.10)' } }}
             >
               Cancel
             </ButtonBase>
