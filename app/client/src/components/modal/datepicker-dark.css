@@ -1,9 +1,9 @@
 @import "react-day-picker/src/style.css";
 
 .fireshare-rdp .rdp-root {
-  --rdp-accent-color: #3399FF;
-  --rdp-accent-background-color: #3399FF26;
-  --rdp-today-color: #3399FF;
+  --rdp-accent-color: rgb(var(--fs-accent));
+  --rdp-accent-background-color: rgb(var(--fs-accent) / 0.149);
+  --rdp-today-color: rgb(var(--fs-accent));
   --rdp-day-height: 38px;
   --rdp-day-width: 38px;
   --rdp-day_button-height: 36px;
@@ -14,7 +14,7 @@
 
 /* Calendar container */
 .fireshare-rdp {
-  background: #041223;
+  background: rgb(var(--fs-panel));
   border: 1px solid #FFFFFF1A;
   border-radius: 12px;
   padding: 12px 16px 16px;
@@ -51,13 +51,13 @@
 
 /* Today */
 .fireshare-rdp .rdp-today .rdp-day_button {
-  color: #3399FF;
+  color: rgb(var(--fs-accent));
   font-weight: 700;
 }
 
 /* Selected day */
 .fireshare-rdp .rdp-selected .rdp-day_button {
-  background: #3399FF;
+  background: rgb(var(--fs-accent));
   color: white;
   font-weight: 700;
 }
@@ -107,11 +107,11 @@
 
 .fireshare-rdp .rdp-dropdown:focus {
   outline: none;
-  border-color: #3399FF;
-  box-shadow: 0 0 0 2px #3399FF33;
+  border-color: rgb(var(--fs-accent));
+  box-shadow: 0 0 0 2px rgb(var(--fs-accent) / 0.2);
 }
 
 .fireshare-rdp .rdp-dropdown option {
-  background: #0d1f33;
+  background: rgb(var(--fs-inset));
   color: white;
 }

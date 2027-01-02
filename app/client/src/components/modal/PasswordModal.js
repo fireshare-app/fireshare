@@ -44,7 +44,7 @@ const PasswordModal = ({ open, onClose, videoId, onUnlocked }) => {
           transform: 'translate(-50%, -50%)',
           width: 380,
           maxWidth: 'calc(100vw - 32px)',
-          bgcolor: '#041223',
+          bgcolor: 'rgb(var(--fs-panel))',
           border: '1px solid #FFFFFF1A',
           borderRadius: '12px',
           boxShadow: '0 16px 48px #00000099',
@@ -76,7 +76,7 @@ const PasswordModal = ({ open, onClose, videoId, onUnlocked }) => {
               color: 'white',
               '& fieldset': { borderColor: '#FFFFFF33' },
               '&:hover fieldset': { borderColor: '#FFFFFF66' },
-              '&.Mui-focused fieldset': { borderColor: '#90CAF9' },
+              '&.Mui-focused fieldset': { borderColor: 'rgb(var(--fs-pale))' },
             },
             '& .MuiFormHelperText-root': { color: '#EF5350' },
           }}
@@ -100,7 +100,7 @@ const PasswordModal = ({ open, onClose, videoId, onUnlocked }) => {
             variant="contained"
             onClick={handleSubmit}
             disabled={loading || !password}
-            sx={{ bgcolor: '#1565C0', '&:hover': { bgcolor: '#0D47A1' } }}
+            sx={{ bgcolor: 'rgb(var(--fs-accent-deep))', '&:hover': { bgcolor: 'rgb(var(--fs-accent-deepest))' } }}
           >
             {loading ? <CircularProgress size={20} sx={{ color: 'white' }} /> : 'Unlock'}
           </Button>

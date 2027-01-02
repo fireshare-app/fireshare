@@ -71,7 +71,7 @@ const UPLOAD_LABEL_SX = {
   fontWeight: 700,
   letterSpacing: '0.09em',
   textTransform: 'uppercase',
-  color: '#8A9BAD',
+  color: 'rgb(var(--fs-faint))',
   lineHeight: 1.4,
 }
 const minimizedDrawerWidth = 57
@@ -640,7 +640,7 @@ function MainNavbar({
                           height: 8,
                           borderRadius: '50%',
                           bgcolor: '#FFB020',
-                          boxShadow: '0 0 0 2px #0A1929',
+                          boxShadow: '0 0 0 2px rgb(var(--fs-card))',
                         }}
                       />
                     )}
@@ -656,7 +656,7 @@ function MainNavbar({
                           height: 8,
                           borderRadius: '50%',
                           bgcolor: '#FF3B4E',
-                          boxShadow: '0 0 0 2px #0A1929',
+                          boxShadow: '0 0 0 2px rgb(var(--fs-card))',
                         }}
                       />
                     )}
@@ -725,7 +725,7 @@ function MainNavbar({
               />
             </Box>
             {effectiveOpen && (
-              <Box sx={{ px: '4px', fontSize: 11, lineHeight: 1.4, color: '#8A9BAD' }}>or drop files anywhere</Box>
+              <Box sx={{ px: '4px', fontSize: 11, lineHeight: 1.4, color: 'rgb(var(--fs-faint))' }}>or drop files anywhere</Box>
             )}
           </Box>
         )}
@@ -755,7 +755,7 @@ function MainNavbar({
                 my: 1,
                 px: effectiveOpen ? 1.5 : 0,
                 height: 40,
-                border: '1px solid rgba(194, 224, 255, 0.18)',
+                border: '1px solid rgb(var(--fs-line) / 0.18)',
                 borderRadius: '8px',
                 cursor: 'pointer',
                 justifyContent: effectiveOpen ? 'flex-start' : 'center',
@@ -788,15 +788,15 @@ function MainNavbar({
                 my: 1,
                 px: effectiveOpen ? 1.5 : 0,
                 height: 40,
-                border: '1px solid rgba(194, 224, 255, 0.18)',
+                border: '1px solid rgb(var(--fs-line) / 0.18)',
                 borderRadius: '8px',
                 cursor: 'pointer',
                 justifyContent: effectiveOpen ? 'flex-start' : 'center',
-                color: 'rgba(38, 132, 255, 0.7)',
+                color: 'rgb(var(--fs-accent-strong) / 0.7)',
                 '&:hover': {
-                  backgroundColor: 'rgba(38, 132, 255, 0.08)',
-                  borderColor: 'rgba(38, 132, 255, 0.4)',
-                  color: '#2684FF',
+                  backgroundColor: 'rgb(var(--fs-accent-strong) / 0.08)',
+                  borderColor: 'rgb(var(--fs-accent-strong) / 0.4)',
+                  color: 'rgb(var(--fs-accent-strong))',
                 },
                 transition: 'color 0.15s, border-color 0.15s, background-color 0.15s',
               }}
@@ -826,7 +826,7 @@ function MainNavbar({
           position="fixed"
           className="dims"
           open={open}
-          sx={{ backgroundColor: '#0A1929D0' }}
+          sx={{ backgroundColor: 'rgb(var(--fs-card) / 0.816)' }}
         >
           <Toolbar sx={{ backgroundColor: 'rgba(0,0,0,0)', gap: 1 }}>
             <IconButton
@@ -983,6 +983,7 @@ function MainNavbar({
           searchText,
           cardSize: CARD_WIDTH,
           dateCards: uiConfig.home_date_cards,
+          homeLayout: uiConfig.home_layout,
           selectedFolder: effectiveFolder,
           onFolderChange: handleFolderChange,
           onFoldersLoaded: handleFoldersLoaded,

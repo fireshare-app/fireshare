@@ -66,7 +66,7 @@ function ShareRow({ url }) {
         pr: '6px',
         borderRadius: '9px',
         border: `1px solid ${C.border}`,
-        bgcolor: '#071425',
+        bgcolor: 'rgb(var(--fs-panel))',
       }}
     >
       <Box
@@ -119,7 +119,7 @@ function SaveToggle({ save, live, onChange }) {
           pl: '12px',
           pr: '4px',
           borderRadius: '8px',
-          border: '1px solid rgba(194, 224, 255, 0.22)',
+          border: '1px solid rgb(var(--fs-line) / 0.22)',
           fontSize: 14,
           fontWeight: 600,
           cursor: 'pointer',
@@ -181,7 +181,7 @@ function RoomFull({ max }) {
         width: '100%',
         aspectRatio: { xs: '4 / 3', sm: '16 / 9' },
         maxHeight: 'calc(100vh - 170px)',
-        background: 'radial-gradient(ellipse at 50% 35%, #0E2A4A 0%, #050E1A 55%, #000 100%)',
+        background: 'radial-gradient(ellipse at 50% 35%, rgb(var(--fs-lift)) 0%, rgb(var(--fs-well)) 55%, #000 100%)',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
@@ -209,7 +209,7 @@ function StreamHidden({ onShow }) {
         width: '100%',
         aspectRatio: { xs: '4 / 3', sm: '16 / 9' },
         maxHeight: 'calc(100vh - 170px)',
-        background: 'radial-gradient(ellipse at 50% 35%, #0E2A4A 0%, #050E1A 55%, #000 100%)',
+        background: 'radial-gradient(ellipse at 50% 35%, rgb(var(--fs-lift)) 0%, rgb(var(--fs-well)) 55%, #000 100%)',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
@@ -242,7 +242,7 @@ function OfflineHero({ room, streamer, game, lastVod, onWatchLast, token }) {
         width: '100%',
         aspectRatio: { xs: '4 / 3', sm: '16 / 9' },
         maxHeight: 'calc(100vh - 170px)',
-        background: 'radial-gradient(ellipse at 50% 35%, #0E2A4A 0%, #050E1A 55%, #000 100%)',
+        background: 'radial-gradient(ellipse at 50% 35%, rgb(var(--fs-lift)) 0%, rgb(var(--fs-well)) 55%, #000 100%)',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
@@ -261,7 +261,7 @@ function OfflineHero({ room, streamer, game, lastVod, onWatchLast, token }) {
           py: '2px',
           borderRadius: '5px',
           border: `1px solid ${C.border}`,
-          bgcolor: 'rgba(194,224,255,0.06)',
+          bgcolor: 'rgb(var(--fs-line) / 0.06)',
           fontSize: 12,
           fontWeight: 800,
           letterSpacing: '0.08em',
@@ -325,7 +325,7 @@ function GameBackdrop({ src }) {
         sx={{
           position: 'absolute',
           inset: 0,
-          background: 'radial-gradient(ellipse at 50% 45%, rgba(5,14,26,0.55) 0%, rgba(0,0,0,0.92) 100%)',
+          background: 'radial-gradient(ellipse at 50% 45%, rgb(var(--fs-well) / 0.55) 0%, rgba(0,0,0,0.92) 100%)',
         }}
       />
     </>

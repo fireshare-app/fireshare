@@ -12,11 +12,11 @@ const KOFI_URL = 'https://ko-fi.com/fireshare'
 
 const actionIconSx = {
   p: 0.75,
-  color: 'rgba(194, 224, 255, 0.5)',
+  color: 'rgb(var(--fs-line) / 0.5)',
   borderRadius: '6px',
   '&:hover': {
     color: '#EBEBEB',
-    backgroundColor: 'rgba(194, 224, 255, 0.1)',
+    backgroundColor: 'rgb(var(--fs-line) / 0.1)',
   },
 }
 
@@ -36,12 +36,12 @@ function VersionBox({ open, releaseNotes, onUpdateClick }) {
               height: 40,
               m: 1,
               mb: hasUpdate ? 0.5 : 1,
-              border: '1px solid rgba(194, 224, 255, 0.18)',
+              border: '1px solid rgb(var(--fs-line) / 0.18)',
               borderRadius: '8px',
-              color: 'rgba(194, 224, 255, 0.5)',
+              color: 'rgb(var(--fs-line) / 0.5)',
               cursor: 'pointer',
               '&:hover': {
-                backgroundColor: 'rgba(194, 224, 255, 0.08)',
+                backgroundColor: 'rgb(var(--fs-line) / 0.08)',
                 color: '#EBEBEB',
               },
             }}
@@ -87,7 +87,7 @@ function VersionBox({ open, releaseNotes, onUpdateClick }) {
         width: 222,
         height: 40,
         m: 1,
-        border: '1px solid rgba(194, 224, 255, 0.18)',
+        border: '1px solid rgb(var(--fs-line) / 0.18)',
         borderRadius: '8px',
         overflow: 'hidden',
       }}
@@ -104,18 +104,18 @@ function VersionBox({ open, releaseNotes, onUpdateClick }) {
           height: '100%',
           cursor: 'pointer',
           '&:hover': {
-            backgroundColor: 'rgba(194, 224, 255, 0.08)',
+            backgroundColor: 'rgb(var(--fs-line) / 0.08)',
           },
         }}
         onClick={() => window.open(GITHUB_URL, '_blank')}
       >
-        <GitHubIcon sx={{ fontSize: 16, color: 'rgba(194, 224, 255, 0.6)', flexShrink: 0 }} />
+        <GitHubIcon sx={{ fontSize: 16, color: 'rgb(var(--fs-line) / 0.6)', flexShrink: 0 }} />
         <Typography
           sx={{
             fontFamily: 'monospace',
             fontWeight: 700,
             fontSize: 12,
-            color: '#2684FF',
+            color: 'rgb(var(--fs-accent-strong))',
             letterSpacing: '0.04em',
             userSelect: 'none',
           }}
@@ -125,7 +125,7 @@ function VersionBox({ open, releaseNotes, onUpdateClick }) {
       </Box>
 
       {/* Divider */}
-      <Box sx={{ width: '1px', height: 24, bgcolor: 'rgba(194, 224, 255, 0.12)', flexShrink: 0 }} />
+      <Box sx={{ width: '1px', height: 24, bgcolor: 'rgb(var(--fs-line) / 0.12)', flexShrink: 0 }} />
 
       {/* Right: action icons */}
       <Box sx={{ display: 'flex', alignItems: 'center', px: 0.5, gap: 0.25 }}>

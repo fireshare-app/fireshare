@@ -252,10 +252,10 @@ export default function TrimBar({
         borderRadius: side === 'in' ? '6px 0 0 6px' : '0 6px 6px 0',
         display: 'grid',
         placeItems: 'center',
-        '&::after': { content: '""', width: 2, height: 18, borderRadius: 1, bgcolor: '#04122366' },
+        '&::after': { content: '""', width: 2, height: 18, borderRadius: 1, bgcolor: 'rgb(var(--fs-panel) / 0.4)' },
         // Easier to grab with a finger than it looks.
         '&::before': { content: '""', position: 'absolute', inset: '0 -8px' },
-        '&:focus-visible': { outline: '2px solid #3399FF', outlineOffset: 2 },
+        '&:focus-visible': { outline: '2px solid rgb(var(--fs-accent))', outlineOffset: 2 },
       }}
     />
   )
@@ -306,7 +306,7 @@ export default function TrimBar({
               display: 'flex',
               borderRadius: '6px',
               overflow: 'hidden',
-              bgcolor: '#0A1929',
+              bgcolor: 'rgb(var(--fs-card))',
             }}
           >
             {strip && !noStrip ? (
@@ -321,7 +321,7 @@ export default function TrimBar({
               inset: 0,
               right: 'auto',
               width: pct(a),
-              bgcolor: 'rgba(2,13,26,0.74)',
+              bgcolor: 'rgb(var(--fs-well) / 0.74)',
               borderRadius: '6px 0 0 6px',
             }}
           />
@@ -330,7 +330,7 @@ export default function TrimBar({
               position: 'absolute',
               inset: 0,
               left: pct(b),
-              bgcolor: 'rgba(2,13,26,0.74)',
+              bgcolor: 'rgb(var(--fs-well) / 0.74)',
               borderRadius: '0 6px 6px 0',
             }}
           />
@@ -366,7 +366,13 @@ export default function TrimBar({
                 cursor: 'grab',
                 touchAction: 'none',
                 '&:active': { cursor: 'grabbing' },
-                '&::after': { content: '""', width: 14, height: 2, borderRadius: 1, bgcolor: '#04122366' },
+                '&::after': {
+                  content: '""',
+                  width: 14,
+                  height: 2,
+                  borderRadius: 1,
+                  bgcolor: 'rgb(var(--fs-panel) / 0.4)',
+                },
                 '&::before': { content: '""', position: 'absolute', inset: '-4px -6px -8px' },
               }}
             />
@@ -389,7 +395,7 @@ export default function TrimBar({
                 left: pct(playhead),
                 width: 2,
                 ml: '-1px',
-                bgcolor: '#3399FF',
+                bgcolor: 'rgb(var(--fs-accent))',
                 boxShadow: '0 0 0 1px #00000066',
                 outline: 0,
                 // The handle it may be over can still be taken hold of.
@@ -402,10 +408,10 @@ export default function TrimBar({
                   width: 10,
                   height: 10,
                   borderRadius: '50%',
-                  bgcolor: '#3399FF',
+                  bgcolor: 'rgb(var(--fs-accent))',
                   boxShadow: '0 0 0 1px #00000066',
                 },
-                '&:focus-visible::before': { boxShadow: '0 0 0 3px #66B2FF88' },
+                '&:focus-visible::before': { boxShadow: '0 0 0 3px rgb(var(--fs-link) / 0.533)' },
               }}
             />
           )}

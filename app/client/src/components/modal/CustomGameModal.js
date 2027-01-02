@@ -202,7 +202,12 @@ const CustomGameModal = ({ open, game, onClose, onSaved }) => {
           onClick={handleSave}
           variant="contained"
           disabled={!canSave}
-          sx={{ fontWeight: 600, px: 3, bgcolor: '#3399FF', '&:hover': { bgcolor: '#1976D2' } }}
+          sx={{
+            fontWeight: 600,
+            px: 3,
+            bgcolor: 'rgb(var(--fs-accent))',
+            '&:hover': { bgcolor: 'rgb(var(--fs-button-hover))' },
+          }}
         >
           {saving ? <CircularProgress size={16} sx={{ mr: 1, color: 'white' }} /> : null}
           {saving ? 'Saving…' : isEdit ? 'Save changes' : 'Add game'}

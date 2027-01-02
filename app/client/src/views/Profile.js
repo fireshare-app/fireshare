@@ -384,7 +384,7 @@ const Profile = ({ authenticated, can }) => {
             background: `
               radial-gradient(120% 150% at 12% 0%, ${gFrom}CC 0%, transparent 55%),
               radial-gradient(90% 130% at 82% 20%, ${gTo}99 0%, transparent 60%),
-              linear-gradient(105deg, #0A1929 0%, #14385C 45%, #1E4976 70%, #0A1929 100%)
+              linear-gradient(105deg, rgb(var(--fs-card)) 0%, rgb(var(--fs-raised-hover)) 45%, rgb(var(--fs-outline)) 70%, rgb(var(--fs-card)) 100%)
             `,
           }}
         />
@@ -411,7 +411,7 @@ const Profile = ({ authenticated, can }) => {
           sx={{
             position: 'absolute',
             inset: 0,
-            background: 'linear-gradient(to bottom, rgba(0,30,60,0.15) 0%, rgba(0,30,60,0.6) 55%, #001E3C 100%)',
+            background: 'linear-gradient(to bottom, rgb(var(--fs-page) / 0.15) 0%, rgb(var(--fs-page) / 0.6) 55%, rgb(var(--fs-page)) 100%)',
           }}
         />
         {bannerIsGameArt && (
@@ -456,11 +456,11 @@ const Profile = ({ authenticated, can }) => {
               startIcon={<ShareIcon />}
               onClick={() => setAlert({ open: true, type: 'info', message: 'Profile link copied' })}
               sx={{
-                bgcolor: 'rgba(10,25,41,0.78)',
-                border: '1px solid #1E4976',
+                bgcolor: 'rgb(var(--fs-card) / 0.78)',
+                border: '1px solid rgb(var(--fs-outline))',
                 color: '#fff',
                 backdropFilter: 'blur(6px)',
-                '&:hover': { bgcolor: '#132F4C' },
+                '&:hover': { bgcolor: 'rgb(var(--fs-raised))' },
               }}
             >
               Share profile
@@ -500,7 +500,7 @@ const Profile = ({ authenticated, can }) => {
             user={profile}
             size={104}
             radius="20px"
-            sx={{ border: '3px solid #001E3C', boxShadow: '0 8px 28px rgba(0,0,0,0.45)' }}
+            sx={{ border: '3px solid rgb(var(--fs-page))', boxShadow: '0 8px 28px rgba(0,0,0,0.45)' }}
           />
           {isSelf && (
             <Tooltip title={hasNoAvatar ? 'Add a profile picture' : 'Change profile picture'}>
@@ -513,10 +513,10 @@ const Profile = ({ authenticated, can }) => {
                   right: -4,
                   width: 34,
                   height: 34,
-                  bgcolor: '#132F4C',
-                  border: '2px solid #001E3C',
-                  color: '#66B2FF',
-                  '&:hover': { bgcolor: '#173A5E' },
+                  bgcolor: 'rgb(var(--fs-raised))',
+                  border: '2px solid rgb(var(--fs-page))',
+                  color: 'rgb(var(--fs-link))',
+                  '&:hover': { bgcolor: 'rgb(var(--fs-raised-hover))' },
                 }}
               >
                 {uploading ? <CircularProgress size={16} /> : <PhotoCameraIcon sx={{ fontSize: 17 }} />}
@@ -530,7 +530,7 @@ const Profile = ({ authenticated, can }) => {
             <Typography sx={{ fontSize: 27, fontWeight: 800, letterSpacing: '-0.02em', textWrap: 'balance' }}>
               {profile.name}
             </Typography>
-            <Typography sx={{ fontFamily: 'monospace', fontSize: 14, color: '#66B2FF' }}>
+            <Typography sx={{ fontFamily: 'monospace', fontSize: 14, color: 'rgb(var(--fs-link))' }}>
               @{profile.username}
             </Typography>
             {profile.profile_public === false && (
@@ -544,15 +544,15 @@ const Profile = ({ authenticated, can }) => {
                   fontWeight: 800,
                   letterSpacing: '0.06em',
                   textTransform: 'uppercase',
-                  bgcolor: '#132F4C',
-                  border: '1px solid #1E4976',
-                  color: '#B2BAC2',
+                  bgcolor: 'rgb(var(--fs-raised))',
+                  border: '1px solid rgb(var(--fs-outline))',
+                  color: 'rgb(var(--fs-muted))',
                 }}
               />
             )}
           </Box>
           {profile.bio && (
-            <Typography sx={{ mt: 0.9, color: '#B2BAC2', fontSize: 13.5, maxWidth: '62ch' }}>{profile.bio}</Typography>
+            <Typography sx={{ mt: 0.9, color: 'rgb(var(--fs-muted))', fontSize: 13.5, maxWidth: '62ch' }}>{profile.bio}</Typography>
           )}
           {(profile.created_at || lastUpload) && (
             <Typography sx={{ mt: 0.75, fontSize: 12, color: 'rgba(255,255,255,0.4)' }}>
@@ -582,14 +582,14 @@ const Profile = ({ authenticated, can }) => {
             mx: 3,
             mt: 2.5,
             p: '11px 14px',
-            border: '1px solid #1E4976',
-            borderLeft: '3px solid #3399FF',
+            border: '1px solid rgb(var(--fs-outline))',
+            borderLeft: '3px solid rgb(var(--fs-accent))',
             borderRadius: '8px',
-            background: 'rgba(19,47,76,0.5)',
+            background: 'rgb(var(--fs-raised) / 0.5)',
             flexWrap: 'wrap',
           }}
         >
-          <Typography sx={{ fontSize: 13, color: '#B2BAC2', flex: 1, minWidth: 200 }}>
+          <Typography sx={{ fontSize: 13, color: 'rgb(var(--fs-muted))', flex: 1, minWidth: 200 }}>
             <b style={{ color: '#fff', fontWeight: 600 }}>Add a profile picture.</b> Right now your uploads show a
             lettered placeholder next to them.
           </Typography>
@@ -620,7 +620,7 @@ const Profile = ({ authenticated, can }) => {
       </Box>
 
       {/* Tabs */}
-      <Box sx={{ px: 3, mt: 2.5, borderBottom: '1px solid rgba(194,224,255,0.08)' }}>
+      <Box sx={{ px: 3, mt: 2.5, borderBottom: '1px solid rgb(var(--fs-line) / 0.08)' }}>
         <Tabs
           value={tab}
           onChange={(_, v) => setTab(v)}
@@ -771,7 +771,7 @@ const Profile = ({ authenticated, can }) => {
                     bgcolor: '#00000066',
                     transition: 'transform 0.2s ease, box-shadow 0.2s ease',
                     '&:hover': { transform: 'scale(1.04)', boxShadow: '0 8px 24px #00000080' },
-                    '&:focus-visible': { outline: '2px solid #3399FF', outlineOffset: 2 },
+                    '&:focus-visible': { outline: '2px solid rgb(var(--fs-accent))', outlineOffset: 2 },
                   }}
                 >
                   {game.hero_url && (
@@ -889,17 +889,17 @@ const Profile = ({ authenticated, can }) => {
             </Box>
 
             <Box>
-              <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: '#B2BAC2', mb: 1 }}>BANNER</Typography>
+              <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: 'rgb(var(--fs-muted))', mb: 1 }}>BANNER</Typography>
               <Box
                 sx={{
                   position: 'relative',
                   height: 84,
                   borderRadius: '8px',
                   overflow: 'hidden',
-                  border: '1px solid #1E4976',
+                  border: '1px solid rgb(var(--fs-outline))',
                   background: `
                     radial-gradient(120% 150% at 12% 0%, ${gFrom}CC 0%, transparent 55%),
-                    linear-gradient(105deg, #0A1929 0%, #14385C 45%, #1E4976 70%, #0A1929 100%)
+                    linear-gradient(105deg, rgb(var(--fs-card)) 0%, rgb(var(--fs-raised-hover)) 45%, rgb(var(--fs-outline)) 70%, rgb(var(--fs-card)) 100%)
                   `,
                 }}
               >
@@ -999,14 +999,14 @@ const Profile = ({ authenticated, can }) => {
                 alignItems: 'center',
                 gap: 1.5,
                 p: 1.5,
-                border: '1px solid #1E4976',
+                border: '1px solid rgb(var(--fs-outline))',
                 borderRadius: '8px',
               }}
             >
               <Switch checked={publicDraft} onChange={(e) => setPublicDraft(e.target.checked)} />
               <Box>
                 <Typography sx={{ fontSize: 13.5, fontWeight: 600 }}>Share my profile page</Typography>
-                <Typography sx={{ fontSize: 12, color: '#B2BAC2' }}>
+                <Typography sx={{ fontSize: 12, color: 'rgb(var(--fs-muted))' }}>
                   {publicDraft
                     ? `Anyone with the link can see your public uploads at /u/${profile.username}.`
                     : 'Your profile page is hidden. Individual share links keep working.'}
@@ -1016,7 +1016,7 @@ const Profile = ({ authenticated, can }) => {
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setEditOpen(false)} sx={{ color: '#B2BAC2' }}>
+          <Button onClick={() => setEditOpen(false)} sx={{ color: 'rgb(var(--fs-muted))' }}>
             Cancel
           </Button>
           <Button onClick={saveProfile} variant="contained" disabled={saving || Boolean(displayNameProblem)}>

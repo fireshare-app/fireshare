@@ -15,6 +15,7 @@ import {
 } from '../services'
 import { setSetting, getSetting } from '../common/utils'
 import { loadUiConfig } from '../common/uiConfig'
+import { applySavedTheme, applyTheme } from '../common/useTheme'
 import { ADMIN_CONFIG_SAVED, restartSetup } from '../common/setupWizard'
 import { SIDEBAR_PAGES } from '../common/sidebarPages'
 import { SettingLocksContext } from '../common/settingLocks'
@@ -32,6 +33,7 @@ import {
   KeyIcon,
   LayersIcon,
   MessageIcon,
+  PaletteIcon,
   PanelLeftIcon,
   BroadcastIcon,
   PlayCircleIcon,
@@ -42,6 +44,7 @@ import {
   WrenchIcon,
 } from '../components/settings/settingsIcons'
 import GeneralPane from '../components/settings/panes/GeneralPane'
+import ThemePane from '../components/settings/panes/ThemePane'
 import AccessPane from '../components/settings/panes/AccessPane'
 import QuickSharePane from '../components/settings/panes/QuickSharePane'
 import SidebarPane from '../components/settings/panes/SidebarPane'
@@ -70,6 +73,7 @@ const GROUPS = [
     label: 'Server',
     items: [
       { key: 'general', label: 'General', icon: SlidersIcon, admin: true },
+      { key: 'theme', label: 'Theme', icon: PaletteIcon, admin: true },
       { key: 'access', label: 'Access', icon: GlobeIcon, admin: true },
       { key: 'users', label: 'Users', icon: UsersIcon, admin: true },
       { key: 'storage', label: 'Storage', icon: DiskIcon, admin: true },
@@ -105,6 +109,9 @@ const GROUPS = [
 
 // Which page each saved setting lives on, for the unsaved-change dots.
 const UI_TAB = {
+  theme: 'theme',
+  home_layout: 'theme',
+  home_date_cards: 'theme',
   autoplay: 'playback',
   default_quality: 'playback',
   hardware_decode_fallback: 'playback',
@@ -453,6 +460,13 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
     [],
   )
 
+  // A theme shows as soon as it is picked, and goes again if it was never saved.
+  const pickedTheme = updatedConfig?.ui_config?.theme
+  React.useEffect(() => {
+    if (pickedTheme) applyTheme(pickedTheme)
+  }, [pickedTheme])
+  React.useEffect(() => applySavedTheme, [])
+
   const handleDiscard = () => {
     setSaveFailed(null)
     setUpdatedConfig(config)
@@ -608,6 +622,8 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
     switch (activeTab) {
       case 'general':
         return configLoaded && <GeneralPane {...paneProps} saved={config} />
+      case 'theme':
+        return configLoaded && <ThemePane {...paneProps} />
       case 'access':
         return configLoaded && <AccessPane {...paneProps} hearth={hearth} />
       case 'sidebar':

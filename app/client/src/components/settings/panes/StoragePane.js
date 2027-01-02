@@ -14,7 +14,7 @@ import { CloudUploadIcon, DiskIcon, LayersIcon, RefreshIcon, SpinnerIcon } from 
 import { StatsService } from '../../../services'
 import { sizeLabel } from '../../../common/trash'
 
-const OTHER = 'rgba(194, 224, 255, 0.32)'
+const OTHER = 'rgb(var(--fs-line) / 0.32)'
 const FOLDER_NAMES = { videos: 'videos', images: 'images', processed: 'posters and transcodes', data: 'database' }
 
 const list = (names) =>
@@ -33,7 +33,7 @@ function UsageBar({ label, parts, total }) {
       aria-valuenow={Math.min(100, Math.round((used / total) * 100))}
       aria-valuemin={0}
       aria-valuemax={100}
-      sx={{ display: 'flex', height: 8, borderRadius: 4, overflow: 'hidden', bgcolor: 'rgba(194, 224, 255, 0.12)' }}
+      sx={{ display: 'flex', height: 8, borderRadius: 4, overflow: 'hidden', bgcolor: 'rgb(var(--fs-line) / 0.12)' }}
     >
       {parts.map((part) => (
         <Box

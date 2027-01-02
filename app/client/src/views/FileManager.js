@@ -56,7 +56,7 @@ const FileManager = ({ authenticated, isAdmin }) => {
             fontWeight: 600,
             '&.Mui-selected': { color: '#FFFFFFEE' },
           },
-          '& .MuiTabs-indicator': { bgcolor: '#3399FF' },
+          '& .MuiTabs-indicator': { bgcolor: 'rgb(var(--fs-accent))' },
         }}
       >
         <Tab icon={<VideoFileIcon sx={{ fontSize: 18 }} />} iconPosition="start" label="Videos" />

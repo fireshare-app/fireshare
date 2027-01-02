@@ -15,7 +15,7 @@ const modalSx = {
   height: 560,
   maxWidth: '95vw',
   maxHeight: '90vh',
-  bgcolor: '#041223',
+  bgcolor: 'rgb(var(--fs-panel))',
   border: '1px solid #FFFFFF1A',
   borderRadius: '12px',
   boxShadow: '0 16px 48px #00000099',
@@ -77,7 +77,7 @@ const TabItem = ({ tab, isActive, onClick }) => (
       textTransform: 'uppercase',
       color: '#bdbdbdb3',
       borderBottom: '2px solid',
-      borderColor: isActive ? '#3399FF' : 'transparent',
+      borderColor: isActive ? 'rgb(var(--fs-accent))' : 'transparent',
       transition: 'color 0.15s ease, border-color 0.15s ease',
       '&:hover': { color: 'white' },
       userSelect: 'none',
@@ -187,7 +187,7 @@ const EditGameAssetsModal = ({ game, open, onClose, onSaved, bannerOnly = false 
         <Box sx={{ flex: 1, overflow: 'auto', p: 3 }}>
           {loadingOptions ? (
             <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: 180 }}>
-              <CircularProgress size={32} sx={{ color: '#3399FF' }} />
+              <CircularProgress size={32} sx={{ color: 'rgb(var(--fs-accent))' }} />
             </Box>
           ) : currentOptions.length === 0 ? (
             <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: 180 }}>
@@ -214,11 +214,11 @@ const EditGameAssetsModal = ({ game, open, onClose, onSaved, bannerOnly = false 
                       overflow: 'hidden',
                       cursor: 'pointer',
                       border: '2px solid',
-                      borderColor: isSelected ? '#3399FF' : '#FFFFFF1A',
+                      borderColor: isSelected ? 'rgb(var(--fs-accent))' : '#FFFFFF1A',
                       bgcolor: '#FFFFFF0D',
                       transition: 'border-color 0.15s ease, transform 0.15s ease',
                       '&:hover': {
-                        borderColor: isSelected ? '#3399FF' : '#FFFFFF44',
+                        borderColor: isSelected ? 'rgb(var(--fs-accent))' : '#FFFFFF44',
                         transform: 'scale(1.03)',
                       },
                     }}
@@ -239,7 +239,7 @@ const EditGameAssetsModal = ({ game, open, onClose, onSaved, bannerOnly = false 
                           position: 'absolute',
                           top: 6,
                           right: 6,
-                          bgcolor: '#3399FF',
+                          bgcolor: 'rgb(var(--fs-accent))',
                           borderRadius: '50%',
                           width: 22,
                           height: 22,
@@ -284,7 +284,7 @@ const EditGameAssetsModal = ({ game, open, onClose, onSaved, bannerOnly = false 
               variant="contained"
               onClick={handleSave}
               disabled={saving || !hasPendingChanges}
-              sx={{ bgcolor: '#3399FF', '&:hover': { bgcolor: '#1976D2' } }}
+              sx={{ bgcolor: 'rgb(var(--fs-accent))', '&:hover': { bgcolor: 'rgb(var(--fs-button-hover))' } }}
             >
               {saving ? <CircularProgress size={16} sx={{ mr: 1, color: 'white' }} /> : null}
               {saving ? 'Saving…' : 'Save'}

@@ -80,7 +80,7 @@ const TopBar = ({
               </button>
               {discardOpen && (
                 <div className="menu" role="dialog" aria-label="Discard changes" style={{ top: 44, right: 0, width: 260, padding: 12 }}>
-                  <div style={{ fontSize: 13.5, lineHeight: 1.5, color: '#E7EBF0', marginBottom: 10 }}>
+                  <div style={{ fontSize: 13.5, lineHeight: 1.5, color: 'rgb(var(--fs-bright))', marginBottom: 10 }}>
                     Go back to the saved version? Undo brings back the edit, but not the details.
                   </div>
                   <div className="row2" style={{ justifyContent: 'flex-end' }}>

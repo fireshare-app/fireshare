@@ -104,17 +104,17 @@ export default function GameDetectionCard({ videoId, suggestion, onComplete, car
           justifyContent: 'space-between',
           p: 1,
           width: cardWidth,
-          background: '#101c3c',
-          borderLeft: '1px solid #3399FFAE',
-          borderRight: '1px solid #3399FFAE',
-          borderBottom: '1px solid #3399FFAE',
+          background: 'rgb(var(--fs-page))',
+          borderLeft: '1px solid rgb(var(--fs-accent) / 0.682)',
+          borderRight: '1px solid rgb(var(--fs-accent) / 0.682)',
+          borderBottom: '1px solid rgb(var(--fs-accent) / 0.682)',
           borderBottomLeftRadius: '6px',
           borderBottomRightRadius: '6px',
           lineHeight: 0,
         }}
       >
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flex: 1, minWidth: 0 }}>
-          <SportsEsportsIcon sx={{ color: '#3399FF', fontSize: 20, flexShrink: 0 }} />
+          <SportsEsportsIcon sx={{ color: 'rgb(var(--fs-accent))', fontSize: 20, flexShrink: 0 }} />
           <Typography
             variant="body2"
             sx={{

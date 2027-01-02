@@ -15,7 +15,7 @@ export const inputSx = {
     borderRadius: '8px',
     '& fieldset': { borderColor: '#FFFFFF26' },
     '&:hover fieldset': { borderColor: '#FFFFFF55' },
-    '&.Mui-focused fieldset': { borderColor: '#3399FF' },
+    '&.Mui-focused fieldset': { borderColor: 'rgb(var(--fs-accent))' },
   },
 }
 
@@ -31,7 +31,7 @@ export const rowBoxSx = {
 }
 
 export const dialogPaperSx = {
-  bgcolor: '#041223',
+  bgcolor: 'rgb(var(--fs-panel))',
   border: '1px solid #FFFFFF1A',
   borderRadius: '12px',
   boxShadow: '0 16px 48px #00000099',
@@ -41,7 +41,7 @@ export const dialogPaperSx = {
 // but the rounded corners, border and drop shadow only make sense when the
 // paper floats above the page — edge to edge they read as rendering artifacts.
 export const fullScreenDialogPaperSx = {
-  bgcolor: '#041223',
+  bgcolor: 'rgb(var(--fs-panel))',
   border: 'none',
   borderRadius: 0,
   boxShadow: 'none',
@@ -55,7 +55,7 @@ export const dialogTitleSx = {
 
 export const checkboxSx = {
   color: '#FFFFFF33',
-  '&.Mui-checked': { color: '#3399FF' },
+  '&.Mui-checked': { color: 'rgb(var(--fs-accent))' },
   p: 0.5,
 }
 
@@ -90,6 +90,10 @@ export const toggleGroupSx = {
     textTransform: 'none',
     fontSize: 13,
     py: 0.5,
-    '&.Mui-selected': { color: 'white', bgcolor: '#3399FF33', '&:hover': { bgcolor: '#3399FF44' } },
+    '&.Mui-selected': {
+      color: 'white',
+      bgcolor: 'rgb(var(--fs-accent) / 0.2)',
+      '&:hover': { bgcolor: 'rgb(var(--fs-accent) / 0.267)' },
+    },
   },
 }

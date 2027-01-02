@@ -12,13 +12,13 @@ const inputSx = {
     color: 'white',
     bgcolor: '#FFFFFF0A',
     borderRadius: '10px',
-    '& fieldset': { borderColor: 'rgba(194, 224, 255, 0.2)' },
-    '&:hover fieldset': { borderColor: 'rgba(194, 224, 255, 0.4)' },
-    '&.Mui-focused fieldset': { borderColor: '#3399FF' },
+    '& fieldset': { borderColor: 'rgb(var(--fs-line) / 0.2)' },
+    '&:hover fieldset': { borderColor: 'rgb(var(--fs-line) / 0.4)' },
+    '&.Mui-focused fieldset': { borderColor: 'rgb(var(--fs-accent))' },
   },
   '& .MuiInputLabel-root': {
-    color: 'rgba(194, 224, 255, 0.5)',
-    '&.Mui-focused': { color: '#3399FF' },
+    color: 'rgb(var(--fs-line) / 0.5)',
+    '&.Mui-focused': { color: 'rgb(var(--fs-accent))' },
   },
 }
 
@@ -29,9 +29,9 @@ const submitButtonSx = {
   fontSize: 15,
   fontWeight: 600,
   textTransform: 'none',
-  bgcolor: '#2684FF',
-  '&:hover': { bgcolor: '#1a6fd4' },
-  '&.Mui-disabled': { bgcolor: 'rgba(38, 132, 255, 0.2)', color: 'rgba(255,255,255,0.3)' },
+  bgcolor: 'rgb(var(--fs-accent-strong))',
+  '&:hover': { bgcolor: 'rgb(var(--fs-button-hover))' },
+  '&.Mui-disabled': { bgcolor: 'rgb(var(--fs-accent-strong) / 0.2)', color: 'rgba(255,255,255,0.3)' },
 }
 
 // Where to go after signing in: the page that sent the visitor here, when it is a
@@ -143,10 +143,10 @@ const LoginForm = function () {
       sx={{
         width: '100%',
         maxWidth: 400,
-        bgcolor: '#041223',
-        border: '1px solid rgba(194, 224, 255, 0.12)',
+        bgcolor: 'rgb(var(--fs-panel))',
+        border: '1px solid rgb(var(--fs-line) / 0.12)',
         borderRadius: '16px',
-        boxShadow: '0 24px 64px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(194, 224, 255, 0.04)',
+        boxShadow: '0 24px 64px rgba(0, 0, 0, 0.6), 0 0 0 1px rgb(var(--fs-line) / 0.04)',
         p: { xs: 3, sm: 4 },
       }}
     >
@@ -166,12 +166,12 @@ const LoginForm = function () {
         >
           Fireshare
         </Typography>
-        <Typography sx={{ fontSize: 13, color: 'rgba(194, 224, 255, 0.5)', fontWeight: 400 }}>
+        <Typography sx={{ fontSize: 13, color: 'rgb(var(--fs-line) / 0.5)', fontWeight: 400 }}>
           {step === 'mfa' ? 'Two-factor authentication' : 'Sign in to your account'}
         </Typography>
       </Box>
 
-      <Divider sx={{ borderColor: 'rgba(194, 224, 255, 0.08)', mb: 3 }} />
+      <Divider sx={{ borderColor: 'rgb(var(--fs-line) / 0.08)', mb: 3 }} />
 
       {step === 'credentials' ? (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -214,7 +214,7 @@ const LoginForm = function () {
               fullWidth
               component={RouterLink}
               to={`/request-account${window.location.search}`}
-              sx={{ textTransform: 'none', color: '#66B2FF', fontSize: 14 }}
+              sx={{ textTransform: 'none', color: 'rgb(var(--fs-link))', fontSize: 14 }}
             >
               {signup}
             </Button>
@@ -222,7 +222,7 @@ const LoginForm = function () {
         </Box>
       ) : (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <Typography sx={{ fontSize: 13, color: 'rgba(194, 224, 255, 0.5)', textAlign: 'center' }}>
+          <Typography sx={{ fontSize: 13, color: 'rgb(var(--fs-line) / 0.5)', textAlign: 'center' }}>
             Enter the 6-digit code from your authenticator app.
           </Typography>
           <TextField
@@ -251,7 +251,7 @@ const LoginForm = function () {
           <Button
             fullWidth
             onClick={backToSignIn}
-            sx={{ textTransform: 'none', color: 'rgba(194, 224, 255, 0.5)', fontSize: 13 }}
+            sx={{ textTransform: 'none', color: 'rgb(var(--fs-line) / 0.5)', fontSize: 13 }}
           >
             Back to sign in
           </Button>

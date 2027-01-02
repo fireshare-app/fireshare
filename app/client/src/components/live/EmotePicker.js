@@ -78,8 +78,8 @@ export default function EmotePicker({ anchor, where = 'chat', onClose, onPick })
           height: 36,
           borderRadius: '8px',
           border: `1px solid ${C.border}`,
-          bgcolor: '#071425',
-          '&:focus-within': { borderColor: '#3399FF' },
+          bgcolor: 'rgb(var(--fs-panel))',
+          '&:focus-within': { borderColor: 'rgb(var(--fs-accent))' },
         }}
       >
         <SearchIcon sx={{ fontSize: 18, color: C.faint }} />

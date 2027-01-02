@@ -87,7 +87,7 @@ function CommentMenu({ c, onEdit, onDelete, onRestrict }) {
       {text}
     </MenuItem>
   )
-  const rule = (key) => <Divider key={key} sx={{ my: '5px !important', mx: '4px', borderColor: 'rgba(194, 224, 255, 0.14)' }} />
+  const rule = (key) => <Divider key={key} sx={{ my: '5px !important', mx: '4px', borderColor: 'rgb(var(--fs-line) / 0.14)' }} />
   const byIp = c.role === 'guest' ? ' (by IP)' : ''
   return (
     <>
@@ -190,7 +190,7 @@ export default function Comment({ c, thread, ctx }) {
       }}
     >
       {c.deleted ? (
-        <Box sx={{ width: size, height: size, borderRadius: '50%', bgcolor: 'rgba(194,224,255,0.09)', flexShrink: 0 }} />
+        <Box sx={{ width: size, height: size, borderRadius: '50%', bgcolor: 'rgb(var(--fs-line) / 0.09)', flexShrink: 0 }} />
       ) : (
         <Avatar name={c.name} src={c.avatar_url} size={size} />
       )}
@@ -229,9 +229,9 @@ export default function Comment({ c, thread, ctx }) {
                       borderRadius: '5px',
                       fontSize: 11,
                       fontWeight: 700,
-                      color: '#99CCF3',
-                      bgcolor: '#132F4C',
-                      border: '1px solid #265D97',
+                      color: 'rgb(var(--fs-pale))',
+                      bgcolor: 'rgb(var(--fs-raised))',
+                      border: '1px solid rgb(var(--fs-edge))',
                       boxSizing: 'border-box',
                       flexShrink: 0,
                     }}
@@ -272,7 +272,7 @@ export default function Comment({ c, thread, ctx }) {
                     mt: '3px',
                     fontSize: 14.5,
                     lineHeight: 1.5,
-                    color: '#E7EBF0',
+                    color: 'rgb(var(--fs-bright))',
                     overflowWrap: 'anywhere',
                     whiteSpace: 'pre-wrap',
                   }}
@@ -334,7 +334,7 @@ export default function Comment({ c, thread, ctx }) {
               mt: '14px',
               pl: '14px',
               ml: small ? '-24px' : '-28px',
-              borderLeft: '2px solid rgba(194, 224, 255, 0.13)',
+              borderLeft: '2px solid rgb(var(--fs-line) / 0.13)',
               display: 'flex',
               flexDirection: 'column',
               gap: '16px',

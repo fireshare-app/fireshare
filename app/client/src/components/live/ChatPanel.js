@@ -71,7 +71,7 @@ function canModerate(me, target) {
 }
 
 // Dividers and small headings in this file's menus.
-const ruleSx = { my: '5px !important', mx: '4px', borderColor: 'rgba(194, 224, 255, 0.14)' }
+const ruleSx = { my: '5px !important', mx: '4px', borderColor: 'rgb(var(--fs-line) / 0.14)' }
 const menuHeadingSx = {
   px: '10px',
   pt: '5px',
@@ -258,13 +258,13 @@ function Message({ m, me, onMod, showMenu, pinned }) {
         py: '5px',
         borderRadius: '8px',
         mx: '4px',
-        ...(forMe && { bgcolor: 'rgba(194, 224, 255, 0.10)' }),
-        '&:hover': { bgcolor: forMe ? 'rgba(194, 224, 255, 0.14)' : 'rgba(194, 224, 255, 0.05)' },
+        ...(forMe && { bgcolor: 'rgb(var(--fs-line) / 0.1)' }),
+        '&:hover': { bgcolor: forMe ? 'rgb(var(--fs-line) / 0.14)' : 'rgb(var(--fs-line) / 0.05)' },
         '&:hover .msg-menu, & .msg-menu[aria-expanded="true"]': { opacity: 1 },
       }}
     >
       <Avatar name={m.name} src={m.avatar} sx={{ mt: '1px' }} />
-      <Box sx={{ minWidth: 0, flex: 1, fontSize: 14.5, lineHeight: 1.45, color: '#E7EBF0', overflowWrap: 'anywhere' }}>
+      <Box sx={{ minWidth: 0, flex: 1, fontSize: 14.5, lineHeight: 1.45, color: 'rgb(var(--fs-bright))', overflowWrap: 'anywhere' }}>
         {m.role !== 'user' && <RoleBadge role={m.role} />}
         <Box component="span" sx={{ fontWeight: 700, color, mr: '6px' }}>
           {m.name}
@@ -319,7 +319,7 @@ function Message({ m, me, onMod, showMenu, pinned }) {
 
 function Segmented({ value, options, onChange }) {
   return (
-    <Box sx={{ display: 'flex', p: '3px', borderRadius: '9px', border: `1px solid ${C.border}`, bgcolor: '#071425' }}>
+    <Box sx={{ display: 'flex', p: '3px', borderRadius: '9px', border: `1px solid ${C.border}`, bgcolor: 'rgb(var(--fs-panel))' }}>
       {options.map(([v, label]) => (
         <ButtonBase
           key={v}
@@ -332,8 +332,8 @@ function Segmented({ value, options, onChange }) {
             fontSize: 13,
             fontWeight: 600,
             color: value === v ? '#fff' : C.muted,
-            bgcolor: value === v ? '#0F3A6B' : 'transparent',
-            border: `1px solid ${value === v ? '#2C6CB8' : 'transparent'}`,
+            bgcolor: value === v ? 'rgb(var(--fs-raised-hover))' : 'transparent',
+            border: `1px solid ${value === v ? 'rgb(var(--fs-button-hover))' : 'transparent'}`,
           }}
         >
           {label}
@@ -482,7 +482,7 @@ function NicknameForm({ error, onPick }) {
             px: '12px',
             borderRadius: '9px',
             border: `1px solid ${error ? '#FF6373' : C.border}`,
-            bgcolor: '#0A1929',
+            bgcolor: 'rgb(var(--fs-card))',
             fontSize: 14,
           }}
         />
@@ -614,8 +614,8 @@ function Composer({ chat, onNickname, streamerName }) {
           height: 44,
           borderRadius: '10px',
           border: `1px solid ${blocked ? '#FF7A86' : C.border}`,
-          bgcolor: '#0A1929',
-          '&:focus-within': { borderColor: blocked ? '#FF7A86' : '#3399FF' },
+          bgcolor: 'rgb(var(--fs-card))',
+          '&:focus-within': { borderColor: blocked ? '#FF7A86' : 'rgb(var(--fs-accent))' },
         }}
       >
         <InputBase
@@ -661,7 +661,7 @@ function Composer({ chat, onNickname, streamerName }) {
             size="small"
             aria-label="Send"
             disabled={!text.trim() || slowLeft > 0}
-            sx={{ color: '#66B2FF', '&.Mui-disabled': { color: C.faint } }}
+            sx={{ color: 'rgb(var(--fs-link))', '&.Mui-disabled': { color: C.faint } }}
           >
             <SendRoundedIcon sx={{ fontSize: 20 }} />
           </IconButton>

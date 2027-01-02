@@ -192,7 +192,7 @@ const CompareSlider = ({ leftSrc, rightSrc, leftLabel, rightLabel, width, height
         touchAction: 'none',
         cursor: 'ew-resize',
         outline: 'none',
-        '&:focus-visible': { boxShadow: '0 0 0 2px #4AA3FF' },
+        '&:focus-visible': { boxShadow: '0 0 0 2px rgb(var(--fs-accent))' },
       }}
     >
       <img
@@ -223,7 +223,7 @@ const CompareSlider = ({ leftSrc, rightSrc, leftLabel, rightLabel, width, height
               left: `${pos}%`,
               width: 2,
               ml: '-1px',
-              bgcolor: '#4AA3FF',
+              bgcolor: 'rgb(var(--fs-accent))',
               pointerEvents: 'none',
               boxShadow: '0 0 6px #000000AA',
             }}
@@ -237,9 +237,9 @@ const CompareSlider = ({ leftSrc, rightSrc, leftLabel, rightLabel, width, height
               width: 44,
               height: 44,
               borderRadius: '50%',
-              bgcolor: '#061322',
-              border: '2px solid #4AA3FF',
-              color: '#4AA3FF',
+              bgcolor: 'rgb(var(--fs-panel))',
+              border: '2px solid rgb(var(--fs-accent))',
+              color: 'rgb(var(--fs-accent))',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -253,8 +253,8 @@ const CompareSlider = ({ leftSrc, rightSrc, leftLabel, rightLabel, width, height
         </>
       )}
       {!ready && !failed && (
-        <Box sx={{ ...overlaySx, bgcolor: '#0B1B2E', flexDirection: 'column', gap: 1.5 }}>
-          <CircularProgress size={32} sx={{ color: '#4AA3FF' }} />
+        <Box sx={{ ...overlaySx, bgcolor: 'rgb(var(--fs-card))', flexDirection: 'column', gap: 1.5 }}>
+          <CircularProgress size={32} sx={{ color: 'rgb(var(--fs-accent))' }} />
           <Typography sx={{ color: '#FFFFFFB3', fontSize: 13 }}>Loading the preview…</Typography>
           <Typography sx={{ color: '#FFFFFF66', fontSize: 12 }}>
             The first render of a frame takes the server a few seconds per operator.
@@ -380,7 +380,7 @@ const TonemapCompareModal = ({
           maxHeight: '100%',
           display: 'flex',
           flexDirection: 'column',
-          bgcolor: '#061322',
+          bgcolor: 'rgb(var(--fs-panel))',
           color: '#fff',
           border: '1px solid #FFFFFF1F',
           borderRadius: '14px',
@@ -463,10 +463,10 @@ const TonemapCompareModal = ({
                   sx={{
                     textAlign: 'left',
                     border: '1px solid',
-                    borderColor: checked ? '#4AA3FF' : '#FFFFFF1F',
-                    boxShadow: checked ? 'inset 0 0 0 1px #4AA3FF' : 'none',
+                    borderColor: checked ? 'rgb(var(--fs-accent))' : '#FFFFFF1F',
+                    boxShadow: checked ? 'inset 0 0 0 1px rgb(var(--fs-accent))' : 'none',
                     borderRadius: '10px',
-                    bgcolor: '#0B1B2E',
+                    bgcolor: 'rgb(var(--fs-card))',
                     color: op.available ? '#fff' : '#FFFFFF55',
                     p: 1,
                     cursor: op.available ? 'pointer' : 'default',
@@ -484,9 +484,11 @@ const TonemapCompareModal = ({
                         height: 13,
                         borderRadius: '50%',
                         border: '2px solid',
-                        borderColor: checked ? '#4AA3FF' : '#FFFFFF80',
+                        borderColor: checked ? 'rgb(var(--fs-accent))' : '#FFFFFF80',
                         flex: 'none',
-                        background: checked ? 'radial-gradient(circle, #4AA3FF 45%, transparent 50%)' : 'none',
+                        background: checked
+                          ? 'radial-gradient(circle, rgb(var(--fs-accent)) 45%, transparent 50%)'
+                          : 'none',
                       }}
                     />
                     <span
@@ -511,8 +513,8 @@ const TonemapCompareModal = ({
                         sx={{
                           flex: 'none',
                           fontSize: 10,
-                          bgcolor: '#4AA3FF',
-                          color: '#061322',
+                          bgcolor: 'rgb(var(--fs-accent))',
+                          color: 'rgb(var(--fs-panel))',
                           borderRadius: '4px',
                           px: 0.6,
                           fontFamily: 'monospace',
@@ -566,9 +568,9 @@ const TonemapCompareModal = ({
                 sx={{
                   fontFamily: 'monospace',
                   fontSize: 12.5,
-                  color: frame === t ? '#4AA3FF' : '#fff',
+                  color: frame === t ? 'rgb(var(--fs-accent))' : '#fff',
                   bgcolor: frame === t ? '#FFFFFF14' : 'transparent',
-                  border: `1px solid ${frame === t ? '#4AA3FF' : '#FFFFFF33'}`,
+                  border: `1px solid ${frame === t ? 'rgb(var(--fs-accent))' : '#FFFFFF33'}`,
                   '&:hover': { bgcolor: '#FFFFFF1A' },
                 }}
               />
@@ -588,7 +590,11 @@ const TonemapCompareModal = ({
                       ...ghostBtnSx,
                       px: 1.75,
                       whiteSpace: 'nowrap',
-                      ...(mode === id && { color: '#4AA3FF', borderColor: '#4AA3FF', bgcolor: '#4AA3FF1A' }),
+                      ...(mode === id && {
+                        color: 'rgb(var(--fs-accent))',
+                        borderColor: 'rgb(var(--fs-accent))',
+                        bgcolor: 'rgb(var(--fs-accent) / 0.102)',
+                      }),
                     }}
                   >
                     {label}
@@ -697,13 +703,13 @@ const TonemapCompareModal = ({
             px: 2.5,
             py: 1.5,
             borderTop: '1px solid #FFFFFF1F',
-            bgcolor: '#0B1B2E',
+            bgcolor: 'rgb(var(--fs-card))',
           }}
         >
           <Typography sx={{ fontSize: 13, color: '#FFFFFFA6', flex: 1, minWidth: 200 }}>
             {busy ? (
               <>
-                <CircularProgress size={12} sx={{ color: '#4AA3FF', mr: 1, verticalAlign: 'middle' }} />
+                <CircularProgress size={12} sx={{ color: 'rgb(var(--fs-accent))', mr: 1, verticalAlign: 'middle' }} />
                 Building the SDR copy, then the transcodes…
               </>
             ) : current ? (

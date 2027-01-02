@@ -45,8 +45,8 @@ export default function Poll({ poll, onVote, onEnd, onHide, replay, sx }) {
         m: '12px 12px 4px',
         p: '14px',
         borderRadius: '12px',
-        bgcolor: '#0A1929',
-        border: `1px solid ${ended ? C.border : '#265D97'}`,
+        bgcolor: 'rgb(var(--fs-card))',
+        border: `1px solid ${ended ? C.border : 'rgb(var(--fs-edge))'}`,
         color: '#fff',
         flexShrink: 0,
         ...sx,
@@ -59,7 +59,7 @@ export default function Poll({ poll, onVote, onEnd, onHide, replay, sx }) {
           gap: '7px',
           fontSize: 12,
           fontWeight: 700,
-          color: ended ? C.muted : '#99CCF3',
+          color: ended ? C.muted : 'rgb(var(--fs-pale))',
           '& > svg': { fontSize: 17 },
         }}
       >
@@ -110,10 +110,10 @@ export default function Poll({ poll, onVote, onEnd, onHide, replay, sx }) {
                 fontSize: 13.5,
                 fontWeight: 600,
                 lineHeight: 1.4,
-                border: `1px solid ${picked ? '#3399FF' : C.border}`,
+                border: `1px solid ${picked ? 'rgb(var(--fs-accent))' : C.border}`,
                 bgcolor: 'rgba(255,255,255,0.03)',
                 opacity: ended && !won ? 0.72 : 1,
-                '&:hover, &.Mui-focusVisible': { borderColor: '#3399FF' },
+                '&:hover, &.Mui-focusVisible': { borderColor: 'rgb(var(--fs-accent))' },
               }}
             >
               {counts && (
@@ -125,14 +125,14 @@ export default function Poll({ poll, onVote, onEnd, onHide, replay, sx }) {
                     bottom: 0,
                     width: `${pct}%`,
                     transition: 'width .3s',
-                    bgcolor: won || picked ? 'rgba(51,153,255,0.32)' : 'rgba(194,224,255,0.11)',
+                    bgcolor: won || picked ? 'rgb(var(--fs-accent) / 0.32)' : 'rgb(var(--fs-line) / 0.11)',
                   }}
                 />
               )}
               <Box component="span" sx={{ position: 'relative', minWidth: 0, overflowWrap: 'anywhere' }}>
                 {label}
               </Box>
-              {picked && <CheckIcon sx={{ position: 'relative', fontSize: 17, color: '#99CCF3' }} />}
+              {picked && <CheckIcon sx={{ position: 'relative', fontSize: 17, color: 'rgb(var(--fs-pale))' }} />}
               {counts && (
                 <Box component="span" sx={{ position: 'relative', ml: 'auto', fontVariantNumeric: 'tabular-nums' }}>
                   {pct}%

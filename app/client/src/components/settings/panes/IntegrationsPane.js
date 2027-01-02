@@ -30,7 +30,7 @@ export const isValidJson = (str) => {
 }
 
 const inputRowSx = { display: 'flex', gap: 1, alignItems: 'center' }
-const readOnlyBg = { bgcolor: '#041223' }
+const readOnlyBg = { bgcolor: 'rgb(var(--fs-panel))' }
 
 /**
  * Where a service stands: set up as saved, changed here but not saved yet, or not

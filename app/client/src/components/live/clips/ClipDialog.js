@@ -101,7 +101,7 @@ export function Banner({ children, action }) {
 function TimeField({ label, value, onStep, disabled }) {
   return (
     <Box sx={{ flex: 1, minWidth: 0 }}>
-      <Box sx={{ fontSize: 13, fontWeight: 600, color: '#E7EBF0', mb: '6px' }}>{label}</Box>
+      <Box sx={{ fontSize: 13, fontWeight: 600, color: 'rgb(var(--fs-bright))', mb: '6px' }}>{label}</Box>
       <Box
         sx={{
           display: 'flex',
@@ -376,7 +376,14 @@ const Preview = React.forwardRef(function Preview(
       )}
       {(capturing || failed) && (
         <Box
-          sx={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', bgcolor: '#0A1929', px: 2 }}
+          sx={{
+            position: 'absolute',
+            inset: 0,
+            display: 'grid',
+            placeItems: 'center',
+            bgcolor: 'rgb(var(--fs-card))',
+            px: 2,
+          }}
           role="status"
         >
           <Box sx={{ textAlign: 'center' }}>
@@ -453,7 +460,7 @@ function SavedVideo({ clip, picture }) {
             display: 'flex',
             alignItems: 'center',
             borderRadius: '5px',
-            bgcolor: 'rgba(2, 13, 26, 0.85)',
+            bgcolor: 'rgb(var(--fs-well) / 0.85)',
             fontSize: 12.5,
             fontWeight: 800,
             fontFamily: 'monospace',
@@ -490,7 +497,7 @@ function Saved({ clip, picture, phone, backLabel, onClose }) {
               height: 36,
               borderRadius: '50%',
               bgcolor: '#fff',
-              color: '#041223',
+              color: 'rgb(var(--fs-panel))',
               display: 'grid',
               placeItems: 'center',
               flexShrink: 0,
@@ -526,7 +533,7 @@ function Saved({ clip, picture, phone, backLabel, onClose }) {
               minWidth: 0,
               fontFamily: 'Consolas, Menlo, Monaco, monospace',
               fontSize: 12.5,
-              color: '#CDD2D7',
+              color: 'rgb(var(--fs-soft))',
               whiteSpace: 'nowrap',
               overflow: 'hidden',
               textOverflow: 'ellipsis',

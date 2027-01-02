@@ -362,7 +362,7 @@ export default function LivePlayer({
             px: '12px',
             height: 32,
             borderRadius: '8px',
-            bgcolor: 'rgba(2, 13, 26, 0.85)',
+            bgcolor: 'rgb(var(--fs-well) / 0.85)',
             color: '#fff',
             fontWeight: 700,
             fontSize: 13,
@@ -387,7 +387,7 @@ export default function LivePlayer({
             height: 32,
             gap: '7px',
             borderRadius: '8px',
-            bgcolor: 'rgba(10, 25, 41, 0.82)',
+            bgcolor: 'rgb(var(--fs-card) / 0.82)',
             backdropFilter: 'blur(8px)',
             color: '#fff',
             fontWeight: 700,
@@ -395,7 +395,7 @@ export default function LivePlayer({
             opacity: controls.visible ? 1 : 0,
             transition: 'opacity .2s',
             pointerEvents: controls.visible ? 'auto' : 'none',
-            '&:hover': { bgcolor: 'rgba(19, 47, 76, 0.95)' },
+            '&:hover': { bgcolor: 'rgb(var(--fs-raised) / 0.95)' },
             '& svg': { fontSize: 18 },
           }}
         >

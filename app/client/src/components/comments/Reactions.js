@@ -35,7 +35,7 @@ export const pillSx = {
   border: '1px solid #FFFFFF26',
   bgcolor: '#FFFFFF0D',
   '&:hover': { bgcolor: '#FFFFFF1A', borderColor: '#FFFFFF44' },
-  '&.Mui-focusVisible': { borderColor: '#3399FF' },
+  '&.Mui-focusVisible': { borderColor: 'rgb(var(--fs-accent))' },
   '& svg': { fontSize: 18 },
 }
 
@@ -69,9 +69,9 @@ export default function Reactions({ data, signedIn, small }) {
               ...pillSx,
               ...size,
               ...(mine && {
-                borderColor: '#3399FF',
-                bgcolor: 'rgba(51, 153, 255, 0.18)',
-                '&:hover': { bgcolor: 'rgba(51, 153, 255, 0.28)' },
+                borderColor: 'rgb(var(--fs-accent))',
+                bgcolor: 'rgb(var(--fs-accent) / 0.18)',
+                '&:hover': { bgcolor: 'rgb(var(--fs-accent) / 0.28)' },
               }),
             }}
           >
@@ -125,9 +125,9 @@ export default function Reactions({ data, signedIn, small }) {
                 height: 40,
                 borderRadius: '8px',
                 fontSize: 21,
-                bgcolor: reactions[kind]?.[1] ? 'rgba(51, 153, 255, 0.28)' : 'transparent',
+                bgcolor: reactions[kind]?.[1] ? 'rgb(var(--fs-accent) / 0.28)' : 'transparent',
                 transition: 'transform .12s',
-                '&:hover, &.Mui-focusVisible': { bgcolor: 'rgba(194, 224, 255, 0.14)', transform: 'scale(1.12)' },
+                '&:hover, &.Mui-focusVisible': { bgcolor: 'rgb(var(--fs-line) / 0.14)', transform: 'scale(1.12)' },
               }}
             >
               {emoji}

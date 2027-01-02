@@ -36,7 +36,7 @@ const SidebarUploadButton = React.forwardRef(function SidebarUploadButton({ icon
           whiteSpace: 'nowrap',
           transition: 'background-color 0.15s, border-color 0.15s',
           '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.07)', borderColor: 'rgba(255, 255, 255, 0.3)' },
-          '&.Mui-focusVisible': { outline: '2px solid #66B2FF', outlineOffset: 2 },
+          '&.Mui-focusVisible': { outline: '2px solid rgb(var(--fs-link))', outlineOffset: 2 },
           ...sx,
         }}
         {...rest}

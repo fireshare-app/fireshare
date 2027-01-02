@@ -33,6 +33,7 @@ import {
   MediaHeading,
   MediaPanel,
   SessionStrip,
+  Waiting,
   useStepKeys,
 } from './MediaModalShell'
 import MomentsSection from './MomentsSection'
@@ -60,12 +61,14 @@ function FromHere({ clock, on, onToggle }) {
 /**
  * A video in the window: the player, and beside it what the video is about, its moments,
  * its comments, and what can be done with it. MediaViewer gives `item`, { id, start, details,
- * context, tags }: first as the page lists it, then another with all there is.
+ * context, tags }: first as the page lists it, then another with all there is. A `brief` one
+ * has only what its session says of it; the player and the actions wait for the rest.
  */
 const VideoModal = ({ item, authenticated, alertHandler, onClose, onStep, onVisit, onUpdate }) => {
   const navigate = useNavigate()
   const { id, start } = item
   const [vid, setVideo] = React.useState(item.details)
+  const [brief, setBrief] = React.useState(Boolean(item.brief))
   const [context, setContext] = React.useState(item.context)
   const [tags, setTags] = React.useState(item.tags)
   const [privateView, setPrivateView] = React.useState(Boolean(vid.info?.private))
@@ -91,6 +94,7 @@ const VideoModal = ({ item, authenticated, alertHandler, onClose, onStep, onVisi
     if (shownItem.current === item) return
     shownItem.current = item
     setVideo(item.details)
+    setBrief(Boolean(item.brief))
     setContext(item.context)
     setTags(item.tags)
     setPrivateView(Boolean(item.details.info?.private))
@@ -133,7 +137,7 @@ const VideoModal = ({ item, authenticated, alertHandler, onClose, onStep, onVisi
   // and send it back to its starting source.
   const sources = React.useMemo(
     () =>
-      uiConfig
+      uiConfig && !brief
         ? getVideoSources(id, vid.info, vid.extension, {
             defaultQuality: uiConfig.default_quality,
             live: uiConfig.live_transcode,
@@ -142,7 +146,7 @@ const VideoModal = ({ item, authenticated, alertHandler, onClose, onStep, onVisi
     // By id and version, not by the video itself, whose title and tags change under a
     // playing video when its details are edited.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [id, playerVersion, uiConfig],
+    [id, playerVersion, uiConfig, brief],
   )
 
   const loadEditState = React.useCallback(() => {
@@ -274,14 +278,15 @@ const VideoModal = ({ item, authenticated, alertHandler, onClose, onStep, onVisi
   // Only someone who may edit it sees what the video is made of.
   const showEdit = authenticated && canEdit
 
-  const stage = sources && (
+  const poster = cardPictureUrl('video', id)
+  const player = sources && (
     <VideoJSPlayer
       key={playerVersion}
       sources={sources}
       audio={{ videoId: id, tracks: vid.info?.audio_tracks }}
       moments={playerMoments}
       hardwareFallback={uiConfig?.hardware_decode_fallback !== false}
-      poster={cardPictureUrl('video', id)}
+      poster={poster}
       autoplay={uiConfig?.autoplay || start !== undefined}
       controls={true}
       onTimeUpdate={handleTimeUpdate}
@@ -300,6 +305,13 @@ const VideoModal = ({ item, authenticated, alertHandler, onClose, onStep, onVisi
       fluid={false}
       playsinline={true}
     />
+  )
+  // Under the player: the picture is there before it is.
+  const stage = (
+    <>
+      <img className="still" src={poster} alt="" decoding="sync" />
+      {player}
+    </>
   )
 
   const actions = (
@@ -388,12 +400,14 @@ const VideoModal = ({ item, authenticated, alertHandler, onClose, onStep, onVisi
                 className="ib sp"
                 label="More ways to share"
                 aria-haspopup="dialog"
+                disabled={brief}
                 onClick={() => setSharing(clock.get())}
               >
                 <ShareIcon />
               </IconButton>
             }
             actions={actions}
+            waiting={brief}
           >
             {tab === 'comments' && commentable ? (
               <Comments data={comments} small clock={clock} duration={duration} onSeek={seek} />
@@ -405,12 +419,17 @@ const VideoModal = ({ item, authenticated, alertHandler, onClose, onStep, onVisi
                   date={vid.recorded_at}
                   views={vid.view_count}
                   description={vid.info?.description}
+                  waiting={brief}
                 />
                 <Reactions data={comments} signedIn={authenticated} small />
                 {showEdit && render && <RenderingCard job={render} videoId={id} />}
-                <MomentsSection data={moments} clock={clock} duration={duration} onSeek={seek} />
+                <MomentsSection data={moments} clock={clock} duration={duration} onSeek={seek} expected={showEdit} />
                 {session && isTall(vid.info) && <SessionStrip session={session} id={id} onVisit={onVisit} />}
-                <GameCard game={context.game} />
+                {context.pending && context.game === undefined ? (
+                  <Waiting height={68} borderRadius={10} />
+                ) : (
+                  <GameCard game={context.game} />
+                )}
                 <Chips tags={tags} collections={context.collections} />
                 {showEdit && vid.info?.has_crop && (
                   <EditSummary
@@ -420,12 +439,16 @@ const VideoModal = ({ item, authenticated, alertHandler, onClose, onStep, onVisi
                     onRevert={() => setRevertOpen(true)}
                   />
                 )}
-                <FileFacts
-                  info={vid.info}
-                  extension={vid.extension}
-                  file={context.file}
-                  state={showEdit ? editState : null}
-                />
+                {brief ? (
+                  <Waiting height={44} borderRadius={10} />
+                ) : (
+                  <FileFacts
+                    info={vid.info}
+                    extension={vid.extension}
+                    file={context.file}
+                    state={showEdit ? editState : null}
+                  />
+                )}
               </div>
             )}
           </MediaPanel>

@@ -7,8 +7,8 @@ import { GameService } from '../../services'
 
 const FolderSuggestionInline = ({ open, suggestion, folderName, onApplied, onDismiss }) => {
   const [loading, setLoading] = React.useState(false)
-  const folderHighlightSx = { color: '#3399FF', fontWeight: 600 }
-  const countHighlightSx = { color: '#3399FF', fontWeight: 700 }
+  const folderHighlightSx = { color: 'rgb(var(--fs-accent))', fontWeight: 600 }
+  const countHighlightSx = { color: 'rgb(var(--fs-accent))', fontWeight: 700 }
 
   if (!suggestion || !folderName) return null
 
@@ -60,7 +60,7 @@ const FolderSuggestionInline = ({ open, suggestion, folderName, onApplied, onDis
         sx={{
           m: 1,
           p: 1.5,
-          border: '1px solid #3399FFAE',
+          border: '1px solid rgb(var(--fs-accent) / 0.682)',
           borderRadius: '8px',
           backgroundColor: (theme) => theme.palette.background.paper,
         }}
@@ -145,17 +145,17 @@ const FolderSuggestionInline = ({ open, suggestion, folderName, onApplied, onDis
           m: 1,
           width: 42,
           height: 40,
-          border: '1px solid #3399FFAE',
+          border: '1px solid rgb(var(--fs-accent) / 0.682)',
           borderRadius: '8px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           backgroundColor: (theme) => theme.palette.background.paper,
           cursor: 'pointer',
-          '&:hover': { bgcolor: 'rgba(194, 224, 255, 0.08)' },
+          '&:hover': { bgcolor: 'rgb(var(--fs-line) / 0.08)' },
         }}
       >
-        <InfoOutlinedIcon sx={{ color: '#3399FF', fontSize: 20 }} />
+        <InfoOutlinedIcon sx={{ color: 'rgb(var(--fs-accent))', fontSize: 20 }} />
       </Box>
     </Tooltip>
   )

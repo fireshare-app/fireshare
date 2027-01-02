@@ -13,6 +13,10 @@ import '@fontsource/anton/latin.css'
 import './index.css'
 import 'typeface-roboto'
 import App from './App'
+import { applySavedTheme } from './common/useTheme'
+
+// Before anything is drawn, so a page does not change colour as it opens.
+applySavedTheme()
 
 const root = ReactDOM.createRoot(document.getElementById('root'))
 root.render(<App />)

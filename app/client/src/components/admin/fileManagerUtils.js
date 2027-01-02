@@ -34,7 +34,7 @@ export const headCellSx = {
   letterSpacing: '0.05em',
   textTransform: 'uppercase',
   borderBottom: '1px solid #FFFFFF18',
-  bgcolor: '#0e233a',
+  bgcolor: 'rgb(var(--fs-inset))',
   py: 1.25,
   whiteSpace: 'nowrap',
 }

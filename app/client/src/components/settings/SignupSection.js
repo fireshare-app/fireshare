@@ -68,14 +68,14 @@ function PermissionsRow({ value, onChange, approval }) {
       <Dialog open={Boolean(picked)} onClose={() => setPicked(null)} fullWidth maxWidth="sm" {...fullScreen}>
         <DialogTitle sx={dialogTitleSx}>What new accounts can do</DialogTitle>
         <DialogContent>
-          <Typography sx={{ fontSize: 13.5, color: '#B2BAC2', mb: 2 }}>
+          <Typography sx={{ fontSize: 13.5, color: 'rgb(var(--fs-muted))', mb: 2 }}>
             This is for accounts people create themselves, from now on. You can change each one later under Users.
             Permissions over other people’s things, and seeing private media, aren’t offered here.
           </Typography>
           {picked && <PermissionPicker access={access} value={picked} onChange={setPicked} />}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setPicked(null)} sx={{ color: '#B2BAC2' }}>
+          <Button onClick={() => setPicked(null)} sx={{ color: 'rgb(var(--fs-muted))' }}>
             Cancel
           </Button>
           <Button

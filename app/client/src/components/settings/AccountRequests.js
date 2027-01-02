@@ -68,7 +68,7 @@ export default function AccountRequests({ requests, defaultPermissions, access, 
               </Box>
             </Typography>
             {r.bio && (
-              <Typography sx={{ mt: 0.25, fontSize: 13.5, color: '#CDD2D7', overflowWrap: 'anywhere' }}>
+              <Typography sx={{ mt: 0.25, fontSize: 13.5, color: 'rgb(var(--fs-soft))', overflowWrap: 'anywhere' }}>
                 {r.bio}
               </Typography>
             )}
@@ -117,19 +117,19 @@ export default function AccountRequests({ requests, defaultPermissions, access, 
       >
         <DialogTitle sx={dialogTitleSx}>Approve @{approving?.username}</DialogTitle>
         <DialogContent>
-          <Typography sx={{ fontSize: 13.5, color: '#B2BAC2', mb: 2 }}>
+          <Typography sx={{ fontSize: 13.5, color: 'rgb(var(--fs-muted))', mb: 2 }}>
             They can sign in right away with the password they chose. Pick what the account may do; you can change it
             later.
           </Typography>
           {permissions.length === 0 && (
-            <Typography sx={{ fontSize: 12.5, color: '#B2BAC2', mb: 1.5 }}>
+            <Typography sx={{ fontSize: 12.5, color: 'rgb(var(--fs-muted))', mb: 1.5 }}>
               Without any of these, an account has a profile and can comment and react. It only sees what is public.
             </Typography>
           )}
           <PermissionPicker access={access} value={permissions} onChange={setPermissions} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setApproving(null)} disabled={busy} sx={{ color: '#B2BAC2' }}>
+          <Button onClick={() => setApproving(null)} disabled={busy} sx={{ color: 'rgb(var(--fs-muted))' }}>
             Cancel
           </Button>
           <Button
@@ -156,12 +156,12 @@ export default function AccountRequests({ requests, defaultPermissions, access, 
       >
         <DialogTitle sx={dialogTitleSx}>Deny @{denying?.username}?</DialogTitle>
         <DialogContent>
-          <Typography sx={{ fontSize: 13.5, color: '#B2BAC2' }}>
+          <Typography sx={{ fontSize: 13.5, color: 'rgb(var(--fs-muted))' }}>
             Their request is deleted. They aren’t told, and they can ask again.
           </Typography>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setDenying(null)} disabled={busy} sx={{ color: '#B2BAC2' }}>
+          <Button onClick={() => setDenying(null)} disabled={busy} sx={{ color: 'rgb(var(--fs-muted))' }}>
             Cancel
           </Button>
           <Button
@@ -186,7 +186,7 @@ export default function AccountRequests({ requests, defaultPermissions, access, 
       >
         <DialogTitle sx={dialogTitleSx}>Deny everyone from {denyingFrom}?</DialogTitle>
         <DialogContent>
-          <Typography sx={{ fontSize: 13.5, color: '#B2BAC2' }}>
+          <Typography sx={{ fontSize: 13.5, color: 'rgb(var(--fs-muted))' }}>
             The {from(denyingFrom)} requests from this address are deleted:{' '}
             {requests
               .filter((r) => r.ip === denyingFrom)
@@ -196,7 +196,7 @@ export default function AccountRequests({ requests, defaultPermissions, access, 
           </Typography>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setDenyingFrom(null)} disabled={busy} sx={{ color: '#B2BAC2' }}>
+          <Button onClick={() => setDenyingFrom(null)} disabled={busy} sx={{ color: 'rgb(var(--fs-muted))' }}>
             Cancel
           </Button>
           <Button

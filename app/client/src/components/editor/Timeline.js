@@ -271,7 +271,7 @@ const Timeline = ({
   }
 
   const stripH = audioTool ? 32 : 50
-  const dimBg = audioTool ? 'rgba(2,13,26,.45)' : 'rgba(2,13,26,.7)'
+  const dimBg = audioTool ? 'rgb(var(--fs-well) / 0.45)' : 'rgb(var(--fs-well) / 0.7)'
   // The edit lane is narrower than the source lane by the Add segment button.
   const seqShare = laneWidth ? Math.max(0, (laneWidth - 130) / laneWidth) : 1
 

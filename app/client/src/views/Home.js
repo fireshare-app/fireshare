@@ -53,7 +53,7 @@ const dateOf = (item) => {
   return raw ? new Date(raw) : null
 }
 
-const Home = ({ authenticated, can, searchText, cardSize, dateCards, uploadTick }) => {
+const Home = ({ authenticated, can, searchText, cardSize, dateCards, homeLayout, uploadTick }) => {
   useStartAtTop()
   const page = authenticated ? 'home' : 'public-home'
   const [last] = React.useState(() => lastList(page))
@@ -190,6 +190,7 @@ const Home = ({ authenticated, can, searchText, cardSize, dateCards, uploadTick 
   // In the order of their dates, each day starts with a card of its own. Sorted by views or
   // name there are no days.
   const dateStyle = dateCardStyle(dateCards)
+  const sectioned = homeLayout === 'sections'
   const { entries, groups } = React.useMemo(() => {
     if (sortOrder.value !== 'newest' && sortOrder.value !== 'oldest') {
       return { entries: displayItems, groups: new Set() }
@@ -267,7 +268,7 @@ const Home = ({ authenticated, can, searchText, cardSize, dateCards, uploadTick 
           days={item.days}
           color={item.color}
           across={columns === 1}
-          group={item.group}
+          group={sectioned ? undefined : item.group}
         />
       ) : item.type === 'video' ? (
         <CompactVideoCard
@@ -288,7 +289,7 @@ const Home = ({ authenticated, can, searchText, cardSize, dateCards, uploadTick 
           showTypeIndicator
         />
       ),
-    [authenticated, handleAlert, handleVideoUpdate, dateStyle, openImage, openVideo, removeImage, removeVideo],
+    [authenticated, handleAlert, handleVideoUpdate, dateStyle, openImage, openVideo, removeImage, removeVideo, sectioned],
   )
 
   const mobileFilters = [
@@ -412,9 +413,15 @@ const Home = ({ authenticated, can, searchText, cardSize, dateCards, uploadTick 
             ) : (
               <NoResults query={searchText} />
             ))}
-          {/* In one column it is plain which date a card comes under. */}
-          <Spotlight groups={groups} off={columnCount === 1}>
-            <Waterfall items={entries} minColumn={cardSize} renderItem={renderItem} onColumns={setColumnCount} />
+          {/* In one column, and in sections, it is plain which date a card comes under. */}
+          <Spotlight groups={groups} off={columnCount === 1 || sectioned}>
+            <Waterfall
+              items={entries}
+              minColumn={cardSize}
+              renderItem={renderItem}
+              onColumns={setColumnCount}
+              sectioned={sectioned}
+            />
           </Spotlight>
         </Box>
       )}

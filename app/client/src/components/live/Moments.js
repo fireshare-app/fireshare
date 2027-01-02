@@ -36,9 +36,9 @@ function Row({ marker, first, now, phone, frame, editing, onEdit, onSeek, onClip
         gap: phone ? '10px' : '14px',
         p: phone ? '9px 8px 9px 10px' : '9px 12px',
         borderTop: first ? 0 : `1px solid ${C.rowBorder}`,
-        bgcolor: now ? 'rgba(51,153,255,0.10)' : 'transparent',
+        bgcolor: now ? 'rgb(var(--fs-accent) / 0.1)' : 'transparent',
         cursor: editing ? 'default' : 'pointer',
-        '&:hover': { bgcolor: now ? 'rgba(51,153,255,0.14)' : 'rgba(194,224,255,0.05)' },
+        '&:hover': { bgcolor: now ? 'rgb(var(--fs-accent) / 0.14)' : 'rgb(var(--fs-line) / 0.05)' },
       }}
     >
       <FramePicture frame={frame} sx={{ width: phone ? 72 : 88, borderRadius: '6px', flexShrink: 0 }} />
@@ -106,7 +106,7 @@ function Row({ marker, first, now, phone, frame, editing, onEdit, onSeek, onClip
           </Box>
         </Box>
       )}
-      {now && !editing && !phone && <Box sx={{ fontSize: 12, fontWeight: 700, color: '#99CCF3' }}>Playing</Box>}
+      {now && !editing && !phone && <Box sx={{ fontSize: 12, fontWeight: 700, color: 'rgb(var(--fs-pale))' }}>Playing</Box>}
       {!editing &&
         onClip &&
         (phone ? (
@@ -231,7 +231,7 @@ export default function Moments({ vodId, markers, onChange, time, owner, frames,
           Add one here, or press the flag while you’re live. Only you see this note.
         </Box>
       ) : (
-        <Box sx={{ borderRadius: '12px', border: `1px solid ${C.rowBorder}`, bgcolor: '#0A1929', overflow: 'hidden' }}>
+        <Box sx={{ borderRadius: '12px', border: `1px solid ${C.rowBorder}`, bgcolor: 'rgb(var(--fs-card))', overflow: 'hidden' }}>
           {markers.map((m, i) => (
             <Row
               key={m.id}

@@ -29,7 +29,7 @@ const Search = ({ searchHandler, placeholder, sx, autoFocus }) => {
             color: 'white',
             '& fieldset': { borderColor: '#FFFFFF26' },
             '&:hover fieldset': { borderColor: '#FFFFFF55' },
-            '&.Mui-focused fieldset': { borderColor: '#3399FF' },
+            '&.Mui-focused fieldset': { borderColor: 'rgb(var(--fs-accent))' },
             '& input::placeholder': { color: '#FFFFFF60', opacity: 1 },
           },
         }}

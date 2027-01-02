@@ -1,4 +1,8 @@
-const theme = {
+import { alpha } from '@mui/material/styles'
+
+/** The options of MUI's theme, in the colours of one of ours (themes.js). The palette has the colours
+ * themselves and not their variables, because MUI works out others from them. */
+const darkTheme = (colors) => ({
   breakpoints: {
     keys: ['xs', 'sm', 'md', 'lg', 'xl'],
     values: {
@@ -41,7 +45,7 @@ const theme = {
           marginLeft: '-8px',
         },
         containedPrimary: {
-          backgroundColor: '#007FFF',
+          backgroundColor: 'rgb(var(--fs-primary))',
           color: '#fff',
         },
       },
@@ -51,10 +55,10 @@ const theme = {
             variant: 'code',
           },
           style: {
-            color: '#B2BAC2',
+            color: 'rgb(var(--fs-muted))',
             border: '1px solid',
-            borderColor: '#265D97',
-            backgroundColor: '#132F4C',
+            borderColor: 'rgb(var(--fs-edge))',
+            backgroundColor: 'rgb(var(--fs-raised))',
             fontFamily: 'Consolas,Menlo,Monaco,Andale Mono,Ubuntu Mono,monospace',
             fontWeight: 400,
             fontSize: '0.8125rem',
@@ -62,21 +66,21 @@ const theme = {
             letterSpacing: 0,
             WebkitFontSmoothing: 'subpixel-antialiased',
             '&:hover, &.Mui-focusVisible': {
-              borderColor: '#3399FF',
-              backgroundColor: '#173A5E',
+              borderColor: 'rgb(var(--fs-accent))',
+              backgroundColor: 'rgb(var(--fs-raised-hover))',
               '& .MuiButton-endIcon': {
-                color: '#66B2FF',
+                color: 'rgb(var(--fs-link))',
               },
             },
             '& .MuiButton-startIcon': {
-              color: '#B2BAC2',
+              color: 'rgb(var(--fs-muted))',
             },
             '& .MuiButton-endIcon': {
               display: 'inline-block',
               position: 'absolute',
               right: 0,
               marginRight: 10,
-              color: '#B2BAC2',
+              color: 'rgb(var(--fs-muted))',
             },
           },
         },
@@ -87,7 +91,7 @@ const theme = {
           style: {
             fontSize: '0.875rem',
             fontWeight: 700,
-            color: '#66B2FF',
+            color: 'rgb(var(--fs-link))',
             mb: 1,
             '& svg': {
               ml: -0.5,
@@ -105,12 +109,12 @@ const theme = {
           style: {
             height: 34,
             width: 34,
-            border: '1px solid #132F4C',
+            border: '1px solid rgb(var(--fs-raised))',
             borderRadius: 10,
-            color: '#66B2FF',
+            color: 'rgb(var(--fs-link))',
             '&:hover': {
-              borderColor: '#173A5E',
-              background: 'rgba(19, 47, 76, 0.4)',
+              borderColor: 'rgb(var(--fs-raised-hover))',
+              background: 'rgb(var(--fs-raised) / 0.4)',
             },
           },
         },
@@ -122,23 +126,23 @@ const theme = {
           mt: 0.5,
           minWidth: 160,
           elevation: 0,
-          color: '#B2BAC2',
+          color: 'rgb(var(--fs-muted))',
           backgroundImage: 'none',
-          backgroundColor: '#0A1929',
-          border: '1px solid #132F4C',
+          backgroundColor: 'rgb(var(--fs-card))',
+          border: '1px solid rgb(var(--fs-raised))',
           '& .MuiMenuItem-root': {
             fontSize: '0.875rem',
             fontWeight: 500,
             '&:hover': {
-              backgroundColor: 'rgba(19, 47, 76, 0.4)',
+              backgroundColor: 'rgb(var(--fs-raised) / 0.4)',
             },
             '&:focus': {
-              backgroundColor: 'rgba(19, 47, 76, 0.4)',
+              backgroundColor: 'rgb(var(--fs-raised) / 0.4)',
             },
             '&.Mui-selected': {
               fontWeight: 500,
-              color: '#66B2FF',
-              backgroundColor: '#132F4C',
+              color: 'rgb(var(--fs-link))',
+              backgroundColor: 'rgb(var(--fs-raised))',
             },
           },
         },
@@ -164,7 +168,7 @@ const theme = {
     MuiDivider: {
       styleOverrides: {
         root: {
-          borderColor: 'rgba(194, 224, 255, 0.08)',
+          borderColor: 'rgb(var(--fs-line) / 0.08)',
         },
       },
     },
@@ -174,12 +178,12 @@ const theme = {
       },
       styleOverrides: {
         root: {
-          color: '#a6d2feff',
+          color: 'rgb(var(--fs-pale))',
           fontWeight: 700,
           display: 'inline-flex',
           alignItems: 'center',
           '&:hover': {
-            color: '#b6dbf7ff',
+            color: 'rgb(var(--fs-line))',
           },
           '&.MuiTypography-body1 > svg': {
             marginTop: 2,
@@ -195,7 +199,7 @@ const theme = {
         deleteIcon: {
           color: '#fff',
           '&:hover': {
-            color: '#E7EBF0',
+            color: 'rgb(var(--fs-bright))',
           },
         },
       },
@@ -213,11 +217,11 @@ const theme = {
           textTransform: 'none',
           fontWeight: 500,
           fontSize: '0.875rem',
-          color: '#CDD2D7',
+          color: 'rgb(var(--fs-soft))',
           padding: '8px',
           borderRadius: '8px',
           '&:hover': {
-            backgroundColor: 'rgba(194, 224, 255, 0.08)',
+            backgroundColor: 'rgb(var(--fs-line) / 0.08)',
           },
           '&.Mui-selected': {
             color: '#fff',
@@ -248,15 +252,15 @@ const theme = {
       styleOverrides: {
         root: {
           backgroundImage: 'none',
-          backgroundColor: '#0A1929',
+          backgroundColor: 'rgb(var(--fs-card))',
           '&[href]': {
             textDecorationLine: 'none',
           },
         },
         outlined: {
           display: 'block',
-          borderColor: '#1E4976',
-          backgroundColor: '#132F4C',
+          borderColor: 'rgb(var(--fs-outline))',
+          backgroundColor: 'rgb(var(--fs-raised))',
           'a&, button&': {
             '&:hover': {
               boxShadow: '0px 4px 20px rgba(0, 0, 0, 0.5)',
@@ -269,21 +273,21 @@ const theme = {
       styleOverrides: {
         root: {
           padding: '8px 16px',
-          borderColor: 'rgba(194, 224, 255, 0.08)',
+          borderColor: 'rgb(var(--fs-line) / 0.08)',
         },
         head: {
           color: '#fff',
           fontWeight: 700,
         },
         body: {
-          color: '#B2BAC2',
+          color: 'rgb(var(--fs-muted))',
         },
       },
     },
     MuiToggleButtonGroup: {
       styleOverrides: {
         root: {
-          backgroundColor: '#0A1929',
+          backgroundColor: 'rgb(var(--fs-card))',
         },
       },
     },
@@ -292,14 +296,14 @@ const theme = {
         root: {
           textTransform: 'none',
           fontWeight: 500,
-          color: '#CDD2D7',
-          borderColor: '#1E4976',
+          color: 'rgb(var(--fs-soft))',
+          borderColor: 'rgb(var(--fs-outline))',
           '&.Mui-selected': {
             color: '#fff',
-            borderColor: '#0059B2 !important',
-            backgroundColor: '#132F4C',
+            borderColor: 'rgb(var(--fs-accent-deep)) !important',
+            backgroundColor: 'rgb(var(--fs-raised))',
             '&:hover': {
-              backgroundColor: '#173A5E',
+              backgroundColor: 'rgb(var(--fs-raised-hover))',
             },
           },
         },
@@ -345,7 +349,7 @@ const theme = {
         track: {
           opacity: 1,
           borderRadius: 32,
-          backgroundColor: '#2D3843',
+          backgroundColor: 'rgb(var(--fs-track))',
         },
         thumb: {
           flexShrink: 0,
@@ -359,14 +363,14 @@ const theme = {
         root: {
           textTransform: 'none',
           fontWeight: 700,
-          color: '#CDD2D7',
-          borderColor: '#1E4976',
+          color: 'rgb(var(--fs-soft))',
+          borderColor: 'rgb(var(--fs-outline))',
           '&.Mui-selected': {
             color: '#fff',
-            borderColor: '#0059B2 !important',
-            backgroundColor: '#132F4C',
+            borderColor: 'rgb(var(--fs-accent-deep)) !important',
+            backgroundColor: 'rgb(var(--fs-raised))',
             '&:hover': {
-              backgroundColor: '#173A5E',
+              backgroundColor: 'rgb(var(--fs-raised-hover))',
             },
           },
         },
@@ -376,38 +380,38 @@ const theme = {
   palette: {
     mode: 'dark',
     primary: {
-      50: '#F0F7FF',
-      100: '#C2E0FF',
-      200: '#99CCF3',
-      300: '#66B2FF',
-      400: '#3399FF',
-      500: '#007FFF',
-      600: '#0072E5',
-      700: '#0059B2',
-      800: '#004C99',
-      900: '#003A75',
-      main: '#3399FF',
-      light: '#66B2FF',
-      dark: '#0059B2',
+      50: colors.bright,
+      100: colors.line,
+      200: colors.pale,
+      300: colors.link,
+      400: colors.accent,
+      500: colors.primary,
+      600: colors.button,
+      700: colors['accent-deep'],
+      800: colors['accent-deepest'],
+      900: colors['raised-hover'],
+      main: colors.accent,
+      light: colors.link,
+      dark: colors['accent-deep'],
       contrastText: 'rgba(0, 0, 0, 0.87)',
     },
-    divider: 'rgba(194, 224, 255, 0.08)',
+    divider: alpha(colors.line, 0.08),
     primaryDark: {
-      50: '#E2EDF8',
-      100: '#CEE0F3',
-      200: '#91B9E3',
-      300: '#5090D3',
-      400: '#265D97',
-      500: '#1E4976',
-      600: '#173A5E',
-      700: '#132F4C',
-      800: '#001E3C',
-      900: '#0A1929',
-      main: '#5090D3',
+      50: colors.bright,
+      100: colors.ice,
+      200: colors.sky,
+      300: colors.accent,
+      400: colors.edge,
+      500: colors.outline,
+      600: colors['raised-hover'],
+      700: colors.raised,
+      800: colors.page,
+      900: colors.card,
+      main: colors.accent,
     },
     background: {
-      default: '#001E3C',
-      paper: '#0A1929',
+      default: colors.page,
+      paper: colors.card,
     },
     common: {
       black: '#1D1D1D',
@@ -415,21 +419,21 @@ const theme = {
     },
     text: {
       primary: '#fff',
-      secondary: '#B2BAC2',
+      secondary: colors.muted,
       disabled: 'rgba(255, 255, 255, 0.5)',
       icon: 'rgba(255, 255, 255, 0.5)',
     },
     grey: {
       50: '#F3F6F9',
-      100: '#E7EBF0',
-      200: '#E0E3E7',
-      300: '#CDD2D7',
-      400: '#B2BAC2',
-      500: '#A0AAB4',
-      600: '#6F7E8C',
-      700: '#3E5060',
-      800: '#2D3843',
-      900: '#1A2027',
+      100: colors.bright,
+      200: colors.bright,
+      300: colors.soft,
+      400: colors.muted,
+      500: colors.muted,
+      600: colors.dim,
+      700: colors['line-dim'],
+      800: colors.track,
+      900: colors.inset,
       A100: '#f5f5f5',
       A200: '#eeeeee',
       A400: '#bdbdbd',
@@ -538,7 +542,7 @@ const theme = {
       fontSize: 'clamp(1.5rem, 0.9643rem + 1.4286vw, 2.25rem)',
       fontWeight: 800,
       lineHeight: 1.2222222222222223,
-      color: '#E7EBF0',
+      color: 'rgb(var(--fs-bright))',
     },
     h3: {
       fontFamily:
@@ -562,7 +566,7 @@ const theme = {
       fontSize: '1.5rem',
       lineHeight: 1.5,
       letterSpacing: 0.1,
-      color: '#66B2FF',
+      color: 'rgb(var(--fs-link))',
       fontWeight: 400,
     },
     h6: {
@@ -637,7 +641,7 @@ const theme = {
     },
   },
   nprogress: {
-    color: '#3399FF',
+    color: 'rgb(var(--fs-accent))',
   },
   props: {
     MuiBadge: {
@@ -711,5 +715,6 @@ const theme = {
     snackbar: 1400,
     tooltip: 1500,
   },
-}
-export default theme
+})
+
+export default darkTheme

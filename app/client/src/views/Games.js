@@ -273,7 +273,7 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
                         cursor: 'pointer',
                         transition: 'transform 0.2s ease, box-shadow 0.2s ease, border 0.2s ease',
                         border: '2px solid',
-                        borderColor: isSelected ? '#2684FF' : 'transparent',
+                        borderColor: isSelected ? 'rgb(var(--fs-accent-strong))' : 'transparent',
                         '&:hover': {
                           transform: 'scale(1.04)',
                           boxShadow: '0 8px 24px #00000080',

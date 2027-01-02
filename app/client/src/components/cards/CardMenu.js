@@ -14,7 +14,7 @@ const CardMenu = ({ anchorEl, onClose, items, authenticated }) => (
     slotProps={{
       paper: {
         sx: {
-          bgcolor: '#0b132b',
+          bgcolor: 'rgb(var(--fs-panel))',
           border: '1px solid #FFFFFF14',
           borderRadius: '10px',
           minWidth: 160,

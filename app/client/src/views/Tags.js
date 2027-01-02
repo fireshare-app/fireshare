@@ -262,8 +262,8 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
                   flexShrink: 0,
                   color: 'white',
                   borderRadius: '8px',
-                  bgcolor: '#3399FF',
-                  '&:hover': { bgcolor: '#1976D2' },
+                  bgcolor: 'rgb(var(--fs-accent))',
+                  '&:hover': { bgcolor: 'rgb(var(--fs-button-hover))' },
                 }}
               >
                 New Tag
@@ -339,7 +339,7 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
                             overflow: 'hidden',
                             cursor: 'pointer',
                             border: '2px solid',
-                            borderColor: isSelected ? '#2684FF' : cardBorderColor(color),
+                            borderColor: isSelected ? 'rgb(var(--fs-accent-strong))' : cardBorderColor(color),
                             ...(!preview && { bgcolor: `${color}44` }),
                             display: 'flex',
                             alignItems: 'center',
@@ -593,7 +593,7 @@ const Tags = ({ authenticated, searchText, can = () => false }) => {
               onClick={handleSaveTag}
               variant="contained"
               disabled={!newTagName.trim()}
-              sx={{ borderRadius: '8px', bgcolor: '#3399FF', '&:hover': { bgcolor: '#1976D2' } }}
+              sx={{ borderRadius: '8px', bgcolor: 'rgb(var(--fs-accent))', '&:hover': { bgcolor: 'rgb(var(--fs-button-hover))' } }}
             >
               {editingTag ? 'Save' : 'Create'}
             </Button>

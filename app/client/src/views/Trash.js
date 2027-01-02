@@ -52,9 +52,9 @@ const TrashCard = React.memo(function TrashCard({ item, who, selected, selecting
       sx={{ position: 'relative', bgcolor: '#00000066', borderRadius: { xs: 0, sm: '12px' }, color: '#fff', cursor: selecting ? 'pointer' : 'default' }}
     >
       {selected && (
-        <Box sx={{ position: 'absolute', inset: 0, border: '2px solid #2684FF', borderRadius: { xs: 0, sm: '12px' }, zIndex: 3, pointerEvents: 'none' }} />
+        <Box sx={{ position: 'absolute', inset: 0, border: '2px solid rgb(var(--fs-accent-strong))', borderRadius: { xs: 0, sm: '12px' }, zIndex: 3, pointerEvents: 'none' }} />
       )}
-      <Box sx={{ position: 'relative', aspectRatio: '16 / 9', overflow: 'hidden', bgcolor: 'rgba(30, 60, 130, 0.2)', borderRadius: { xs: 0, sm: '12px 12px 0 0' } }}>
+      <Box sx={{ position: 'relative', aspectRatio: '16 / 9', overflow: 'hidden', bgcolor: 'rgb(var(--fs-outline) / 0.2)', borderRadius: { xs: 0, sm: '12px 12px 0 0' } }}>
         <Poster item={item} />
         {item.type === 'video' && <Box sx={badgeSx}>{toHHMMSS(item.duration || 0)}</Box>}
         <ButtonBase
@@ -72,8 +72,8 @@ const TrashCard = React.memo(function TrashCard({ item, who, selected, selecting
             width: 26,
             height: 26,
             borderRadius: '7px',
-            border: `2px solid ${selected ? '#2684FF' : 'rgba(255,255,255,0.75)'}`,
-            bgcolor: selected ? '#2684FF' : 'rgba(0,0,0,0.5)',
+            border: `2px solid ${selected ? 'rgb(var(--fs-accent-strong))' : 'rgba(255,255,255,0.75)'}`,
+            bgcolor: selected ? 'rgb(var(--fs-accent-strong))' : 'rgba(0,0,0,0.5)',
             color: '#fff',
             '&.Mui-focusVisible': { outline: `2px solid ${C.link}`, outlineOffset: 2 },
           }}
@@ -271,7 +271,7 @@ export default function Trash({ isAdmin, currentUser, searchText }) {
             </Box>
           </Box>
           {mine.length > 0 && (
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: '16px', p: '10px 10px 10px 16px', borderRadius: '12px', border: `1px solid ${C.rowBorder}`, bgcolor: '#0A1929' }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: '16px', p: '10px 10px 10px 16px', borderRadius: '12px', border: `1px solid ${C.rowBorder}`, bgcolor: 'rgb(var(--fs-card))' }}>
               <Box sx={{ flex: 1 }}>
                 <Box sx={{ fontSize: 14, fontWeight: 700 }}>{sizeLabel(total(mine))} used</Box>
                 <Box sx={{ fontSize: 12.5, color: C.muted, mt: '1px' }}>{everyone ? 'Counts toward each person’s storage' : 'Counts toward your storage'}</Box>
@@ -296,8 +296,8 @@ export default function Trash({ isAdmin, currentUser, searchText }) {
                 mb: '20px',
                 p: '8px 8px 8px 16px',
                 borderRadius: '10px',
-                bgcolor: 'rgba(38,132,255,0.14)',
-                border: '1px solid rgba(38,132,255,0.45)',
+                bgcolor: 'rgb(var(--fs-accent-strong) / 0.14)',
+                border: '1px solid rgb(var(--fs-accent-strong) / 0.45)',
               }}
             >
               <Box aria-live="polite" sx={{ fontSize: 14, fontWeight: 700, flex: phone ? '1 1 100%' : 'none' }}>

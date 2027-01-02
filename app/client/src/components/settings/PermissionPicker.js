@@ -37,7 +37,7 @@ export default function PermissionPicker({ access, value, onChange }) {
   }
 
   return (
-    <Box sx={{ border: '1px solid #1E4976', borderRadius: '8px' }}>
+    <Box sx={{ border: '1px solid rgb(var(--fs-outline))', borderRadius: '8px' }}>
       {groups.map((group, i) => {
         const own = permissions.filter((p) => p.group === group.key)
         const mine = held.filter((k) => byKey[k]?.group === group.key)
@@ -49,7 +49,7 @@ export default function PermissionPicker({ access, value, onChange }) {
             key={group.key}
             role="group"
             aria-label={group.label}
-            sx={{ px: 1.75, py: 1.5, borderTop: i ? '1px solid #1E4976' : 0 }}
+            sx={{ px: 1.75, py: 1.5, borderTop: i ? '1px solid rgb(var(--fs-outline))' : 0 }}
           >
             <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1 }}>
               <Typography sx={{ fontSize: 13.5, fontWeight: 600 }}>{group.label}</Typography>
@@ -58,7 +58,7 @@ export default function PermissionPicker({ access, value, onChange }) {
                   aria-expanded={shown}
                   aria-label={`${group.label}: one by one`}
                   onClick={() => setOpen((o) => ({ ...o, [group.key]: !o[group.key] }))}
-                  sx={{ fontSize: 12.5, color: '#66B2FF', borderRadius: '4px', px: 0.5 }}
+                  sx={{ fontSize: 12.5, color: 'rgb(var(--fs-link))', borderRadius: '4px', px: 0.5 }}
                 >
                   {shown ? 'Hide details' : 'One by one'}
                 </ButtonBase>
@@ -101,7 +101,9 @@ export default function PermissionPicker({ access, value, onChange }) {
                     label={
                       <Box sx={{ pt: '7px' }}>
                         <Typography sx={{ fontSize: 12.5, lineHeight: 1.4 }}>{p.label}</Typography>
-                        <Typography sx={{ fontSize: 12, lineHeight: 1.4, color: '#B2BAC2' }}>{p.about}</Typography>
+                        <Typography sx={{ fontSize: 12, lineHeight: 1.4, color: 'rgb(var(--fs-muted))' }}>
+                          {p.about}
+                        </Typography>
                       </Box>
                     }
                   />

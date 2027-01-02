@@ -178,7 +178,7 @@ const ViewImage = ({ authenticated }) => {
           <Box
             sx={{
               flexShrink: 0,
-              bgcolor: '#041223',
+              bgcolor: 'rgb(var(--fs-panel))',
               borderTop: '1px solid #FFFFFF14',
               px: { xs: 2, sm: 3 },
               py: 2,

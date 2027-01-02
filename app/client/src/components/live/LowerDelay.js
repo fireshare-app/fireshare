@@ -41,7 +41,7 @@ export default function LowerDelay({ on, onChange, sheet }) {
           justifyContent: 'space-between',
           textAlign: 'left',
           fontFamily: 'inherit',
-          '&:hover, &:focus-visible': { bgcolor: 'rgba(194,224,255,0.12)' },
+          '&:hover, &:focus-visible': { bgcolor: 'rgb(var(--fs-line) / 0.12)' },
         }}
       >
         <Box component="span">
@@ -60,7 +60,7 @@ export default function LowerDelay({ on, onChange, sheet }) {
             height: 20,
             p: '2px',
             borderRadius: '10px',
-            bgcolor: on ? C.primary : 'rgba(194,224,255,0.25)',
+            bgcolor: on ? C.primary : 'rgb(var(--fs-line) / 0.25)',
             transition: 'background-color .15s',
           }}
         >
@@ -98,7 +98,12 @@ export default function LowerDelay({ on, onChange, sheet }) {
             <ButtonBase
               ref={confirm}
               onClick={() => answer(true)}
-              sx={{ ...button, bgcolor: C.primary, color: '#fff', '&:hover, &:focus-visible': { bgcolor: '#3399FF' } }}
+              sx={{
+                ...button,
+                bgcolor: C.primary,
+                color: '#fff',
+                '&:hover, &:focus-visible': { bgcolor: 'rgb(var(--fs-accent))' },
+              }}
             >
               Turn on anyway
             </ButtonBase>

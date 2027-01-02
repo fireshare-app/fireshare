@@ -127,11 +127,11 @@ export default function GlobalDragDropOverlay({ children }) {
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
-                    border: '2px dashed #2684FF',
+                    border: '2px dashed rgb(var(--fs-accent-strong))',
                     borderRadius: 4,
                     px: 8,
                     py: 6,
-                    bgcolor: 'rgba(38, 132, 255, 0.08)',
+                    bgcolor: 'rgb(var(--fs-accent-strong) / 0.08)',
                   }}
                 >
                   <CloudUploadIcon sx={{ fontSize: 72, color: '#fff', mb: 2 }} />

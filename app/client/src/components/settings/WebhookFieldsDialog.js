@@ -42,11 +42,11 @@ const codeSx = {
   p: '12px 14px',
   borderRadius: '10px',
   border: `1px solid ${C.rowBorder}`,
-  bgcolor: '#041223',
+  bgcolor: 'rgb(var(--fs-panel))',
   fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
   fontSize: 12.5,
   lineHeight: 1.6,
-  color: '#E3EAF2',
+  color: 'rgb(var(--fs-bright))',
   whiteSpace: 'pre-wrap',
   overflowWrap: 'anywhere',
 }
@@ -107,7 +107,7 @@ export default function WebhookFieldsDialog({ open, onClose, onUseExample, canUs
                   cursor: 'pointer',
                   fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
                   fontSize: 12.5,
-                  '&:hover': { bgcolor: 'rgba(194, 224, 255, 0.12)' },
+                  '&:hover': { bgcolor: 'rgb(var(--fs-line) / 0.12)' },
                 }}
               >
                 [[{f.name}]]

@@ -7,7 +7,7 @@
 /* Spotlight darkens these, each under a shade of its own. */
 [data-group],
 .dims {
-  --shade: #000a14;
+  --shade: rgb(var(--fs-void));
 }
 [data-group]::after,
 .dims::after {
@@ -18,17 +18,17 @@
   border-radius: inherit;
   background: var(--shade);
   opacity: 0;
-  transition: opacity 0.28s ease;
+  transition: opacity 0.08s ease-out;
   pointer-events: none;
 }
 main {
-  transition: background-color 0.28s ease;
+  transition: background-color 0.08s ease-out;
 }
 body[data-spotlight] .dims::after {
   opacity: var(--dark);
 }
 body[data-spotlight] main {
-  background-color: rgb(0 10 20 / var(--dark));
+  background-color: rgb(var(--fs-void) / var(--dark));
 }
 
 /* Each shape is drawn at one size, and --u is a pixel of that: 419 by 202.5 for a large one, 390 by
@@ -130,7 +130,7 @@ body[data-spotlight] main {
 
 /* Cut-out: each digit is a window on one of the day's pictures. */
 .dc.cutout {
-  --veil: linear-gradient(rgb(6 23 43 / 0.22), rgb(6 23 43 / 0.22));
+  --veil: linear-gradient(rgb(var(--fs-card) / 0.22), rgb(var(--fs-card) / 0.22));
 }
 .dc.cutout .number {
   display: flex;
@@ -174,7 +174,7 @@ body[data-spotlight] main {
   inset: 0;
   isolation: isolate;
   background: var(--light);
-  transition: opacity 0.28s ease;
+  transition: opacity 0.08s ease-out;
 }
 .dc.poster .print img {
   filter: grayscale(1) brightness(1.2) contrast(1.25);
@@ -191,12 +191,12 @@ body[data-spotlight] main {
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(to bottom, rgb(0 10 20 / 0.5), transparent 22%),
+    linear-gradient(to bottom, rgb(var(--fs-void) / 0.5), transparent 22%),
     linear-gradient(to top, var(--deep) 8%, transparent 66%);
 }
 .dc.poster .number {
   color: #fff;
-  text-shadow: 0 calc(2 * var(--u)) calc(28 * var(--u)) rgb(0 10 20 / 0.55);
+  text-shadow: 0 calc(2 * var(--u)) calc(28 * var(--u)) rgb(var(--fs-void) / 0.55);
 }
 .dc.poster .month {
   color: var(--color);
@@ -529,7 +529,7 @@ body[data-spotlight] main {
   position: relative;
 }
 .dc.strip.poster .foot {
-  background: linear-gradient(to right, var(--deep) 45%, rgb(0 10 20 / 0.45));
+  background: linear-gradient(to right, var(--deep) 45%, rgb(var(--fs-void) / 0.45));
 }
 .dc.strip.tearoff .face {
   --room: calc(122 * var(--u));

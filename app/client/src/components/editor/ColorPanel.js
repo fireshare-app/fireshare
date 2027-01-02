@@ -82,7 +82,7 @@ const ColorPanel = ({ source, tonemap, caps, compare, onTonemap, onCompare, edit
                   </div>
                 )}
                 {op?.note && <span style={{ fontSize: 12, color: '#F5C3A3', lineHeight: 1.5 }}>{op.note}</span>}
-                <p style={{ margin: 0, fontSize: 13, lineHeight: 1.55, color: '#CDD2D7' }}>{TONEMAP_DESCRIPTIONS[tonemap]}</p>
+                <p style={{ margin: 0, fontSize: 13, lineHeight: 1.55, color: 'rgb(var(--fs-soft))' }}>{TONEMAP_DESCRIPTIONS[tonemap]}</p>
               </>
             )}
           </div>

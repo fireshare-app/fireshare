@@ -2,7 +2,7 @@ import React from 'react'
 import { Link } from 'react-router-dom'
 import { Modal } from '@mui/material'
 import { motion } from 'framer-motion'
-import { getImageThumbnailUrl, getPosterUrl } from '../../common/utils'
+import { cardPictureUrl } from '../cards/CardPicture'
 import UserAvatar from '../user/UserAvatar'
 import { AlbumIcon, ChevronIcon, CloseIcon } from './icons'
 import { aspectRatioOf, dateAndTime, isTall, partOfDay, plural, timeOf, timeSpan } from './mediaFacts'
@@ -26,7 +26,7 @@ export const inputSx = {
     borderRadius: '8px',
     '& fieldset': { borderColor: '#FFFFFF26' },
     '&:hover fieldset': { borderColor: '#FFFFFF55' },
-    '&.Mui-focused fieldset': { borderColor: '#3399FF' },
+    '&.Mui-focused fieldset': { borderColor: 'rgb(var(--fs-accent))' },
   },
   '& .MuiInputBase-input.Mui-disabled': {
     WebkitTextFillColor: 'rgba(255, 255, 255, 0.85)',
@@ -101,8 +101,9 @@ export function MediaFrame({ label, info, stage, session, id, onVisit, panel }) 
 }
 
 /** The panel: `tabs` ([key, label, count]), or a `heading` in their place, then `children`,
- * then the row of actions. `extra` goes beside the close button. */
-export function MediaPanel({ tabs, tab, onTab, heading, extra, onClose, children, actions }) {
+ * then the row of actions. `extra` goes beside the close button. `waiting`: nothing can be done
+ * with it yet. */
+export function MediaPanel({ tabs, tab, onTab, heading, extra, onClose, children, actions, waiting = false }) {
   return (
     <aside className="panel" aria-label="Details">
       <div className="top">
@@ -136,7 +137,9 @@ export function MediaPanel({ tabs, tab, onTab, heading, extra, onClose, children
         </button>
       </div>
       {children}
-      <div className="foot">{actions}</div>
+      <div className="foot">
+        <fieldset disabled={waiting}>{actions}</fieldset>
+      </div>
     </aside>
   )
 }
@@ -147,15 +150,23 @@ export const IconButton = ({ label, className = 'ib', children, ...rest }) => (
   </button>
 )
 
-/** The title, who it is from and when, the views, and the description. */
-export function MediaHeading({ title, media, date, views, description }) {
+/** Holds the place of something that is still loading. */
+export const Waiting = ({ className = '', ...style }) => (
+  <span className={`wait ${className}`} style={style} aria-hidden="true" />
+)
+
+/** The title, who it is from and when, the views, and the description. `waiting`: only the
+ * title and the date are known yet. */
+export function MediaHeading({ title, media, date, views, description, waiting = false }) {
   const { uploader, credited_to: creditedTo } = media
   const name = uploader && (uploader.name || uploader.username)
   const when = date && dateAndTime(date)
   return (
     <div>
       <h2>{title || 'Untitled'}</h2>
-      <div className="by">
+      <div className="by" aria-busy={waiting || undefined}>
+        {waiting && <Waiting width={24} height={24} borderRadius="50%" />}
+        {waiting && <Waiting width={56} height={12} />}
         {uploader?.username && <UserAvatar user={uploader} size={24} radius="50%" />}
         <span>
           {uploader?.username && <Link to={`/profile/${uploader.username}`}>{name}</Link>}
@@ -163,14 +174,17 @@ export function MediaHeading({ title, media, date, views, description }) {
           {when}
         </span>
         {creditedTo && <span>Posted by {creditedTo}</span>}
-        <span className="sp">{plural(views ?? 0, 'view')}</span>
+        {waiting ? (
+          <Waiting className="sp" width={48} height={12} />
+        ) : (
+          <span className="sp">{plural(views ?? 0, 'view')}</span>
+        )}
       </div>
       {description && <p className="desc">{description}</p>}
     </div>
   )
 }
 
-const pictureOf = (item) => (item.type === 'video' ? getPosterUrl(item.id) : getImageThumbnailUrl(item.id))
 // A tile keeps the shape of what it opens, within reason.
 const tileShape = (item) => Math.min(2.4, Math.max(9 / 16, aspectRatioOf(item)))
 
@@ -178,7 +192,8 @@ const tileShape = (item) => Math.min(2.4, Math.max(9 / 16, aspectRatioOf(item)))
  * only shows them. */
 export function SessionStrip({ session, id, onVisit }) {
   const now = React.useRef(null)
-  React.useEffect(() => {
+  // Before it is drawn: the strip is made anew for each one that is gone on to.
+  React.useLayoutEffect(() => {
     const tile = now.current
     const row = tile?.parentElement
     if (row) row.scrollLeft = tile.offsetLeft - row.offsetLeft - (row.clientWidth - tile.clientWidth) / 2
@@ -206,7 +221,10 @@ export function SessionStrip({ session, id, onVisit }) {
             >
               <span
                 className="th"
-                style={{ aspectRatio: tileShape(item), backgroundImage: `url("${pictureOf(item)}")` }}
+                style={{
+                  aspectRatio: tileShape(item),
+                  backgroundImage: `url("${cardPictureUrl(item.type, item.id)}")`,
+                }}
               />
               <span className="when">{timeOf(item.at)}</span>
             </button>

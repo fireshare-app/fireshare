@@ -312,7 +312,7 @@ export const FailedPanel = ({ job, facts, gpu, estimates, onRetry, onKeepEditing
       <div className="e-ib" style={{ gap: 16 }}>
         <div className="failbox">
           <div style={{ fontSize: 15, fontWeight: 700, color: '#F5C3A3' }}>{title}</div>
-          <div style={{ fontSize: 13, lineHeight: 1.55, color: '#E7EBF0' }}>
+          <div style={{ fontSize: 13, lineHeight: 1.55, color: 'rgb(var(--fs-bright))' }}>
             {step ? `It failed at the step “${step.label}”` : 'It failed'}
             {step?.key === 'render' && Number.isFinite(at) ? `, at ${fmt(at)} of ${fmt(facts.length)}` : ''}. {job.error}
           </div>

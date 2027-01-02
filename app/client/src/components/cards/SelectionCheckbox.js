@@ -28,16 +28,16 @@ export default function SelectionCheckbox({ editMode, selected, onToggle, size =
         width: size,
         height: size,
         borderRadius: `${size / 4}px`,
-        bgcolor: selected ? '#1565C0CC' : '#00000055',
+        bgcolor: selected ? 'rgb(var(--fs-accent-deep) / 0.8)' : '#00000055',
         border: '2px solid',
-        borderColor: selected ? '#90CAF9' : 'rgba(255,255,255,0.5)',
+        borderColor: selected ? 'rgb(var(--fs-pale))' : 'rgba(255,255,255,0.5)',
         display: editMode ? 'flex' : 'none',
         alignItems: 'center',
         justifyContent: 'center',
         // Above the game suggestion bar and the hover buttons.
         zIndex: 4,
         cursor: 'pointer',
-        '&:hover': { borderColor: '#90CAF9' },
+        '&:hover': { borderColor: 'rgb(var(--fs-pale))' },
         '@media (hover: hover)': { '*:hover > &': { display: 'flex' } },
       }}
     >

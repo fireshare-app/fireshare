@@ -54,7 +54,7 @@ const GameScanStatus = ({ open, onComplete, authenticated }) => {
       >
         <SyncIcon
           sx={{
-            color: '#2684FF',
+            color: 'rgb(var(--fs-accent-strong))',
             mr: 1,
             fontSize: 18,
             flexShrink: 0,
@@ -77,7 +77,7 @@ const GameScanStatus = ({ open, onComplete, authenticated }) => {
           ) : (
             <>
               Scanning for games{' '}
-              <Box component="span" sx={{ color: '#2684FF' }}>
+              <Box component="span" sx={{ color: 'rgb(var(--fs-accent-strong))' }}>
                 {scanStatus.current}/{scanStatus.total}
               </Box>
             </>
@@ -101,7 +101,7 @@ const GameScanStatus = ({ open, onComplete, authenticated }) => {
       >
         <SyncIcon
           sx={{
-            color: '#2684FF',
+            color: 'rgb(var(--fs-accent-strong))',
             fontSize: 18,
             ...spinAnimation,
           }}

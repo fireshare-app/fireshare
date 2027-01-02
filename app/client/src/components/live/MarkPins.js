@@ -70,7 +70,7 @@ export default function MarkPins({ markers, duration, frames, onSeek, onWant }) 
                   transform: 'rotate(45deg)',
                   borderRadius: '2px',
                   bgcolor: '#FFDC48',
-                  border: '2px solid #041223',
+                  border: '2px solid rgb(var(--fs-panel))',
                   boxSizing: 'border-box',
                 }}
               />
@@ -84,8 +84,8 @@ export default function MarkPins({ markers, duration, frames, onSeek, onWant }) 
                     width,
                     borderRadius: '10px',
                     overflow: 'hidden',
-                    bgcolor: '#132F4C',
-                    border: '1px solid #265D97',
+                    bgcolor: 'rgb(var(--fs-raised))',
+                    border: '1px solid rgb(var(--fs-edge))',
                     color: '#fff',
                     textAlign: 'left',
                     boxShadow: '0 14px 34px rgba(0,0,0,0.55)',

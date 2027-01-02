@@ -91,7 +91,7 @@ const TagVideos = ({ cardSize, authenticated, can, searchText }) => {
 
   if (loading) return <LoadingSpinner />
 
-  const color = tag?.color || '#2684FF'
+  const color = tag?.color || 'rgb(var(--fs-accent-strong))'
 
   return (
     <>
@@ -138,7 +138,7 @@ const TagVideos = ({ cardSize, authenticated, can, searchText }) => {
           height: 200,
           overflow: 'hidden',
           mb: 3,
-          bgcolor: '#0A1929',
+          bgcolor: 'rgb(var(--fs-card))',
         }}
       >
         {/* Videos and images cycling in the background */}

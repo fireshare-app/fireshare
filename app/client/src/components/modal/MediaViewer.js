@@ -14,37 +14,48 @@ const orNull = (request) =>
 /** What surrounds a video or image, or as much as is known when that can't be had. */
 const contextOf = async (service, id, gameOf) => (await orNull(service.getContext(id))) || { game: await gameOf() }
 
-const loadVideo = async ({ id }) => {
-  const [details, context, tags] = await Promise.all([
-    VideoService.getDetails(id).then((res) => res.data),
+// What it is, and what is around it, which the server takes longer to find.
+const loadVideo = ({ id }) => ({
+  itself: VideoService.getDetails(id).then((res) => res.data),
+  around: Promise.all([
     contextOf(VideoService, id, () => orNull(GameService.getVideoGame(id))),
     orNull(TagService.getVideoTags(id)),
-  ])
-  return { details, context, tags: tags || [] }
-}
+  ]).then(([context, tags]) => ({ context, tags: tags || [] })),
+})
 
-const loadImage = async ({ id, listed }) => {
-  const [details, context] = await Promise.all([
-    ImageService.getDetails(id).then(
-      (res) => res.data,
-      (err) => {
-        if (listed) return listed
-        throw err
-      },
-    ),
-    contextOf(ImageService, id, async () => listed?.game || null),
-  ])
-  return { details, context }
-}
+const loadImage = ({ id, listed }) => ({
+  itself: ImageService.getDetails(id).then(
+    (res) => res.data,
+    (err) => {
+      if (listed) return listed
+      throw err
+    },
+  ),
+  around: contextOf(ImageService, id, async () => listed?.game || null).then((context) => ({ context })),
+})
 
-/** What the page's list has of it, which is enough for the window to open with. Going on from
- * `shown`, it is enough within the same session: to or from another the window changes size,
- * which it does once, when everything is here. */
-const known = ({ id, listed }, shown) => {
+/** An item of a session, as far as that says what it is. */
+const detailsOf = ({ title, at, width, height, duration, private: isPrivate }) => ({
+  info: { title, width, height, duration, private: isPrivate },
+  recorded_at: at,
+  created_at: at,
+})
+
+/** What the page's list has of it, or the session of the one `shown`, which is enough for the
+ * window to open with. Going on from `shown`, it is enough within the same session: to or from
+ * another the window changes size, which it does once, when everything is here.
+ *
+ * `brief` is for what only the session told of: the panel holds the place of the rest. */
+const known = ({ type, id, listed }, shown) => {
   const session = shown?.context.session
-  if (!listed || (shown && !session?.items.some((item) => item.id === id))) return null
-  return { details: listed, context: { game: listed.game, session }, tags: listed.tags || [] }
+  const there = session?.items.find((item) => item.type === type && item.id === id)
+  if (shown && !there) return null
+  if (listed)
+    return { details: listed, context: { game: listed.game, session, pending: true }, tags: listed.tags || [] }
+  return there ? { brief: true, details: detailsOf(there), context: { session, pending: true }, tags: [] } : null
 }
+
+const keyOf = ({ type, id }) => `${type}-${id}`
 
 /**
  * The window that a page's videos and images open in.
@@ -52,8 +63,8 @@ const known = ({ id, listed }, shown) => {
  * The page says which is open: `videoId`, with the `videos` it lists, or `image` (one from its
  * list). It opens at once with what the list has, and the rest joins it. From there, what
  * else was recorded that evening, and the video an image was taken during, open in the same
- * window, whether the page lists them or not; `onStep(1 or -1)` goes on through the page's
- * own list. `onVideoUpdate({ id, … })` and `onImageUpdate(id, change)` say what was changed,
+ * window, whether the page lists them or not, and as fast; `onStep(1 or -1)` goes on through
+ * the page's own list. `onVideoUpdate({ id, … })` and `onImageUpdate(id, change)` say what was changed,
  * as it is.
  */
 export default function MediaViewer({
@@ -79,7 +90,10 @@ export default function MediaViewer({
 
   const target = React.useMemo(() => {
     if (!opened) return null
-    if (visit) return visit
+    if (visit) {
+      const listed = visit.type === 'video' ? videos?.find((v) => v.video_id === visit.id) : undefined
+      return { ...visit, listed }
+    }
     return videoId
       ? { type: 'video', id: videoId, listed: videos?.find((v) => v.video_id === videoId) }
       : { type: 'image', id: imageId, listed: image, edit: startInEditMode }
@@ -88,27 +102,50 @@ export default function MediaViewer({
   }, [opened, visit])
 
   const latest = React.useRef()
-  latest.current = { shown, onClose, onStep }
+  latest.current = { shown, onClose, onStep, onVideoUpdate, onImageUpdate }
+  // All there is of those that were shown since the window opened, for going back to one, and
+  // which was the last of them.
+  const loaded = React.useRef(new Map())
+  const settled = React.useRef(null)
 
   React.useEffect(() => {
     if (!target) {
+      loaded.current.clear()
+      settled.current = null
       setShown(null)
       return undefined
     }
     let cancelled = false
     const { type, id, start } = target
+    const key = keyOf(target)
     // Only the image that was opened to be edited is, not the ones gone on to.
     const before = latest.current.shown
     const edit = Boolean(!before && target.edit && authenticated)
-    const begun = known(target, before)
+    const begun = loaded.current.get(key) || known(target, before)
     if (begun) setShown({ type, id, start, edit, ...begun })
-    const load = type === 'video' ? loadVideo(target) : loadImage(target)
-    load.then(
-      (loaded) => !cancelled && setShown({ type, id, start, edit, ...loaded }),
+    const { itself, around } = type === 'video' ? loadVideo(target) : loadImage(target)
+    // It plays as soon as it is known what it is, without waiting for what is around it.
+    if (begun?.brief) {
+      itself.then(
+        (details) => !cancelled && setShown({ type, id, start, edit, ...begun, details, brief: false }),
+        () => {},
+      )
+    }
+    Promise.all([itself, around]).then(
+      ([details, rest]) => {
+        if (cancelled) return
+        loaded.current.set(key, { details, ...rest })
+        settled.current = { type, id, start }
+        setShown({ type, id, start, edit, details, ...rest })
+      },
       () => {
         if (cancelled) return
         setAlert({ type: 'error', message: `Unable to load the ${type}.`, open: true })
-        if (begun || !latest.current.shown) latest.current.onClose()
+        // Back to the one before it.
+        const last = settled.current
+        const back = last && keyOf(last) !== key && loaded.current.get(keyOf(last))
+        if (back) setShown({ ...last, ...back })
+        else latest.current.onClose()
       },
     )
     return () => {
@@ -118,6 +155,15 @@ export default function MediaViewer({
 
   const close = React.useCallback(() => latest.current.onClose(), [])
   const step = React.useCallback((by) => latest.current.onStep?.(by), [])
+  // What was kept of one is not what it is any more.
+  const videoUpdated = React.useCallback((change) => {
+    loaded.current.delete(keyOf({ type: 'video', id: change.id }))
+    latest.current.onVideoUpdate?.(change)
+  }, [])
+  const imageUpdated = React.useCallback((id, change) => {
+    loaded.current.delete(keyOf({ type: 'image', id }))
+    latest.current.onImageUpdate?.(id, change)
+  }, [])
 
   const common = {
     authenticated,
@@ -133,9 +179,9 @@ export default function MediaViewer({
       </SnackbarAlert>
       <MediaModalShell open={Boolean(shown)} onClose={close}>
         {shown?.type === 'video' && (
-          <VideoModal key={`${shown.id}-${shown.start ?? ''}`} item={shown} onUpdate={onVideoUpdate} {...common} />
+          <VideoModal key={`${shown.id}-${shown.start ?? ''}`} item={shown} onUpdate={videoUpdated} {...common} />
         )}
-        {shown?.type === 'image' && <ImageModal key={shown.id} item={shown} onUpdate={onImageUpdate} {...common} />}
+        {shown?.type === 'image' && <ImageModal key={shown.id} item={shown} onUpdate={imageUpdated} {...common} />}
       </MediaModalShell>
     </>
   )

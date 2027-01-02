@@ -19,7 +19,7 @@ const tagSx = {
   height: 22,
   px: '6px',
   borderRadius: '5px',
-  bgcolor: 'rgba(2, 13, 26, 0.85)',
+  bgcolor: 'rgb(var(--fs-well) / 0.85)',
   color: '#fff',
   fontSize: 12.5,
   fontWeight: 800,
@@ -50,7 +50,13 @@ export default function StreamCard({ title, poster, views, duration, date, perso
       <ButtonBase
         onClick={onOpen}
         aria-label={`Watch ${title}`}
-        sx={{ display: 'block', width: '100%', position: 'relative', aspectRatio: '16 / 9', bgcolor: '#0B2545' }}
+        sx={{
+          display: 'block',
+          width: '100%',
+          position: 'relative',
+          aspectRatio: '16 / 9',
+          bgcolor: 'rgb(var(--fs-lift))',
+        }}
       >
         {posterOk && (
           <Box
@@ -119,7 +125,7 @@ export default function StreamCard({ title, poster, views, duration, date, perso
         >
           {items.map((item, i) =>
             item.divider ? (
-              <Divider key={i} sx={{ my: '5px !important', mx: '4px', borderColor: 'rgba(194, 224, 255, 0.14)' }} />
+              <Divider key={i} sx={{ my: '5px !important', mx: '4px', borderColor: 'rgb(var(--fs-line) / 0.14)' }} />
             ) : (
               <MenuItem
                 key={i}

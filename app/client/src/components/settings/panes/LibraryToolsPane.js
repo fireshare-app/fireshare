@@ -63,7 +63,7 @@ function ToolRow({ icon, title, description, status, onRun, disabled }) {
             alignItems: 'center',
             gap: 1,
             fontSize: 13,
-            color: '#CDD2D7',
+            color: 'rgb(var(--fs-soft))',
             whiteSpace: 'nowrap',
           }}
         >
@@ -242,7 +242,7 @@ export default function LibraryToolsPane({ canScanLibrary, canScanGames, missing
             {missingLabel(missing)} {missingCount === 1 ? 'is' : 'are'} missing from where{' '}
             {missingCount === 1 ? 'it was' : 'they were'}
           </Box>
-          <Box sx={{ fontSize: 13, lineHeight: 1.5, color: '#CDD2D7', mt: '3px' }}>
+          <Box sx={{ fontSize: 13, lineHeight: 1.5, color: 'rgb(var(--fs-soft))', mt: '3px' }}>
             If they were moved on disk outside Fireshare, it can find them by their contents and point their records at
             the new place. It reads every file that isn't indexed where it sits, so it can take a while.
           </Box>

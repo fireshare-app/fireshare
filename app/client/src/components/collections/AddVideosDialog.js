@@ -181,8 +181,10 @@ const AddVideosDialog = ({ open, collection, existingIds, currentUser, can = () 
                     borderRadius: '10px',
                     cursor: disabled ? 'default' : 'pointer',
                     opacity: !allowed && !already ? 0.45 : 1,
-                    bgcolor: selectedSet.has(video.video_id) ? '#3399FF1A' : 'transparent',
-                    '&:hover': disabled ? {} : { bgcolor: selectedSet.has(video.video_id) ? '#3399FF26' : '#FFFFFF0A' },
+                    bgcolor: selectedSet.has(video.video_id) ? 'rgb(var(--fs-accent) / 0.102)' : 'transparent',
+                    '&:hover': disabled
+                      ? {}
+                      : { bgcolor: selectedSet.has(video.video_id) ? 'rgb(var(--fs-accent) / 0.149)' : '#FFFFFF0A' },
                   }}
                 >
                   <Checkbox checked={checked} disabled={disabled} sx={checkboxSx} tabIndex={-1} />
@@ -281,7 +283,12 @@ const AddVideosDialog = ({ open, collection, existingIds, currentUser, can = () 
           onClick={handleAdd}
           variant="contained"
           disabled={!selected.length || saving}
-          sx={{ fontWeight: 600, px: 3, bgcolor: '#3399FF', '&:hover': { bgcolor: '#1976D2' } }}
+          sx={{
+            fontWeight: 600,
+            px: 3,
+            bgcolor: 'rgb(var(--fs-accent))',
+            '&:hover': { bgcolor: 'rgb(var(--fs-button-hover))' },
+          }}
         >
           {saving ? <CircularProgress size={16} sx={{ mr: 1, color: 'white' }} /> : null}
           {selected.length > 1 ? `Add ${selected.length} videos` : 'Add video'}

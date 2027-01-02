@@ -67,14 +67,14 @@ const SetupPassword = () => {
           px: 2,
           py: 6,
           background: `
-            radial-gradient(ellipse 80% 50% at 50% -10%, rgba(38, 132, 255, 0.12) 0%, transparent 70%),
-            #001E3C
+            radial-gradient(ellipse 80% 50% at 50% -10%, rgb(var(--fs-accent-strong) / 0.12) 0%, transparent 70%),
+            rgb(var(--fs-page))
           `,
         }}
       >
         <Paper
           variant="outlined"
-          sx={{ width: '100%', maxWidth: 440, p: 3.5, borderColor: '#1E4976', bgcolor: '#0A1929' }}
+          sx={{ width: '100%', maxWidth: 440, p: 3.5, borderColor: 'rgb(var(--fs-outline))', bgcolor: 'rgb(var(--fs-card))' }}
         >
           {checking && (
             <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
@@ -86,7 +86,7 @@ const SetupPassword = () => {
             <Stack spacing={2} alignItems="center" sx={{ textAlign: 'center', py: 2 }}>
               <ErrorOutlineIcon sx={{ fontSize: 46, color: '#FF6B6B' }} />
               <Typography sx={{ fontSize: 19, fontWeight: 700 }}>Link not usable</Typography>
-              <Typography sx={{ fontSize: 13.5, color: '#B2BAC2' }}>{tokenError}</Typography>
+              <Typography sx={{ fontSize: 13.5, color: 'rgb(var(--fs-muted))' }}>{tokenError}</Typography>
               <Typography sx={{ fontSize: 13, color: 'rgba(255,255,255,0.4)' }}>
                 Ask an administrator to send you a new setup link.
               </Typography>
@@ -100,7 +100,7 @@ const SetupPassword = () => {
             <Stack spacing={2} alignItems="center" sx={{ textAlign: 'center', py: 2 }}>
               <CheckCircleOutlineIcon sx={{ fontSize: 46, color: '#1DB45A' }} />
               <Typography sx={{ fontSize: 19, fontWeight: 700 }}>Password set</Typography>
-              <Typography sx={{ fontSize: 13.5, color: '#B2BAC2' }}>
+              <Typography sx={{ fontSize: 13.5, color: 'rgb(var(--fs-muted))' }}>
                 Taking you to the sign-in page…
               </Typography>
             </Stack>
@@ -110,11 +110,11 @@ const SetupPassword = () => {
             <Box component="form" onSubmit={submit}>
               <Stack spacing={2.5}>
                 <Stack spacing={1} alignItems="center" sx={{ textAlign: 'center' }}>
-                  <LockOutlinedIcon sx={{ fontSize: 34, color: '#66B2FF' }} />
+                  <LockOutlinedIcon sx={{ fontSize: 34, color: 'rgb(var(--fs-link))' }} />
                   <Typography sx={{ fontSize: 20, fontWeight: 700 }}>Choose a password</Typography>
-                  <Typography sx={{ fontSize: 13.5, color: '#B2BAC2' }}>
+                  <Typography sx={{ fontSize: 13.5, color: 'rgb(var(--fs-muted))' }}>
                     Setting up the account{' '}
-                    <Box component="span" sx={{ fontFamily: 'monospace', color: '#66B2FF' }}>
+                    <Box component="span" sx={{ fontFamily: 'monospace', color: 'rgb(var(--fs-link))' }}>
                       @{account?.username}
                     </Box>
                   </Typography>

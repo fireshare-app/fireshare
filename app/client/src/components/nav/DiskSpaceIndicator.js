@@ -7,17 +7,17 @@ import { StatsService } from '../../services'
 
 const actionIconSx = {
   p: 0.75,
-  color: 'rgba(194, 224, 255, 0.5)',
+  color: 'rgb(var(--fs-line) / 0.5)',
   borderRadius: '6px',
   '&:hover': {
     color: '#EBEBEB',
-    backgroundColor: 'rgba(194, 224, 255, 0.1)',
+    backgroundColor: 'rgb(var(--fs-line) / 0.1)',
   },
 }
 
 // The fill colour once a storage limit is set: blue, then amber from 90%, red when full.
 const usageColor = (percent) => {
-  if (percent == null || percent < 90) return '#2684FF'
+  if (percent == null || percent < 90) return 'rgb(var(--fs-accent-strong))'
   return percent < 100 ? '#FFA726' : '#F44336'
 }
 
@@ -99,14 +99,14 @@ const DiskSpaceIndicator = ({ open, visible }) => {
             width: 42,
             height: 40,
             m: 1,
-            border: '1px solid rgba(194, 224, 255, 0.18)',
+            border: '1px solid rgb(var(--fs-line) / 0.18)',
             borderRadius: '8px',
-            color: 'rgba(194, 224, 255, 0.5)',
+            color: 'rgb(var(--fs-line) / 0.5)',
             cursor: 'default',
             position: 'relative',
             overflow: 'hidden',
             '&:hover': {
-              backgroundColor: 'rgba(194, 224, 255, 0.08)',
+              backgroundColor: 'rgb(var(--fs-line) / 0.08)',
               color: '#EBEBEB',
             },
           }}
@@ -136,7 +136,7 @@ const DiskSpaceIndicator = ({ open, visible }) => {
             mt: 1,
             px: 1.25,
             py: 0.75,
-            border: '1px solid rgba(194, 224, 255, 0.18)',
+            border: '1px solid rgb(var(--fs-line) / 0.18)',
             borderRadius: '8px',
             fontFamily: 'monospace',
             fontSize: 12,
@@ -144,7 +144,7 @@ const DiskSpaceIndicator = ({ open, visible }) => {
             userSelect: 'none',
           }}
         >
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, color: 'rgba(194, 224, 255, 0.6)' }}>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, color: 'rgb(var(--fs-line) / 0.6)' }}>
             <span>Your uploads</span>
             <Box component="span" sx={{ color: accountColor, fontWeight: 700, whiteSpace: 'nowrap' }}>
               {account.used_pretty} / {account.limit_pretty}
@@ -156,7 +156,7 @@ const DiskSpaceIndicator = ({ open, visible }) => {
             aria-valuenow={Math.min(100, Math.round(account.used_percent))}
             aria-valuemin={0}
             aria-valuemax={100}
-            sx={{ mt: 0.75, height: 3, borderRadius: 2, bgcolor: 'rgba(194, 224, 255, 0.12)', overflow: 'hidden' }}
+            sx={{ mt: 0.75, height: 3, borderRadius: 2, bgcolor: 'rgb(var(--fs-line) / 0.12)', overflow: 'hidden' }}
           >
             <Box sx={{ height: '100%', width: `${Math.min(100, account.used_percent)}%`, bgcolor: accountColor }} />
           </Box>
@@ -169,7 +169,7 @@ const DiskSpaceIndicator = ({ open, visible }) => {
           width: 222,
           height: 40,
           m: 1,
-          border: '1px solid rgba(194, 224, 255, 0.18)',
+          border: '1px solid rgb(var(--fs-line) / 0.18)',
           borderRadius: '8px',
           overflow: 'hidden',
           position: 'relative',
@@ -189,7 +189,7 @@ const DiskSpaceIndicator = ({ open, visible }) => {
               height: '100%',
             }}
           >
-            <StorageIcon sx={{ fontSize: 16, color: 'rgba(194, 224, 255, 0.6)', flexShrink: 0 }} />
+            <StorageIcon sx={{ fontSize: 16, color: 'rgb(var(--fs-line) / 0.6)', flexShrink: 0 }} />
             {/* With a limit set, the used / limit text needs the room; the icon says what it is. */}
             {!limited && (
               <Typography
@@ -197,7 +197,7 @@ const DiskSpaceIndicator = ({ open, visible }) => {
                   fontFamily: 'monospace',
                   fontWeight: 600,
                   fontSize: 12,
-                  color: 'rgba(194, 224, 255, 0.6)',
+                  color: 'rgb(var(--fs-line) / 0.6)',
                   userSelect: 'none',
                   flexShrink: 0,
                 }}
@@ -210,7 +210,7 @@ const DiskSpaceIndicator = ({ open, visible }) => {
                 fontFamily: 'monospace',
                 fontWeight: 700,
                 fontSize: 12,
-                color: loading ? 'rgba(194, 224, 255, 0.3)' : color,
+                color: loading ? 'rgb(var(--fs-line) / 0.3)' : color,
                 letterSpacing: limited ? 0 : '0.04em',
                 userSelect: 'none',
                 overflow: 'hidden',
@@ -224,7 +224,7 @@ const DiskSpaceIndicator = ({ open, visible }) => {
         </LightTooltip>
 
         {/* Divider */}
-        <Box sx={{ width: '1px', height: 24, bgcolor: 'rgba(194, 224, 255, 0.12)', flexShrink: 0 }} />
+        <Box sx={{ width: '1px', height: 24, bgcolor: 'rgb(var(--fs-line) / 0.12)', flexShrink: 0 }} />
 
         {/* Right: refresh */}
         <Box sx={{ display: 'flex', alignItems: 'center', px: 0.5 }}>

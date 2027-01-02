@@ -22,7 +22,7 @@ export const folderSelectTheme = {
     ...styles,
     borderRadius: '8px',
     marginTop: 4,
-    backgroundColor: '#0b132b',
+    backgroundColor: 'rgb(var(--fs-panel))',
     border: '1px solid #FFFFFF1A',
     boxShadow: '0 8px 24px #00000066',
     zIndex: zIndex.modal + 1,
@@ -56,7 +56,7 @@ export const folderSelectTheme = {
   indicatorSeparator: () => ({ display: 'none' }),
   option: (styles, { isFocused, isSelected }) => ({
     ...styles,
-    backgroundColor: isSelected ? '#3399FF26' : isFocused ? '#FFFFFF1A' : 'transparent',
+    backgroundColor: isSelected ? 'rgb(var(--fs-accent) / 0.149)' : isFocused ? '#FFFFFF1A' : 'transparent',
     borderRadius: '6px',
     color: isSelected ? '#fff' : '#FFFFFFCC',
     fontSize: 14,
@@ -76,11 +76,11 @@ export const folderSelectTheme = {
 export const sortSelectTheme = {
   control: (styles) => ({
     ...styles,
-    backgroundColor: '#001E3C',
-    borderColor: '#2684FF',
+    backgroundColor: 'rgb(var(--fs-page))',
+    borderColor: 'rgb(var(--fs-accent-strong))',
     borderRadius: 10,
     '&:hover': {
-      borderColor: '#2684FF',
+      borderColor: 'rgb(var(--fs-accent-strong))',
     },
     color: '#fff',
   }),
@@ -88,9 +88,9 @@ export const sortSelectTheme = {
     ...styles,
     borderRadius: 0,
     marginTop: 0,
-    backgroundColor: '#001E3C',
+    backgroundColor: 'rgb(var(--fs-page))',
     '&:hover': {
-      borderColor: '#2684FF',
+      borderColor: 'rgb(var(--fs-accent-strong))',
     },
   }),
   menuPortal: (styles) => ({
@@ -99,7 +99,7 @@ export const sortSelectTheme = {
   }),
   menuList: (styles) => ({
     ...styles,
-    backgroundColor: '#001E3C',
+    backgroundColor: 'rgb(var(--fs-page))',
     padding: 0,
   }),
   valueContainer: (styles) => ({
@@ -111,7 +111,7 @@ export const sortSelectTheme = {
     color: '#fff',
   }),
   option: (styles, { isFocused, isSelected }) => ({
-    backgroundColor: '#003366',
+    backgroundColor: 'rgb(var(--fs-raised-hover))',
     boxSizing: 'border-box',
     display: 'block',
     fontSize: 'inherit',
@@ -120,7 +120,7 @@ export const sortSelectTheme = {
     userSelect: 'none',
     width: '100%',
     '&:hover': {
-      backgroundColor: '#3399FF',
+      backgroundColor: 'rgb(var(--fs-accent))',
     },
   }),
 }

@@ -52,7 +52,7 @@ const SuggestionCard = ({ video, onSelect }) => {
             inset: 0,
             opacity: imgLoaded ? 0 : 1,
             transition: 'opacity 0.25s ease',
-            bgcolor: '#1E3C8266',
+            bgcolor: 'rgb(var(--fs-outline) / 0.4)',
           }}
         />
         <img

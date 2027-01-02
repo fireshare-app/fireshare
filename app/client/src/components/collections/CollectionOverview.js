@@ -49,9 +49,9 @@ function ArrangeRow({ uuid, video, index, access }) {
         scale: 1.01,
         boxShadow: '0 12px 28px rgba(0, 0, 0, 0.55)',
         zIndex: 2,
-        backgroundColor: 'rgba(11, 33, 56, 1)',
+        backgroundColor: 'rgb(var(--fs-inset))',
       }}
-      style={{ position: 'relative', borderRadius: 10, backgroundColor: 'rgba(11, 33, 56, 0)' }}
+      style={{ position: 'relative', borderRadius: 10, backgroundColor: 'rgb(var(--fs-inset) / 0)' }}
     >
       <CollectionVideoRow
         uuid={uuid}

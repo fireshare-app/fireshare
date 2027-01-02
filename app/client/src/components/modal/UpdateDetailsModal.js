@@ -290,7 +290,7 @@ const PasswordField = ({ videoId, hasPassword, onPasswordChange, alertHandler })
                 <IconButton
                   size="small"
                   onClick={handleGenerate}
-                  sx={{ ...adornmentBtnSx, '&:hover': { color: '#90CAF9' } }}
+                  sx={{ ...adornmentBtnSx, '&:hover': { color: 'rgb(var(--fs-pale))' } }}
                 >
                   <RefreshIcon sx={{ fontSize: 16 }} />
                 </IconButton>
@@ -573,7 +573,7 @@ const UpdateDetailsModal = ({
             variant="contained"
             onClick={handleSave}
             disabled={loading}
-            sx={{ bgcolor: '#3399FF', '&:hover': { bgcolor: '#1976D2' } }}
+            sx={{ bgcolor: 'rgb(var(--fs-accent))', '&:hover': { bgcolor: 'rgb(var(--fs-button-hover))' } }}
           >
             {loading ? 'Saving…' : 'Save'}
           </Button>

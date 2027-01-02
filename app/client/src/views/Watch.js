@@ -370,7 +370,7 @@ const Watch = ({ authenticated }) => {
                     bgcolor: '#FFFFFF0D',
                     '& fieldset': { borderColor: '#FFFFFF33' },
                     '&:hover fieldset': { borderColor: '#FFFFFF66' },
-                    '&.Mui-focused fieldset': { borderColor: '#90CAF9' },
+                    '&.Mui-focused fieldset': { borderColor: 'rgb(var(--fs-pale))' },
                   },
                   '& .MuiFormHelperText-root': { color: '#EF5350' },
                 }}
@@ -380,7 +380,7 @@ const Watch = ({ authenticated }) => {
                 variant="contained"
                 onClick={handleUnlock}
                 disabled={passwordLoading || !passwordInput}
-                sx={{ bgcolor: '#1565C0', '&:hover': { bgcolor: '#0D47A1' }, py: 1.25 }}
+                sx={{ bgcolor: 'rgb(var(--fs-accent-deep))', '&:hover': { bgcolor: 'rgb(var(--fs-accent-deepest))' }, py: 1.25 }}
               >
                 {passwordLoading ? <CircularProgress size={22} sx={{ color: 'white' }} /> : 'Unlock'}
               </Button>
@@ -390,7 +390,7 @@ const Watch = ({ authenticated }) => {
         <Box
           sx={{
             flexShrink: 0,
-            bgcolor: '#041223',
+            bgcolor: 'rgb(var(--fs-panel))',
             borderTop: '1px solid #FFFFFF14',
             px: { xs: 2, sm: 3 },
             py: 2,

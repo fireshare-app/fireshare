@@ -65,18 +65,18 @@ code {
   min-width: 40px;
   border: 3px solid transparent;
   border-radius: 999px;
-  background-color: rgba(194, 224, 255, 0.18);
+  background-color: rgb(var(--fs-line) / 0.18);
   background-clip: padding-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
   border-width: 2px;
-  background-color: rgba(194, 224, 255, 0.34);
+  background-color: rgb(var(--fs-line) / 0.34);
 }
 
 ::-webkit-scrollbar-thumb:active {
   border-width: 2px;
-  background-color: rgba(194, 224, 255, 0.48);
+  background-color: rgb(var(--fs-line) / 0.48);
 }
 
 /* Firefox has no ::-webkit-scrollbar; it gets the thin bar in the same colour.
@@ -84,7 +84,7 @@ code {
 @supports not selector(::-webkit-scrollbar) {
   * {
     scrollbar-width: thin;
-    scrollbar-color: rgba(194, 224, 255, 0.25) transparent;
+    scrollbar-color: rgb(var(--fs-line) / 0.25) transparent;
   }
 }
 

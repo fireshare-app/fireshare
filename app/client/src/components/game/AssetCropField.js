@@ -149,7 +149,7 @@ const zoomBounds = (type, value) => {
 // Logos and icons are drawn over other artwork, so their previews sit on a
 // checkerboard that makes transparency visible.
 const checkerboardSx = {
-  backgroundColor: '#13213a',
+  backgroundColor: 'rgb(var(--fs-inset))',
   backgroundImage:
     'linear-gradient(45deg, #FFFFFF14 25%, transparent 25%), linear-gradient(-45deg, #FFFFFF14 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #FFFFFF14 75%), linear-gradient(-45deg, transparent 75%, #FFFFFF14 75%)',
   backgroundSize: '16px 16px',
@@ -283,7 +283,7 @@ const AssetCropField = ({ type, value, onChange, currentUrl, disabled = false })
         <Typography sx={{ fontSize: 13, fontWeight: 700, color: 'white', letterSpacing: '0.04em' }}>
           {spec.label}
           {spec.required ? (
-            <Box component="span" sx={{ color: '#3399FF', ml: 0.5 }}>
+            <Box component="span" sx={{ color: 'rgb(var(--fs-accent))', ml: 0.5 }}>
               *
             </Box>
           ) : (
@@ -334,7 +334,12 @@ const AssetCropField = ({ type, value, onChange, currentUrl, disabled = false })
               onCropChange={setCrop}
               onZoomChange={setZoom}
               onCropComplete={(_, areaPixels) => onChange({ ...valueRef.current, area: areaPixels })}
-              style={{ cropAreaStyle: { border: '2px solid #3399FF', boxShadow: '0 0 0 9999px rgba(4, 18, 35, 0.7)' } }}
+              style={{
+                cropAreaStyle: {
+                  border: '2px solid rgb(var(--fs-accent))',
+                  boxShadow: '0 0 0 9999px rgb(var(--fs-panel) / 0.7)',
+                },
+              }}
             />
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mt: 1, flexWrap: 'wrap' }}>
@@ -348,7 +353,7 @@ const AssetCropField = ({ type, value, onChange, currentUrl, disabled = false })
                 value={zoom}
                 onChange={(_, v) => setZoom(v)}
                 disabled={disabled}
-                sx={{ color: '#3399FF', maxWidth: 240 }}
+                sx={{ color: 'rgb(var(--fs-accent))', maxWidth: 240 }}
               />
             </Box>
             <Box sx={{ display: 'flex', gap: 1 }}>
@@ -431,7 +436,9 @@ const AssetCropField = ({ type, value, onChange, currentUrl, disabled = false })
             gap: 0.75,
             cursor: disabled ? 'default' : 'pointer',
             transition: 'border-color 0.15s ease, background-color 0.15s ease',
-            '&:hover': disabled ? {} : { borderColor: '#3399FF', bgcolor: '#3399FF14' },
+            '&:hover': disabled
+              ? {}
+              : { borderColor: 'rgb(var(--fs-accent))', bgcolor: 'rgb(var(--fs-accent) / 0.078)' },
           }}
         >
           <UploadFileIcon sx={{ color: '#FFFFFF80' }} />

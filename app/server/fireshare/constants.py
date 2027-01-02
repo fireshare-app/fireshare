@@ -67,8 +67,13 @@ DEFAULT_CONFIG = {
     "show_images": True,
     "autoplay": False,
     "show_suggestions": True,
+    # The colors of the interface: one of the themes of the client's common/themes.js.
+    "theme": "navy",
     # Home lists only the signed-in user's own uploads instead of everyone's.
     "home_own_uploads_only": False,
+    # How the cards on Home are laid out: "waterfall" runs them all together, "sections"
+    # gives each day a waterfall of its own.
+    "home_layout": "waterfall",
     # How a new date looks among the cards on Home: one of the values of HOME_DATE_CARDS.
     "home_date_cards": "poster-small",
     # The quality the player starts on: "source", or a transcode such as "720p".

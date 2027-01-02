@@ -123,9 +123,9 @@ const MoveMediaModal = ({ open, onClose, media, mediaType = 'video', alertHandle
             onClick={handleMove}
             disabled={loading || !targetFolder}
             sx={{
-              bgcolor: '#3399FF',
-              '&:hover': { bgcolor: '#1976D2' },
-              '&.Mui-disabled': { bgcolor: '#3399FF44', color: '#FFFFFF44' },
+              bgcolor: 'rgb(var(--fs-accent))',
+              '&:hover': { bgcolor: 'rgb(var(--fs-button-hover))' },
+              '&.Mui-disabled': { bgcolor: 'rgb(var(--fs-accent) / 0.267)', color: '#FFFFFF44' },
             }}
           >
             {loading ? 'Moving…' : 'Move'}

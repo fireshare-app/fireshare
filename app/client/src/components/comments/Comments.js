@@ -36,7 +36,7 @@ function Note({ icon: Icon, title, body, action }) {
           borderRadius: '12px',
           display: 'grid',
           placeItems: 'center',
-          bgcolor: 'rgba(51,153,255,0.12)',
+          bgcolor: 'rgb(var(--fs-accent) / 0.12)',
           color: C.link,
           mb: '14px',
         }}
@@ -199,7 +199,7 @@ const Skeleton = ({ size }) =>
       sx={{
         display: 'flex',
         gap: '12px',
-        '& i': { display: 'block', bgcolor: 'rgba(194,224,255,0.09)', borderRadius: '5px' },
+        '& i': { display: 'block', bgcolor: 'rgb(var(--fs-line) / 0.09)', borderRadius: '5px' },
       }}
     >
       <Box component="i" sx={{ width: size, height: size, borderRadius: '50% !important' }} />

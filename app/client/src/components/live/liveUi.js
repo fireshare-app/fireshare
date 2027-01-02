@@ -8,22 +8,22 @@ import BuildRoundedIcon from '@mui/icons-material/BuildRounded'
 import ShieldRoundedIcon from '@mui/icons-material/ShieldRounded'
 import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded'
 
-// Shared look of the live room, its replay and its chat: the navy theme the Watch
-// page uses (info panel #041223, past streams on #001E3C), white accents, the
+// Shared look of the live room, its replay and its chat: the colors the Watch
+// page uses (info panel, past streams on the page), white accents, the
 // sidebar's pink-to-red gradient only where the app already uses it.
 
 export const LIVE_COLORS = {
-  page: '#001E3C',
-  panel: '#041223',
-  chat: '#0A1929',
-  border: 'rgba(194, 224, 255, 0.11)',
-  rowBorder: 'rgba(194, 224, 255, 0.08)',
-  raised: '#132F4C',
-  muted: '#B2BAC2',
-  faint: '#8A9BAD',
+  page: 'rgb(var(--fs-page))',
+  panel: 'rgb(var(--fs-panel))',
+  chat: 'rgb(var(--fs-card))',
+  border: 'rgb(var(--fs-line) / 0.11)',
+  rowBorder: 'rgb(var(--fs-line) / 0.08)',
+  raised: 'rgb(var(--fs-raised))',
+  muted: 'rgb(var(--fs-muted))',
+  faint: 'rgb(var(--fs-faint))',
   meta: '#FFFFFF66',
-  link: '#66B2FF',
-  primary: '#007FFF',
+  link: 'rgb(var(--fs-link))',
+  primary: 'rgb(var(--fs-primary))',
   red: '#E5243B',
   danger: '#FF99A2',
 }
@@ -35,16 +35,16 @@ export const ROLE_BADGES = {
   mod: {
     label: 'Moderator',
     Icon: ShieldRoundedIcon,
-    bg: 'rgba(51, 153, 255, 0.16)',
-    color: '#66B2FF',
-    border: 'rgba(102, 178, 255, 0.45)',
+    bg: 'rgb(var(--fs-accent) / 0.16)',
+    color: 'rgb(var(--fs-link))',
+    border: 'rgb(var(--fs-link) / 0.45)',
   },
   guest: {
     label: 'Guest',
     Icon: PersonOutlineRoundedIcon,
-    bg: 'rgba(178, 186, 194, 0.10)',
-    color: '#B2BAC2',
-    border: 'rgba(178, 186, 194, 0.35)',
+    bg: 'rgb(var(--fs-muted) / 0.1)',
+    color: 'rgb(var(--fs-muted))',
+    border: 'rgb(var(--fs-muted) / 0.35)',
   },
 }
 
@@ -167,7 +167,7 @@ export function OverlayPill({ children, tone = 'dark', sx }) {
         fontSize: 12.5,
         fontWeight: 800,
         color: '#fff',
-        bgcolor: tone === 'red' ? C.red : 'rgba(2, 13, 26, 0.78)',
+        bgcolor: tone === 'red' ? C.red : 'rgb(var(--fs-well) / 0.78)',
         letterSpacing: tone === 'red' ? '0.04em' : 0,
         ...sx,
       }}
@@ -213,7 +213,7 @@ export function GamePill({ name, game }) {
         px: '8px',
         py: '3px',
         borderRadius: '6px',
-        border: '1px solid rgba(102, 178, 255, 0.55)',
+        border: '1px solid rgb(var(--fs-link) / 0.55)',
         bgcolor: 'rgba(30, 64, 175, 0.25)',
         color: '#fff',
         fontSize: 12.5,
@@ -250,13 +250,13 @@ export const PanelButton = React.forwardRef(function PanelButton({ children, ico
         height: 36,
         px: '14px',
         borderRadius: '8px',
-        border: `1px solid ${danger ? 'rgba(255, 99, 115, 0.55)' : 'rgba(194, 224, 255, 0.22)'}`,
+        border: `1px solid ${danger ? 'rgba(255, 99, 115, 0.55)' : 'rgb(var(--fs-line) / 0.22)'}`,
         color: danger ? C.danger : '#fff',
         fontSize: 14,
         fontWeight: 600,
         fontFamily: 'inherit',
         whiteSpace: 'nowrap',
-        '&:hover': { bgcolor: danger ? 'rgba(255, 99, 115, 0.08)' : 'rgba(194, 224, 255, 0.06)' },
+        '&:hover': { bgcolor: danger ? 'rgba(255, 99, 115, 0.08)' : 'rgb(var(--fs-line) / 0.06)' },
         '&.Mui-disabled': { opacity: 0.5 },
         '& svg': { fontSize: 18 },
         ...sx,

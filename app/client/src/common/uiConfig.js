@@ -1,4 +1,5 @@
 import { ConfigService } from '../services'
+import { applySavedTheme } from './useTheme'
 import { setSetting } from './utils'
 
 let pending = null
@@ -16,6 +17,7 @@ export const loadUiConfig = ({ refresh = false } = {}) => {
   const request = ConfigService.getConfig().then((res) => {
     const config = res.data
     setSetting('ui_config', config)
+    applySavedTheme()
     return config
   })
   // A failed request is not kept, so the next caller asks again.

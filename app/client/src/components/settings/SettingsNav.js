@@ -72,11 +72,14 @@ export function SettingsNav({ groups, active, dirtyKeys, waiting = {}, onSelect,
                   fontFamily: 'inherit',
                   fontSize: 14,
                   fontWeight: on ? 600 : 500,
-                  color: on ? '#fff' : '#CDD2D7',
-                  bgcolor: on ? 'rgba(194, 224, 255, 0.1)' : 'transparent',
+                  color: on ? '#fff' : 'rgb(var(--fs-soft))',
+                  bgcolor: on ? 'rgb(var(--fs-line) / 0.1)' : 'transparent',
                   transition: 'background-color 0.15s, color 0.15s',
                   '& > svg': { color: on ? '#fff' : C.faint },
-                  '&:hover': { bgcolor: on ? 'rgba(194, 224, 255, 0.1)' : 'rgba(194, 224, 255, 0.06)', color: '#fff' },
+                  '&:hover': {
+                    bgcolor: on ? 'rgb(var(--fs-line) / 0.1)' : 'rgb(var(--fs-line) / 0.06)',
+                    color: '#fff',
+                  },
                   '&.Mui-focusVisible': { outline: `2px solid ${C.link}`, outlineOffset: -2 },
                   ...(on && {
                     '&::before': {
@@ -104,7 +107,7 @@ export function SettingsNav({ groups, active, dirtyKeys, waiting = {}, onSelect,
                       px: '6px',
                       borderRadius: '10px',
                       bgcolor: C.warn,
-                      color: '#0A1929',
+                      color: 'rgb(var(--fs-card))',
                       fontSize: 11.5,
                       fontWeight: 700,
                       lineHeight: '20px',
@@ -163,7 +166,7 @@ export function SettingsMenuList({ groups, dirtyKeys, onSelect, onRestartSetup }
                     fontWeight: 500,
                     color: '#fff',
                     textAlign: 'left',
-                    '&:hover, &.Mui-focusVisible': { bgcolor: 'rgba(194, 224, 255, 0.05)' },
+                    '&:hover, &.Mui-focusVisible': { bgcolor: 'rgb(var(--fs-line) / 0.05)' },
                   }}
                 >
                   <IconTile size={30}>
@@ -186,7 +189,7 @@ export function SettingsMenuList({ groups, dirtyKeys, onSelect, onRestartSetup }
                         {item.value}
                       </Box>
                     )}
-                    <ChevronRightIcon size={16} sx={{ color: '#6F7E8C' }} />
+                    <ChevronRightIcon size={16} sx={{ color: 'rgb(var(--fs-dim))' }} />
                   </Box>
                 </ButtonBase>
               )

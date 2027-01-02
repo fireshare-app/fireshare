@@ -104,7 +104,7 @@ export default function UploadProgress({ embedded, upload, onCancel, onAnother, 
             mt: '18px',
             height: 6,
             borderRadius: 3,
-            bgcolor: 'rgba(194,224,255,0.12)',
+            bgcolor: 'rgb(var(--fs-line) / 0.12)',
             overflow: 'hidden',
           }}
         >

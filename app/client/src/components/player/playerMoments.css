@@ -1,4 +1,4 @@
-.moment-pin{position:absolute;top:50%;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:#fff;border:2px solid #04101F;box-sizing:border-box;pointer-events:none;z-index:1;transition:transform .15s}
+.moment-pin{position:absolute;top:50%;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:#fff;border:2px solid rgb(var(--fs-panel));box-sizing:border-box;pointer-events:none;z-index:1;transition:transform .15s}
 .moment-pin.on{background:#FFC857;transform:scale(1.4)}
 .moment-caption{position:absolute;left:14px;bottom:78px;z-index:5;max-width:calc(100% - 28px);box-sizing:border-box;padding:7px 11px;border-radius:8px;background:#000000D1;color:#fff;font-size:14px;line-height:20px;overflow-wrap:anywhere;pointer-events:none;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 @media (prefers-reduced-motion:reduce){.moment-pin{transition:none}}

@@ -19,7 +19,7 @@ export function StandalonePage({ action, home = '/', children }) {
         display: 'flex',
         flexDirection: 'column',
         color: '#fff',
-        background: 'radial-gradient(ellipse 80% 50% at 50% -10%, rgba(38,132,255,0.12) 0%, transparent 70%), #001E3C',
+        background: 'radial-gradient(ellipse 80% 50% at 50% -10%, rgb(var(--fs-accent-strong) / 0.12) 0%, transparent 70%), rgb(var(--fs-page))',
       }}
     >
       <Box
@@ -87,7 +87,7 @@ export function Thumb({ src, kind, video, sx, className }) {
     <Box
       aria-hidden
       className={className}
-      sx={{ aspectRatio: '16 / 9', flexShrink: 0, overflow: 'hidden', display: 'grid', placeItems: 'center', bgcolor: 'rgba(30, 60, 130, 0.2)', color: C.faint, ...sx }}
+      sx={{ aspectRatio: '16 / 9', flexShrink: 0, overflow: 'hidden', display: 'grid', placeItems: 'center', bgcolor: 'rgb(var(--fs-outline) / 0.2)', color: C.faint, ...sx }}
     >
       {!src || broken ? (
         <Icon />
