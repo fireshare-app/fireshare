@@ -154,8 +154,9 @@ working.
 
 Profile pictures are re-encoded to a 256×256 WebP on upload. Only the decoded
 image survives, which strips camera metadata and makes it impossible to hide
-anything in the file. An animated GIF, PNG or WebP of up to 5 MB keeps moving in
-[Hearth](Hearth.md), and stands still on the website. Accounts with no picture get a lettered placeholder in a
+anything in the file. An animated GIF, PNG or WebP of up to 5 MB keeps moving: always
+on that person's profile, and elsewhere while the mouse is on their name or picture,
+both on the website and in [Hearth](Hearth.md). Accounts with no picture get a lettered placeholder in a
 colour derived from the username.
 
 Uploads show a clickable uploader byline on the main video and image pages, which

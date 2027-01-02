@@ -12,9 +12,10 @@ import EditOutlinedIcon from '@mui/icons-material/EditOutlined'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
 import TimerOutlinedIcon from '@mui/icons-material/TimerOutlined'
 import { SButton, menuItemSx, menuPaperSx } from '../settings/SettingsUI'
+import { useHover } from '../../common/movingPicture'
 import { showToast } from '../../common/trash'
 import { CommentService } from '../../services'
-import { Avatar, LIVE_COLORS as C, RoleBadge, ago, longDate, parseIso } from '../live/liveUi'
+import { Avatar, LIVE_COLORS as C, ago, longDate, parseIso } from '../live/liveUi'
 import { MessageText, mentionKey } from '../live/emotes'
 import Composer from './Composer'
 import { refusalOf } from './useComments'
@@ -151,6 +152,7 @@ export default function Comment({ c, thread, ctx }) {
   const { data, small, me, names, canReply, replying, setReplying } = ctx
   const [mode, setMode] = React.useState(null)
   const [busy, setBusy] = React.useState(false)
+  const [overName, name] = useHover()
   const failed = (text) => (e) => showToast({ severity: 'error', message: refusalOf(e, text).text })
   const size = thread || small ? 28 : 34
 
@@ -192,7 +194,7 @@ export default function Comment({ c, thread, ctx }) {
       {c.deleted ? (
         <Box sx={{ width: size, height: size, borderRadius: '50%', bgcolor: 'rgb(var(--fs-line) / 0.09)', flexShrink: 0 }} />
       ) : (
-        <Avatar name={c.name} src={c.avatar_url} size={size} />
+        <Avatar name={c.name} src={c.avatar_url} size={size} play={overName} />
       )}
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <Box>
@@ -201,13 +203,9 @@ export default function Comment({ c, thread, ctx }) {
           ) : (
             <>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: 13.5, minHeight: 20 }}>
-                {c.role !== 'user' && (
-                  <Box sx={{ mr: '-5px' }}>
-                    <RoleBadge role={c.role} />
-                  </Box>
-                )}
                 <Box
-                  {...(c.username ? { component: Link, to: `/u/${c.username}` } : {})}
+                  {...(c.username ? { component: Link, to: `/profile/${c.username}` } : {})}
+                  {...name}
                   sx={{
                     fontWeight: 700,
                     color: 'inherit',
@@ -220,25 +218,6 @@ export default function Comment({ c, thread, ctx }) {
                 >
                   {c.name}
                 </Box>
-                {c.uploader && (
-                  <Box
-                    sx={{
-                      px: '7px',
-                      height: 18,
-                      lineHeight: '17px',
-                      borderRadius: '5px',
-                      fontSize: 11,
-                      fontWeight: 700,
-                      color: 'rgb(var(--fs-pale))',
-                      bgcolor: 'rgb(var(--fs-raised))',
-                      border: '1px solid rgb(var(--fs-edge))',
-                      boxSizing: 'border-box',
-                      flexShrink: 0,
-                    }}
-                  >
-                    {ctx.collection ? 'Creator' : 'Uploader'}
-                  </Box>
-                )}
                 <Box
                   title={parseIso(c.at)?.toLocaleString()}
                   sx={{ color: C.faint, fontSize: 12.5, whiteSpace: 'nowrap' }}

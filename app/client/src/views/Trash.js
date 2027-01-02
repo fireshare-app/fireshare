@@ -9,6 +9,7 @@ import LoadingSpinner from '../components/ui/LoadingSpinner'
 import UserAvatar from '../components/user/UserAvatar'
 import { SButton, Segmented, SETTINGS_COLORS as C } from '../components/settings/SettingsUI'
 import { confirmForGood, countItems, plural, restoreMedia, showToast, sizeLabel, useRestoredTick } from '../common/trash'
+import { useHover } from '../common/movingPicture'
 import { getUrl, toHHMMSS, uploadErrorReason } from '../common/utils'
 import { TrashService } from '../services'
 
@@ -46,6 +47,7 @@ function Poster({ item }) {
 
 const TrashCard = React.memo(function TrashCard({ item, who, selected, selecting, onSelect, onRestore, onPurge }) {
   const soon = item.days_left <= 3
+  const [overPerson, hover] = useHover()
   return (
     <Box
       onClick={selecting ? () => onSelect(item) : undefined}
@@ -106,8 +108,8 @@ const TrashCard = React.memo(function TrashCard({ item, who, selected, selecting
         <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px', mt: '9px', pr: '8px' }}>
           <Box sx={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: '8px', fontSize: 13, color: '#FFFFFF80', whiteSpace: 'nowrap' }}>
             {who && item.deleted_by && (
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#fff', fontWeight: 500, minWidth: 0 }}>
-                <UserAvatar user={item.deleted_by} size={18} radius="50%" />
+              <Box {...hover} sx={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#fff', fontWeight: 500, minWidth: 0 }}>
+                <UserAvatar user={item.deleted_by} size={18} radius="50%" play={overPerson} />
                 <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {item.deleted_by.name}
                 </Box>

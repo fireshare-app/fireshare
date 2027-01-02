@@ -2,6 +2,7 @@ import React from 'react'
 import { Box, Typography } from '@mui/material'
 import { Link } from 'react-router-dom'
 import UserAvatar from './UserAvatar'
+import { useHover } from '../../common/movingPicture'
 
 /**
  * The clickable "uploaded by" byline shown on media cards.
@@ -12,6 +13,7 @@ import UserAvatar from './UserAvatar'
  * noise rather than information.
  */
 const UploaderMention = ({ uploader, size = 18, showAvatar = true, showName = true, sx = {} }) => {
+  const [over, hover] = useHover()
   if (!uploader?.username) return null
 
   const label = uploader.name || uploader.username
@@ -19,6 +21,7 @@ const UploaderMention = ({ uploader, size = 18, showAvatar = true, showName = tr
   return (
     <Box
       component={Link}
+      {...hover}
       to={`/profile/${uploader.username}`}
       onClick={(e) => e.stopPropagation()}
       title={`View ${label}'s profile`}
@@ -46,7 +49,7 @@ const UploaderMention = ({ uploader, size = 18, showAvatar = true, showName = tr
         ...sx,
       }}
     >
-      {showAvatar && <UserAvatar user={uploader} size={size} radius="50%" />}
+      {showAvatar && <UserAvatar user={uploader} size={size} radius="50%" play={over} />}
       {showName && (
         <Typography
           component="span"

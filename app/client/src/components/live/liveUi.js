@@ -7,6 +7,7 @@ import VideocamRoundedIcon from '@mui/icons-material/VideocamRounded'
 import BuildRoundedIcon from '@mui/icons-material/BuildRounded'
 import ShieldRoundedIcon from '@mui/icons-material/ShieldRounded'
 import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded'
+import { usePicture } from '../../common/movingPicture'
 
 // Shared look of the live room, its replay and its chat: the colors the Watch
 // page uses (info panel, past streams on the page), white accents, the
@@ -68,18 +69,18 @@ export function nameColors(name) {
 
 /** A person's profile picture (`src`, when their account has one), else the coloured
  * circle with their initial. A picture that fails to load falls back to the circle. */
-export function Avatar({ name, src, size = 22, sx }) {
+export function Avatar({ name, src, size = 22, sx, play }) {
   const { bg } = nameColors(name)
-  const [broken, setBroken] = React.useState(false)
-  React.useEffect(() => setBroken(false), [src])
-  if (src && !broken)
+  const picture = usePicture(src, play)
+  if (picture.src)
     return (
       <Box
         component="img"
-        src={src}
+        src={picture.src}
         alt=""
         aria-hidden
-        onError={() => setBroken(true)}
+        onError={picture.onError}
+        {...picture.hover}
         sx={{
           width: size,
           height: size,

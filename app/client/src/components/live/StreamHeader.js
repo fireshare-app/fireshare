@@ -2,6 +2,7 @@ import React from 'react'
 import { Link } from 'react-router-dom'
 import Box from '@mui/material/Box'
 import UserAvatar from '../user/UserAvatar'
+import { useHover } from '../../common/movingPicture'
 import { LIVE_COLORS as C } from './liveUi'
 
 // The panel under a live room's player and under a saved stream: the streamer's
@@ -10,9 +11,9 @@ import { LIVE_COLORS as C } from './liveUi'
 // its own rather than a chip, so its icon can be read at a glance.
 
 /** The streamer's avatar; live, with a red ring and a LIVE tag under it. */
-function StreamerAvatar({ streamer, live }) {
+function StreamerAvatar({ streamer, live, play }) {
   const size = 56
-  const avatar = <UserAvatar user={streamer} size={size} radius="50%" fontSize={22} />
+  const avatar = <UserAvatar user={streamer} size={size} radius="50%" fontSize={22} play={play} />
   return (
     <Box
       sx={{
@@ -188,6 +189,7 @@ export default function StreamHeader({
   toolbar,
   children,
 }) {
+  const [overName, hover] = useHover()
   return (
     <Box sx={{ bgcolor: C.panel, borderTop: '1px solid #FFFFFF14', px: { xs: 2, md: 3 }, pt: 2.5, pb: 2.5 }}>
       <Box
@@ -199,7 +201,7 @@ export default function StreamHeader({
         }}
       >
         <Box sx={{ display: 'flex', gap: { xs: 1.5, sm: 2 }, flex: '1 1 420px', minWidth: 0 }}>
-          <StreamerAvatar streamer={streamer} live={live} />
+          <StreamerAvatar streamer={streamer} live={live} play={overName} />
           <Box sx={{ minWidth: 0, flex: 1, pt: '2px' }}>
             <Box
               component="h1"
@@ -231,6 +233,7 @@ export default function StreamHeader({
                   <Box
                     component={Link}
                     to={`/profile/${streamer.username}`}
+                    {...hover}
                     sx={{
                       color: '#fff',
                       fontWeight: 700,
@@ -242,7 +245,7 @@ export default function StreamHeader({
                     {streamer.name}
                   </Box>
                 ) : (
-                  <Box component="span" sx={{ color: '#fff', fontWeight: 700, fontSize: 15 }}>
+                  <Box component="span" {...hover} sx={{ color: '#fff', fontWeight: 700, fontSize: 15 }}>
                     {streamer.name}
                   </Box>
                 ))}

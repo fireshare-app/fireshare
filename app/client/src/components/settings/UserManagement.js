@@ -31,6 +31,7 @@ import AccountRequests from './AccountRequests'
 import PermissionPicker from './PermissionPicker'
 import UserAvatar from '../user/UserAvatar'
 import { dialogPaperSx, dialogTitleSx, inputSx, helperTextSx, switchLabelSx } from '../../common/modalStyles'
+import { useHover } from '../../common/movingPicture'
 import { useMobileFullScreenDialog } from '../../common/utils'
 import {
   SettingsPage,
@@ -316,6 +317,7 @@ const cutSx = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', white
 function UserIdentity({ user }) {
   const invited = user.status === 'invited'
   const name = user.name || user.username
+  const [overName, hover] = useHover()
   return (
     <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center' }}>
       {invited ? (
@@ -341,6 +343,7 @@ function UserIdentity({ user }) {
           user={user}
           size={36}
           radius="50%"
+          play={overName}
           sx={user.disabled ? { filter: 'grayscale(1)', opacity: 0.5 } : undefined}
         />
       )}
@@ -359,6 +362,7 @@ function UserIdentity({ user }) {
               target="_blank"
               rel="noopener noreferrer"
               title={name}
+              {...hover}
               sx={{
                 ...cutSx,
                 fontSize: 14,

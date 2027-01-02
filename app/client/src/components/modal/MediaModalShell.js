@@ -4,6 +4,7 @@ import { Modal } from '@mui/material'
 import { motion } from 'framer-motion'
 import { cardPictureUrl } from '../cards/CardPicture'
 import UserAvatar from '../user/UserAvatar'
+import { useHover } from '../../common/movingPicture'
 import { AlbumIcon, ChevronIcon, CloseIcon } from './icons'
 import { aspectRatioOf, dateAndTime, isTall, partOfDay, plural, timeOf, timeSpan } from './mediaFacts'
 import './mediaModal.css'
@@ -160,6 +161,7 @@ export const Waiting = ({ className = '', ...style }) => (
 export function MediaHeading({ title, media, date, views, description, waiting = false }) {
   const { uploader, credited_to: creditedTo } = media
   const name = uploader && (uploader.name || uploader.username)
+  const [overName, hover] = useHover()
   const when = date && dateAndTime(date)
   return (
     <div>
@@ -167,9 +169,9 @@ export function MediaHeading({ title, media, date, views, description, waiting =
       <div className="by" aria-busy={waiting || undefined}>
         {waiting && <Waiting width={24} height={24} borderRadius="50%" />}
         {waiting && <Waiting width={56} height={12} />}
-        {uploader?.username && <UserAvatar user={uploader} size={24} radius="50%" />}
+        {uploader?.username && <UserAvatar user={uploader} size={24} radius="50%" play={overName} />}
         <span>
-          {uploader?.username && <Link to={`/profile/${uploader.username}`}>{name}</Link>}
+          {uploader?.username && <Link to={`/profile/${uploader.username}`} {...hover}>{name}</Link>}
           {uploader?.username && when && ', '}
           {when}
         </span>

@@ -8,6 +8,7 @@ import MenuItem from '@mui/material/MenuItem'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
 import VisibilityIcon from '@mui/icons-material/Visibility'
 import { menuItemSx, menuPaperSx } from '../settings/SettingsUI'
+import { useHover } from '../../common/movingPicture'
 import { Avatar, LIVE_COLORS as C, stamp } from './liveUi'
 
 const tagSx = {
@@ -36,6 +37,7 @@ export const cardGridSx = {
 export default function StreamCard({ title, poster, views, duration, date, person, onOpen, items }) {
   const [anchor, setAnchor] = React.useState(null)
   const [posterOk, setPosterOk] = React.useState(true)
+  const [overPerson, hover] = useHover()
   return (
     <Box
       sx={{
@@ -98,9 +100,10 @@ export default function StreamCard({ title, poster, views, duration, date, perso
             <Box sx={{ flex: 1 }} />
             {person && (
               <Box
+                {...hover}
                 sx={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#fff', fontWeight: 500, minWidth: 0 }}
               >
-                <Avatar name={person.name} src={person.avatar_url} size={18} />
+                <Avatar name={person.name} src={person.avatar_url} size={18} play={overPerson} />
                 <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {person.name}
                 </Box>
