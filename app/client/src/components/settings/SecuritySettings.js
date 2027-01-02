@@ -171,7 +171,7 @@ const SecuritySettings = () => {
                 Can't scan? Enter this key manually:
               </Typography>
               <Typography
-                sx={{ fontFamily: 'monospace', fontSize: 13, color: 'white', wordBreak: 'break-all', mt: 0.5 }}
+                sx={{ fontFamily: 'monospace', fontSize: 13, color: 'rgb(var(--fs-text))', wordBreak: 'break-all', mt: 0.5 }}
               >
                 {setupData.secret}
               </Typography>

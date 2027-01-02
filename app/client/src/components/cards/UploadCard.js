@@ -108,12 +108,12 @@ const Input = styled('input')({
 })
 
 // A finished file's status and bar. White for done, as the navy theme's accents are.
-const QUEUE_STATUS_COLOR = { waiting: 'rgb(var(--fs-muted))', done: '#FFFFFF', duplicate: '#FFDC48', error: '#FF99A2' }
+const QUEUE_STATUS_COLOR = { waiting: 'rgb(var(--fs-muted))', done: 'rgb(var(--fs-text))', duplicate: 'var(--fs-warn, #FFDC48)', error: 'var(--fs-bad, #FF99A2)' }
 
 const uploadButtonSx = {
   background: 'linear-gradient(90deg, #BC00E6, #FF3729)',
   '&:hover': { background: 'linear-gradient(90deg, #CC10F6, #FF4739)' },
-  '&.Mui-disabled': { background: '#FFFFFF1F', color: '#FFFFFF66' },
+  '&.Mui-disabled': { background: 'rgb(var(--fs-tint, var(--fs-text)) / 0.122)', color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))' },
   fontWeight: 600,
   px: 3,
 }
@@ -156,7 +156,7 @@ function LogoProgress({ progress, size = 44 }) {
   const fillPct = isProcessing ? 100 : progress * 100
   return (
     <Box sx={{ position: 'relative', width: size, height: size, flexShrink: 0 }}>
-      {/* White base — full logo shape */}
+      {/* white base — full logo shape */}
       <Box sx={{ position: 'absolute', inset: 0, bgcolor: 'white', ...maskCss }} />
       {/* Colored fill — clips from top, grows upward */}
       <Box
@@ -741,7 +741,7 @@ const UploadCard = React.forwardRef(function UploadCard(
               <Typography noWrap sx={{ fontSize: 14 }}>
                 {option.title}
               </Typography>
-              <Typography sx={{ fontSize: 12, color: '#FFFFFF80' }}>
+              <Typography sx={{ fontSize: 12, color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))' }}>
                 {option.video_count ?? 0} video{option.video_count === 1 ? '' : 's'}
               </Typography>
             </Box>
@@ -814,13 +814,13 @@ const UploadCard = React.forwardRef(function UploadCard(
           fontWeight: 800,
           fontSize: 22,
           lineHeight: 1.3,
-          color: 'white',
+          color: 'rgb(var(--fs-text))',
           fontFamily: '"Montserrat",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif',
         }}
       >
         {pendingFiles.length} videos
       </Typography>
-      <Typography sx={{ fontSize: 12, color: '#FFFFFF66', mt: 0.25 }}>
+      <Typography sx={{ fontSize: 12, color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))', mt: 0.25 }}>
         {details.separate
           ? `Game, folder and tags are for “${pendingTitles[details.active]?.trim() || pendingFiles[details.active]?.name}”. Pick another video from the list to set its own.`
           : `Game, folder and tags below will be applied to all ${pendingFiles.length} videos.`}
@@ -853,11 +853,11 @@ const UploadCard = React.forwardRef(function UploadCard(
           maxLength={200}
           style={{
             width: '100%',
-            background: '#FFFFFF1F',
+            background: 'rgb(var(--fs-tint, var(--fs-text)) / 0.122)',
             border: 'none',
             borderRadius: '6px',
             outline: 'none',
-            color: 'white',
+            color: 'rgb(var(--fs-text))',
             fontWeight: 800,
             fontSize: 22,
             lineHeight: 1.3,
@@ -880,7 +880,7 @@ const UploadCard = React.forwardRef(function UploadCard(
             px: '6px',
             mx: '-6px',
             transition: 'background 0.15s',
-            '&:hover': { background: '#FFFFFF1F' },
+            '&:hover': { background: 'rgb(var(--fs-tint, var(--fs-text)) / 0.122)' },
           }}
         >
           <Typography
@@ -888,7 +888,7 @@ const UploadCard = React.forwardRef(function UploadCard(
               fontWeight: 800,
               fontSize: 22,
               lineHeight: 1.3,
-              color: titleInput || filenameStem ? 'white' : '#FFFFFF55',
+              color: titleInput || filenameStem ? 'rgb(var(--fs-text))' : 'rgb(var(--fs-text) / max(0.333, var(--fs-least, 0)))',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap',
@@ -934,8 +934,8 @@ const UploadCard = React.forwardRef(function UploadCard(
               sx={{
                 borderRadius: '6px',
                 border: '1px solid',
-                borderColor: picked ? 'rgb(var(--fs-accent-strong))' : '#FFFFFF14',
-                background: picked ? 'rgb(var(--fs-accent-strong) / 0.122)' : '#FFFFFF0D',
+                borderColor: picked ? 'rgb(var(--fs-accent-strong))' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.078)',
+                background: picked ? 'rgb(var(--fs-accent-strong) / 0.122)' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)',
                 cursor: details.separate ? 'pointer' : 'default',
                 transition: 'border-color 0.15s, background 0.15s',
                 '&:focus-within': { borderColor: picked ? 'rgb(var(--fs-accent-strong))' : 'rgb(var(--fs-accent-strong) / 0.502)' },
@@ -958,20 +958,20 @@ const UploadCard = React.forwardRef(function UploadCard(
                     background: 'none',
                     border: 'none',
                     outline: 'none',
-                    color: 'white',
+                    color: 'rgb(var(--fs-text))',
                     fontSize: 12.5,
                     lineHeight: 1.4,
                     padding: '5px 8px',
                     fontFamily: 'inherit',
-                    '&::placeholder': { color: '#FFFFFF4D' },
+                    '&::placeholder': { color: 'rgb(var(--fs-text) / max(0.302, var(--fs-least, 0)))' },
                   }}
                 />
-                <Typography component="span" sx={{ flexShrink: 0, pr: 1, fontSize: 11, color: '#FFFFFF66' }}>
+                <Typography component="span" sx={{ flexShrink: 0, pr: 1, fontSize: 11, color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))' }}>
                   {f.name.match(/\.[^/.]+$/)?.[0].toLowerCase()}
                 </Typography>
               </Box>
               {details.separate && (
-                <Typography noWrap sx={{ px: 1, pb: 0.5, fontSize: 11, color: summary ? '#FFFFFF99' : '#FFFFFF4D' }}>
+                <Typography noWrap sx={{ px: 1, pb: 0.5, fontSize: 11, color: summary ? 'rgb(var(--fs-text) / max(0.6, var(--fs-least, 0)))' : 'rgb(var(--fs-text) / 0.302)' }}>
                   {summary || 'No game or tags'}
                 </Typography>
               )}
@@ -985,7 +985,7 @@ const UploadCard = React.forwardRef(function UploadCard(
       sx={{
         mt: 1,
         fontSize: 11,
-        color: '#FFFFFF4D',
+        color: 'rgb(var(--fs-text) / max(0.302, var(--fs-least, 0)))',
         textAlign: 'center',
         overflow: 'hidden',
         textOverflow: 'ellipsis',
@@ -1055,8 +1055,8 @@ const UploadCard = React.forwardRef(function UploadCard(
                   aspectRatio: '16/9',
                   borderRadius: '8px',
                   overflow: 'hidden',
-                  bgcolor: '#FFFFFF0D',
-                  border: '1px solid #FFFFFF14',
+                  bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)',
+                  border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.078)',
                   position: 'relative',
                 }}
               >
@@ -1084,7 +1084,7 @@ const UploadCard = React.forwardRef(function UploadCard(
                     sx={{
                       position: 'absolute',
                       inset: 0,
-                      background: 'linear-gradient(90deg, #FFFFFF08 25%, #FFFFFF18 50%, #FFFFFF08 75%)',
+                      background: 'linear-gradient(90deg, rgb(var(--fs-tint, var(--fs-text)) / 0.031) 25%, rgb(var(--fs-tint, var(--fs-text)) / 0.094) 50%, rgb(var(--fs-tint, var(--fs-text)) / 0.031) 75%)',
                       backgroundSize: '800px 100%',
                       animation: `${shimmer} 1.4s ease-in-out infinite`,
                     }}
@@ -1092,7 +1092,7 @@ const UploadCard = React.forwardRef(function UploadCard(
                 )}
                 {thumbnailReady && !thumbnail && (!previewUrl || !previewPlayable) && (
                   <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%' }}>
-                    <CloudUploadIcon sx={{ color: '#FFFFFF33', fontSize: 32 }} />
+                    <CloudUploadIcon sx={{ color: 'rgb(var(--fs-text) / max(0.2, var(--fs-least, 0)))', fontSize: 32 }} />
                   </Box>
                 )}
               </Box>
@@ -1231,7 +1231,7 @@ const UploadCard = React.forwardRef(function UploadCard(
           <UploadLimitNote video />
           <Button
             onClick={handleDialogCancel}
-            sx={{ color: '#FFFFFF80', '&:hover': { color: 'white', bgcolor: '#FFFFFF0F' } }}
+            sx={{ color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))', '&:hover': { color: 'rgb(var(--fs-text))', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.059)' } }}
           >
             Cancel
           </Button>
@@ -1304,7 +1304,7 @@ const UploadCard = React.forwardRef(function UploadCard(
               }}
             >
               {mini ? (
-                <Typography sx={{ fontWeight: 700, fontSize: 11, color: 'white' }}>
+                <Typography sx={{ fontWeight: 700, fontSize: 11, color: 'rgb(var(--fs-text))' }}>
                   {aggregateProgress < 1 ? `${(100 * aggregateProgress).toFixed(0)}%` : '100%'}
                 </Typography>
               ) : (
@@ -1332,7 +1332,7 @@ const UploadCard = React.forwardRef(function UploadCard(
                       <LogoProgress progress={overallProgress} size={40} />
                       <Box sx={{ minWidth: 0 }}>
                         <Typography
-                          sx={{ fontWeight: 700, fontSize: 14, color: 'white', lineHeight: 1.3, whiteSpace: 'nowrap' }}
+                          sx={{ fontWeight: 700, fontSize: 14, color: 'rgb(var(--fs-text))', lineHeight: 1.3, whiteSpace: 'nowrap' }}
                         >
                           {stateText}
                         </Typography>
@@ -1414,7 +1414,7 @@ const UploadCard = React.forwardRef(function UploadCard(
                                 mt: 0.5,
                                 height: '3px',
                                 borderRadius: '2px',
-                                bgcolor: '#FFFFFF1A',
+                                bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.102)',
                                 overflow: 'hidden',
                               }}
                             >
@@ -1425,7 +1425,7 @@ const UploadCard = React.forwardRef(function UploadCard(
                                   borderRadius: '2px',
                                   background:
                                     QUEUE_STATUS_COLOR[item.status] ||
-                                    'linear-gradient(90deg, #BC00E6, #FF2E80, #FF6B00)',
+                                    'linear-gradient(90deg, #BC00E6, #FF2E80, var(--fs-warn, #FF6B00))',
                                   transition: 'width 0.6s cubic-bezier(0.25, 0.1, 0.25, 1)',
                                 }}
                               />
@@ -1446,7 +1446,7 @@ const UploadCard = React.forwardRef(function UploadCard(
       <Dialog open={dialogOpen} onClose={handleDialogCancel} maxWidth="md" fullWidth {...mobileFullScreen}>
         <DialogTitle sx={{ px: 3, pt: 2.5, pb: 0 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-            <CloudUploadIcon sx={{ color: '#fff', fontSize: 24, flexShrink: 0 }} />
+            <CloudUploadIcon sx={{ color: 'rgb(var(--fs-text))', fontSize: 24, flexShrink: 0 }} />
             <Typography sx={{ ...dialogTitleSx, fontSize: 16 }}>{isBatchPending ? `Upload ${pendingFiles.length} Videos` : 'Upload Video'}</Typography>
           </Box>
         </DialogTitle>
@@ -1470,8 +1470,8 @@ const UploadCard = React.forwardRef(function UploadCard(
                   aspectRatio: '16/9',
                   borderRadius: '8px',
                   overflow: 'hidden',
-                  bgcolor: '#FFFFFF0D',
-                  border: '1px solid #FFFFFF14',
+                  bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)',
+                  border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.078)',
                   position: 'relative',
                 }}
               >
@@ -1499,7 +1499,7 @@ const UploadCard = React.forwardRef(function UploadCard(
                     sx={{
                       position: 'absolute',
                       inset: 0,
-                      background: 'linear-gradient(90deg, #FFFFFF08 25%, #FFFFFF18 50%, #FFFFFF08 75%)',
+                      background: 'linear-gradient(90deg, rgb(var(--fs-tint, var(--fs-text)) / 0.031) 25%, rgb(var(--fs-tint, var(--fs-text)) / 0.094) 50%, rgb(var(--fs-tint, var(--fs-text)) / 0.031) 75%)',
                       backgroundSize: '800px 100%',
                       animation: `${shimmer} 1.4s ease-in-out infinite`,
                     }}
@@ -1507,7 +1507,7 @@ const UploadCard = React.forwardRef(function UploadCard(
                 )}
                 {thumbnailReady && !thumbnail && (!previewUrl || !previewPlayable) && (
                   <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%' }}>
-                    <CloudUploadIcon sx={{ color: '#FFFFFF33', fontSize: 32 }} />
+                    <CloudUploadIcon sx={{ color: 'rgb(var(--fs-text) / max(0.2, var(--fs-least, 0)))', fontSize: 32 }} />
                   </Box>
                 )}
               </Box>
@@ -1649,7 +1649,7 @@ const UploadCard = React.forwardRef(function UploadCard(
           <UploadLimitNote video />
           <Button
             onClick={handleDialogCancel}
-            sx={{ color: '#FFFFFF80', '&:hover': { color: 'white', bgcolor: '#FFFFFF0F' } }}
+            sx={{ color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))', '&:hover': { color: 'rgb(var(--fs-text))', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.059)' } }}
           >
             Cancel
           </Button>

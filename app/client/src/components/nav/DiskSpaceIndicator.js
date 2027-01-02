@@ -7,10 +7,10 @@ import { StatsService } from '../../services'
 
 const actionIconSx = {
   p: 0.75,
-  color: 'rgb(var(--fs-line) / 0.5)',
+  color: 'rgb(var(--fs-quiet, var(--fs-line) / 0.5))',
   borderRadius: '6px',
   '&:hover': {
-    color: '#EBEBEB',
+    color: 'var(--fs-ink, #EBEBEB)',
     backgroundColor: 'rgb(var(--fs-line) / 0.1)',
   },
 }
@@ -18,7 +18,7 @@ const actionIconSx = {
 // The fill colour once a storage limit is set: blue, then amber from 90%, red when full.
 const usageColor = (percent) => {
   if (percent == null || percent < 90) return 'rgb(var(--fs-accent-strong))'
-  return percent < 100 ? '#FFA726' : '#F44336'
+  return percent < 100 ? 'var(--fs-warn, #FFA726)' : '#F44336'
 }
 
 const DiskSpaceIndicator = ({ open, visible }) => {
@@ -101,13 +101,13 @@ const DiskSpaceIndicator = ({ open, visible }) => {
             m: 1,
             border: '1px solid rgb(var(--fs-line) / 0.18)',
             borderRadius: '8px',
-            color: 'rgb(var(--fs-line) / 0.5)',
+            color: 'rgb(var(--fs-quiet, var(--fs-line) / 0.5))',
             cursor: 'default',
             position: 'relative',
             overflow: 'hidden',
             '&:hover': {
               backgroundColor: 'rgb(var(--fs-line) / 0.08)',
-              color: '#EBEBEB',
+              color: 'var(--fs-ink, #EBEBEB)',
             },
           }}
         >
@@ -144,7 +144,7 @@ const DiskSpaceIndicator = ({ open, visible }) => {
             userSelect: 'none',
           }}
         >
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, color: 'rgb(var(--fs-line) / 0.6)' }}>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, color: 'rgb(var(--fs-quiet, var(--fs-line) / 0.6))' }}>
             <span>Your uploads</span>
             <Box component="span" sx={{ color: accountColor, fontWeight: 700, whiteSpace: 'nowrap' }}>
               {account.used_pretty} / {account.limit_pretty}
@@ -189,7 +189,7 @@ const DiskSpaceIndicator = ({ open, visible }) => {
               height: '100%',
             }}
           >
-            <StorageIcon sx={{ fontSize: 16, color: 'rgb(var(--fs-line) / 0.6)', flexShrink: 0 }} />
+            <StorageIcon sx={{ fontSize: 16, color: 'rgb(var(--fs-quiet, var(--fs-line) / 0.6))', flexShrink: 0 }} />
             {/* With a limit set, the used / limit text needs the room; the icon says what it is. */}
             {!limited && (
               <Typography
@@ -197,7 +197,7 @@ const DiskSpaceIndicator = ({ open, visible }) => {
                   fontFamily: 'monospace',
                   fontWeight: 600,
                   fontSize: 12,
-                  color: 'rgb(var(--fs-line) / 0.6)',
+                  color: 'rgb(var(--fs-quiet, var(--fs-line) / 0.6))',
                   userSelect: 'none',
                   flexShrink: 0,
                 }}
@@ -210,7 +210,7 @@ const DiskSpaceIndicator = ({ open, visible }) => {
                 fontFamily: 'monospace',
                 fontWeight: 700,
                 fontSize: 12,
-                color: loading ? 'rgb(var(--fs-line) / 0.3)' : color,
+                color: loading ? 'rgb(var(--fs-quiet, var(--fs-line) / 0.3))' : color,
                 letterSpacing: limited ? 0 : '0.04em',
                 userSelect: 'none',
                 overflow: 'hidden',

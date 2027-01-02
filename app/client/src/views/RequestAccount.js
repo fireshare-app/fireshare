@@ -107,6 +107,7 @@ const RequestAccount = ({ authenticated, account, loginAllowed }) => {
   return (
     <DisableDragDrop>
       <Box
+        className="fs-alone"
         sx={{
           display: 'flex',
           alignItems: 'center',
@@ -132,7 +133,7 @@ const RequestAccount = ({ authenticated, account, loginAllowed }) => {
         >
           {done ? (
             <Stack spacing={2} alignItems="center" sx={{ textAlign: 'center', py: 2 }}>
-              <CheckCircleOutlineIcon sx={{ fontSize: 46, color: '#1DB45A' }} />
+              <CheckCircleOutlineIcon sx={{ fontSize: 46, color: 'var(--fs-good, #1DB45A)' }} />
               <Typography sx={{ fontSize: 19, fontWeight: 700 }}>
                 {done === 'made' ? 'Your account is ready' : 'Request sent'}
               </Typography>
@@ -261,7 +262,7 @@ const RequestAccount = ({ authenticated, account, loginAllowed }) => {
                 />
 
                 {error && (
-                  <Typography role="alert" sx={{ fontSize: 13, color: '#FF6B6B' }}>
+                  <Typography role="alert" sx={{ fontSize: 13, color: 'var(--fs-bad, #FF6B6B)' }}>
                     {error}
                   </Typography>
                 )}

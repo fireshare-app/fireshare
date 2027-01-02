@@ -13,6 +13,7 @@ const Login = function ({ authenticated, account, loginAllowed }) {
   return (
     <DisableDragDrop>
       <Box
+        className="fs-alone"
         sx={{
           display: 'flex',
           alignItems: 'center',

@@ -41,7 +41,7 @@ export default function FolderLinkActions({ path, mediaType, setAlert }) {
                   setAlert({ open: true, message: 'Folder link copied to clipboard', type: 'info' })
                 }
               }}
-              sx={{ color: '#FFFFFF66', p: 0.25, '&:hover': { color: '#FFFFFFAA', bgcolor: '#FFFFFF0D' } }}
+              sx={{ color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))', p: 0.25, '&:hover': { color: 'rgb(var(--fs-text) / max(0.667, var(--fs-least, 0)))', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)' } }}
             >
               <ContentCopyIcon sx={{ fontSize: 16 }} />
             </IconButton>
@@ -56,7 +56,7 @@ export default function FolderLinkActions({ path, mediaType, setAlert }) {
               e.stopPropagation()
               window.open(`/folder/${folder.uuid}`, '_blank', 'noopener,noreferrer')
             }}
-            sx={{ color: '#FFFFFF66', p: 0.25, '&:hover': { color: '#FFFFFFAA', bgcolor: '#FFFFFF0D' } }}
+            sx={{ color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))', p: 0.25, '&:hover': { color: 'rgb(var(--fs-text) / max(0.667, var(--fs-least, 0)))', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)' } }}
           >
             <OpenInNewIcon sx={{ fontSize: 16 }} />
           </IconButton>

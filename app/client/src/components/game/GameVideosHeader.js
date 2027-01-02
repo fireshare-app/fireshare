@@ -29,7 +29,7 @@ const GameVideosHeader = ({ game, height = 200, onEditAssets }) => {
         width: '100%',
         height,
         overflow: 'hidden',
-        bgcolor: '#FFFFFF14',
+        bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.078)',
         mb: 2,
       }}
     >
@@ -97,7 +97,7 @@ const GameVideosHeader = ({ game, height = 200, onEditAssets }) => {
                 fontWeight: 900,
                 fontSize: { xs: 28, sm: 36 },
                 lineHeight: 1.1,
-                color: 'white',
+                color: 'rgb(var(--fs-text))',
                 overflowWrap: 'anywhere',
                 textShadow: '0 2px 8px #000000AA',
               }}

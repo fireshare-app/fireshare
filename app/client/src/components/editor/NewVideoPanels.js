@@ -39,7 +39,7 @@ const Head = ({ title, right }) => (
   <div className="e-ih">
     <h2>{title}</h2>
     {right && (
-      <span className="tc" style={{ fontSize: 12, color: '#FFFFFF99' }}>
+      <span className="tc" style={{ fontSize: 12, color: 'rgb(var(--fs-text) / max(0.6, var(--fs-least, 0)))' }}>
         {right}
       </span>
     )}
@@ -60,7 +60,7 @@ export const SavedNewPanel = ({ job, source, folder, frame, onCopy }) => {
           </span>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 17, fontWeight: 800, overflowWrap: 'anywhere' }}>{made.title}</div>
-            <div style={{ fontSize: 13, color: '#FFFFFF99', marginTop: 3 }}>
+            <div style={{ fontSize: 13, color: 'rgb(var(--fs-text) / max(0.6, var(--fs-least, 0)))', marginTop: 3 }}>
               {[fmtShort(made.duration), fmtBytes(made.size), made.gone ? 'deleted since' : folder && `in ${folder}`].filter(Boolean).join(' · ')}
             </div>
           </div>
@@ -95,7 +95,7 @@ export const SplitPanel = ({ job, source, segments, frameOf, onWatch, onStop, st
     if (r.status === 'done') return r.gone ? 'Deleted since' : [fmtShort(r.duration), fmtBytes(r.size)].filter(Boolean).join(' · ')
     if (r.status === 'running') return Number.isFinite(job.progress?.percent) ? `Rendering, ${Math.round(job.progress.percent)}%` : 'Saving'
     if (r.status === 'queued') return i === next && running ? 'Next' : 'Waiting'
-    return r.status === 'failed' ? <span style={{ color: '#F5A37C' }}>Not saved</span> : 'Stopped before this one'
+    return r.status === 'failed' ? <span style={{ color: 'var(--fs-warn, #F5A37C)' }}>Not saved</span> : 'Stopped before this one'
   }
   return (
     <>
@@ -110,7 +110,7 @@ export const SplitPanel = ({ job, source, segments, frameOf, onWatch, onStop, st
               <span className="grow" style={{ fontSize: 26, fontWeight: 800, letterSpacing: '-.02em' }}>
                 {job.status === 'queued' ? 'Queued' : `${percent}%`}
               </span>
-              <span style={{ fontSize: 13, color: '#FFFFFFB3' }}>
+              <span style={{ fontSize: 13, color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))' }}>
                 {job.status === 'queued'
                   ? job.queue_position > 0
                     ? `after ${job.queue_position} other render${job.queue_position === 1 ? '' : 's'}`

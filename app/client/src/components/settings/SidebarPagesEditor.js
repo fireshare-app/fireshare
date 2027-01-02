@@ -67,7 +67,7 @@ function PageRow({ page, enabled, landing, ruled, onToggle }) {
             minWidth: 0,
             fontSize: 14,
             fontWeight: enabled ? 600 : 500,
-            color: enabled ? '#fff' : C.muted,
+            color: enabled ? 'rgb(var(--fs-text))' : C.muted,
           }}
         >
           {page.title}

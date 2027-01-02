@@ -80,7 +80,7 @@ const StatBlock = ({ value, label, tone }) => (
         fontWeight: 700,
         lineHeight: 1.2,
         fontVariantNumeric: 'tabular-nums',
-        color: tone || '#fff',
+        color: tone || 'rgb(var(--fs-text))',
       }}
     >
       {value}
@@ -91,7 +91,7 @@ const StatBlock = ({ value, label, tone }) => (
         fontWeight: 700,
         letterSpacing: '0.09em',
         textTransform: 'uppercase',
-        color: 'rgba(255,255,255,0.4)',
+        color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))',
       }}
     >
       {label}
@@ -429,9 +429,9 @@ const Profile = ({ authenticated, can }) => {
               fontWeight: 700,
               letterSpacing: '0.07em',
               textTransform: 'uppercase',
-              color: 'rgba(255,255,255,0.62)',
+              color: 'rgb(var(--fs-text) / max(0.62, var(--fs-least, 0)))',
               textDecoration: 'none',
-              '&:hover': { color: '#fff' },
+              '&:hover': { color: 'rgb(var(--fs-text))' },
             }}
           >
             <SportsEsportsIcon sx={{ fontSize: 13 }} />
@@ -458,7 +458,7 @@ const Profile = ({ authenticated, can }) => {
               sx={{
                 bgcolor: 'rgb(var(--fs-card) / 0.78)',
                 border: '1px solid rgb(var(--fs-outline))',
-                color: '#fff',
+                color: 'rgb(var(--fs-text))',
                 backdropFilter: 'blur(6px)',
                 '&:hover': { bgcolor: 'rgb(var(--fs-raised))' },
               }}
@@ -556,7 +556,7 @@ const Profile = ({ authenticated, can }) => {
             <Typography sx={{ mt: 0.9, color: 'rgb(var(--fs-muted))', fontSize: 13.5, maxWidth: '62ch' }}>{profile.bio}</Typography>
           )}
           {(profile.created_at || lastUpload) && (
-            <Typography sx={{ mt: 0.75, fontSize: 12, color: 'rgba(255,255,255,0.4)' }}>
+            <Typography sx={{ mt: 0.75, fontSize: 12, color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))' }}>
               {profile.created_at && (
                 <>
                   Joined{' '}
@@ -591,7 +591,7 @@ const Profile = ({ authenticated, can }) => {
           }}
         >
           <Typography sx={{ fontSize: 13, color: 'rgb(var(--fs-muted))', flex: 1, minWidth: 200 }}>
-            <b style={{ color: '#fff', fontWeight: 600 }}>Add a profile picture.</b> Right now your uploads show a
+            <b style={{ color: 'rgb(var(--fs-text))', fontWeight: 600 }}>Add a profile picture.</b> Right now your uploads show a
             lettered placeholder next to them.
           </Typography>
           <Button
@@ -616,7 +616,7 @@ const Profile = ({ authenticated, can }) => {
         <StatBlock value={stats.total_views.toLocaleString()} label="Total views" />
         <StatBlock value={stats.games} label="Games" />
         {profile.showing_private && stats.private_videos + stats.private_images > 0 && (
-          <StatBlock value={stats.private_videos + stats.private_images} label="Private" tone="#FF6B6B" />
+          <StatBlock value={stats.private_videos + stats.private_images} label="Private" tone="var(--fs-bad, #FF6B6B)" />
         )}
       </Box>
 
@@ -821,7 +821,7 @@ const Profile = ({ authenticated, can }) => {
                         textAlign: 'center',
                         fontWeight: 800,
                         fontSize: 18,
-                        color: '#fff',
+                        color: 'rgb(var(--fs-text))',
                         textShadow: '0 2px 8px rgba(0,0,0,0.8)',
                       }}
                     >
@@ -928,7 +928,7 @@ const Profile = ({ authenticated, can }) => {
                     fontWeight: 700,
                     letterSpacing: '0.06em',
                     textTransform: 'uppercase',
-                    color: 'rgba(255,255,255,0.7)',
+                    color: 'rgb(var(--fs-text) / max(0.7, var(--fs-least, 0)))',
                   }}
                 >
                   {profile.banner_url ? 'Your image' : bannerIsGameArt ? `From ${bannerGame.name}` : 'No banner'}
@@ -956,7 +956,7 @@ const Profile = ({ authenticated, can }) => {
                   </Button>
                 )}
               </Stack>
-              <Typography sx={{ mt: 0.75, fontSize: 11.5, color: 'rgba(255,255,255,0.45)' }}>
+              <Typography sx={{ mt: 0.75, fontSize: 11.5, color: 'rgb(var(--fs-text) / max(0.45, var(--fs-least, 0)))' }}>
                 Wide images work best — around {BANNER_W} &times; {BANNER_H} (roughly 3:1). Anything else is
                 centre-cropped to fit, so keep the important part in the middle.
                 {bannerIsGameArt || !profile.has_banner

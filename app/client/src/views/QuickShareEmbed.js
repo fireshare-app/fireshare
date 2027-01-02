@@ -84,7 +84,7 @@ export default function QuickShareEmbed() {
       />
       {/* The administrator's own. After every other style, so the same specificity is enough. */}
       {info?.embed_css && <style>{info.embed_css}</style>}
-      <Box component="main" className="qs" sx={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', gap: '10px', color: '#fff' }}>
+      <Box component="main" className="qs" sx={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', gap: '10px', color: 'rgb(var(--fs-text))' }}>
         {problem && (
           <Box className="qs-problem" sx={{ borderRadius: '12px', bgcolor: C.card }}>
             <Problem problem={problem} onClose={dismiss} />

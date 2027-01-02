@@ -96,12 +96,12 @@ export function GameBlock({ name, game, label }) {
         p: '6px 16px 6px 6px',
         borderRadius: '12px',
         border: `1px solid ${C.border}`,
-        bgcolor: 'rgba(255, 255, 255, 0.03)',
-        color: '#fff',
+        bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.03)',
+        color: 'rgb(var(--fs-text))',
         textDecoration: 'none',
         transition: 'background-color 0.15s, border-color 0.15s',
         ...(linked && {
-          '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.07)', borderColor: 'rgb(var(--fs-line) / 0.22)' },
+          '&:hover': { bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.07)', borderColor: 'rgb(var(--fs-line) / 0.22)' },
           '&:focus-visible': { outline: `2px solid ${C.link}`, outlineOffset: 2 },
         }),
       }}
@@ -168,7 +168,7 @@ function Facts({ items }) {
   const shown = items.filter(Boolean)
   return shown.map((item, i) => (
     <React.Fragment key={i}>
-      <Box component="span" aria-hidden sx={{ color: '#FFFFFF33', mx: '8px' }}>
+      <Box component="span" aria-hidden sx={{ color: 'rgb(var(--fs-text) / max(0.2, var(--fs-least, 0)))', mx: '8px' }}>
         ·
       </Box>
       {item}
@@ -191,7 +191,7 @@ export default function StreamHeader({
 }) {
   const [overName, hover] = useHover()
   return (
-    <Box sx={{ bgcolor: C.panel, borderTop: '1px solid #FFFFFF14', px: { xs: 2, md: 3 }, pt: 2.5, pb: 2.5 }}>
+    <Box sx={{ bgcolor: C.panel, borderTop: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.078)', px: { xs: 2, md: 3 }, pt: 2.5, pb: 2.5 }}>
       <Box
         sx={{
           display: 'flex',
@@ -235,7 +235,7 @@ export default function StreamHeader({
                     to={`/profile/${streamer.username}`}
                     {...hover}
                     sx={{
-                      color: '#fff',
+                      color: 'rgb(var(--fs-text))',
                       fontWeight: 700,
                       fontSize: 15,
                       textDecoration: 'none',
@@ -245,7 +245,7 @@ export default function StreamHeader({
                     {streamer.name}
                   </Box>
                 ) : (
-                  <Box component="span" {...hover} sx={{ color: '#fff', fontWeight: 700, fontSize: 15 }}>
+                  <Box component="span" {...hover} sx={{ color: 'rgb(var(--fs-text))', fontWeight: 700, fontSize: 15 }}>
                     {streamer.name}
                   </Box>
                 ))}

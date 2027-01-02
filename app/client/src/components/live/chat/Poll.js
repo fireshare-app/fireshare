@@ -47,7 +47,7 @@ export default function Poll({ poll, onVote, onEnd, onHide, replay, sx }) {
         borderRadius: '12px',
         bgcolor: 'rgb(var(--fs-card))',
         border: `1px solid ${ended ? C.border : 'rgb(var(--fs-edge))'}`,
-        color: '#fff',
+        color: 'rgb(var(--fs-text))',
         flexShrink: 0,
         ...sx,
       }}
@@ -111,7 +111,7 @@ export default function Poll({ poll, onVote, onEnd, onHide, replay, sx }) {
                 fontWeight: 600,
                 lineHeight: 1.4,
                 border: `1px solid ${picked ? 'rgb(var(--fs-accent))' : C.border}`,
-                bgcolor: 'rgba(255,255,255,0.03)',
+                bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.03)',
                 opacity: ended && !won ? 0.72 : 1,
                 '&:hover, &.Mui-focusVisible': { borderColor: 'rgb(var(--fs-accent))' },
               }}
@@ -173,7 +173,7 @@ export function PollForm({ onStart, onClose, error }) {
         bgcolor: C.panel,
         display: 'flex',
         flexDirection: 'column',
-        color: '#fff',
+        color: 'rgb(var(--fs-text))',
       }}
     >
       <Box

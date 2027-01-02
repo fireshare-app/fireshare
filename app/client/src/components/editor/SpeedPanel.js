@@ -20,7 +20,7 @@ const SpeedPanel = ({ item, color, canMove, onMove, fps, total, count, onSpeed, 
         <div className="sec" style={{ gap: 14 }}>
           <div className="row2" style={{ alignItems: 'baseline' }}>
             <span className="grow bigval">{speed}×</span>
-            <span style={{ fontSize: 13, color: '#FFFFFFB3' }}>{normal ? 'Normal speed' : speed < 1 ? 'Slow motion' : 'Sped up'}</span>
+            <span style={{ fontSize: 13, color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))' }}>{normal ? 'Normal speed' : speed < 1 ? 'Slow motion' : 'Sped up'}</span>
           </div>
           <div>
             <input
@@ -64,7 +64,7 @@ const SpeedPanel = ({ item, color, canMove, onMove, fps, total, count, onSpeed, 
               ['mute', 'Mute', normal],
             ]}
           />
-          <span style={{ fontSize: 12.5, color: '#FFFFFF99', lineHeight: 1.5 }}>
+          <span style={{ fontSize: 12.5, color: 'rgb(var(--fs-text) / max(0.6, var(--fs-least, 0)))', lineHeight: 1.5 }}>
             {normal ? 'Choose a speed first.' : muted ? 'This segment plays without sound.' : 'Voices play slower or faster without sounding deeper or higher.'}
           </span>
         </div>

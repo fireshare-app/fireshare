@@ -367,7 +367,7 @@ function UserIdentity({ user }) {
                 ...cutSx,
                 fontSize: 14,
                 fontWeight: 600,
-                color: user.disabled ? C.muted : '#fff',
+                color: user.disabled ? C.muted : 'rgb(var(--fs-text))',
                 textDecoration: 'none',
                 '&:hover': { textDecoration: 'underline' },
               }}
@@ -433,7 +433,7 @@ function UserRow({ user, menuOpen, onMenu }) {
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           onClick={(e) => onMenu(e.currentTarget)}
-          sx={menuOpen ? { bgcolor: 'rgb(var(--fs-line) / 0.1)', color: '#fff' } : undefined}
+          sx={menuOpen ? { bgcolor: 'rgb(var(--fs-line) / 0.1)', color: 'rgb(var(--fs-text))' } : undefined}
         >
           <MoreIcon />
         </IconBtn>
@@ -468,8 +468,8 @@ function ListTabs({ value, onChange, options }) {
               fontSize: 14.5,
               fontWeight: 600,
               whiteSpace: 'nowrap',
-              color: on ? '#fff' : C.muted,
-              '&:hover': { color: '#fff' },
+              color: on ? 'rgb(var(--fs-text))' : C.muted,
+              '&:hover': { color: 'rgb(var(--fs-text))' },
               '&.Mui-focusVisible': { outline: `2px solid ${C.link}`, outlineOffset: 2, borderRadius: '4px' },
             }}
           >
@@ -1057,7 +1057,7 @@ const UserManagement = ({ onRequestsLoaded }) => {
               fontSize: 13,
               lineHeight: 1.5,
               color: C.muted,
-              '& strong': { color: '#fff', fontWeight: 600 },
+              '& strong': { color: 'rgb(var(--fs-text))', fontWeight: 600 },
             }}
           >
             <div>

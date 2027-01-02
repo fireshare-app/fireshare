@@ -115,7 +115,7 @@ const FolderView = ({ authenticated, cardSize, searchText }) => {
         sx={{
           fontWeight: 700,
           fontSize: 16,
-          color: 'white',
+          color: 'rgb(var(--fs-text))',
           whiteSpace: 'nowrap',
           overflow: 'hidden',
           textOverflow: 'ellipsis',
@@ -123,7 +123,7 @@ const FolderView = ({ authenticated, cardSize, searchText }) => {
       >
         {folder.name}
       </Typography>
-      <Typography sx={{ color: '#FFFFFFAA', fontSize: 12, whiteSpace: 'nowrap' }}>
+      <Typography sx={{ color: 'rgb(var(--fs-text) / max(0.667, var(--fs-least, 0)))', fontSize: 12, whiteSpace: 'nowrap' }}>
         {folder.item_count} item{folder.item_count !== 1 ? 's' : ''}
       </Typography>
     </Box>

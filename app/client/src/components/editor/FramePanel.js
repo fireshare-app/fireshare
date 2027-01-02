@@ -63,7 +63,7 @@ const FramePanel = ({ frame, own, size, item, color, ratio, picture, count, mont
                   ['fit', 'Fit'],
                 ]}
               />
-              <span style={{ fontSize: 12.5, color: '#FFFFFF99', lineHeight: 1.5 }}>
+              <span style={{ fontSize: 12.5, color: 'rgb(var(--fs-text) / max(0.6, var(--fs-least, 0)))', lineHeight: 1.5 }}>
                 {crops ? `Fills the frame and crops the ${sides}. Drag the frame on the video to choose what stays.` : 'Shows the whole picture over a blurred copy of itself.'}
               </span>
             </div>

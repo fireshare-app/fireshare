@@ -25,7 +25,7 @@ export const GameField = ({ game, onLinked, onUnlink, onError }) => (
           />
         )}
         <Typography
-          sx={{ fontSize: 14, color: 'white', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+          sx={{ fontSize: 14, color: 'rgb(var(--fs-text))', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
         >
           {game.name}
         </Typography>
@@ -33,7 +33,7 @@ export const GameField = ({ game, onLinked, onUnlink, onError }) => (
           size="small"
           aria-label="Unlink game"
           onClick={onUnlink}
-          sx={{ color: '#FFFFFF66', '&:hover': { color: 'white' }, p: 0.25 }}
+          sx={{ color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))', '&:hover': { color: 'rgb(var(--fs-text))' }, p: 0.25 }}
         >
           <CloseIcon sx={{ fontSize: 16 }} />
         </IconButton>
@@ -44,9 +44,9 @@ export const GameField = ({ game, onLinked, onUnlink, onError }) => (
           ...rowBoxSx,
           py: 0,
           overflow: 'hidden',
-          '& .MuiInputBase-root': { color: 'white', px: 0 },
-          '& input::placeholder': { color: '#FFFFFF66', opacity: 1 },
-          '& .MuiSvgIcon-root': { color: '#FFFFFF66' },
+          '& .MuiInputBase-root': { color: 'rgb(var(--fs-text))', px: 0 },
+          '& input::placeholder': { color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))', opacity: 1 },
+          '& .MuiSvgIcon-root': { color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))' },
         }}
       >
         <GameSearch onGameLinked={onLinked} onError={onError} placeholder="Search for a game..." />

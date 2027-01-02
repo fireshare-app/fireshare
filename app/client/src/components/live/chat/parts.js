@@ -17,7 +17,7 @@ export const fieldSx = {
   borderRadius: '8px',
   border: `1px solid ${C.border}`,
   bgcolor: 'rgb(var(--fs-card))',
-  color: '#fff',
+  color: 'rgb(var(--fs-text))',
   font: 'inherit',
   fontSize: 14,
   outline: 0,
@@ -35,7 +35,7 @@ export function Pinned({ pinned, small, onSmall, onUnpin }) {
         borderRadius: '12px',
         bgcolor: 'rgb(var(--fs-lift))',
         border: '1px solid rgb(var(--fs-edge))',
-        color: '#fff',
+        color: 'rgb(var(--fs-text))',
         display: 'flex',
         gap: '10px',
         flexShrink: 0,
@@ -99,7 +99,7 @@ export function MarkerLine({ marker }) {
     >
       <FlagOutlinedIcon sx={{ fontSize: 16, color: C.link }} />
       <Box component="span" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-        <b style={{ color: '#fff' }}>{marker.by || 'Someone'}</b> marked {clock(marker.at)}
+        <b style={{ color: 'rgb(var(--fs-text))' }}>{marker.by || 'Someone'}</b> marked {clock(marker.at)}
         {marker.label && `, “${marker.label}”`}
       </Box>
     </Box>

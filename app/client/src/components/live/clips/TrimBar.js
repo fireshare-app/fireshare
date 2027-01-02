@@ -248,7 +248,7 @@ export default function TrimBar({
         cursor: 'ew-resize',
         touchAction: 'none',
         pointerEvents: 'auto',
-        bgcolor: '#fff',
+        bgcolor: 'rgb(var(--fs-text))',
         borderRadius: side === 'in' ? '6px 0 0 6px' : '0 6px 6px 0',
         display: 'grid',
         placeItems: 'center',
@@ -270,8 +270,8 @@ export default function TrimBar({
         flexShrink: 0,
         borderRadius: '6px',
         color: C.muted,
-        bgcolor: 'rgba(255,255,255,0.05)',
-        '&:hover': { color: '#fff', bgcolor: 'rgba(255,255,255,0.1)' },
+        bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.05)',
+        '&:hover': { color: 'rgb(var(--fs-text))', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.1)' },
         '&.Mui-disabled': { opacity: 0.4 },
       }}
     >
@@ -341,7 +341,7 @@ export default function TrimBar({
               bottom: 0,
               left: pct(a),
               width: `${((b - a) / span) * 100}%`,
-              boxShadow: 'inset 0 3px 0 #fff, inset 0 -3px 0 #fff',
+              boxShadow: 'inset 0 3px 0 rgb(var(--fs-text)), inset 0 -3px 0 rgb(var(--fs-text))',
               // Pressing inside the range seeks, as it does anywhere on the strip.
               pointerEvents: 'none',
             }}
@@ -359,7 +359,7 @@ export default function TrimBar({
                 width: 36,
                 height: 10,
                 borderRadius: '5px',
-                bgcolor: '#fff',
+                bgcolor: 'rgb(var(--fs-text))',
                 display: 'grid',
                 placeItems: 'center',
                 pointerEvents: 'auto',

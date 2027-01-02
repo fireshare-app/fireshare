@@ -269,7 +269,7 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
                         height: 170,
                         borderRadius: 2,
                         overflow: 'hidden',
-                        bgcolor: '#FFFFFF14',
+                        bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.078)',
                         cursor: 'pointer',
                         transition: 'transform 0.2s ease, box-shadow 0.2s ease, border 0.2s ease',
                         border: '2px solid',
@@ -355,7 +355,7 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
                               fontWeight: 800,
                               fontSize: 22,
                               lineHeight: 1.2,
-                              color: 'white',
+                              color: 'rgb(var(--fs-text))',
                               textAlign: 'center',
                               overflowWrap: 'anywhere',
                               textShadow: '0 2px 8px #000000AA',
@@ -413,7 +413,7 @@ const Games = ({ authenticated, searchText, isAdmin, can }) => {
         <DialogActions sx={{ px: 3, pb: 2.5, pt: 1 }}>
           <Button
             onClick={handleDeleteCancel}
-            sx={{ color: '#FFFFFF80', '&:hover': { color: 'white', bgcolor: '#FFFFFF0F' } }}
+            sx={{ color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))', '&:hover': { color: 'rgb(var(--fs-text))', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.059)' } }}
           >
             Cancel
           </Button>

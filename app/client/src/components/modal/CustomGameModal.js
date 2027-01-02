@@ -126,7 +126,7 @@ const CustomGameModal = ({ open, game, onClose, onSaved }) => {
           onClick={handleClose}
           size="small"
           disabled={saving}
-          sx={{ color: '#FFFFFF66', '&:hover': { color: 'white', bgcolor: '#FFFFFF14' } }}
+          sx={{ color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))', '&:hover': { color: 'rgb(var(--fs-text))', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.078)' } }}
         >
           <CloseIcon fontSize="small" />
         </IconButton>
@@ -157,7 +157,7 @@ const CustomGameModal = ({ open, game, onClose, onSaved }) => {
               autoFocus={!isEdit}
               inputProps={{ maxLength: 256 }}
               sx={inputSx}
-              InputLabelProps={{ sx: { color: '#FFFFFF80' } }}
+              InputLabelProps={{ sx: { color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))' } }}
             />
             <TextField
               label="Release date"
@@ -166,14 +166,14 @@ const CustomGameModal = ({ open, game, onClose, onSaved }) => {
               value={releaseDate}
               onChange={(e) => setReleaseDate(e.target.value)}
               disabled={saving}
-              sx={{ ...inputSx, '& input': { colorScheme: 'dark' } }}
-              InputLabelProps={{ shrink: true, sx: { color: '#FFFFFF80' } }}
+              sx={{ ...inputSx, '& input': { colorScheme: 'var(--fs-scheme, dark)' } }}
+              InputLabelProps={{ shrink: true, sx: { color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))' } }}
             />
           </Box>
 
           {ASSET_ORDER.map((type, i) => (
             <React.Fragment key={type}>
-              {i > 0 ? <Divider sx={{ borderColor: '#FFFFFF14' }} /> : null}
+              {i > 0 ? <Divider sx={{ borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.078)' }} /> : null}
               <AssetCropField
                 type={type}
                 value={assets[type]}
@@ -194,7 +194,7 @@ const CustomGameModal = ({ open, game, onClose, onSaved }) => {
         <Button
           onClick={handleClose}
           disabled={saving}
-          sx={{ color: '#FFFFFF80', '&:hover': { color: 'white', bgcolor: '#FFFFFF0F' } }}
+          sx={{ color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))', '&:hover': { color: 'rgb(var(--fs-text))', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.059)' } }}
         >
           Cancel
         </Button>
@@ -209,7 +209,7 @@ const CustomGameModal = ({ open, game, onClose, onSaved }) => {
             '&:hover': { bgcolor: 'rgb(var(--fs-button-hover))' },
           }}
         >
-          {saving ? <CircularProgress size={16} sx={{ mr: 1, color: 'white' }} /> : null}
+          {saving ? <CircularProgress size={16} sx={{ mr: 1, color: 'rgb(var(--fs-text))' }} /> : null}
           {saving ? 'Saving…' : isEdit ? 'Save changes' : 'Add game'}
         </Button>
       </DialogActions>

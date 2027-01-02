@@ -2,7 +2,7 @@ import { alpha } from '@mui/material/styles'
 
 /** The options of MUI's theme, in the colours of one of ours (themes.js). The palette has the colours
  * themselves and not their variables, because MUI works out others from them. */
-const darkTheme = (colors) => ({
+const darkTheme = ({ colors, light }) => ({
   breakpoints: {
     keys: ['xs', 'sm', 'md', 'lg', 'xl'],
     values: {
@@ -21,6 +21,12 @@ const darkTheme = (colors) => ({
         enableColorScheme: true,
       },
     },
+    // White on dark, as MUI has it; on light it would have white on light.
+    // The same for what a field says while it is empty, which MUI has fainter on light.
+    ...(light && {
+      MuiAppBar: { styleOverrides: { root: { color: colors.text } } },
+      MuiInputBase: { styleOverrides: { input: { '&::placeholder': { color: 'rgb(var(--fs-faint))', opacity: '1 !important' } } } },
+    }),
     MuiButtonBase: {
       defaultProps: {
         disableTouchRipple: true,
@@ -197,7 +203,7 @@ const darkTheme = (colors) => ({
     MuiChip: {
       styleOverrides: {
         deleteIcon: {
-          color: '#fff',
+          color: 'rgb(var(--fs-text))',
           '&:hover': {
             color: 'rgb(var(--fs-bright))',
           },
@@ -226,6 +232,7 @@ const darkTheme = (colors) => ({
           '&.Mui-selected': {
             color: '#fff',
             backgroundImage: 'linear-gradient(140deg, #BC00E6DF, #FF3729D9)',
+            '& .MuiListItemIcon-root': { color: '#fff' },
           },
         },
       },
@@ -276,7 +283,7 @@ const darkTheme = (colors) => ({
           borderColor: 'rgb(var(--fs-line) / 0.08)',
         },
         head: {
-          color: '#fff',
+          color: 'rgb(var(--fs-text))',
           fontWeight: 700,
         },
         body: {
@@ -299,7 +306,7 @@ const darkTheme = (colors) => ({
           color: 'rgb(var(--fs-soft))',
           borderColor: 'rgb(var(--fs-outline))',
           '&.Mui-selected': {
-            color: '#fff',
+            color: 'rgb(var(--fs-text))',
             borderColor: 'rgb(var(--fs-accent-deep)) !important',
             backgroundColor: 'rgb(var(--fs-raised))',
             '&:hover': {
@@ -313,6 +320,7 @@ const darkTheme = (colors) => ({
       styleOverrides: {
         tooltip: {
           padding: '5px 9px',
+          ...(light && { backgroundColor: 'rgb(var(--fs-bright))', color: 'rgb(var(--fs-page))' }),
         },
       },
     },
@@ -366,7 +374,7 @@ const darkTheme = (colors) => ({
           color: 'rgb(var(--fs-soft))',
           borderColor: 'rgb(var(--fs-outline))',
           '&.Mui-selected': {
-            color: '#fff',
+            color: 'rgb(var(--fs-text))',
             borderColor: 'rgb(var(--fs-accent-deep)) !important',
             backgroundColor: 'rgb(var(--fs-raised))',
             '&:hover': {
@@ -378,7 +386,7 @@ const darkTheme = (colors) => ({
     },
   },
   palette: {
-    mode: 'dark',
+    mode: light ? 'light' : 'dark',
     primary: {
       50: colors.bright,
       100: colors.line,
@@ -393,7 +401,7 @@ const darkTheme = (colors) => ({
       main: colors.accent,
       light: colors.link,
       dark: colors['accent-deep'],
-      contrastText: 'rgba(0, 0, 0, 0.87)',
+      contrastText: light ? '#fff' : 'rgba(0, 0, 0, 0.87)',
     },
     divider: alpha(colors.line, 0.08),
     primaryDark: {
@@ -418,10 +426,10 @@ const darkTheme = (colors) => ({
       white: '#fff',
     },
     text: {
-      primary: '#fff',
+      primary: colors.text,
       secondary: colors.muted,
-      disabled: 'rgba(255, 255, 255, 0.5)',
-      icon: 'rgba(255, 255, 255, 0.5)',
+      disabled: alpha(colors.text, 0.5),
+      icon: alpha(colors.text, 0.5),
     },
     grey: {
       50: '#F3F6F9',
@@ -502,15 +510,15 @@ const darkTheme = (colors) => ({
     contrastThreshold: 3,
     tonalOffset: 0.2,
     action: {
-      active: '#fff',
-      hover: 'rgba(255, 255, 255, 0.08)',
+      active: colors.text,
+      hover: alpha(colors.text, 0.08),
       hoverOpacity: 0.08,
-      selected: 'rgba(255, 255, 255, 0.16)',
+      selected: alpha(colors.text, 0.16),
       selectedOpacity: 0.16,
-      disabled: 'rgba(255, 255, 255, 0.3)',
-      disabledBackground: 'rgba(255, 255, 255, 0.12)',
+      disabled: alpha(colors.text, 0.3),
+      disabledBackground: alpha(colors.text, 0.12),
       disabledOpacity: 0.38,
-      focus: 'rgba(255, 255, 255, 0.12)',
+      focus: alpha(colors.text, 0.12),
       focusOpacity: 0.12,
       activatedOpacity: 0.24,
     },

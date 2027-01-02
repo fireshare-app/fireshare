@@ -101,12 +101,12 @@ const GameSearch = ({
         paper: {
           sx: {
             bgcolor: 'rgb(var(--fs-panel))',
-            border: '1px solid #FFFFFF1A',
+            border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.102)',
             borderRadius: '8px',
-            color: 'white',
+            color: 'rgb(var(--fs-text))',
             boxShadow: '0 8px 32px #00000099',
-            '& .MuiAutocomplete-noOptions': { color: '#FFFFFF66' },
-            '& .MuiAutocomplete-loading': { color: '#FFFFFF66' },
+            '& .MuiAutocomplete-noOptions': { color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))' },
+            '& .MuiAutocomplete-loading': { color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))' },
           },
         },
       }}
@@ -142,7 +142,7 @@ const GameSearch = ({
           {option.custom ? (
             <Box
               component="span"
-              sx={{ ml: 1, fontSize: 11, color: '#FFFFFF66', textTransform: 'uppercase', letterSpacing: '0.08em' }}
+              sx={{ ml: 1, fontSize: 11, color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))', textTransform: 'uppercase', letterSpacing: '0.08em' }}
             >
               Custom
             </Box>

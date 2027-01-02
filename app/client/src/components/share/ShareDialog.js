@@ -97,7 +97,7 @@ function Tick({ on, onChange, children }) {
         fontFamily: 'inherit',
         fontSize: 14,
         fontWeight: 500,
-        color: '#fff',
+        color: 'rgb(var(--fs-text))',
         minHeight: 32,
         justifyContent: 'flex-start',
         borderRadius: '6px',
@@ -109,7 +109,7 @@ function Tick({ on, onChange, children }) {
           width: 18,
           height: 18,
           borderRadius: '5px',
-          border: `2px solid ${on ? 'rgb(var(--fs-accent))' : 'rgba(255,255,255,0.4)'}`,
+          border: `2px solid ${on ? 'rgb(var(--fs-accent))' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.4)'}`,
           bgcolor: on ? 'rgb(var(--fs-accent))' : 'transparent',
           display: 'grid',
           placeItems: 'center',
@@ -142,9 +142,9 @@ function StartAt({ on, onToggle, text, onText }) {
           height: 32,
           px: '10px',
           borderRadius: '8px',
-          border: `1px solid ${bad ? '#FF7A86' : C.border}`,
+          border: `1px solid ${bad ? 'var(--fs-bad, #FF7A86)' : C.border}`,
           bgcolor: 'rgb(var(--fs-card))',
-          color: '#fff',
+          color: 'rgb(var(--fs-text))',
           font: 'inherit',
           fontSize: 13.5,
           textAlign: 'center',
@@ -174,8 +174,8 @@ function Radio({ on, title, body, disabled, onClick }) {
         p: '12px 14px',
         borderRadius: '10px',
         border: `1px solid ${on ? 'rgb(var(--fs-accent))' : C.border}`,
-        bgcolor: on ? 'rgb(var(--fs-accent) / 0.1)' : 'rgba(255,255,255,0.02)',
-        color: '#fff',
+        bgcolor: on ? 'rgb(var(--fs-accent) / 0.1)' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.02)',
+        color: 'rgb(var(--fs-text))',
         fontFamily: 'inherit',
         textAlign: 'left',
         '&.Mui-focusVisible': { outline: `2px solid ${C.link}`, outlineOffset: 2 },
@@ -188,7 +188,7 @@ function Radio({ on, title, body, disabled, onClick }) {
           mt: '1px',
           flexShrink: 0,
           borderRadius: '50%',
-          border: `2px solid ${on ? 'rgb(var(--fs-accent))' : 'rgba(255,255,255,0.4)'}`,
+          border: `2px solid ${on ? 'rgb(var(--fs-accent))' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.4)'}`,
           display: 'grid',
           placeItems: 'center',
         }}
@@ -502,7 +502,7 @@ function ExpiringTab({ videoId, phone, links, restricted, onSharing }) {
               value={until}
               min={localTime(new Date())}
               onChange={(e) => setUntil(e.target.value)}
-              sx={{ width: phone ? '100%' : 240, colorScheme: 'dark' }}
+              sx={{ width: phone ? '100%' : 240, colorScheme: 'var(--fs-scheme, dark)' }}
             />
           </Field>
         )}
@@ -647,7 +647,7 @@ export default function ShareDialog({
       PaperProps={{
         sx: {
           ...PaperProps.sx,
-          color: '#fff',
+          color: 'rgb(var(--fs-text))',
           backgroundImage: 'none',
           overflow: 'hidden',
           ...(!phone && { width: 580, maxHeight: 'calc(100% - 32px)', m: 2 }),

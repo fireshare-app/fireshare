@@ -10,13 +10,13 @@ import { collectionThumbnailUrl, placeholderGradient, pluralVideos } from './col
 
 const fieldSx = {
   '& .MuiOutlinedInput-root': {
-    color: 'white',
-    bgcolor: '#FFFFFF0D',
-    '& fieldset': { borderColor: '#FFFFFF33' },
-    '&:hover fieldset': { borderColor: '#FFFFFF66' },
+    color: 'rgb(var(--fs-text))',
+    bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)',
+    '& fieldset': { borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.2)' },
+    '&:hover fieldset': { borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.4)' },
     '&.Mui-focused fieldset': { borderColor: 'rgb(var(--fs-pale))' },
   },
-  '& .MuiFormHelperText-root': { color: '#EF5350' },
+  '& .MuiFormHelperText-root': { color: 'var(--fs-bad, #EF5350)' },
 }
 
 /**
@@ -92,20 +92,20 @@ const CollectionLockScreen = ({ reason, collection, onUnlocked }) => {
             width: 64,
             height: 64,
             borderRadius: '50%',
-            bgcolor: '#FFFFFF14',
-            border: '1px solid #FFFFFF26',
+            bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.078)',
+            border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.149)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
           }}
         >
-          <Icon sx={{ fontSize: 32, color: 'white' }} />
+          <Icon sx={{ fontSize: 32, color: 'rgb(var(--fs-text))' }} />
         </Box>
         {reason === 'password' && (
           <>
             <Box>
-              <Typography sx={{ fontWeight: 800, fontSize: 22, color: 'white' }}>{collection?.title}</Typography>
-              <Typography sx={{ fontSize: 14, color: '#FFFFFFB3', mt: 0.5 }}>
+              <Typography sx={{ fontWeight: 800, fontSize: 22, color: 'rgb(var(--fs-text))' }}>{collection?.title}</Typography>
+              <Typography sx={{ fontSize: 14, color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))', mt: 0.5 }}>
                 {pluralVideos(collection?.video_count)} · Enter the password to watch.
               </Typography>
             </Box>
@@ -132,15 +132,15 @@ const CollectionLockScreen = ({ reason, collection, onUnlocked }) => {
                 py: 1.25,
               }}
             >
-              {busy ? <CircularProgress size={22} sx={{ color: 'white' }} /> : 'Unlock'}
+              {busy ? <CircularProgress size={22} sx={{ color: 'rgb(var(--fs-text))' }} /> : 'Unlock'}
             </Button>
           </>
         )}
         {reason === 'login' && (
           <>
             <Box>
-              <Typography sx={{ fontWeight: 800, fontSize: 22, color: 'white' }}>Sign in to watch</Typography>
-              <Typography sx={{ fontSize: 14, color: '#FFFFFFB3', mt: 0.5 }}>
+              <Typography sx={{ fontWeight: 800, fontSize: 22, color: 'rgb(var(--fs-text))' }}>Sign in to watch</Typography>
+              <Typography sx={{ fontSize: 14, color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))', mt: 0.5 }}>
                 {adminsOnly()
                   ? 'This collection is only for people with an account, and only administrators can use this website.'
                   : 'This collection is only for people with an account.'}
@@ -162,8 +162,8 @@ const CollectionLockScreen = ({ reason, collection, onUnlocked }) => {
         )}
         {reason === 'forbidden' && (
           <Box>
-            <Typography sx={{ fontWeight: 800, fontSize: 22, color: 'white' }}>No access</Typography>
-            <Typography sx={{ fontSize: 14, color: '#FFFFFFB3', mt: 0.5 }}>
+            <Typography sx={{ fontWeight: 800, fontSize: 22, color: 'rgb(var(--fs-text))' }}>No access</Typography>
+            <Typography sx={{ fontSize: 14, color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))', mt: 0.5 }}>
               This collection hasn’t been shared with your account.
             </Typography>
           </Box>

@@ -49,7 +49,7 @@ export const RenderingCard = ({ job, videoId }) => {
           {queued ? `Waiting to render ${what}` : `Rendering ${what} · ${percent}%`}
         </span>
         {left !== null && (
-          <span className="tc" style={{ fontSize: 12, color: '#FFFFFF99' }}>
+          <span className="tc" style={{ fontSize: 12, color: 'rgb(var(--fs-text) / max(0.6, var(--fs-least, 0)))' }}>
             ~{fmtAbout(left)}
           </span>
         )}
@@ -215,13 +215,13 @@ export const RevertDialog = ({ open, duration, onCancel, onRevert }) => (
   <Dialog open={open} onClose={onCancel} PaperProps={{ sx: { ...dialogPaperSx, maxWidth: 440 } }}>
     <DialogTitle sx={dialogTitleSx}>Revert to the original?</DialogTitle>
     <DialogContent>
-      <DialogContentText sx={{ color: '#FFFFFFAA' }}>
+      <DialogContentText sx={{ color: 'rgb(var(--fs-text) / max(0.667, var(--fs-least, 0)))' }}>
         Viewers get the whole {fmtShort(duration)} video back, and its copies are made again. The original file was
         never changed, and the editor keeps your segments to render again.
       </DialogContentText>
     </DialogContent>
     <DialogActions sx={{ px: 3, pb: 2, gap: 1 }}>
-      <Button onClick={onCancel} sx={{ color: '#FFFFFF88', textTransform: 'none' }}>
+      <Button onClick={onCancel} sx={{ color: 'rgb(var(--fs-text) / max(0.533, var(--fs-least, 0)))', textTransform: 'none' }}>
         Keep the edit
       </Button>
       <Button variant="contained" onClick={onRevert} sx={{ textTransform: 'none' }} autoFocus>

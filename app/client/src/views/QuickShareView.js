@@ -44,12 +44,12 @@ function ReportDialog({ code, open, onClose }) {
       open={open}
       onClose={onClose}
       aria-labelledby="report-title"
-      PaperProps={{ sx: { ...dialogPaperSx, backgroundImage: 'none', width: 420, maxWidth: '100%', m: 2, p: { xs: 3, sm: 4 }, color: '#fff' } }}
+      PaperProps={{ sx: { ...dialogPaperSx, backgroundImage: 'none', width: 420, maxWidth: '100%', m: 2, p: { xs: 3, sm: 4 }, color: 'rgb(var(--fs-text))' } }}
     >
       <Box component="h2" id="report-title" sx={{ m: 0, fontSize: 20, fontWeight: 800, lineHeight: 1.35 }}>
         What’s wrong with it?
       </Box>
-      <Box sx={{ fontSize: 14, color: '#FFFFFFB3', lineHeight: 1.6, mt: 1, mb: 2.5 }}>
+      <Box sx={{ fontSize: 14, color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))', lineHeight: 1.6, mt: 1, mb: 2.5 }}>
         This goes to the people who run this server. The uploader isn’t told.
       </Box>
       <Segmented

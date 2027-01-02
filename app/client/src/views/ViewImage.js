@@ -15,20 +15,20 @@ import { getPublicImageUrl, getImageUrl, copyToClipboard } from '../common/utils
 const PURL = getPublicImageUrl()
 
 const actionBtnSx = {
-  color: '#FFFFFFB3',
-  bgcolor: '#FFFFFF0D',
-  border: '1px solid #FFFFFF1A',
+  color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))',
+  bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)',
+  border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.102)',
   borderRadius: '8px',
   p: 1,
-  '&:hover': { bgcolor: '#FFFFFF1A', color: 'white' },
+  '&:hover': { bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.102)', color: 'rgb(var(--fs-text))' },
 }
 
 const rowBoxSx = {
   display: 'flex',
   alignItems: 'center',
   gap: 0.5,
-  bgcolor: '#FFFFFF0D',
-  border: '1px solid #FFFFFF26',
+  bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)',
+  border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.149)',
   borderRadius: '8px',
   px: 1.5,
   py: 1,
@@ -179,7 +179,7 @@ const ViewImage = ({ authenticated }) => {
             sx={{
               flexShrink: 0,
               bgcolor: 'rgb(var(--fs-panel))',
-              borderTop: '1px solid #FFFFFF14',
+              borderTop: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.078)',
               px: { xs: 2, sm: 3 },
               py: 2,
               display: 'flex',
@@ -202,7 +202,7 @@ const ViewImage = ({ authenticated }) => {
                   sx={{
                     fontWeight: 900,
                     fontSize: { xs: 16, sm: 21 },
-                    color: 'white',
+                    color: 'rgb(var(--fs-text))',
                     lineHeight: 1.3,
                     letterSpacing: '-0.03em',
                     overflow: 'hidden',
@@ -214,14 +214,14 @@ const ViewImage = ({ authenticated }) => {
                 </Typography>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
                   {views != null && (
-                    <Typography sx={{ fontSize: 14, color: '#FFFFFF55' }}>
+                    <Typography sx={{ fontSize: 14, color: 'rgb(var(--fs-text) / max(0.333, var(--fs-least, 0)))' }}>
                       {(views.count ?? 0).toLocaleString()} {(views.count ?? 0) === 1 ? 'view' : 'views'}
                     </Typography>
                   )}
                   {details?.updated_at && (
                     <>
-                      <Typography sx={{ fontSize: 14, color: '#FFFFFF55' }}>|</Typography>
-                      <Typography sx={{ fontSize: 14, color: '#FFFFFF55' }}>
+                      <Typography sx={{ fontSize: 14, color: 'rgb(var(--fs-text) / max(0.333, var(--fs-least, 0)))' }}>|</Typography>
+                      <Typography sx={{ fontSize: 14, color: 'rgb(var(--fs-text) / max(0.333, var(--fs-least, 0)))' }}>
                         {new Date(details.updated_at).toLocaleDateString('en-US', {
                           month: 'short',
                           day: 'numeric',
@@ -232,14 +232,14 @@ const ViewImage = ({ authenticated }) => {
                   )}
                   {details?.uploader && (
                     <>
-                      <Typography sx={{ fontSize: 14, color: '#FFFFFF55' }}>|</Typography>
+                      <Typography sx={{ fontSize: 14, color: 'rgb(var(--fs-text) / max(0.333, var(--fs-least, 0)))' }}>|</Typography>
                       <UploaderMention uploader={details.uploader} size={20} />
                     </>
                   )}
                   {details?.credited_to && (
                     <>
-                      <Typography sx={{ fontSize: 14, color: '#FFFFFF55' }}>|</Typography>
-                      <Typography sx={{ fontSize: 14, color: '#FFFFFF55', minWidth: 0, overflowWrap: 'anywhere' }}>
+                      <Typography sx={{ fontSize: 14, color: 'rgb(var(--fs-text) / max(0.333, var(--fs-least, 0)))' }}>|</Typography>
+                      <Typography sx={{ fontSize: 14, color: 'rgb(var(--fs-text) / max(0.333, var(--fs-least, 0)))', minWidth: 0, overflowWrap: 'anywhere' }}>
                         Posted by {details.credited_to}
                       </Typography>
                     </>
@@ -257,8 +257,8 @@ const ViewImage = ({ authenticated }) => {
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: 0.75,
-                      bgcolor: gamePillColor ? `rgba(${gamePillColor.join(',')}, 0.15)` : '#FFFFFF14',
-                      border: `1px solid ${gamePillColor ? `rgba(${gamePillColor.join(',')}, 0.5)` : '#FFFFFF26'}`,
+                      bgcolor: gamePillColor ? `rgba(${gamePillColor.join(',')}, 0.15)` : 'rgb(var(--fs-tint, var(--fs-text)) / 0.078)',
+                      border: `1px solid ${gamePillColor ? `rgba(${gamePillColor.join(',')}, 0.5)` : 'rgb(var(--fs-tint, var(--fs-text)) / 0.149)'}`,
                       borderRadius: '8px',
                       px: 1,
                       py: 0.35,
@@ -266,7 +266,7 @@ const ViewImage = ({ authenticated }) => {
                       ...(game.steamgriddb_id && {
                         cursor: 'pointer',
                         '&:hover': {
-                          bgcolor: gamePillColor ? `rgba(${gamePillColor.join(',')}, 0.4)` : '#FFFFFF22',
+                          bgcolor: gamePillColor ? `rgba(${gamePillColor.join(',')}, 0.4)` : 'rgb(var(--fs-tint, var(--fs-text)) / 0.133)',
                         },
                       }),
                     }}
@@ -278,17 +278,17 @@ const ViewImage = ({ authenticated }) => {
                         style={{ width: 20, height: 20, objectFit: 'contain', borderRadius: 3, flexShrink: 0 }}
                       />
                     )}
-                    <Typography sx={{ fontSize: 12, color: 'white', whiteSpace: 'nowrap' }}>{game.name}</Typography>
+                    <Typography sx={{ fontSize: 12, color: 'rgb(var(--fs-text))', whiteSpace: 'nowrap' }}>{game.name}</Typography>
                   </Box>
                 </Box>
               )}
             </Box>
 
             {description && (
-              <Typography sx={{ fontSize: 14, color: '#FFFFFFB3', lineHeight: 1.6 }}>{description}</Typography>
+              <Typography sx={{ fontSize: 14, color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))', lineHeight: 1.6 }}>{description}</Typography>
             )}
 
-            <Divider sx={{ borderColor: '#FFFFFF14' }} />
+            <Divider sx={{ borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.078)' }} />
 
             {/* Share link */}
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -297,7 +297,7 @@ const ViewImage = ({ authenticated }) => {
                   sx={{
                     flex: 1,
                     fontSize: 12,
-                    color: '#FFFFFF66',
+                    color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))',
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
                     whiteSpace: 'nowrap',
@@ -313,7 +313,7 @@ const ViewImage = ({ authenticated }) => {
                       copyToClipboard(PURL + id)
                       setAlert({ open: true, type: 'info', message: 'Link copied to clipboard' })
                     }}
-                    sx={{ color: '#FFFFFF66', '&:hover': { color: 'white' }, p: 0.5, flexShrink: 0 }}
+                    sx={{ color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))', '&:hover': { color: 'rgb(var(--fs-text))' }, p: 0.5, flexShrink: 0 }}
                   >
                     <ContentCopyIcon sx={{ fontSize: 16 }} />
                   </IconButton>

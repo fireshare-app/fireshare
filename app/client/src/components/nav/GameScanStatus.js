@@ -67,7 +67,7 @@ const GameScanStatus = ({ open, onComplete, authenticated }) => {
             fontFamily: 'monospace',
             fontWeight: 600,
             fontSize: 15,
-            color: '#EBEBEB',
+            color: 'var(--fs-ink, #EBEBEB)',
             whiteSpace: 'normal',
             wordBreak: 'break-word',
           }}

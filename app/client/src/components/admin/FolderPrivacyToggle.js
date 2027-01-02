@@ -59,7 +59,7 @@ export default function FolderPrivacyToggle({ path, mediaType, setAlert }) {
   if (loading) {
     return (
       <IconButton size="small" disabled sx={{ p: 0.25 }}>
-        <CircularProgress size={14} sx={{ color: '#FFFFFF33' }} />
+        <CircularProgress size={14} sx={{ color: 'rgb(var(--fs-text) / max(0.2, var(--fs-least, 0)))' }} />
       </IconButton>
     )
   }
@@ -68,7 +68,7 @@ export default function FolderPrivacyToggle({ path, mediaType, setAlert }) {
     return (
       <Tooltip title="Not yet scanned">
         <span>
-          <IconButton size="small" disabled sx={{ color: '#FFFFFF22', p: 0.25 }}>
+          <IconButton size="small" disabled sx={{ color: 'rgb(var(--fs-text) / max(0.133, var(--fs-least, 0)))', p: 0.25 }}>
             <HelpOutlineIcon sx={{ fontSize: 16 }} />
           </IconButton>
         </span>
@@ -86,9 +86,9 @@ export default function FolderPrivacyToggle({ path, mediaType, setAlert }) {
           onClick={handleToggle}
           disabled={updating}
           sx={{
-            color: folder.private ? '#FFFFFF66' : '#1DB954',
+            color: folder.private ? 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))' : 'var(--fs-good, #1DB954)',
             p: 0.25,
-            '&:hover': { color: folder.private ? '#FFFFFFAA' : '#1DB954', bgcolor: '#FFFFFF0D' },
+            '&:hover': { color: folder.private ? 'rgb(var(--fs-text) / max(0.667, var(--fs-least, 0)))' : 'var(--fs-good, #1DB954)', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)' },
           }}
         >
           {updating ? (

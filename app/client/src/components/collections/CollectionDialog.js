@@ -38,11 +38,11 @@ const errorMessage = (err, fallback) => {
 
 const toggleSx = {
   '& .MuiToggleButton-root': {
-    color: '#FFFFFFB3',
-    borderColor: '#FFFFFF26',
+    color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))',
+    borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.149)',
     textTransform: 'none',
     px: 2,
-    '&.Mui-selected': { color: 'white', bgcolor: 'rgb(var(--fs-accent) / 0.2)', '&:hover': { bgcolor: 'rgb(var(--fs-accent) / 0.267)' } },
+    '&.Mui-selected': { color: 'rgb(var(--fs-text))', bgcolor: 'rgb(var(--fs-accent) / 0.2)', '&:hover': { bgcolor: 'rgb(var(--fs-accent) / 0.267)' } },
   },
 }
 
@@ -175,7 +175,7 @@ const CollectionDialog = ({ open, collection, onClose, onSaved, onDeleted }) => 
           onClick={handleClose}
           size="small"
           disabled={saving}
-          sx={{ color: '#FFFFFF66', '&:hover': { color: 'white', bgcolor: '#FFFFFF14' } }}
+          sx={{ color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))', '&:hover': { color: 'rgb(var(--fs-text))', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.078)' } }}
         >
           <CloseIcon fontSize="small" />
         </IconButton>
@@ -245,18 +245,18 @@ const CollectionDialog = ({ open, collection, onClose, onSaved, onDeleted }) => 
                       borderRadius: '10px',
                       cursor: saving ? 'default' : 'pointer',
                       border: '1px solid',
-                      borderColor: selected ? 'rgb(var(--fs-accent))' : '#FFFFFF1F',
-                      bgcolor: selected ? 'rgb(var(--fs-accent) / 0.122)' : '#FFFFFF08',
+                      borderColor: selected ? 'rgb(var(--fs-accent))' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.122)',
+                      bgcolor: selected ? 'rgb(var(--fs-accent) / 0.122)' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.031)',
                       transition: 'border-color 0.15s ease, background-color 0.15s ease',
                       outline: 'none',
-                      '&:hover': { borderColor: selected ? 'rgb(var(--fs-accent))' : '#FFFFFF44' },
+                      '&:hover': { borderColor: selected ? 'rgb(var(--fs-accent))' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.267)' },
                       '&:focus-visible': { boxShadow: '0 0 0 2px rgb(var(--fs-accent) / 0.533)' },
                     }}
                   >
-                    <Icon sx={{ fontSize: 20, mt: '1px', color: selected ? 'rgb(var(--fs-link))' : '#FFFFFF80' }} />
+                    <Icon sx={{ fontSize: 20, mt: '1px', color: selected ? 'rgb(var(--fs-link))' : 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))' }} />
                     <Box>
-                      <Typography sx={{ fontSize: 14, fontWeight: 700, color: 'white' }}>{label}</Typography>
-                      <Typography sx={{ fontSize: 12, color: '#FFFFFF99', lineHeight: 1.4, mt: 0.25 }}>
+                      <Typography sx={{ fontSize: 14, fontWeight: 700, color: 'rgb(var(--fs-text))' }}>{label}</Typography>
+                      <Typography sx={{ fontSize: 12, color: 'rgb(var(--fs-text) / max(0.6, var(--fs-least, 0)))', lineHeight: 1.4, mt: 0.25 }}>
                         {hint}
                       </Typography>
                     </Box>
@@ -287,7 +287,7 @@ const CollectionDialog = ({ open, collection, onClose, onSaved, onDeleted }) => 
                         size="small"
                         onClick={() => setShowPassword((v) => !v)}
                         aria-label={showPassword ? 'Hide password' : 'Show password'}
-                        sx={{ color: '#FFFFFF80' }}
+                        sx={{ color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))' }}
                       >
                         {showPassword ? <VisibilityOffIcon fontSize="small" /> : <VisibilityIcon fontSize="small" />}
                       </IconButton>
@@ -338,7 +338,7 @@ const CollectionDialog = ({ open, collection, onClose, onSaved, onDeleted }) => 
                           )}
                         </Hover>
                         {u.display_name && (
-                          <Typography component="span" sx={{ fontSize: 12, color: '#FFFFFF80' }}>
+                          <Typography component="span" sx={{ fontSize: 12, color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))' }}>
                             @{u.username}
                           </Typography>
                         )}
@@ -347,7 +347,7 @@ const CollectionDialog = ({ open, collection, onClose, onSaved, onDeleted }) => 
                     renderInput={(params) => (
                       <TextField {...params} size="small" placeholder="Add people..." sx={inputSx} />
                     )}
-                    ChipProps={{ size: 'small', sx: { color: 'white', bgcolor: '#FFFFFF1A' } }}
+                    ChipProps={{ size: 'small', sx: { color: 'rgb(var(--fs-text))', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.102)' } }}
                   />
                   <Typography sx={{ ...helperTextSx, fontSize: 12, mt: 0.75 }}>
                     People who manage collections can always open it.
@@ -369,7 +369,7 @@ const CollectionDialog = ({ open, collection, onClose, onSaved, onDeleted }) => 
             <SettingSwitch id="collection-comments" checked={comments} onChange={setComments} disabled={saving} />
           </Box>
 
-          <Divider sx={{ borderColor: '#FFFFFF14' }} />
+          <Divider sx={{ borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.078)' }} />
 
           <Box sx={{ maxWidth: 360 }}>
             <AssetCropField
@@ -384,7 +384,7 @@ const CollectionDialog = ({ open, collection, onClose, onSaved, onDeleted }) => 
                 size="small"
                 onClick={() => setRemoveThumbnail(true)}
                 disabled={saving}
-                sx={{ mt: 1, ml: 0, color: '#FFFFFFB3', textTransform: 'none' }}
+                sx={{ mt: 1, ml: 0, color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))', textTransform: 'none' }}
               >
                 Use the first video instead
               </Button>
@@ -393,7 +393,7 @@ const CollectionDialog = ({ open, collection, onClose, onSaved, onDeleted }) => 
 
           {isEdit && (
             <>
-              <Divider sx={{ borderColor: '#FFFFFF14' }} />
+              <Divider sx={{ borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.078)' }} />
               {confirmDelete ? (
                 <Box
                   sx={{
@@ -407,14 +407,14 @@ const CollectionDialog = ({ open, collection, onClose, onSaved, onDeleted }) => 
                     flexWrap: 'wrap',
                   }}
                 >
-                  <Typography sx={{ fontSize: 14, color: 'white', flex: 1, minWidth: 200 }}>
+                  <Typography sx={{ fontSize: 14, color: 'rgb(var(--fs-text))', flex: 1, minWidth: 200 }}>
                     Delete “{collection.title}”? Its videos stay in your library.
                   </Typography>
                   <Button
                     size="small"
                     onClick={() => setConfirmDelete(false)}
                     disabled={saving}
-                    sx={{ color: 'white' }}
+                    sx={{ color: 'rgb(var(--fs-text))' }}
                   >
                     Keep it
                   </Button>
@@ -429,7 +429,7 @@ const CollectionDialog = ({ open, collection, onClose, onSaved, onDeleted }) => 
                     startIcon={<DeleteOutlineIcon />}
                     onClick={() => setConfirmDelete(true)}
                     disabled={saving}
-                    sx={{ ml: 0, color: '#EF5350', textTransform: 'none' }}
+                    sx={{ ml: 0, color: 'var(--fs-bad, #EF5350)', textTransform: 'none' }}
                   >
                     Delete collection
                   </Button>
@@ -446,7 +446,7 @@ const CollectionDialog = ({ open, collection, onClose, onSaved, onDeleted }) => 
         <Button
           onClick={handleClose}
           disabled={saving}
-          sx={{ color: '#FFFFFF80', '&:hover': { color: 'white', bgcolor: '#FFFFFF0F' } }}
+          sx={{ color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))', '&:hover': { color: 'rgb(var(--fs-text))', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.059)' } }}
         >
           Cancel
         </Button>
@@ -456,7 +456,7 @@ const CollectionDialog = ({ open, collection, onClose, onSaved, onDeleted }) => 
           disabled={!canSave}
           sx={{ fontWeight: 600, px: 3, bgcolor: 'rgb(var(--fs-accent))', '&:hover': { bgcolor: 'rgb(var(--fs-button-hover))' } }}
         >
-          {saving ? <CircularProgress size={16} sx={{ mr: 1, color: 'white' }} /> : null}
+          {saving ? <CircularProgress size={16} sx={{ mr: 1, color: 'rgb(var(--fs-text))' }} /> : null}
           {saving ? 'Saving…' : isEdit ? 'Save changes' : 'Create'}
         </Button>
       </DialogActions>

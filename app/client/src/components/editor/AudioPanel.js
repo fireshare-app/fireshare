@@ -79,7 +79,7 @@ const AudioPanel = ({ engine, tracks, view, solo, onSolo, onChange, montage }) =
                 ['one', 'One track'],
               ]}
             />
-            <span style={{ fontSize: 12.5, color: '#FFFFFF99', lineHeight: 1.5 }}>
+            <span style={{ fontSize: 12.5, color: 'rgb(var(--fs-text) / max(0.6, var(--fs-least, 0)))', lineHeight: 1.5 }}>
               {view.mode === 'mix'
                 ? `${onNames.length} of ${tracks.length} tracks mixed into one stereo track${onNames.length ? `: ${onNames.join(', ')}` : ''}.`
                 : `Only track ${view.one + 1}, ${tracks[view.one]?.name}, plays. The rest are left out.`}
@@ -102,7 +102,7 @@ const AudioPanel = ({ engine, tracks, view, solo, onSolo, onChange, montage }) =
                       <span className="tnum">{t.index + 1}</span>
                       <div className="grow">
                         <div style={{ fontSize: 13.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{info.name}</div>
-                        <div style={{ fontSize: 11.5, color: '#FFFFFF80', marginTop: 1 }}>{trackSub(info)}</div>
+                        <div style={{ fontSize: 11.5, color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))', marginTop: 1 }}>{trackSub(info)}</div>
                       </div>
                       {many && (
                         <button
@@ -147,7 +147,7 @@ const AudioPanel = ({ engine, tracks, view, solo, onSolo, onChange, montage }) =
                 <span className="grow" style={{ fontSize: 13.5, fontWeight: 600 }}>
                   Mix
                 </span>
-                <span className="tc" style={{ fontSize: 13, color: clips ? '#F5A37C' : '#FFFFFFCC' }}>
+                <span className="tc" style={{ fontSize: 13, color: clips ? 'var(--fs-warn, #F5A37C)' : 'rgb(var(--fs-text) / 0.8)' }}>
                   {measured ? `peaks at ${peak >= 0 ? '+' : '−'}${Math.abs(peak).toFixed(1)} dBFS` : 'not measured yet'}
                 </span>
               </div>
@@ -155,7 +155,7 @@ const AudioPanel = ({ engine, tracks, view, solo, onSolo, onChange, montage }) =
                 <i style={{ width: `${meterWidth(levels?.mix)}%` }} />
                 <b />
               </div>
-              <span style={{ fontSize: 12, color: '#FFFFFF99', lineHeight: 1.5 }}>{mixNote}</span>
+              <span style={{ fontSize: 12, color: 'rgb(var(--fs-text) / max(0.6, var(--fs-least, 0)))', lineHeight: 1.5 }}>{mixNote}</span>
               <SwitchRow
                 label="Even out the loudness"
                 hint="loudnorm to −14 LUFS, so quiet and loud clips play at a similar volume"
@@ -183,7 +183,7 @@ const AudioPanel = ({ engine, tracks, view, solo, onSolo, onChange, montage }) =
                   <span className="tnum">{info.index + 1}</span>
                   <span className="grow">
                     <span style={{ display: 'block', fontSize: 13.5, fontWeight: 600 }}>{info.name}</span>
-                    <span style={{ display: 'block', fontSize: 11.5, color: '#FFFFFF80', marginTop: 1 }}>{trackSub(info)}</span>
+                    <span style={{ display: 'block', fontSize: 11.5, color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))', marginTop: 1 }}>{trackSub(info)}</span>
                   </span>
                 </button>
               )

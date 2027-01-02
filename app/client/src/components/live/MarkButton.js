@@ -74,13 +74,13 @@ function MarkedCard({ marked, onClose, sx }) {
         bgcolor: 'rgb(var(--fs-raised))',
         border: '1px solid rgb(var(--fs-edge))',
         boxShadow: '0 18px 44px rgba(0,0,0,0.55)',
-        color: '#fff',
+        color: 'rgb(var(--fs-text))',
         cursor: 'default',
         ...sx,
       }}
     >
       <Box sx={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 14, fontWeight: 700 }}>
-        <CheckIcon sx={{ fontSize: 18, color: '#4ADE80' }} />
+        <CheckIcon sx={{ fontSize: 18, color: 'var(--fs-good, #4ADE80)' }} />
         Marked at {clock(marked.at)}
       </Box>
       <Box
@@ -132,7 +132,7 @@ export default function MarkButton({ mark }) {
       <ControlButton
         label="Mark this moment (b)"
         onClick={mark.start}
-        sx={open ? { bgcolor: 'rgba(255,255,255,0.10)' } : undefined}
+        sx={open ? { bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.10)' } : undefined}
       >
         <FlagOutlinedIcon sx={{ fontSize: '21px !important' }} />
       </ControlButton>

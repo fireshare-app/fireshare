@@ -14,9 +14,9 @@ export default function UploadLimitNote({ video = false }) {
   if (!limit && !best && !resolution) return null
   return (
     <Box sx={{ mr: 'auto', pr: 2, minWidth: 0 }}>
-      {limit && <Typography sx={{ fontSize: 12, color: '#FFFFFF80' }}>Up to {limit} per file</Typography>}
-      {resolution && <Typography sx={{ fontSize: 12, color: '#FFFFFF80' }}>Videos up to {resolution.label}</Typography>}
-      {best && <Typography sx={{ fontSize: 12, color: '#FFFFFF80' }}>Best for editing here: {best}</Typography>}
+      {limit && <Typography sx={{ fontSize: 12, color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))' }}>Up to {limit} per file</Typography>}
+      {resolution && <Typography sx={{ fontSize: 12, color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))' }}>Videos up to {resolution.label}</Typography>}
+      {best && <Typography sx={{ fontSize: 12, color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))' }}>Best for editing here: {best}</Typography>}
     </Box>
   )
 }

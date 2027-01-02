@@ -1,16 +1,16 @@
 /* The video window's cards for an edit: one while it renders, and one that says what was cut. */
-.vmc{padding:14px;border-radius:10px;background:#FFFFFF08;border:1px solid #FFFFFF14;display:flex;flex-direction:column;gap:12px;color:#fff;font-family:inherit}
+.vmc{padding:14px;border-radius:10px;background:rgb(var(--fs-tint, var(--fs-text)) / 0.031);border:1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.078);display:flex;flex-direction:column;gap:12px;color:rgb(var(--fs-text));font-family:inherit}
 .vmc.tight{gap:10px}
 .vmc .row{display:flex;align-items:center;gap:10px;min-width:0}
 .vmc .grow{flex:1;min-width:0}
-.vmc .spin{width:16px;height:16px;flex:none;border-radius:50%;border:2px solid #FFFFFF33;border-top-color:#fff;animation:vmc-spin 1s linear infinite;box-sizing:border-box}
+.vmc .spin{width:16px;height:16px;flex:none;border-radius:50%;border:2px solid rgb(var(--fs-tint, var(--fs-text)) / 0.2);border-top-color:rgb(var(--fs-text));animation:vmc-spin 1s linear infinite;box-sizing:border-box}
 @keyframes vmc-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.vmc .spin{animation:none}}
 .vmc .tc{font-variant-numeric:tabular-nums}
-.vmc .prog{height:6px;border-radius:3px;background:#FFFFFF1A;overflow:hidden}
-.vmc .prog i{display:block;height:100%;border-radius:3px;background:#fff;transition:width .4s ease}
-.vmc .note{font-size:12.5px;color:#FFFFFFB3;line-height:1.5}
-.vmc .obtn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:30px;padding:0 10px;border-radius:8px;border:1px solid #FFFFFF44;background:none;color:#fff;font-size:12px;font-weight:600;font-family:inherit;cursor:pointer;white-space:nowrap;text-decoration:none;flex:none}
-.vmc .obtn:hover{border-color:#FFFFFF99;background:#FFFFFF11}
-.vmc .obtn:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.vmc .prog{height:6px;border-radius:3px;background:rgb(var(--fs-tint, var(--fs-text)) / 0.102);overflow:hidden}
+.vmc .prog i{display:block;height:100%;border-radius:3px;background:rgb(var(--fs-text));transition:width .4s ease}
+.vmc .note{font-size:12.5px;color:rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)));line-height:1.5}
+.vmc .obtn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:30px;padding:0 10px;border-radius:8px;border:1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.267);background:none;color:rgb(var(--fs-text));font-size:12px;font-weight:600;font-family:inherit;cursor:pointer;white-space:nowrap;text-decoration:none;flex:none}
+.vmc .obtn:hover{border-color:rgb(var(--fs-tint, var(--fs-text)) / 0.6);background:rgb(var(--fs-tint, var(--fs-text)) / 0.067)}
+.vmc .obtn:focus-visible{outline:2px solid rgb(var(--fs-text));outline-offset:2px}
 .vmc .obtn:disabled{opacity:.5;cursor:default}

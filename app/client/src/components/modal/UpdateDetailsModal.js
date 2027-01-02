@@ -65,8 +65,8 @@ const LinkedGameField = ({ game, onLink, onUnlink, alertHandler }) => {
             style={{ width: 28, height: 28, borderRadius: 4, objectFit: 'contain' }}
           />
         )}
-        <Typography sx={{ color: 'white', fontSize: 14, flex: 1 }}>{game.name}</Typography>
-        <IconButton size="small" onClick={onUnlink} sx={{ color: '#FFFFFF66', '&:hover': { color: 'white' }, p: 0.5 }}>
+        <Typography sx={{ color: 'rgb(var(--fs-text))', fontSize: 14, flex: 1 }}>{game.name}</Typography>
+        <IconButton size="small" onClick={onUnlink} sx={{ color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))', '&:hover': { color: 'rgb(var(--fs-text))' }, p: 0.5 }}>
           <CloseIcon fontSize="small" />
         </IconButton>
       </Box>
@@ -79,9 +79,9 @@ const LinkedGameField = ({ game, onLink, onUnlink, alertHandler }) => {
         ...rowBoxSx,
         py: 0,
         overflow: 'hidden',
-        '& .MuiInputBase-root': { color: 'white', px: 0 },
-        '& input::placeholder': { color: '#FFFFFF66', opacity: 1 },
-        '& .MuiSvgIcon-root': { color: '#FFFFFF66' },
+        '& .MuiInputBase-root': { color: 'rgb(var(--fs-text))', px: 0 },
+        '& input::placeholder': { color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))', opacity: 1 },
+        '& .MuiSvgIcon-root': { color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))' },
       }}
     >
       <GameSearch
@@ -202,7 +202,7 @@ const PasswordField = ({ videoId, hasPassword, onPasswordChange, alertHandler })
     setLoading(false)
   }
 
-  const adornmentBtnSx = { color: '#FFFFFF66', '&:hover': { color: 'white' }, p: 0.5 }
+  const adornmentBtnSx = { color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))', '&:hover': { color: 'rgb(var(--fs-text))' }, p: 0.5 }
 
   if (reveal) {
     return (
@@ -248,18 +248,18 @@ const PasswordField = ({ videoId, hasPassword, onPasswordChange, alertHandler })
         InputProps={{
           startAdornment: (
             <InputAdornment position="start">
-              <LockIcon sx={{ fontSize: 15, color: '#FFFFFF66' }} />
+              <LockIcon sx={{ fontSize: 15, color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))' }} />
             </InputAdornment>
           ),
           endAdornment: (
             <InputAdornment position="end">
               {loading ? (
-                <CircularProgress size={16} sx={{ color: '#FFFFFF66' }} />
+                <CircularProgress size={16} sx={{ color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))' }} />
               ) : (
                 <IconButton
                   size="small"
                   onClick={handleClear}
-                  sx={{ ...adornmentBtnSx, '&:hover': { color: '#EF9A9A' } }}
+                  sx={{ ...adornmentBtnSx, '&:hover': { color: 'var(--fs-bad, #EF9A9A)' } }}
                 >
                   <CloseIcon sx={{ fontSize: 16 }} />
                 </IconButton>
@@ -284,7 +284,7 @@ const PasswordField = ({ videoId, hasPassword, onPasswordChange, alertHandler })
         endAdornment: (
           <InputAdornment position="end" sx={{ gap: 0.25 }}>
             {loading ? (
-              <CircularProgress size={16} sx={{ color: '#FFFFFF66' }} />
+              <CircularProgress size={16} sx={{ color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))' }} />
             ) : (
               <>
                 <IconButton
@@ -467,8 +467,8 @@ const UpdateDetailsModal = ({
 
   return (
     <Modal open={open} onClose={() => close(null)}>
-      <Box sx={modalSx}>
-        <Typography variant="h6" sx={{ fontWeight: 800, color: 'white', mb: 3 }}>
+      <Box className="fs-window" sx={modalSx}>
+        <Typography variant="h6" sx={{ fontWeight: 800, color: 'rgb(var(--fs-text))', mb: 3 }}>
           Edit Video
         </Typography>
 
@@ -497,7 +497,7 @@ const UpdateDetailsModal = ({
             />
           </LabeledField>
 
-          <Divider sx={{ borderColor: '#FFFFFF14' }} />
+          <Divider sx={{ borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.078)' }} />
 
           <LabeledField label="Linked Game">
             <LinkedGameField
@@ -522,7 +522,7 @@ const UpdateDetailsModal = ({
 
           {!uploaderForbidden && (
             <>
-              <Divider sx={{ borderColor: '#FFFFFF14' }} />
+              <Divider sx={{ borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.078)' }} />
 
               <LabeledField label="Uploader">
                 <UploaderSelect users={uploaderCandidates} value={uploader} onChange={setUploader} disabled={loading} />
@@ -532,7 +532,7 @@ const UpdateDetailsModal = ({
 
           {currentInfo?.is_hdr && (
             <>
-              <Divider sx={{ borderColor: '#FFFFFF14' }} />
+              <Divider sx={{ borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.078)' }} />
 
               <LabeledField label="Dynamic Range">
                 <TonemapControls
@@ -545,7 +545,7 @@ const UpdateDetailsModal = ({
             </>
           )}
 
-          <Divider sx={{ borderColor: '#FFFFFF14' }} />
+          <Divider sx={{ borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.078)' }} />
 
           <LabeledField label="Password Protection">
             <PasswordField
@@ -564,7 +564,7 @@ const UpdateDetailsModal = ({
             variant="outlined"
             onClick={() => close(null)}
             disabled={loading}
-            sx={{ color: 'white', borderColor: 'white', '&:hover': { borderColor: 'white', bgcolor: '#FFFFFF12' } }}
+            sx={{ color: 'rgb(var(--fs-text))', borderColor: 'rgb(var(--fs-text))', '&:hover': { borderColor: 'rgb(var(--fs-text))', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.071)' } }}
           >
             Cancel
           </Button>

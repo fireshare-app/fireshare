@@ -115,15 +115,16 @@ export default function Composer({
       >
         {show && above}
         <Box
+          className="fs-field"
           sx={{
             borderRadius: '10px',
-            border: `1px solid ${error ? '#FF7A86' : open || focus ? 'rgb(var(--fs-accent))' : 'rgba(255,255,255,0.16)'}`,
-            bgcolor: 'rgba(255,255,255,0.04)',
+            border: `1px solid ${error ? 'var(--fs-bad, #FF7A86)' : open || focus ? 'rgb(var(--fs-accent))' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.16)'}`,
+            bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.04)',
             p: '9px 6px 7px 12px',
             ...(bar && {
               minHeight: 40,
               bgcolor: 'rgb(var(--fs-well))',
-              ...(!error && !focus && { borderColor: '#FFFFFF3D' }),
+              ...(!error && !focus && { borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.239)' }),
             }),
           }}
         >
@@ -155,7 +156,7 @@ export default function Composer({
               outline: 0,
               resize: 'none',
               bgcolor: 'transparent',
-              color: '#fff',
+              color: 'rgb(var(--fs-text))',
               font: 'inherit',
               fontSize: bar ? 14 : 14.5,
               lineHeight: 1.45,
@@ -168,7 +169,7 @@ export default function Composer({
                 size="small"
                 aria-label="Emotes"
                 onClick={(e) => setPicking(e.currentTarget)}
-                sx={{ color: picking ? '#fff' : C.muted, ml: '-6px' }}
+                sx={{ color: picking ? 'rgb(var(--fs-text))' : C.muted, ml: '-6px' }}
               >
                 <EmojiEmotionsOutlinedIcon sx={{ fontSize: 20 }} />
               </IconButton>

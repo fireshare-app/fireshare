@@ -32,7 +32,7 @@ function formatDate(isoString) {
 // Custom renderers for GitHub-flavored markdown, dark theme
 const markdownComponents = {
   h1: ({ children }) => (
-    <Typography sx={{ color: 'white', fontWeight: 700, fontSize: 15, mt: 2, mb: 0.75, lineHeight: 1.4 }}>
+    <Typography sx={{ color: 'rgb(var(--fs-text))', fontWeight: 700, fontSize: 15, mt: 2, mb: 0.75, lineHeight: 1.4 }}>
       {children}
     </Typography>
   ),
@@ -52,14 +52,14 @@ const markdownComponents = {
     </Typography>
   ),
   h3: ({ children }) => (
-    <Typography sx={{ color: 'rgb(var(--fs-line) / 0.85)', fontWeight: 600, fontSize: 13, mt: 1.5, mb: 0.5 }}>
+    <Typography sx={{ color: 'rgb(var(--fs-quiet, var(--fs-line) / 0.85))', fontWeight: 600, fontSize: 13, mt: 1.5, mb: 0.5 }}>
       {children}
     </Typography>
   ),
   p: ({ children }) => (
     <Typography
       component="p"
-      sx={{ color: 'rgb(var(--fs-line) / 0.65)', fontSize: 13, lineHeight: 1.7, mb: 0.75, mt: 0 }}
+      sx={{ color: 'rgb(var(--fs-quiet, var(--fs-line) / 0.65))', fontSize: 13, lineHeight: 1.7, mb: 0.75, mt: 0 }}
     >
       {children}
     </Typography>
@@ -68,7 +68,7 @@ const markdownComponents = {
     <Box
       component="ul"
       sx={{
-        color: 'rgb(var(--fs-line) / 0.65)',
+        color: 'rgb(var(--fs-quiet, var(--fs-line) / 0.65))',
         fontSize: 13,
         pl: 2.5,
         mt: 0.25,
@@ -83,7 +83,7 @@ const markdownComponents = {
     <Box
       component="ol"
       sx={{
-        color: 'rgb(var(--fs-line) / 0.65)',
+        color: 'rgb(var(--fs-quiet, var(--fs-line) / 0.65))',
         fontSize: 13,
         pl: 2.5,
         mt: 0.25,
@@ -111,12 +111,12 @@ const markdownComponents = {
     </Box>
   ),
   strong: ({ children }) => (
-    <Box component="strong" sx={{ color: 'rgb(var(--fs-line) / 0.9)', fontWeight: 600 }}>
+    <Box component="strong" sx={{ color: 'rgb(var(--fs-quiet, var(--fs-line) / 0.9))', fontWeight: 600 }}>
       {children}
     </Box>
   ),
   em: ({ children }) => (
-    <Box component="em" sx={{ color: 'rgb(var(--fs-line) / 0.6)', fontStyle: 'italic' }}>
+    <Box component="em" sx={{ color: 'rgb(var(--fs-quiet, var(--fs-line) / 0.6))', fontStyle: 'italic' }}>
       {children}
     </Box>
   ),
@@ -127,19 +127,19 @@ const markdownComponents = {
         pl: 1.5,
         ml: 0,
         my: 1,
-        '& p': { color: 'rgb(var(--fs-line) / 0.45)', fontStyle: 'italic' },
+        '& p': { color: 'rgb(var(--fs-quiet, var(--fs-line) / 0.45))', fontStyle: 'italic' },
       }}
     >
       {children}
     </Box>
   ),
-  hr: () => <Divider sx={{ my: 1.5, borderColor: '#FFFFFF12' }} />,
+  hr: () => <Divider sx={{ my: 1.5, borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.071)' }} />,
   pre: ({ children }) => (
     <Box
       component="pre"
       sx={{
-        bgcolor: '#FFFFFF08',
-        border: '1px solid #FFFFFF14',
+        bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.031)',
+        border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.078)',
         borderRadius: '8px',
         p: 1.5,
         overflow: 'auto',
@@ -148,7 +148,7 @@ const markdownComponents = {
           all: 'unset',
           fontFamily: 'monospace',
           fontSize: 12,
-          color: 'rgb(var(--fs-line) / 0.8)',
+          color: 'rgb(var(--fs-quiet, var(--fs-line) / 0.8))',
           whiteSpace: 'pre',
         },
       }}
@@ -169,8 +169,8 @@ const markdownComponents = {
       <Box
         component="code"
         sx={{
-          bgcolor: '#FFFFFF14',
-          color: '#E06C75',
+          bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.078)',
+          color: 'var(--fs-bad, #E06C75)',
           fontSize: '0.82em',
           px: 0.75,
           py: 0.2,
@@ -201,15 +201,15 @@ function ReleaseCard({ release, showDivider, isLatest }) {
           v{release.version}
         </Typography>
         {showName && (
-          <Typography sx={{ color: 'rgb(var(--fs-line) / 0.75)', fontSize: 13, fontWeight: 600 }}>
+          <Typography sx={{ color: 'rgb(var(--fs-quiet, var(--fs-line) / 0.75))', fontSize: 13, fontWeight: 600 }}>
             {release.name}
           </Typography>
         )}
-        <Typography sx={{ color: 'rgb(var(--fs-line) / 0.3)', fontSize: 12 }}>
+        <Typography sx={{ color: 'rgb(var(--fs-quiet, var(--fs-line) / 0.3))', fontSize: 12 }}>
           {formatDate(release.published_at)}
         </Typography>
       </Box>
-      <Divider sx={{ mb: 1, borderColor: '#FFFFFF12' }} />
+      <Divider sx={{ mb: 1, borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.071)' }} />
 
       {/* Markdown body */}
       <Box sx={{ '& > *:first-of-type': { mt: '0 !important' } }}>
@@ -229,7 +229,7 @@ function ReleaseCard({ release, showDivider, isLatest }) {
             display: 'inline-flex',
             alignItems: 'center',
             gap: 0.5,
-            color: 'rgb(var(--fs-line) / 0.3)',
+            color: 'rgb(var(--fs-quiet, var(--fs-line) / 0.3))',
             fontSize: 12,
             mt: 1,
             mb: 1,
@@ -243,7 +243,7 @@ function ReleaseCard({ release, showDivider, isLatest }) {
         </Box>
       )}
 
-      {showDivider && <Divider sx={{ borderColor: '#FFFFFF0E' }} />}
+      {showDivider && <Divider sx={{ borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.055)' }} />}
     </Box>
   )
 }
@@ -286,17 +286,17 @@ function ReleaseNotesDialog({ open, onClose, authenticated }) {
 
   return (
     <Dialog open={open} onClose={handleClose} maxWidth="md" fullWidth scroll="paper" PaperProps={{ sx: dialogPaperSx }}>
-      <DialogTitle sx={{ px: 3, py: 2, borderBottom: '1px solid #FFFFFF0E' }}>
+      <DialogTitle sx={{ px: 3, py: 2, borderBottom: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.055)' }}>
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Typography sx={{ fontWeight: 800, color: 'white', fontSize: 16, letterSpacing: '0.02em' }}>
+          <Typography sx={{ fontWeight: 800, color: 'rgb(var(--fs-text))', fontSize: 16, letterSpacing: '0.02em' }}>
             Release Notes
           </Typography>
           <IconButton
             onClick={handleClose}
             size="small"
             sx={{
-              color: 'rgb(var(--fs-line) / 0.35)',
-              '&:hover': { color: 'rgb(var(--fs-line) / 0.85)', bgcolor: 'rgb(var(--fs-line) / 0.08)' },
+              color: 'rgb(var(--fs-quiet, var(--fs-line) / 0.35))',
+              '&:hover': { color: 'rgb(var(--fs-quiet, var(--fs-line) / 0.85))', bgcolor: 'rgb(var(--fs-line) / 0.08)' },
             }}
           >
             <CloseIcon sx={{ fontSize: 18 }} />
@@ -328,7 +328,7 @@ function ReleaseNotesDialog({ open, onClose, authenticated }) {
                   variant="outlined"
                   size="small"
                   sx={{
-                    color: 'rgb(var(--fs-line) / 0.55)',
+                    color: 'rgb(var(--fs-quiet, var(--fs-line) / 0.55))',
                     borderColor: 'rgb(var(--fs-line) / 0.18)',
                     borderRadius: '8px',
                     textTransform: 'none',
@@ -347,7 +347,7 @@ function ReleaseNotesDialog({ open, onClose, authenticated }) {
         )}
       </DialogContent>
 
-      <DialogActions sx={{ px: 3, py: 2, borderTop: '1px solid #FFFFFF0E' }}>
+      <DialogActions sx={{ px: 3, py: 2, borderTop: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.055)' }}>
         <Button
           onClick={handleClose}
           variant="contained"

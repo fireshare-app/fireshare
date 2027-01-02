@@ -16,7 +16,7 @@ const modalSx = {
   maxWidth: '95vw',
   maxHeight: '90vh',
   bgcolor: 'rgb(var(--fs-panel))',
-  border: '1px solid #FFFFFF1A',
+  border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.102)',
   borderRadius: '12px',
   boxShadow: '0 16px 48px #00000099',
   display: 'flex',
@@ -79,7 +79,7 @@ const TabItem = ({ tab, isActive, onClick }) => (
       borderBottom: '2px solid',
       borderColor: isActive ? 'rgb(var(--fs-accent))' : 'transparent',
       transition: 'color 0.15s ease, border-color 0.15s ease',
-      '&:hover': { color: 'white' },
+      '&:hover': { color: 'rgb(var(--fs-text))' },
       userSelect: 'none',
     }}
   >
@@ -144,7 +144,7 @@ const EditGameAssetsModal = ({ game, open, onClose, onSaved, bannerOnly = false 
 
   return (
     <Modal open={open} onClose={onClose}>
-      <Box sx={modalSx}>
+      <Box className="fs-window" sx={modalSx}>
         {/* ── Header ── */}
         <Box
           sx={{
@@ -153,17 +153,17 @@ const EditGameAssetsModal = ({ game, open, onClose, onSaved, bannerOnly = false 
             justifyContent: 'space-between',
             px: 3,
             py: 2.5,
-            borderBottom: '1px solid #FFFFFF14',
+            borderBottom: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.078)',
             flexShrink: 0,
           }}
         >
-          <Typography variant="h6" sx={{ fontWeight: 800, color: 'white' }}>
+          <Typography variant="h6" sx={{ fontWeight: 800, color: 'rgb(var(--fs-text))' }}>
             Edit {game?.name}
           </Typography>
           <IconButton
             onClick={onClose}
             size="small"
-            sx={{ color: '#FFFFFF66', '&:hover': { color: 'white', bgcolor: '#FFFFFF14' } }}
+            sx={{ color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))', '&:hover': { color: 'rgb(var(--fs-text))', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.078)' } }}
           >
             <CloseIcon fontSize="small" />
           </IconButton>
@@ -173,7 +173,7 @@ const EditGameAssetsModal = ({ game, open, onClose, onSaved, bannerOnly = false 
         <Box
           sx={{
             display: 'flex',
-            borderBottom: '1px solid #FFFFFF14',
+            borderBottom: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.078)',
             px: 1,
             flexShrink: 0,
           }}
@@ -191,7 +191,7 @@ const EditGameAssetsModal = ({ game, open, onClose, onSaved, bannerOnly = false 
             </Box>
           ) : currentOptions.length === 0 ? (
             <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: 180 }}>
-              <Typography sx={{ color: '#FFFFFF4D', fontSize: 14 }}>No options available from SteamGridDB</Typography>
+              <Typography sx={{ color: 'rgb(var(--fs-text) / max(0.302, var(--fs-least, 0)))', fontSize: 14 }}>No options available from SteamGridDB</Typography>
             </Box>
           ) : (
             <Box
@@ -214,11 +214,11 @@ const EditGameAssetsModal = ({ game, open, onClose, onSaved, bannerOnly = false 
                       overflow: 'hidden',
                       cursor: 'pointer',
                       border: '2px solid',
-                      borderColor: isSelected ? 'rgb(var(--fs-accent))' : '#FFFFFF1A',
-                      bgcolor: '#FFFFFF0D',
+                      borderColor: isSelected ? 'rgb(var(--fs-accent))' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.102)',
+                      bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)',
                       transition: 'border-color 0.15s ease, transform 0.15s ease',
                       '&:hover': {
-                        borderColor: isSelected ? 'rgb(var(--fs-accent))' : '#FFFFFF44',
+                        borderColor: isSelected ? 'rgb(var(--fs-accent))' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.267)',
                         transform: 'scale(1.03)',
                       },
                     }}
@@ -248,7 +248,7 @@ const EditGameAssetsModal = ({ game, open, onClose, onSaved, bannerOnly = false 
                           justifyContent: 'center',
                         }}
                       >
-                        <CheckIcon sx={{ fontSize: 14, color: 'white' }} />
+                        <CheckIcon sx={{ fontSize: 14, color: 'rgb(var(--fs-text))' }} />
                       </Box>
                     )}
                   </Box>
@@ -263,7 +263,7 @@ const EditGameAssetsModal = ({ game, open, onClose, onSaved, bannerOnly = false 
           sx={{
             px: 3,
             py: 2,
-            borderTop: '1px solid #FFFFFF14',
+            borderTop: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.078)',
             flexShrink: 0,
           }}
         >
@@ -273,9 +273,9 @@ const EditGameAssetsModal = ({ game, open, onClose, onSaved, bannerOnly = false 
               onClick={onClose}
               disabled={saving}
               sx={{
-                color: 'white',
-                borderColor: '#FFFFFF44',
-                '&:hover': { borderColor: 'white', bgcolor: '#FFFFFF12' },
+                color: 'rgb(var(--fs-text))',
+                borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.267)',
+                '&:hover': { borderColor: 'rgb(var(--fs-text))', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.071)' },
               }}
             >
               Cancel
@@ -286,7 +286,7 @@ const EditGameAssetsModal = ({ game, open, onClose, onSaved, bannerOnly = false 
               disabled={saving || !hasPendingChanges}
               sx={{ bgcolor: 'rgb(var(--fs-accent))', '&:hover': { bgcolor: 'rgb(var(--fs-button-hover))' } }}
             >
-              {saving ? <CircularProgress size={16} sx={{ mr: 1, color: 'white' }} /> : null}
+              {saving ? <CircularProgress size={16} sx={{ mr: 1, color: 'rgb(var(--fs-text))' }} /> : null}
               {saving ? 'Saving…' : 'Save'}
             </Button>
           </Stack>

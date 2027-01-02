@@ -39,10 +39,10 @@ const primarySx = {
 
 const secondarySx = {
   ...actionBaseSx,
-  color: '#FFFFFFD9',
-  border: '1px solid #FFFFFF2E',
+  color: 'rgb(var(--fs-text) / 0.851)',
+  border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.18)',
   bgcolor: 'transparent',
-  '&:hover': { borderColor: '#FFFFFF59', bgcolor: '#FFFFFF0A' },
+  '&:hover': { borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.349)', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.039)' },
 }
 
 function Action({ action, primary, className }) {
@@ -70,7 +70,7 @@ function IconTile({ icon: Icon, size, className }) {
     position: 'absolute',
     inset: -inset,
     borderRadius: '50%',
-    border: `1px solid rgba(255, 255, 255, ${alpha})`,
+    border: `1px solid rgb(var(--fs-tint, var(--fs-text)) / ${alpha})`,
     pointerEvents: 'none',
   })
   return (
@@ -86,9 +86,9 @@ function IconTile({ icon: Icon, size, className }) {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: 'linear-gradient(180deg, rgba(255,255,255,0.09) 0%, rgba(255,255,255,0.03) 100%)',
-        border: '1px solid rgba(255, 255, 255, 0.12)',
-        boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.06)',
+        background: 'linear-gradient(180deg, rgb(var(--fs-tint, var(--fs-text)) / 0.09) 0%, rgb(var(--fs-tint, var(--fs-text)) / 0.03) 100%)',
+        border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.12)',
+        boxShadow: 'inset 0 1px 0 rgb(var(--fs-tint, var(--fs-text)) / 0.06)',
         '&::before': ring(size.tile * 0.22, 0.08),
         '&::after': ring(size.tile * 0.5, 0.045),
         mb: 1,
@@ -128,12 +128,12 @@ export default function EmptyState({
         px: 3,
         width: '100%',
         ...(framed && {
-          border: '1px solid #FFFFFF14',
+          border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.078)',
           borderRadius: '16px',
           // A faint light from above, centred on the icon, gives the panel depth
           // without competing with the content around it.
           background:
-            'radial-gradient(ellipse 60% 70% at 50% 0%, rgb(var(--fs-accent) / 0.07) 0%, rgb(var(--fs-accent) / 0) 70%), rgba(0, 0, 0, 0.22)',
+            'radial-gradient(ellipse 60% 70% at 50% 0%, rgb(var(--fs-accent) / 0.07) 0%, rgb(var(--fs-accent) / 0) 70%), var(--fs-shade, rgba(0, 0, 0, 0.22))',
         }),
         ...sx,
       }}
@@ -143,7 +143,7 @@ export default function EmptyState({
         <Typography
           component="h2"
           className={name('title')}
-          sx={{ m: 0, fontSize: size.title, fontWeight: 600, lineHeight: 1.35, color: '#F3F6F9', letterSpacing: 0 }}
+          sx={{ m: 0, fontSize: size.title, fontWeight: 600, lineHeight: 1.35, color: 'var(--fs-ink, #F3F6F9)', letterSpacing: 0 }}
         >
           {title}
         </Typography>

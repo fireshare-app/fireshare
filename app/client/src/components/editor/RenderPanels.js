@@ -56,7 +56,7 @@ export const Steps = ({ job, now, live = true }) => (
         <div className="step" key={s.key}>
           <StepIcon status={live ? s.status : s.status === 'running' ? 'failed' : s.status} />
           <div className="grow">
-            <div className="t1" style={s.status === 'failed' ? { color: '#F5C3A3' } : s.status === 'queued' || s.status === 'cancelled' ? { color: '#FFFFFF73' } : undefined}>
+            <div className="t1" style={s.status === 'failed' ? { color: 'var(--fs-warn, #F5C3A3)' } : s.status === 'queued' || s.status === 'cancelled' ? { color: 'rgb(var(--fs-text) / max(0.451, var(--fs-least, 0)))' } : undefined}>
               {stepTitle(s)}
             </div>
             {s.status === 'cancelled' ? <div className="t2">Not run</div> : note && <div className="t2">{note}</div>}
@@ -65,7 +65,7 @@ export const Steps = ({ job, now, live = true }) => (
                 <div className="prog" style={{ marginTop: 8, height: 4 }}>
                   <i style={{ width: `${Math.min(100, p.percent)}%` }} />
                 </div>
-                <div className="tc" style={{ fontSize: 11.5, color: '#FFFFFFB3', marginTop: 6 }}>
+                <div className="tc" style={{ fontSize: 11.5, color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))', marginTop: 6 }}>
                   {progressLine(p)}
                 </div>
               </>
@@ -107,7 +107,7 @@ export const RenderingPanel = ({ job, facts, onCancel, onBack, cancelling }) => 
       <div className="e-ih">
         <h2>{queued ? 'Waiting to render' : job.output === 'new' ? 'Saving a new video' : 'Saving your edit'}</h2>
         {!queued && (
-          <span className="tc" style={{ fontSize: 12, color: '#FFFFFF99' }}>
+          <span className="tc" style={{ fontSize: 12, color: 'rgb(var(--fs-text) / max(0.6, var(--fs-least, 0)))' }}>
             {fmtElapsed(elapsed)} elapsed
           </span>
         )}
@@ -118,7 +118,7 @@ export const RenderingPanel = ({ job, facts, onCancel, onBack, cancelling }) => 
             <span className="grow" style={{ fontSize: 26, fontWeight: 800, letterSpacing: '-.02em' }}>
               {queued ? 'Queued' : `${percent}%`}
             </span>
-            <span style={{ fontSize: 13, color: '#FFFFFFB3' }}>
+            <span style={{ fontSize: 13, color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))' }}>
               {queued
                 ? job.queue_position > 0
                   ? `after ${job.queue_position} other render${job.queue_position === 1 ? '' : 's'}`
@@ -208,7 +208,7 @@ export const DonePanel = ({ job, facts, onWatch, onCopyLink }) => {
       <div className="e-ih">
         <h2>{reverted ? 'Original back' : 'Edit ready'}</h2>
         {took !== null && (
-          <span className="tc" style={{ fontSize: 12, color: '#FFFFFF99' }}>
+          <span className="tc" style={{ fontSize: 12, color: 'rgb(var(--fs-text) / max(0.6, var(--fs-least, 0)))' }}>
             took {fmtElapsed(took)}
           </span>
         )}
@@ -220,7 +220,7 @@ export const DonePanel = ({ job, facts, onWatch, onCopyLink }) => {
           </span>
           <div className="grow">
             <div style={{ fontSize: 18, fontWeight: 800, letterSpacing: '-.02em' }}>{reverted ? 'The original is back' : 'Your edit is live'}</div>
-            <div style={{ fontSize: 13, color: '#FFFFFFB3', marginTop: 3 }}>
+            <div style={{ fontSize: 13, color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))', marginTop: 3 }}>
               Everyone with access now sees the {fmt(s.after?.duration ?? facts.length)} {reverted ? 'video' : 'version'}.
             </div>
           </div>
@@ -304,14 +304,14 @@ export const FailedPanel = ({ job, facts, gpu, estimates, onRetry, onKeepEditing
       <div className="e-ih">
         <h2>{job.status === 'cancelled' ? 'Render stopped' : 'Render failed'}</h2>
         {took !== null && (
-          <span className="tc" style={{ fontSize: 12, color: '#FFFFFF99' }}>
+          <span className="tc" style={{ fontSize: 12, color: 'rgb(var(--fs-text) / max(0.6, var(--fs-least, 0)))' }}>
             after {fmtElapsed(took)}
           </span>
         )}
       </div>
       <div className="e-ib" style={{ gap: 16 }}>
         <div className="failbox">
-          <div style={{ fontSize: 15, fontWeight: 700, color: '#F5C3A3' }}>{title}</div>
+          <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--fs-warn, #F5C3A3)' }}>{title}</div>
           <div style={{ fontSize: 13, lineHeight: 1.55, color: 'rgb(var(--fs-bright))' }}>
             {step ? `It failed at the step “${step.label}”` : 'It failed'}
             {step?.key === 'render' && Number.isFinite(at) ? `, at ${fmt(at)} of ${fmt(facts.length)}` : ''}. {job.error}

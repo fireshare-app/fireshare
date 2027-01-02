@@ -57,6 +57,7 @@ function StreamTile({ stream, now, onOpen }) {
       <ButtonBase
         onClick={onOpen}
         aria-label={`Watch ${name}`}
+        className="on-media"
         sx={{
           display: 'block',
           width: '100%',
@@ -323,10 +324,10 @@ function LiveBrowser() {
                 height: 38,
                 px: '16px',
                 borderRadius: '8px',
-                border: '1px solid #FFFFFF2E',
+                border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.18)',
                 fontWeight: 600,
                 fontSize: 14,
-                '&:hover': { borderColor: '#FFFFFF59', bgcolor: '#FFFFFF0A' },
+                '&:hover': { borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.349)', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.039)' },
               }}
             >
               <VideocamIcon sx={{ fontSize: 20 }} /> Your room

@@ -16,15 +16,15 @@ export const SETTINGS_COLORS = {
   nested: 'rgb(var(--fs-void) / 0.35)',
   raised: 'rgb(var(--fs-raised))',
   raisedBorder: 'rgb(var(--fs-edge))',
-  text: '#fff',
+  text: 'rgb(var(--fs-text))',
   soft: 'rgb(var(--fs-bright))',
   muted: 'rgb(var(--fs-muted))',
   faint: 'rgb(var(--fs-faint))',
   link: 'rgb(var(--fs-link))',
   accent: 'rgb(var(--fs-accent))',
   primary: 'rgb(var(--fs-primary))',
-  warn: '#FFDC48',
-  danger: '#FF99A2',
+  warn: 'var(--fs-warn, #FFDC48)',
+  danger: 'var(--fs-bad, #FF99A2)',
 }
 
 const C = SETTINGS_COLORS
@@ -148,6 +148,7 @@ export function SettingsSection({ title, description, aside, children, sx }) {
 export function SettingsCard({ children, sx, ...rest }) {
   return (
     <Box
+      className="fs-box"
       sx={{
         bgcolor: C.card,
         border: `1px solid ${C.cardBorder}`,
@@ -214,7 +215,7 @@ export function InfoButton({ about, children }) {
           m: '-6px',
           borderRadius: '50%',
           color: C.faint,
-          '&:hover': { color: '#fff' },
+          '&:hover': { color: 'rgb(var(--fs-text))' },
           '&.Mui-focusVisible': { outline: `2px solid ${C.link}`, outlineOffset: -2 },
         }}
       >
@@ -435,15 +436,15 @@ const BUTTON_VARIANTS = {
   primary: { bgcolor: C.primary, borderColor: C.primary, color: '#fff', '&:hover': { bgcolor: 'rgb(var(--fs-button))' } },
   outline: {
     bgcolor: 'transparent',
-    borderColor: 'rgba(255, 255, 255, 0.18)',
-    color: '#fff',
-    '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.07)' },
+    borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.18)',
+    color: 'rgb(var(--fs-text))',
+    '&:hover': { bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.07)' },
   },
   ghost: {
     bgcolor: 'transparent',
     borderColor: 'transparent',
     color: 'rgb(var(--fs-soft))',
-    '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.07)' },
+    '&:hover': { bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.07)' },
   },
   danger: {
     bgcolor: 'transparent',
@@ -468,6 +469,8 @@ export const SButton = React.forwardRef(function SButton(
   return (
     <ButtonBase
       ref={ref}
+      className="fs-btn"
+      data-variant={variant}
       sx={{
         display: 'inline-flex',
         alignItems: 'center',
@@ -513,7 +516,7 @@ export const IconBtn = React.forwardRef(function IconBtn({ children, tone, size 
         color: tone === 'danger' ? C.danger : C.muted,
         transition: 'background-color 0.15s, color 0.15s',
         '& svg': { width: 17, height: 17 },
-        '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.07)', color: tone === 'danger' ? C.danger : '#fff' },
+        '&:hover': { bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.07)', color: tone === 'danger' ? C.danger : 'rgb(var(--fs-text))' },
         '&.Mui-focusVisible': { outline: `2px solid ${C.link}`, outlineOffset: 1 },
         '&.Mui-disabled': { opacity: 0.4 },
         ...sx,
@@ -531,12 +534,12 @@ export const inputBaseSx = (error) => ({
   px: '12px',
   boxSizing: 'border-box',
   borderRadius: '9px',
-  border: `1px solid ${error ? '#FF7A86' : 'rgba(255, 255, 255, 0.16)'}`,
-  bgcolor: 'rgba(255, 255, 255, 0.04)',
-  color: '#fff',
+  border: `1px solid ${error ? 'var(--fs-bad, #FF7A86)' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.16)'}`,
+  bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.04)',
+  color: 'rgb(var(--fs-text))',
   fontFamily: 'inherit',
   fontSize: 14,
-  colorScheme: 'dark',
+  colorScheme: 'var(--fs-scheme, dark)',
   transition: 'border-color 0.15s, box-shadow 0.15s',
   '&::placeholder': { color: C.faint, opacity: 1 },
   '&:focus': {
@@ -569,7 +572,7 @@ export function SelectInput({ children, sx, ...rest }) {
   return (
     <Box
       component="select"
-      sx={{ ...inputBaseSx(false), cursor: 'pointer', '& option': { bgcolor: C.card, color: '#fff' }, ...sx }}
+      sx={{ ...inputBaseSx(false), cursor: 'pointer', '& option': { bgcolor: C.card, color: 'rgb(var(--fs-text))' }, ...sx }}
       {...rest}
     >
       {children}
@@ -608,12 +611,13 @@ export function Segmented({ value, onChange, options, label, fullWidth, sx }) {
     <Box
       role="group"
       aria-label={label}
+      className="fs-seg"
       sx={{
         display: fullWidth === 'xs' ? { xs: 'flex', sm: 'inline-flex' } : fullWidth ? 'flex' : 'inline-flex',
         p: '3px',
         gap: '2px',
         borderRadius: '10px',
-        bgcolor: 'rgba(255, 255, 255, 0.06)',
+        bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.06)',
         flexShrink: 0,
         ...sx,
       }}
@@ -636,12 +640,12 @@ export function Segmented({ value, onChange, options, label, fullWidth, sx }) {
               fontSize: 13,
               fontWeight: 600,
               whiteSpace: 'nowrap',
-              color: on ? '#fff' : C.muted,
+              color: on ? 'rgb(var(--fs-text))' : C.muted,
               bgcolor: on ? 'rgb(var(--fs-selected))' : 'transparent',
               boxShadow: on ? '0 1px 2px rgba(0, 0, 0, 0.35)' : 'none',
               transition: 'background-color 0.15s, color 0.15s',
               '& svg': { width: 15, height: 15 },
-              '&:hover': { color: '#fff' },
+              '&:hover': { color: 'rgb(var(--fs-text))' },
               '&.Mui-focusVisible': { outline: `2px solid ${C.link}`, outlineOffset: 1 },
               '&.Mui-disabled': { opacity: 0.4 },
             }}
@@ -672,9 +676,9 @@ export function ChipToggle({ selected, onClick, disabled, children }) {
         px: '12px',
         gap: '7px',
         borderRadius: '16px',
-        border: `1px solid ${selected ? C.accent : 'rgba(255, 255, 255, 0.18)'}`,
+        border: `1px solid ${selected ? C.accent : 'rgb(var(--fs-tint, var(--fs-text)) / 0.18)'}`,
         bgcolor: selected ? C.raised : 'transparent',
-        color: selected ? '#fff' : C.muted,
+        color: selected ? 'rgb(var(--fs-text))' : C.muted,
         fontFamily: 'inherit',
         fontSize: 13,
         fontWeight: 600,
@@ -690,10 +694,10 @@ export function ChipToggle({ selected, onClick, disabled, children }) {
 }
 
 const PILL_TONES = {
-  on: { color: '#F3F6F9', border: 'rgba(255, 255, 255, 0.2)', bg: 'rgba(255, 255, 255, 0.07)', dot: '#fff' },
-  off: { color: C.muted, border: 'rgba(255, 255, 255, 0.14)', bg: 'transparent', dot: null },
+  on: { color: 'var(--fs-ink, #F3F6F9)', border: 'rgb(var(--fs-tint, var(--fs-text)) / 0.2)', bg: 'rgb(var(--fs-tint, var(--fs-text)) / 0.07)', dot: 'rgb(var(--fs-text))' },
+  off: { color: C.muted, border: 'rgb(var(--fs-tint, var(--fs-text)) / 0.14)', bg: 'transparent', dot: null },
   warn: { color: C.warn, border: 'rgba(255, 220, 72, 0.38)', bg: 'rgba(255, 220, 72, 0.08)', dot: C.warn },
-  red: { color: C.danger, border: 'rgba(255, 122, 134, 0.38)', bg: 'rgba(255, 122, 134, 0.08)', dot: '#FF7A86' },
+  red: { color: C.danger, border: 'rgba(255, 122, 134, 0.38)', bg: 'rgba(255, 122, 134, 0.08)', dot: 'var(--fs-bad, #FF7A86)' },
   blue: { color: 'rgb(var(--fs-pale))', border: 'rgb(var(--fs-accent-deep))', bg: C.raised, dot: 'rgb(var(--fs-pale))' },
 }
 
@@ -811,6 +815,7 @@ export function SaveBar({ title, hint, action, onDiscard, onSave, busy, floating
     <Box
       role="region"
       aria-label="Unsaved changes"
+      className="fs-box"
       sx={{
         ...barSx(floating),
         gap: floating ? '8px' : '10px',

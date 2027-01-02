@@ -123,7 +123,7 @@ function Shares({ can, searchText }) {
 
   const total = videos.length + images.length
   return (
-    <Box sx={{ px: { xs: 2, sm: 0 }, color: '#fff' }}>
+    <Box sx={{ px: { xs: 2, sm: 0 }, color: 'rgb(var(--fs-text))' }}>
       {toolbar &&
         total > 0 &&
         ReactDOM.createPortal(

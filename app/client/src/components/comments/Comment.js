@@ -101,7 +101,7 @@ function CommentMenu({ c, onEdit, onDelete, onRestrict }) {
         sx={{
           p: '2px',
           my: '-3px',
-          color: anchor ? '#fff' : C.muted,
+          color: anchor ? 'rgb(var(--fs-text))' : C.muted,
           opacity: anchor ? 1 : 0,
           '&:focus-visible': { opacity: 1 },
           '@media (hover: none)': { opacity: 1 },
@@ -298,7 +298,7 @@ export default function Comment({ c, thread, ctx }) {
                     fontSize: 12.5,
                     fontWeight: 600,
                     color: C.muted,
-                    '&:hover, &.Mui-focusVisible': { color: '#fff', bgcolor: 'rgba(255,255,255,0.06)' },
+                    '&:hover, &.Mui-focusVisible': { color: 'rgb(var(--fs-text))', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.06)' },
                   }}
                 >
                   Reply

@@ -34,7 +34,7 @@ function SignInCard({ phone, onClose }) {
         bgcolor: 'rgb(var(--fs-raised))',
         border: '1px solid rgb(var(--fs-edge))',
         boxShadow: '0 18px 44px rgba(0, 0, 0, 0.55)',
-        color: '#fff',
+        color: 'rgb(var(--fs-text))',
         cursor: 'default',
       }}
     >
@@ -94,12 +94,12 @@ export default function ClipButton({ clip, tip }) {
             width: phone ? 34 : 'auto',
             gap: '7px',
             borderRadius: '8px',
-            color: '#fff',
+            color: 'rgb(var(--fs-text))',
             fontFamily: 'inherit',
             fontSize: 13.5,
             fontWeight: 700,
-            bgcolor: clip.asking ? 'rgba(255,255,255,0.10)' : 'transparent',
-            '&:hover': { bgcolor: 'rgba(255,255,255,0.10)' },
+            bgcolor: clip.asking ? 'rgb(var(--fs-tint, var(--fs-text)) / 0.10)' : 'transparent',
+            '&:hover': { bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.10)' },
             '& svg': { fontSize: phone ? 20 : 18 },
           }}
         >

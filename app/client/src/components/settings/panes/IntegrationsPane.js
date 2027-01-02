@@ -376,7 +376,7 @@ export default function IntegrationsPane({
                 disabled={locked.steamgrid}
                 aria-label={showKey ? 'Hide API key' : 'Show API key'}
                 onClick={() => setShowKey((v) => !v)}
-                sx={{ border: '1px solid rgba(255, 255, 255, 0.16)' }}
+                sx={{ border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.16)' }}
               >
                 {showKey ? <EyeOffIcon /> : <EyeIcon />}
               </IconBtn>

@@ -21,6 +21,7 @@ export default function SelectionCheckbox({ editMode, selected, onToggle, size =
         e.stopPropagation()
         onToggle(e.shiftKey)
       }}
+      className="card-check"
       sx={{
         position: 'absolute',
         top: 8,
@@ -30,7 +31,7 @@ export default function SelectionCheckbox({ editMode, selected, onToggle, size =
         borderRadius: `${size / 4}px`,
         bgcolor: selected ? 'rgb(var(--fs-accent-deep) / 0.8)' : '#00000055',
         border: '2px solid',
-        borderColor: selected ? 'rgb(var(--fs-pale))' : 'rgba(255,255,255,0.5)',
+        borderColor: selected ? 'rgb(var(--fs-pale))' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.5)',
         display: editMode ? 'flex' : 'none',
         alignItems: 'center',
         justifyContent: 'center',
@@ -41,7 +42,7 @@ export default function SelectionCheckbox({ editMode, selected, onToggle, size =
         '@media (hover: hover)': { '*:hover > &': { display: 'flex' } },
       }}
     >
-      {selected && <CheckIcon sx={{ fontSize: size * 0.625, color: 'white' }} />}
+      {selected && <CheckIcon sx={{ fontSize: size * 0.625, color: 'rgb(var(--fs-text))' }} />}
     </Box>
   )
 }

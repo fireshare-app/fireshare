@@ -26,7 +26,7 @@ export default function ChatHeat({ values, height = 12 }) {
             flex: 1,
             height: `${Math.max(2, v * height)}px`,
             borderRadius: '1px',
-            bgcolor: v > 0.66 ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.28)',
+            bgcolor: v > 0.66 ? 'rgb(var(--fs-tint, var(--fs-text)) / 0.75)' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.28)',
           }}
         />
       ))}

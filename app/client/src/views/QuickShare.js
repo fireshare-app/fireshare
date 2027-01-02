@@ -337,7 +337,7 @@ export default function QuickShare({ isAdmin }) {
           display: 'flex',
           flexDirection: 'column',
           gap: 3,
-          color: '#fff',
+          color: 'rgb(var(--fs-text))',
         }}
       >
         <Box sx={{ textAlign: 'center' }}>

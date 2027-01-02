@@ -32,9 +32,9 @@ export async function resolveUploadTags(tags, typed, allTags) {
 }
 
 const chipSx = (tag) => ({
-  bgcolor: tag.color ? `${tag.color}33` : '#FFFFFF14',
-  color: 'white',
-  '& .MuiChip-deleteIcon': { color: '#FFFFFF66', '&:hover': { color: 'white' } },
+  bgcolor: tag.color ? `${tag.color}33` : 'rgb(var(--fs-tint, var(--fs-text)) / 0.078)',
+  color: 'rgb(var(--fs-text))',
+  '& .MuiChip-deleteIcon': { color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))', '&:hover': { color: 'rgb(var(--fs-text))' } },
 })
 
 // game is the one picked for the upload, whose tags are listed first.

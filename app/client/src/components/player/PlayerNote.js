@@ -23,7 +23,7 @@ export default function PlayerNote({ busy, children }) {
         borderRadius: '999px',
         bgcolor: 'rgb(var(--fs-panel) / 0.88)',
         border: '1px solid rgb(var(--fs-line) / 0.11)',
-        color: '#fff',
+        color: 'rgb(var(--fs-text))',
         fontSize: { xs: 12.5, sm: 13.5 },
         fontWeight: 600,
         pointerEvents: 'none',

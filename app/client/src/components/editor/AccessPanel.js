@@ -36,14 +36,14 @@ const TrackChoice = ({ tracks, picked, onPicked, mixed, montage, keepsTracks }) 
                 <span className={`tickbox${ticked ? ' on' : ''}`} />
                 <span className="grow">
                   <span style={{ display: 'block', fontSize: 13.5, fontWeight: 600 }}>{t.name}</span>
-                  <span style={{ display: 'block', fontSize: 11.5, color: '#FFFFFF80', marginTop: 1 }}>
+                  <span style={{ display: 'block', fontSize: 11.5, color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))', marginTop: 1 }}>
                     {t.sub || `${trackSub(t).split(' · ')[0]}${i === 0 ? ', plays first' : ''}`}
                   </span>
                 </span>
               </button>
             )
           })}
-          <span style={{ fontSize: 12.5, color: '#FFFFFF99', lineHeight: 1.5 }}>
+          <span style={{ fontSize: 12.5, color: 'rgb(var(--fs-text) / max(0.6, var(--fs-least, 0)))', lineHeight: 1.5 }}>
             Listen to a voice track before you share it. It can hold more than you remember saying.
           </span>
         </div>
@@ -111,7 +111,7 @@ const AccessPanel = ({
               ['private', 'Private'],
             ]}
           />
-          <span style={{ fontSize: 12.5, color: '#FFFFFF99', lineHeight: 1.5 }}>
+          <span style={{ fontSize: 12.5, color: 'rgb(var(--fs-text) / max(0.6, var(--fs-least, 0)))', lineHeight: 1.5 }}>
             {isPrivate && linksOnly
               ? 'Only links you create under Share open it, and it’s off the public feed. Public feed opens it to anyone. Changes apply when you save.'
               : isPrivate
@@ -145,7 +145,7 @@ const AccessPanel = ({
             </div>
           ) : hasPassword ? (
             <div className="tcf">
-              <Icon d={P.lock} size={16} style={{ color: '#FFFFFFB3' }} />
+              <Icon d={P.lock} size={16} style={{ color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))' }} />
               <span className="grow" style={{ fontSize: 14 }}>
                 A password is set
               </span>
@@ -170,7 +170,7 @@ const AccessPanel = ({
               </button>
             </form>
           )}
-          <span style={{ fontSize: 12.5, color: '#FFFFFF99', lineHeight: 1.5 }}>
+          <span style={{ fontSize: 12.5, color: 'rgb(var(--fs-text) / max(0.6, var(--fs-least, 0)))', lineHeight: 1.5 }}>
             {revealedPassword
               ? 'Copy it now: it is not shown again. The poster and preview clip stay public, so a shared link still shows a card.'
               : 'Takes effect at once. The poster and preview clip stay public, so a shared link still shows a card.'}
@@ -208,7 +208,7 @@ const AccessPanel = ({
             {edit ? (
               <>
                 <span style={{ fontSize: 13.5 }}>{edit.text}</span>
-                <span style={{ fontSize: 12.5, color: '#FFFFFF80', lineHeight: 1.5 }}>
+                <span style={{ fontSize: 12.5, color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))', lineHeight: 1.5 }}>
                   Viewers see the {fmt(edit.length)} edit. The original {fmt(edit.sourceLength)} file is kept, untouched.
                 </span>
                 <button className="obtn sm" type="button" style={{ alignSelf: 'flex-start' }} onClick={onRevert} disabled={reverting}>
@@ -218,7 +218,7 @@ const AccessPanel = ({
             ) : (
               <>
                 <span style={{ fontSize: 13.5 }}>No saved edit yet. This video plays the original.</span>
-                <span style={{ fontSize: 12.5, color: '#FFFFFF80', lineHeight: 1.5 }}>
+                <span style={{ fontSize: 12.5, color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))', lineHeight: 1.5 }}>
                   After you save, Revert to original appears here and in the video modal. The original file is never changed.
                 </span>
               </>

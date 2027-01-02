@@ -5,7 +5,7 @@ import { SButton, settingsLinkSx, SETTINGS_COLORS as C } from '../settings/Setti
 import { CopyButton } from '../quick/quickUi'
 import { hearthDownloads, onPhone, serverAddress } from '../../common/hearth'
 
-const titleSx = { m: 0, fontSize: 15, fontWeight: 600, color: '#fff', lineHeight: 1.4 }
+const titleSx = { m: 0, fontSize: 15, fontWeight: 600, color: 'rgb(var(--fs-text))', lineHeight: 1.4 }
 const hintSx = { m: 0, mt: '3px', fontSize: 14, lineHeight: 1.5, color: C.muted }
 
 /** How to get Hearth, the desktop app, and to this server with it. On a phone, only what to

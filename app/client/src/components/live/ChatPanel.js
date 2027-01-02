@@ -333,7 +333,7 @@ function Segmented({ value, options, onChange }) {
             borderRadius: '7px',
             fontSize: 13,
             fontWeight: 600,
-            color: value === v ? '#fff' : C.muted,
+            color: value === v ? 'rgb(var(--fs-text))' : C.muted,
             bgcolor: value === v ? 'rgb(var(--fs-raised-hover))' : 'transparent',
             border: `1px solid ${value === v ? 'rgb(var(--fs-button-hover))' : 'transparent'}`,
           }}
@@ -393,7 +393,7 @@ function ModMenu({ room, onMod, onPoll, onMark, pollOn }) {
           aria-label="Moderation"
           aria-haspopup="menu"
           onClick={(e) => setAnchor(e.currentTarget)}
-          sx={{ color: anchor ? '#fff' : C.muted }}
+          sx={{ color: anchor ? 'rgb(var(--fs-text))' : C.muted }}
         >
           <MoreVertIcon sx={{ fontSize: 20 }} />
         </IconButton>
@@ -483,7 +483,7 @@ function NicknameForm({ error, onPick }) {
             height: 40,
             px: '12px',
             borderRadius: '9px',
-            border: `1px solid ${error ? '#FF6373' : C.border}`,
+            border: `1px solid ${error ? 'var(--fs-bad, #FF6373)' : C.border}`,
             bgcolor: 'rgb(var(--fs-card))',
             fontSize: 14,
           }}
@@ -615,7 +615,7 @@ function Composer({ chat, onNickname, streamerName }) {
           pr: '4px',
           height: 44,
           borderRadius: '10px',
-          border: `1px solid ${blocked ? '#FF7A86' : C.border}`,
+          border: `1px solid ${blocked ? 'var(--fs-bad, #FF7A86)' : C.border}`,
           bgcolor: 'rgb(var(--fs-card))',
           '&:focus-within': { borderColor: blocked ? '#FF7A86' : 'rgb(var(--fs-accent))' },
         }}
@@ -653,7 +653,7 @@ function Composer({ chat, onNickname, streamerName }) {
           size="small"
           aria-label="Emotes"
           onClick={(e) => setEmojiAnchor(e.currentTarget)}
-          sx={{ color: emojiAnchor ? '#fff' : C.muted }}
+          sx={{ color: emojiAnchor ? 'rgb(var(--fs-text))' : C.muted }}
         >
           <EmojiEmotionsOutlinedIcon sx={{ fontSize: 20 }} />
         </IconButton>
@@ -940,7 +940,7 @@ export default function ChatPanel({ room, token, streamerName, live, onPopOut, o
             borderRadius: '8px',
             bgcolor: 'rgba(255, 220, 72, 0.10)',
             border: '1px solid rgba(255, 220, 72, 0.35)',
-            color: '#FFE58A',
+            color: 'var(--fs-warn, #FFE58A)',
             fontSize: 13,
           }}
         >

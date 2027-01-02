@@ -70,7 +70,7 @@ function SignIn({ collection }) {
         p: closed ? '12px 16px' : '12px 12px 12px 16px',
         borderRadius: '10px',
         border: `1px solid ${C.border}`,
-        bgcolor: 'rgba(255,255,255,0.03)',
+        bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.03)',
         fontSize: 14,
         color: C.muted,
       }}
@@ -133,7 +133,7 @@ function Stopped({ stopped, onOver, collection }) {
         border: '1px solid rgba(255, 220, 72, 0.35)',
         bgcolor: 'rgba(255, 220, 72, 0.07)',
         fontSize: 13.5,
-        color: '#FFE58A',
+        color: 'var(--fs-warn, #FFE58A)',
       }}
     >
       {left === null
@@ -160,7 +160,7 @@ function SortButton({ sort, onSort }) {
           fontFamily: 'inherit',
           fontSize: 13,
           fontWeight: 600,
-          '&:hover, &.Mui-focusVisible': { bgcolor: 'rgba(255,255,255,0.06)' },
+          '&:hover, &.Mui-focusVisible': { bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.06)' },
         }}
       >
         {SORTS.find(([k]) => k === sort)[1]}
@@ -314,7 +314,7 @@ export default function Comments({ data, small, duration, onSeek, clock, collect
     )
 
   const list = (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: small ? '18px' : '22px', color: '#fff' }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: small ? '18px' : '22px', color: 'rgb(var(--fs-text))' }}>
       {!small && (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <Box sx={{ flex: 1, minWidth: 0 }}>

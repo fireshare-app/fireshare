@@ -3,14 +3,14 @@ import zIndex from '@mui/material/styles/zIndex'
 export const folderSelectTheme = {
   control: (styles) => ({
     ...styles,
-    backgroundColor: '#FFFFFF0D',
-    borderColor: '#FFFFFF26',
+    backgroundColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)',
+    borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.149)',
     borderRadius: '8px',
     boxShadow: 'none',
     '&:hover': {
-      borderColor: '#FFFFFF55',
+      borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.333)',
     },
-    color: '#fff',
+    color: 'rgb(var(--fs-text))',
     fontSize: 14,
     fontFamily: 'Inter, sans-serif',
   }),
@@ -23,7 +23,7 @@ export const folderSelectTheme = {
     borderRadius: '8px',
     marginTop: 4,
     backgroundColor: 'rgb(var(--fs-panel))',
-    border: '1px solid #FFFFFF1A',
+    border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.102)',
     boxShadow: '0 8px 24px #00000066',
     zIndex: zIndex.modal + 1,
   }),
@@ -38,27 +38,27 @@ export const folderSelectTheme = {
   }),
   singleValue: (styles) => ({
     ...styles,
-    color: '#fff',
+    color: 'rgb(var(--fs-text))',
     fontSize: 14,
     fontFamily: 'Inter, sans-serif',
   }),
   placeholder: (styles) => ({
     ...styles,
-    color: '#FFFFFF66',
+    color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))',
     fontSize: 14,
     fontFamily: 'Inter, sans-serif',
   }),
   dropdownIndicator: (styles) => ({
     ...styles,
-    color: '#FFFFFF66',
-    '&:hover': { color: '#fff' },
+    color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))',
+    '&:hover': { color: 'rgb(var(--fs-text))' },
   }),
   indicatorSeparator: () => ({ display: 'none' }),
   option: (styles, { isFocused, isSelected }) => ({
     ...styles,
-    backgroundColor: isSelected ? 'rgb(var(--fs-accent) / 0.149)' : isFocused ? '#FFFFFF1A' : 'transparent',
+    backgroundColor: isSelected ? 'rgb(var(--fs-accent) / 0.149)' : isFocused ? 'rgb(var(--fs-tint, var(--fs-text)) / 0.102)' : 'transparent',
     borderRadius: '6px',
-    color: isSelected ? '#fff' : '#FFFFFFCC',
+    color: isSelected ? 'rgb(var(--fs-text))' : 'rgb(var(--fs-text) / 0.8)',
     fontSize: 14,
     fontFamily: 'Inter, sans-serif',
     padding: '8px 10px',
@@ -68,7 +68,7 @@ export const folderSelectTheme = {
     whiteSpace: 'nowrap',
     marginBottom: 2,
     '&:active': {
-      backgroundColor: '#FFFFFF26',
+      backgroundColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.149)',
     },
   }),
 }
@@ -82,7 +82,7 @@ export const sortSelectTheme = {
     '&:hover': {
       borderColor: 'rgb(var(--fs-accent-strong))',
     },
-    color: '#fff',
+    color: 'rgb(var(--fs-text))',
   }),
   menu: (styles) => ({
     ...styles,
@@ -108,7 +108,7 @@ export const sortSelectTheme = {
   }),
   singleValue: (styles) => ({
     ...styles,
-    color: '#fff',
+    color: 'rgb(var(--fs-text))',
   }),
   option: (styles, { isFocused, isSelected }) => ({
     backgroundColor: 'rgb(var(--fs-raised-hover))',

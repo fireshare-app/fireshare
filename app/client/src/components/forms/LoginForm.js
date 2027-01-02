@@ -9,15 +9,15 @@ import logo from '../../assets/logo.png'
 
 const inputSx = {
   '& .MuiOutlinedInput-root': {
-    color: 'white',
-    bgcolor: '#FFFFFF0A',
+    color: 'rgb(var(--fs-text))',
+    bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.039)',
     borderRadius: '10px',
     '& fieldset': { borderColor: 'rgb(var(--fs-line) / 0.2)' },
     '&:hover fieldset': { borderColor: 'rgb(var(--fs-line) / 0.4)' },
     '&.Mui-focused fieldset': { borderColor: 'rgb(var(--fs-accent))' },
   },
   '& .MuiInputLabel-root': {
-    color: 'rgb(var(--fs-line) / 0.5)',
+    color: 'rgb(var(--fs-quiet, var(--fs-line) / 0.5))',
     '&.Mui-focused': { color: 'rgb(var(--fs-accent))' },
   },
 }
@@ -31,7 +31,7 @@ const submitButtonSx = {
   textTransform: 'none',
   bgcolor: 'rgb(var(--fs-accent-strong))',
   '&:hover': { bgcolor: 'rgb(var(--fs-button-hover))' },
-  '&.Mui-disabled': { bgcolor: 'rgb(var(--fs-accent-strong) / 0.2)', color: 'rgba(255,255,255,0.3)' },
+  '&.Mui-disabled': { bgcolor: 'rgb(var(--fs-accent-strong) / 0.2)', color: 'rgb(var(--fs-text) / max(0.3, var(--fs-least, 0)))' },
 }
 
 // Where to go after signing in: the page that sent the visitor here, when it is a
@@ -162,11 +162,11 @@ const LoginForm = function () {
       <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', mb: 4 }}>
         <Box component="img" src={logo} alt="Fireshare logo" sx={{ height: 56, mb: 2 }} />
         <Typography
-          sx={{ fontWeight: 700, fontSize: 26, color: 'white', letterSpacing: '-0.01em', mb: 0.5 }}
+          sx={{ fontWeight: 700, fontSize: 26, color: 'rgb(var(--fs-text))', letterSpacing: '-0.01em', mb: 0.5 }}
         >
           Fireshare
         </Typography>
-        <Typography sx={{ fontSize: 13, color: 'rgb(var(--fs-line) / 0.5)', fontWeight: 400 }}>
+        <Typography sx={{ fontSize: 13, color: 'rgb(var(--fs-quiet, var(--fs-line) / 0.5))', fontWeight: 400 }}>
           {step === 'mfa' ? 'Two-factor authentication' : 'Sign in to your account'}
         </Typography>
       </Box>
@@ -222,7 +222,7 @@ const LoginForm = function () {
         </Box>
       ) : (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <Typography sx={{ fontSize: 13, color: 'rgb(var(--fs-line) / 0.5)', textAlign: 'center' }}>
+          <Typography sx={{ fontSize: 13, color: 'rgb(var(--fs-quiet, var(--fs-line) / 0.5))', textAlign: 'center' }}>
             Enter the 6-digit code from your authenticator app.
           </Typography>
           <TextField
@@ -251,7 +251,7 @@ const LoginForm = function () {
           <Button
             fullWidth
             onClick={backToSignIn}
-            sx={{ textTransform: 'none', color: 'rgb(var(--fs-line) / 0.5)', fontSize: 13 }}
+            sx={{ textTransform: 'none', color: 'rgb(var(--fs-quiet, var(--fs-line) / 0.5))', fontSize: 13 }}
           >
             Back to sign in
           </Button>

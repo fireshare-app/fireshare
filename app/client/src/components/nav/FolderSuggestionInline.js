@@ -70,7 +70,7 @@ const FolderSuggestionInline = ({ open, suggestion, folderName, onApplied, onDis
             sx={{
               fontWeight: 600,
               fontSize: 13,
-              color: '#EBEBEB',
+              color: 'var(--fs-ink, #EBEBEB)',
             }}
           >
             Game Detected
@@ -79,7 +79,7 @@ const FolderSuggestionInline = ({ open, suggestion, folderName, onApplied, onDis
         <Typography
           sx={{
             fontSize: 12,
-            color: 'rgba(255, 255, 255, 0.7)',
+            color: 'rgb(var(--fs-text) / max(0.7, var(--fs-least, 0)))',
             mb: 1,
             whiteSpace: 'normal',
             overflowWrap: 'anywhere',
@@ -94,7 +94,7 @@ const FolderSuggestionInline = ({ open, suggestion, folderName, onApplied, onDis
             {suggestion.video_count}
           </Box>{' '}
           clips to{' '}
-          <Box component="span" sx={{ color: '#EBEBEB', fontWeight: 600 }}>
+          <Box component="span" sx={{ color: 'var(--fs-ink, #EBEBEB)', fontWeight: 600 }}>
             {suggestion.game_name}
           </Box>
           ?
@@ -112,7 +112,7 @@ const FolderSuggestionInline = ({ open, suggestion, folderName, onApplied, onDis
                 flex: 1,
                 borderRadius: '6px',
                 bgcolor: 'rgba(76, 175, 80, 0.2)',
-                color: '#4caf50',
+                color: 'var(--fs-good, #4caf50)',
                 '&:hover': { bgcolor: 'rgba(76, 175, 80, 0.3)' },
               }}
             >

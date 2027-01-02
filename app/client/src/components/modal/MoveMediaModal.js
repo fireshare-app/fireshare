@@ -51,7 +51,7 @@ const MoveMediaModal = ({ open, onClose, media, mediaType = 'video', alertHandle
 
   return (
     <Modal open={open} onClose={() => onClose(null)}>
-      <Box
+      <Box className="fs-window"
         sx={{
           position: 'absolute',
           top: '50%',
@@ -65,7 +65,7 @@ const MoveMediaModal = ({ open, onClose, media, mediaType = 'video', alertHandle
           ...dialogPaperSx,
         }}
       >
-        <Typography variant="h6" sx={{ fontWeight: 800, color: 'white', mb: 2.5 }}>
+        <Typography variant="h6" sx={{ fontWeight: 800, color: 'rgb(var(--fs-text))', mb: 2.5 }}>
           Move...
         </Typography>
 
@@ -73,8 +73,8 @@ const MoveMediaModal = ({ open, onClose, media, mediaType = 'video', alertHandle
           <Typography sx={labelSx}>Current location</Typography>
           <Box
             sx={{
-              bgcolor: '#FFFFFF0D',
-              border: '1px solid #FFFFFF26',
+              bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)',
+              border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.149)',
               borderRadius: '8px',
               px: 1.5,
               height: 38,
@@ -82,7 +82,7 @@ const MoveMediaModal = ({ open, onClose, media, mediaType = 'video', alertHandle
               alignItems: 'center',
               fontSize: 14,
               fontFamily: 'Inter, sans-serif',
-              color: '#FFFFFFCC',
+              color: 'rgb(var(--fs-text) / 0.8)',
             }}
           >
             {location}
@@ -109,9 +109,9 @@ const MoveMediaModal = ({ open, onClose, media, mediaType = 'video', alertHandle
             onClick={() => onClose(null)}
             disabled={loading}
             sx={{
-              color: 'white',
-              borderColor: '#FFFFFF44',
-              '&:hover': { borderColor: 'white', bgcolor: '#FFFFFF12' },
+              color: 'rgb(var(--fs-text))',
+              borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.267)',
+              '&:hover': { borderColor: 'rgb(var(--fs-text))', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.071)' },
             }}
           >
             Cancel
@@ -125,7 +125,7 @@ const MoveMediaModal = ({ open, onClose, media, mediaType = 'video', alertHandle
             sx={{
               bgcolor: 'rgb(var(--fs-accent))',
               '&:hover': { bgcolor: 'rgb(var(--fs-button-hover))' },
-              '&.Mui-disabled': { bgcolor: 'rgb(var(--fs-accent) / 0.267)', color: '#FFFFFF44' },
+              '&.Mui-disabled': { bgcolor: 'rgb(var(--fs-accent) / 0.267)', color: 'rgb(var(--fs-text) / max(0.267, var(--fs-least, 0)))' },
             }}
           >
             {loading ? 'Moving…' : 'Move'}

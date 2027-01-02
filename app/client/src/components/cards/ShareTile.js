@@ -37,7 +37,7 @@ const chipSx = {
   height: 20,
   borderRadius: '6px',
   bgcolor: 'rgb(var(--fs-void) / 0.72)',
-  color: '#fff',
+  color: 'rgb(var(--fs-text))',
   fontSize: 11.5,
   fontWeight: 600,
   fontVariantNumeric: 'tabular-nums',
@@ -110,6 +110,7 @@ const ShareTile = ({ media: { type, item }, onOpen, onShowInLibrary, onDelete, o
       <Box
         onMouseEnter={() => setHover(true)}
         onMouseLeave={() => setHover(false)}
+        className="on-media"
         sx={{
           position: 'relative',
           aspectRatio: '16 / 9',
@@ -158,7 +159,7 @@ const ShareTile = ({ media: { type, item }, onOpen, onShowInLibrary, onDelete, o
             </Box>
           )}
           {item.info?.private && (
-            <Box role="img" aria-label="Private" sx={{ ...chipSx, px: '4px', color: '#FFB3B8' }}>
+            <Box role="img" aria-label="Private" sx={{ ...chipSx, px: '4px', color: 'var(--fs-bad, #FFB3B8)' }}>
               <VisibilityOffIcon sx={{ fontSize: 13 }} />
             </Box>
           )}
@@ -175,7 +176,7 @@ const ShareTile = ({ media: { type, item }, onOpen, onShowInLibrary, onDelete, o
                 width: 28,
                 height: 28,
                 borderRadius: '8px',
-                color: '#fff',
+                color: 'rgb(var(--fs-text))',
                 bgcolor: 'rgb(var(--fs-void) / 0.72)',
                 '&:hover, &.Mui-focusVisible': { bgcolor: C.primary },
               }}
@@ -207,7 +208,7 @@ const ShareTile = ({ media: { type, item }, onOpen, onShowInLibrary, onDelete, o
             aria-label={`More for ${title}`}
             aria-haspopup="menu"
             onClick={(e) => setAnchor(e.currentTarget)}
-            sx={{ width: 26, height: 26, borderRadius: '7px', color: C.muted, transition: 'opacity .15s', '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.08)', color: '#fff' } }}
+            sx={{ width: 26, height: 26, borderRadius: '7px', color: C.muted, transition: 'opacity .15s', '&:hover': { bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.08)', color: 'rgb(var(--fs-text))' } }}
           >
             <MoreHorizIcon sx={{ fontSize: 18 }} />
           </IconButton>

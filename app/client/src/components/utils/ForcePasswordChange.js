@@ -50,6 +50,7 @@ const ForcePasswordChange = ({ currentUser, onChanged }) => {
   return (
     <DisableDragDrop>
       <Box
+        className="fs-alone"
         sx={{
           display: 'flex',
           alignItems: 'center',
@@ -122,7 +123,7 @@ const ForcePasswordChange = ({ currentUser, onChanged }) => {
                 FormHelperTextProps={{ sx: helperTextSx }}
               />
 
-              {error && <Typography sx={{ fontSize: 13, color: '#FF6B6B' }}>{error}</Typography>}
+              {error && <Typography sx={{ fontSize: 13, color: 'var(--fs-bad, #FF6B6B)' }}>{error}</Typography>}
 
               <Button type="submit" variant="contained" size="large" disabled={!canSubmit} fullWidth>
                 {busy ? 'Saving…' : 'Set password and continue'}

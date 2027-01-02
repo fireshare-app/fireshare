@@ -44,7 +44,7 @@ export default function SetupProgressCard({ open, doneCount, total, onContinue, 
             border: 0,
             borderRadius: '50%',
             background: 'rgb(var(--fs-accent) / 0.102)',
-            color: '#FFFFFF',
+            color: 'rgb(var(--fs-text))',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -94,7 +94,7 @@ export default function SetupProgressCard({ open, doneCount, total, onContinue, 
         border: '1px solid rgb(var(--fs-accent) / 0.349)',
         borderRadius: '10px',
         background: 'rgb(var(--fs-accent) / 0.102)',
-        color: '#FFFFFF',
+        color: 'rgb(var(--fs-text))',
         whiteSpace: 'normal',
         lineHeight: 'normal',
         fontFamily: "Inter, 'IBM Plex Sans', system-ui, sans-serif",
@@ -114,11 +114,11 @@ export default function SetupProgressCard({ open, doneCount, total, onContinue, 
               sx={{
                 ...cardButton,
                 flex: 1,
-                border: '1px solid #FFFFFF26',
+                border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.149)',
                 background: 'transparent',
-                color: '#FFFFFF',
+                color: 'rgb(var(--fs-text))',
                 fontWeight: 600,
-                '&:hover': { background: '#FFFFFF0D', borderColor: '#FFFFFF40' },
+                '&:hover': { background: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)', borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.251)' },
               }}
             >
               Keep it
@@ -131,7 +131,7 @@ export default function SetupProgressCard({ open, doneCount, total, onContinue, 
                 ...cardButton,
                 flex: 1,
                 border: 0,
-                background: '#FFFFFF',
+                background: 'rgb(var(--fs-text))',
                 color: 'rgb(var(--fs-panel))',
                 fontWeight: 700,
                 '&:hover': { background: 'rgb(var(--fs-bright))' },
@@ -168,7 +168,7 @@ export default function SetupProgressCard({ open, doneCount, total, onContinue, 
                 justifyContent: 'center',
                 cursor: 'pointer',
                 flexShrink: 0,
-                '&:hover': { background: '#FFFFFF0D', color: '#FFFFFF' },
+                '&:hover': { background: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)', color: 'rgb(var(--fs-text))' },
                 '&:focus-visible': { outline: '2px solid rgb(var(--fs-accent))' },
               }}
             >
@@ -186,7 +186,7 @@ export default function SetupProgressCard({ open, doneCount, total, onContinue, 
               </svg>
             </Box>
           </div>
-          <div style={{ height: 4, borderRadius: 2, background: '#FFFFFF1A', overflow: 'hidden' }}>
+          <div style={{ height: 4, borderRadius: 2, background: 'rgb(var(--fs-tint, var(--fs-text)) / 0.102)', overflow: 'hidden' }}>
             <div
               style={{
                 height: '100%',

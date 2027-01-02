@@ -21,7 +21,7 @@ const TagChip = ({ name, color, href, size = 'medium', onDelete, ...rest }) => {
     '& .MuiChip-label': { px: 0.75 },
     '&:hover': {
       bgcolor: `${accentColor}25`,
-      color: 'white',
+      color: 'rgb(var(--fs-text))',
     },
     borderRadius: '6px',
   }
@@ -31,7 +31,7 @@ const TagChip = ({ name, color, href, size = 'medium', onDelete, ...rest }) => {
     py: 2,
   }
 
-  const deleteSx = onDelete ? { '& .MuiChip-deleteIcon': { color: '#FFFFFF66', '&:hover': { color: 'white' } } } : {}
+  const deleteSx = onDelete ? { '& .MuiChip-deleteIcon': { color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))', '&:hover': { color: 'rgb(var(--fs-text))' } } } : {}
 
   return (
     <Chip
@@ -44,7 +44,7 @@ const TagChip = ({ name, color, href, size = 'medium', onDelete, ...rest }) => {
       onDelete={onDelete}
       sx={{
         bgcolor: `${accentColor}18`,
-        color: '#FFF',
+        color: 'rgb(var(--fs-text))',
         border: '1px solid',
         borderColor: `${accentColor}44`,
         // Left accent stripe

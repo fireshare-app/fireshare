@@ -48,7 +48,7 @@ const ThumbHeroStrip = ({ folder }) => {
           bgcolor: 'rgb(var(--fs-page))',
         }}
       >
-        <FolderIcon sx={{ fontSize: 48, color: '#FFFFFF33' }} />
+        <FolderIcon sx={{ fontSize: 48, color: 'rgb(var(--fs-text) / max(0.2, var(--fs-least, 0)))' }} />
       </Box>
     )
   }
@@ -128,7 +128,7 @@ const ThumbCollage = ({ folder }) => {
           bgcolor: 'rgb(var(--fs-page))',
         }}
       >
-        <FolderIcon sx={{ fontSize: 48, color: '#FFFFFF33' }} />
+        <FolderIcon sx={{ fontSize: 48, color: 'rgb(var(--fs-text) / max(0.2, var(--fs-least, 0)))' }} />
       </Box>
     )
   }
@@ -346,6 +346,7 @@ const Folders = ({ authenticated, isAdmin, searchText }) => {
               >
                 <Box
                   onClick={() => navigate(`/folder/${folder.uuid}`)}
+                  className="on-media"
                   sx={{
                     position: 'relative',
                     width: '100%',
@@ -379,9 +380,9 @@ const Folders = ({ authenticated, isAdmin, searchText }) => {
                         onClick={(e) => handleTogglePrivacy(e, folder)}
                       >
                         {folder.private ? (
-                          <LockIcon sx={{ color: '#FF6B6B', fontSize: 18 }} />
+                          <LockIcon sx={{ color: 'var(--fs-bad, #FF6B6B)', fontSize: 18 }} />
                         ) : (
-                          <LockOpenIcon sx={{ color: '#69F0AE', fontSize: 18 }} />
+                          <LockOpenIcon sx={{ color: 'var(--fs-good, #69F0AE)', fontSize: 18 }} />
                         )}
                       </IconButton>
                     </Box>
@@ -402,7 +403,7 @@ const Folders = ({ authenticated, isAdmin, searchText }) => {
                           setAlert({ type: 'info', message: 'Link copied to clipboard', open: true })
                         }}
                       >
-                        <LinkIcon sx={{ color: 'white', fontSize: 18 }} />
+                        <LinkIcon sx={{ color: 'rgb(var(--fs-text))', fontSize: 18 }} />
                       </IconButton>
                     </CopyToClipboard>
                   </Box>
@@ -425,14 +426,14 @@ const Folders = ({ authenticated, isAdmin, searchText }) => {
                   >
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                       {folder.media_type === 'image' ? (
-                        <ImageIcon sx={{ fontSize: 32, color: '#FFFFFFCC', flexShrink: 0 }} />
+                        <ImageIcon sx={{ fontSize: 32, color: 'rgb(var(--fs-text) / 0.8)', flexShrink: 0 }} />
                       ) : (
-                        <VideocamIcon sx={{ fontSize: 32, color: '#FFFFFFCC', flexShrink: 0 }} />
+                        <VideocamIcon sx={{ fontSize: 32, color: 'rgb(var(--fs-text) / 0.8)', flexShrink: 0 }} />
                       )}
                       <Box sx={{ minWidth: 0 }}>
                         <Typography
                           sx={{
-                            color: 'white',
+                            color: 'rgb(var(--fs-text))',
                             fontWeight: 700,
                             fontSize: 15,
                             whiteSpace: 'nowrap',
@@ -442,7 +443,7 @@ const Folders = ({ authenticated, isAdmin, searchText }) => {
                         >
                           {folder.name}
                         </Typography>
-                        <Typography sx={{ color: '#FFFFFFAA', fontSize: 12 }}>
+                        <Typography sx={{ color: 'rgb(var(--fs-text) / max(0.667, var(--fs-least, 0)))', fontSize: 12 }}>
                           {folder.item_count} item{folder.item_count !== 1 ? 's' : ''}
                         </Typography>
                       </Box>

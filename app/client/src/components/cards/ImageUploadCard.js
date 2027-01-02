@@ -321,7 +321,7 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
       >
         <DialogTitle sx={{ px: 3, pt: 2.5, pb: 0 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-            <ImageIcon sx={{ color: '#fff', fontSize: 24, flexShrink: 0 }} />
+            <ImageIcon sx={{ color: 'rgb(var(--fs-text))', fontSize: 24, flexShrink: 0 }} />
             <Typography sx={{ ...dialogTitleSx, fontSize: 16 }}>
               Upload {pendingFiles.length} Image{pendingFiles.length !== 1 ? 's' : ''}
             </Typography>
@@ -381,7 +381,7 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
 
           {pendingFiles.length > 1 && !uploading && (
             <Box sx={{ mb: 2 }}>
-              <Typography sx={{ fontSize: 12, color: '#FFFFFF66' }}>
+              <Typography sx={{ fontSize: 12, color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))' }}>
                 {details.separate
                   ? `Game, folder and tags are for ${pendingFiles[details.active]?.name}. Pick another image above to set its own.`
                   : `Game, folder and tags below will be applied to all ${pendingFiles.length} images.`}
@@ -398,7 +398,7 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
           {/* Upload progress */}
           {uploading && (
             <Box sx={{ mb: 2 }}>
-              <Typography sx={{ fontSize: 12, color: '#FFFFFF77', mb: 0.5 }}>
+              <Typography sx={{ fontSize: 12, color: 'rgb(var(--fs-text) / max(0.467, var(--fs-least, 0)))', mb: 0.5 }}>
                 Uploading {uploadIndex + 1} of {pendingFiles.length}…
               </Typography>
               <LinearProgress
@@ -407,7 +407,7 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
                 sx={{
                   borderRadius: 4,
                   height: 6,
-                  bgcolor: '#FFFFFF14',
+                  bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.078)',
                   '& .MuiLinearProgress-bar': { bgcolor: '#BC00E6' },
                 }}
               />
@@ -497,10 +497,10 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
                     checked={uploadToGameFolder}
                     onChange={(e) => setUploadToGameFolder(e.target.checked)}
                     size="small"
-                    sx={{ color: '#FFFFFF44', '&.Mui-checked': { color: '#BC00E6' } }}
+                    sx={{ color: 'rgb(var(--fs-text) / max(0.267, var(--fs-least, 0)))', '&.Mui-checked': { color: '#BC00E6' } }}
                   />
                 }
-                label={<Typography sx={{ fontSize: 12, color: '#FFFFFF77' }}>Auto-sort into game folder</Typography>}
+                label={<Typography sx={{ fontSize: 12, color: 'rgb(var(--fs-text) / max(0.467, var(--fs-least, 0)))' }}>Auto-sort into game folder</Typography>}
                 sx={{ mt: 0.5, ml: 0 }}
               />
             )}
@@ -531,7 +531,7 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2.5, gap: 1 }}>
           <UploadLimitNote />
-          <Button onClick={handleCancel} disabled={uploading} sx={{ color: '#FFFFFF77' }}>
+          <Button onClick={handleCancel} disabled={uploading} sx={{ color: 'rgb(var(--fs-text) / max(0.467, var(--fs-least, 0)))' }}>
             Cancel
           </Button>
           <Button
@@ -542,7 +542,7 @@ const ImageUploadCard = React.forwardRef(function ImageUploadCard(
             sx={{
               background: 'linear-gradient(90deg, #BC00E6, #FF3729)',
               '&:hover': { background: 'linear-gradient(90deg, #CC10F6, #FF4739)' },
-              '&.Mui-disabled': { background: '#FFFFFF1F', color: '#FFFFFF66' },
+              '&.Mui-disabled': { background: 'rgb(var(--fs-tint, var(--fs-text)) / 0.122)', color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))' },
               fontWeight: 600,
             }}
           >

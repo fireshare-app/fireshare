@@ -7,7 +7,7 @@ import { accepted, takes } from '../../common/quickShare'
 import { plural, sizeLabel } from '../../common/trash'
 
 const GLOW = 'radial-gradient(ellipse 60% 70% at 50% 0%, rgb(var(--fs-accent) / 0.08) 0%, rgb(var(--fs-accent) / 0) 70%)'
-const frameSx = { borderRadius: '16px', background: `${GLOW}, rgba(0,0,0,0.22)` }
+const frameSx = { borderRadius: '16px', background: `${GLOW}, var(--fs-shade, rgba(0,0,0,0.22))` }
 /** The same panel where there is no page of ours behind it. */
 export const embeddedPanelSx = {
   flex: '1 0 auto',
@@ -15,7 +15,7 @@ export const embeddedPanelSx = {
   flexDirection: 'column',
   justifyContent: 'center',
   borderRadius: '16px',
-  background: `${GLOW}, linear-gradient(rgba(0,0,0,0.22), rgba(0,0,0,0.22)), rgb(var(--fs-page))`,
+  background: `${GLOW}, linear-gradient(var(--fs-shade, rgba(0,0,0,0.22)), var(--fs-shade, rgba(0,0,0,0.22))), rgb(var(--fs-page))`,
 }
 
 const limitsText = (info) =>

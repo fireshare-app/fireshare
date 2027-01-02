@@ -21,7 +21,7 @@ const list = (names) =>
   names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 
 // Blue, then amber from 90%, red when full, as in the sidebar.
-const fillColor = (percent) => (percent < 90 ? C.accent : percent < 100 ? '#FFA726' : '#F44336')
+const fillColor = (percent) => (percent < 90 ? C.accent : percent < 100 ? 'var(--fs-warn, #FFA726)' : '#F44336')
 
 /** What takes up a disk or a limit: `parts` of `total`, and what is left. */
 function UsageBar({ label, parts, total }) {

@@ -62,7 +62,7 @@ function Brand({ title, href, shown }) {
         rel="noopener"
         aria-label="Open on Fireshare"
         title="Open on Fireshare"
-        sx={{ color: '#fff', pointerEvents: 'auto' }}
+        sx={{ color: 'rgb(var(--fs-text))', pointerEvents: 'auto' }}
       >
         <OpenInNewIcon sx={{ fontSize: 18 }} />
       </IconButton>
@@ -80,7 +80,7 @@ function Closed({ locked, poster, href }) {
         position: 'relative',
         height: '100%',
         bgcolor: C.panel,
-        color: '#fff',
+        color: 'rgb(var(--fs-text))',
         overflow: 'hidden',
         display: 'grid',
         placeItems: 'center',

@@ -6,7 +6,7 @@ import DoneAllIcon from '@mui/icons-material/DoneAll'
 import RemoveDoneIcon from '@mui/icons-material/RemoveDone'
 import OutlinedIconButton from '../ui/OutlinedIconButton'
 
-const DANGER = '#FF6B6B'
+const DANGER = 'var(--fs-bad, #FF6B6B)'
 
 /**
  * The toolbar controls for selecting several cards: the button that starts and ends
@@ -70,14 +70,14 @@ const SelectionToolbar = ({ selection, actions }) => {
         aria-label={active ? 'Done' : 'Select items'}
         sx={{
           border: '1px solid',
-          borderColor: active ? '#FFFFFF55' : '#FFFFFF33',
+          borderColor: active ? 'rgb(var(--fs-tint, var(--fs-text)) / 0.333)' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.2)',
           borderRadius: '8px',
           height: '38px',
           width: '38px',
           flexShrink: 0,
-          bgcolor: active ? '#FFFFFF18' : 'transparent',
-          color: '#FFFFFFCC',
-          '&:hover': { borderColor: '#FFFFFF66', bgcolor: '#FFFFFF0D' },
+          bgcolor: active ? 'rgb(var(--fs-tint, var(--fs-text)) / 0.094)' : 'transparent',
+          color: 'rgb(var(--fs-text) / 0.8)',
+          '&:hover': { borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.4)', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)' },
         }}
       >
         {active ? <CheckIcon /> : <EditIcon />}

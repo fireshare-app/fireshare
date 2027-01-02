@@ -342,14 +342,14 @@ const ImageFeed = ({ authenticated, can, searchText, cardSize, selectedImageFold
                   title="Randomize order"
                   sx={{
                     border: '1px solid',
-                    borderColor: randomized ? '#FFFFFF55' : '#FFFFFF33',
+                    borderColor: randomized ? 'rgb(var(--fs-tint, var(--fs-text)) / 0.333)' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.2)',
                     borderRadius: '8px',
                     height: '38px',
                     width: '38px',
                     flexShrink: 0,
-                    bgcolor: randomized ? '#FFFFFF18' : 'transparent',
-                    color: '#FFFFFFCC',
-                    '&:hover': { borderColor: '#FFFFFF66', bgcolor: '#FFFFFF0D' },
+                    bgcolor: randomized ? 'rgb(var(--fs-tint, var(--fs-text)) / 0.094)' : 'transparent',
+                    color: 'rgb(var(--fs-text) / 0.8)',
+                    '&:hover': { borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.4)', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)' },
                   }}
                 >
                   <CasinoIcon fontSize="small" />

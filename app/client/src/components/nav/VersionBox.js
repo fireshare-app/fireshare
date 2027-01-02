@@ -12,10 +12,10 @@ const KOFI_URL = 'https://ko-fi.com/fireshare'
 
 const actionIconSx = {
   p: 0.75,
-  color: 'rgb(var(--fs-line) / 0.5)',
+  color: 'rgb(var(--fs-quiet, var(--fs-line) / 0.5))',
   borderRadius: '6px',
   '&:hover': {
-    color: '#EBEBEB',
+    color: 'var(--fs-ink, #EBEBEB)',
     backgroundColor: 'rgb(var(--fs-line) / 0.1)',
   },
 }
@@ -38,11 +38,11 @@ function VersionBox({ open, releaseNotes, onUpdateClick }) {
               mb: hasUpdate ? 0.5 : 1,
               border: '1px solid rgb(var(--fs-line) / 0.18)',
               borderRadius: '8px',
-              color: 'rgb(var(--fs-line) / 0.5)',
+              color: 'rgb(var(--fs-quiet, var(--fs-line) / 0.5))',
               cursor: 'pointer',
               '&:hover': {
                 backgroundColor: 'rgb(var(--fs-line) / 0.08)',
-                color: '#EBEBEB',
+                color: 'var(--fs-ink, #EBEBEB)',
               },
             }}
             onClick={() => window.open(GITHUB_URL, '_blank')}
@@ -63,11 +63,11 @@ function VersionBox({ open, releaseNotes, onUpdateClick }) {
                 mt: 0,
                 border: '1px solid rgba(255, 179, 0, 0.4)',
                 borderRadius: '8px',
-                color: '#FFB300',
+                color: 'var(--fs-warn, #FFB300)',
                 cursor: 'pointer',
                 '&:hover': {
                   backgroundColor: 'rgba(255, 179, 0, 0.1)',
-                  color: '#FFC107',
+                  color: 'var(--fs-warn, #FFC107)',
                 },
               }}
               onClick={onUpdateClick}
@@ -109,7 +109,7 @@ function VersionBox({ open, releaseNotes, onUpdateClick }) {
         }}
         onClick={() => window.open(GITHUB_URL, '_blank')}
       >
-        <GitHubIcon sx={{ fontSize: 16, color: 'rgb(var(--fs-line) / 0.6)', flexShrink: 0 }} />
+        <GitHubIcon sx={{ fontSize: 16, color: 'rgb(var(--fs-quiet, var(--fs-line) / 0.6))', flexShrink: 0 }} />
         <Typography
           sx={{
             fontFamily: 'monospace',
@@ -136,8 +136,8 @@ function VersionBox({ open, releaseNotes, onUpdateClick }) {
               size="small"
               sx={{
                 ...actionIconSx,
-                color: '#FFB300',
-                '&:hover': { color: '#FFC107', backgroundColor: 'rgba(255, 179, 0, 0.1)' },
+                color: 'var(--fs-warn, #FFB300)',
+                '&:hover': { color: 'var(--fs-warn, #FFC107)', backgroundColor: 'rgba(255, 179, 0, 0.1)' },
               }}
               onClick={onUpdateClick}
             >

@@ -36,7 +36,7 @@ const PasswordModal = ({ open, onClose, videoId, onUnlocked }) => {
 
   return (
     <Modal open={open} onClose={onClose}>
-      <Box
+      <Box className="fs-window"
         sx={{
           position: 'absolute',
           top: '50%',
@@ -45,18 +45,18 @@ const PasswordModal = ({ open, onClose, videoId, onUnlocked }) => {
           width: 380,
           maxWidth: 'calc(100vw - 32px)',
           bgcolor: 'rgb(var(--fs-panel))',
-          border: '1px solid #FFFFFF1A',
+          border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.102)',
           borderRadius: '12px',
           boxShadow: '0 16px 48px #00000099',
           p: 4,
         }}
       >
         <Stack alignItems="center" spacing={2} mb={3}>
-          <LockIcon sx={{ fontSize: 40, color: '#fff' }} />
-          <Typography variant="h6" sx={{ fontWeight: 700, color: 'white', textAlign: 'center' }}>
+          <LockIcon sx={{ fontSize: 40, color: 'rgb(var(--fs-text))' }} />
+          <Typography variant="h6" sx={{ fontWeight: 700, color: 'rgb(var(--fs-text))', textAlign: 'center' }}>
             Password Protected
           </Typography>
-          <Typography sx={{ fontSize: 14, color: '#FFFFFFB3', textAlign: 'center' }}>
+          <Typography sx={{ fontSize: 14, color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))', textAlign: 'center' }}>
             Enter the password to watch this video.
           </Typography>
         </Stack>
@@ -73,12 +73,12 @@ const PasswordModal = ({ open, onClose, videoId, onUnlocked }) => {
           sx={{
             mb: 3,
             '& .MuiOutlinedInput-root': {
-              color: 'white',
-              '& fieldset': { borderColor: '#FFFFFF33' },
-              '&:hover fieldset': { borderColor: '#FFFFFF66' },
+              color: 'rgb(var(--fs-text))',
+              '& fieldset': { borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.2)' },
+              '&:hover fieldset': { borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.4)' },
               '&.Mui-focused fieldset': { borderColor: 'rgb(var(--fs-pale))' },
             },
-            '& .MuiFormHelperText-root': { color: '#EF5350' },
+            '& .MuiFormHelperText-root': { color: 'var(--fs-bad, #EF5350)' },
           }}
         />
         <Stack direction="row" spacing={1.5}>
@@ -88,9 +88,9 @@ const PasswordModal = ({ open, onClose, videoId, onUnlocked }) => {
             onClick={onClose}
             disabled={loading}
             sx={{
-              color: 'white',
-              borderColor: 'white',
-              '&:hover': { borderColor: 'white', bgcolor: '#FFFFFF12' },
+              color: 'rgb(var(--fs-text))',
+              borderColor: 'rgb(var(--fs-text))',
+              '&:hover': { borderColor: 'rgb(var(--fs-text))', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.071)' },
             }}
           >
             Cancel
@@ -102,7 +102,7 @@ const PasswordModal = ({ open, onClose, videoId, onUnlocked }) => {
             disabled={loading || !password}
             sx={{ bgcolor: 'rgb(var(--fs-accent-deep))', '&:hover': { bgcolor: 'rgb(var(--fs-accent-deepest))' } }}
           >
-            {loading ? <CircularProgress size={20} sx={{ color: 'white' }} /> : 'Unlock'}
+            {loading ? <CircularProgress size={20} sx={{ color: 'rgb(var(--fs-text))' }} /> : 'Unlock'}
           </Button>
         </Stack>
       </Box>

@@ -200,7 +200,7 @@ export const TransitionPanel = ({ index, transition, a, b, colors, onChange, onA
           <span className="chipw" style={{ background: `${colors[a.id]}33`, boxShadow: `inset 0 0 0 1px ${colors[a.id]}`, padding: '0 10px' }}>
             <b>{index + 1}</b>&nbsp;{segmentName(a, index + 1)}
           </span>
-          <Icon d={P.back} size={18} style={{ color: '#FFFFFF99', transform: 'scaleX(-1)', flex: 'none' }} />
+          <Icon d={P.back} size={18} style={{ color: 'rgb(var(--fs-text) / max(0.6, var(--fs-least, 0)))', transform: 'scaleX(-1)', flex: 'none' }} />
           <span className="chipw" style={{ background: `${colors[b.id]}33`, boxShadow: `inset 0 0 0 1px ${colors[b.id]}`, padding: '0 10px' }}>
             <b>{index + 2}</b>&nbsp;{segmentName(b, index + 2)}
           </span>

@@ -15,7 +15,7 @@ import { LIVE_COLORS as C, clock } from './liveUi'
 
 export const nameOf = (marker) => marker.label || 'Marked moment'
 
-const act = { color: C.muted, '&:hover': { color: '#fff' } }
+const act = { color: C.muted, '&:hover': { color: 'rgb(var(--fs-text))' } }
 
 function Row({ marker, first, now, phone, frame, editing, onEdit, onSeek, onClip, onSave, onRemove, owner }) {
   const [label, setLabel] = React.useState(marker.label || '')
@@ -96,7 +96,7 @@ function Row({ marker, first, now, phone, frame, editing, onEdit, onSeek, onClip
             sx={{
               fontSize: 14,
               fontWeight: 600,
-              color: marker.label ? '#fff' : C.muted,
+              color: marker.label ? 'rgb(var(--fs-text))' : C.muted,
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap',

@@ -55,14 +55,14 @@ const TagOption = (props) => {
             flexShrink: 0,
             borderRadius: '4px',
             border: '1.5px solid',
-            borderColor: isSelected ? 'rgb(var(--fs-accent))' : '#FFFFFF55',
+            borderColor: isSelected ? 'rgb(var(--fs-accent))' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.333)',
             bgcolor: isSelected ? 'rgb(var(--fs-accent))' : 'transparent',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
           }}
         >
-          {isSelected && <CheckIcon sx={{ fontSize: 13, color: 'white' }} />}
+          {isSelected && <CheckIcon sx={{ fontSize: 13, color: 'rgb(var(--fs-text))' }} />}
         </Box>
         <Box
           aria-hidden="true"
@@ -87,23 +87,23 @@ const stylesFor = (active) => ({
   // With tags picked, the summary ("2 tags") reads as a value, not a hint.
   placeholder: (styles) => ({
     ...folderSelectTheme.placeholder(styles),
-    color: active ? '#fff' : '#FFFFFF66',
+    color: active ? 'rgb(var(--fs-text))' : 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))',
     whiteSpace: 'nowrap',
     overflow: 'hidden',
     textOverflow: 'ellipsis',
   }),
-  input: (styles) => ({ ...styles, color: '#fff', fontSize: 14 }),
+  input: (styles) => ({ ...styles, color: 'rgb(var(--fs-text))', fontSize: 14 }),
   clearIndicator: (styles) => ({
     ...styles,
-    color: '#FFFFFF66',
+    color: 'rgb(var(--fs-text) / max(0.4, var(--fs-least, 0)))',
     padding: '0 2px',
-    '&:hover': { color: '#fff' },
+    '&:hover': { color: 'rgb(var(--fs-text))' },
   }),
   group: (styles) => ({ ...styles, paddingTop: 4, paddingBottom: 4 }),
   groupHeading: (styles) => ({
     ...styles,
     padding: '0 10px',
-    color: '#FFFFFF80',
+    color: 'rgb(var(--fs-text) / max(0.502, var(--fs-least, 0)))',
     fontSize: 12,
     fontWeight: 600,
     fontFamily: 'Inter, sans-serif',

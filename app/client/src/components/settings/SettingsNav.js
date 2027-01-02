@@ -72,13 +72,13 @@ export function SettingsNav({ groups, active, dirtyKeys, waiting = {}, onSelect,
                   fontFamily: 'inherit',
                   fontSize: 14,
                   fontWeight: on ? 600 : 500,
-                  color: on ? '#fff' : 'rgb(var(--fs-soft))',
+                  color: on ? 'rgb(var(--fs-text))' : 'rgb(var(--fs-soft))',
                   bgcolor: on ? 'rgb(var(--fs-line) / 0.1)' : 'transparent',
                   transition: 'background-color 0.15s, color 0.15s',
-                  '& > svg': { color: on ? '#fff' : C.faint },
+                  '& > svg': { color: on ? 'rgb(var(--fs-text))' : C.faint },
                   '&:hover': {
                     bgcolor: on ? 'rgb(var(--fs-line) / 0.1)' : 'rgb(var(--fs-line) / 0.06)',
-                    color: '#fff',
+                    color: 'rgb(var(--fs-text))',
                   },
                   '&.Mui-focusVisible': { outline: `2px solid ${C.link}`, outlineOffset: -2 },
                   ...(on && {
@@ -147,7 +147,7 @@ export function SettingsMenuList({ groups, dirtyKeys, onSelect, onRestartSetup }
       {groups.map((group) => (
         <Box key={group.label}>
           <Box sx={{ ...groupLabelSx, px: '6px', pb: '7px' }}>{group.label}</Box>
-          <Box sx={{ bgcolor: C.card, border: `1px solid ${C.cardBorder}`, borderRadius: '14px', overflow: 'hidden' }}>
+          <Box className="fs-box" sx={{ bgcolor: C.card, border: `1px solid ${C.cardBorder}`, borderRadius: '14px', overflow: 'hidden' }}>
             {group.items.map((item, index) => {
               const Icon = item.icon
               return (
@@ -164,7 +164,7 @@ export function SettingsMenuList({ groups, dirtyKeys, onSelect, onRestartSetup }
                     fontFamily: 'inherit',
                     fontSize: 15,
                     fontWeight: 500,
-                    color: '#fff',
+                    color: 'rgb(var(--fs-text))',
                     textAlign: 'left',
                     '&:hover, &.Mui-focusVisible': { bgcolor: 'rgb(var(--fs-line) / 0.05)' },
                   }}

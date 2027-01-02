@@ -72,7 +72,7 @@ function MomentForm({ at, text, action, onSave, onCancel, onRemove }) {
           Cancel
         </button>
         {onRemove && (
-          <button type="button" className="link sp" style={{ color: '#FF99A2' }} disabled={busy} onClick={onRemove}>
+          <button type="button" className="link sp" style={{ color: 'var(--fs-bad, #FF99A2)' }} disabled={busy} onClick={onRemove}>
             Remove
           </button>
         )}

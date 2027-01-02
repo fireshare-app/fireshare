@@ -35,7 +35,7 @@ function Stat({ label, value, detail, used, total }) {
       </Box>
       {total > 0 && (
         <Box sx={{ mt: '10px', height: 5, borderRadius: 3, bgcolor: 'rgb(var(--fs-line) / 0.12)', overflow: 'hidden' }}>
-          <Box sx={{ width: `${percent}%`, height: '100%', bgcolor: percent < 90 ? C.accent : percent < 100 ? '#FFA726' : '#F44336' }} />
+          <Box sx={{ width: `${percent}%`, height: '100%', bgcolor: percent < 90 ? C.accent : percent < 100 ? 'var(--fs-warn, #FFA726)' : '#F44336' }} />
         </Box>
       )}
     </Box>
@@ -57,7 +57,7 @@ const ShareCard = React.memo(function ShareCard({ share, selected, selecting, on
         boxShadow: selected ? '0 0 0 1px rgb(var(--fs-accent-strong))' : 'none',
         borderRadius: '14px',
         overflow: 'hidden',
-        color: '#fff',
+        color: 'rgb(var(--fs-text))',
         cursor: selecting ? 'pointer' : 'default',
       }}
     >
@@ -85,7 +85,7 @@ const ShareCard = React.memo(function ShareCard({ share, selected, selecting, on
             width: 26,
             height: 26,
             borderRadius: '7px',
-            border: `2px solid ${selected ? 'rgb(var(--fs-accent-strong))' : 'rgba(255,255,255,0.75)'}`,
+            border: `2px solid ${selected ? 'rgb(var(--fs-accent-strong))' : 'rgb(var(--fs-tint, var(--fs-text)) / 0.75)'}`,
             bgcolor: selected ? 'rgb(var(--fs-accent-strong))' : 'rgba(0,0,0,0.5)',
             color: '#fff',
             '&.Mui-focusVisible': { outline: `2px solid ${C.link}`, outlineOffset: 2 },
@@ -95,7 +95,7 @@ const ShareCard = React.memo(function ShareCard({ share, selected, selecting, on
         </ButtonBase>
         <Box sx={{ position: 'absolute', top: 12, right: 10, display: 'flex', gap: '6px', pointerEvents: 'none' }}>
           {reported && <Box sx={{ ...badgeSx, bgcolor: C.warn, color: 'rgb(var(--fs-panel))' }}>{plural(share.reports.length, 'report')}</Box>}
-          {share.paused && <Box sx={{ ...badgeSx, bgcolor: '#fff', color: 'rgb(var(--fs-panel))' }}>{share.paused === 'day' ? 'Paused until tomorrow' : 'Paused this month'}</Box>}
+          {share.paused && <Box sx={{ ...badgeSx, bgcolor: 'rgb(var(--fs-text))', color: 'rgb(var(--fs-panel))' }}>{share.paused === 'day' ? 'Paused until tomorrow' : 'Paused this month'}</Box>}
         </Box>
         {(share.duration || unfinished) && (
           <Box sx={{ ...badgeSx, position: 'absolute', right: 10, bottom: 10, bgcolor: 'rgb(var(--fs-void) / 0.78)', pointerEvents: 'none' }}>
@@ -123,7 +123,7 @@ const ShareCard = React.memo(function ShareCard({ share, selected, selecting, on
   )
 })
 
-const paperSx = { ...dialogPaperSx, backgroundImage: 'none', maxWidth: '100%', m: 2, p: { xs: 3, sm: 4 }, color: '#fff' }
+const paperSx = { ...dialogPaperSx, backgroundImage: 'none', maxWidth: '100%', m: 2, p: { xs: 3, sm: 4 }, color: 'rgb(var(--fs-text))' }
 
 function BlockDialog({ share, count, onClose, onBlock }) {
   const [shown, setShown] = React.useState(share)
@@ -133,7 +133,7 @@ function BlockDialog({ share, count, onClose, onBlock }) {
       <Box component="h2" id="block-title" sx={{ m: 0, fontSize: 20, fontWeight: 800, lineHeight: 1.35 }}>
         Block {shown?.ip}?
       </Box>
-      <Box sx={{ fontSize: 14, color: '#FFFFFFB3', lineHeight: 1.6, mt: 1.5, mb: 3 }}>
+      <Box sx={{ fontSize: 14, color: 'rgb(var(--fs-text) / max(0.702, var(--fs-least, 0)))', lineHeight: 1.6, mt: 1.5, mb: 3 }}>
         Nobody at this address can upload to Quick Share again. A household or office often shares one address. You can also delete{' '}
         {count === 1 ? 'the upload' : `all ${count} uploads`} from it.
       </Box>
@@ -335,7 +335,7 @@ export default function QuickShareAdmin({ searchText }) {
   const count = (name) => shares.filter(FILTERS[name]).length
   const isBlocked = (share) => data.blocked.some((b) => b.ip === share.ip)
   return (
-    <Box sx={{ color: '#fff', px: { xs: 2, sm: 0 } }}>
+    <Box sx={{ color: 'rgb(var(--fs-text))', px: { xs: 2, sm: 0 } }}>
       <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, alignItems: 'flex-start', gap: 2, mb: '20px' }}>
         <Box sx={{ flex: 1 }}>
           <Box component="h1" sx={{ m: 0, fontSize: 24, fontWeight: 800, letterSpacing: '-0.02em' }}>

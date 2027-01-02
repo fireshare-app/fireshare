@@ -759,11 +759,11 @@ function MainNavbar({
                 borderRadius: '8px',
                 cursor: 'pointer',
                 justifyContent: effectiveOpen ? 'flex-start' : 'center',
-                color: 'rgba(255, 100, 100, 0.6)',
+                color: 'var(--fs-bad, rgba(255, 100, 100, 0.6))',
                 '&:hover': {
                   backgroundColor: 'rgba(255, 80, 80, 0.08)',
                   borderColor: 'rgba(255, 100, 100, 0.35)',
-                  color: '#FF6B6B',
+                  color: 'var(--fs-bad, #FF6B6B)',
                 },
                 transition: 'color 0.15s, border-color 0.15s, background-color 0.15s',
               }}
@@ -893,10 +893,10 @@ function MainNavbar({
                       borderRadius: '8px',
                       height: '38px',
                       width: '38px',
-                      border: '1px solid #FFFFFF33',
+                      border: '1px solid rgb(var(--fs-tint, var(--fs-text)) / 0.2)',
                       bgcolor: 'transparent',
-                      color: '#FFFFFFCC',
-                      '&:hover': { borderColor: '#FFFFFF66', bgcolor: '#FFFFFF0D' },
+                      color: 'rgb(var(--fs-text) / 0.8)',
+                      '&:hover': { borderColor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.4)', bgcolor: 'rgb(var(--fs-tint, var(--fs-text)) / 0.051)' },
                     }}
                   >
                     <SearchIcon fontSize="small" />
@@ -944,6 +944,7 @@ function MainNavbar({
       )}
       <Box
         component="main"
+        data-page={page}
         ref={mainRef}
         sx={{
           flexGrow: 1,
