@@ -345,10 +345,15 @@ approve it, nothing is created, the person can't sign in and they don't appear a
 request. Fireshare sends no email: Hearth signs people in by itself once you approve them, and on the website they
 find out by signing in.
 
-**What new accounts can do.** They can read and write in rooms and use voice. Change it under **What they can do**
-or with `SIGNUP_PERMISSIONS`. Permissions over other people's things, inviting, and seeing private media can't be
-given this way. **Allow public uploads** is separate: while it is on, anyone who can see the website can upload, and
-so can these accounts.
+**What new accounts can do.** They are an **Uploader** in the library and a **Member** in Hearth, and can go live: they
+upload, share, edit and delete their own videos and images, use rooms and voice, share their screen, send private
+messages, and have a live room of their own. Change it under **What they can do** or with `SIGNUP_PERMISSIONS`. Servers
+that ran 2.2.0 keep what was saved there, which was only reading and writing in rooms and using voice. Permissions
+over other people's things, inviting, and seeing private media can't be given this way. **Allow public uploads** is
+separate: while it is on, anyone who can see the website can upload, and so can these accounts.
+
+There is no limit on how much an account may upload until you set one. Do that before you let anyone in right away:
+`DEFAULT_USER_STORAGE_LIMIT_GB` is for every account without a limit of its own.
 
 **Who waits while anyone can join.** These limits hold back someone who makes many accounts. Nobody is turned away
 by them: they wait for you.

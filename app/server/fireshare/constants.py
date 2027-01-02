@@ -33,7 +33,8 @@ DEFAULT_CONFIG = {
     "allow_account_requests": False,
     # What an account made that way may do, and while it is open, how many one address can
     # make in how many days, and how many there can be in an hour, before they wait.
-    "signup_permissions": ["use_rooms", "write_in_rooms", "use_voice"],
+    "signup_permissions": ["upload", "edit_own", "delete_own", "use_rooms", "write_in_rooms", "use_voice",
+                           "share_screen", "private_messages", "live_stream"],
     "signup_per_address": 1,
     "signup_days": 7,
     "signup_per_hour": 20,
