@@ -1,5 +1,6 @@
 import React from 'react'
 import { Box } from '@mui/material'
+import { usePicture } from '../../common/movingPicture'
 
 // Deterministic colour per username so an avatar-less account still reads as a
 // distinct person, and keeps the same colour everywhere it appears.
@@ -25,19 +26,16 @@ const hashString = (value) => {
 
 export const gradientFor = (username) => GRADIENTS[hashString(username || '?') % GRADIENTS.length]
 
-const UserAvatar = ({ user, size = 40, radius, sx = {}, fontSize }) => {
-  const [broken, setBroken] = React.useState(false)
+/** With `play`, a picture that moves always does. Without, it does while the mouse is on it. */
+const UserAvatar = ({ user, size = 40, radius, sx = {}, fontSize, play }) => {
+  const { src, onError, hover } = usePicture(user?.avatar_url, play)
   const name = user?.name || user?.display_name || user?.username || '?'
   const initial = name.trim().charAt(0).toUpperCase() || '?'
   const [from, to] = gradientFor(user?.username)
-  const showImage = Boolean(user?.avatar_url) && !broken
-
-  React.useEffect(() => {
-    setBroken(false)
-  }, [user?.avatar_url])
 
   return (
     <Box
+      {...hover}
       sx={{
         width: size,
         height: size,
@@ -46,7 +44,7 @@ const UserAvatar = ({ user, size = 40, radius, sx = {}, fontSize }) => {
         overflow: 'hidden',
         display: 'grid',
         placeItems: 'center',
-        background: showImage ? 'transparent' : `linear-gradient(150deg, ${from}, ${to})`,
+        background: src ? 'transparent' : `linear-gradient(150deg, ${from}, ${to})`,
         color: '#fff',
         fontWeight: 700,
         fontSize: fontSize ?? Math.max(11, Math.round(size * 0.42)),
@@ -55,12 +53,12 @@ const UserAvatar = ({ user, size = 40, radius, sx = {}, fontSize }) => {
         ...sx,
       }}
     >
-      {showImage ? (
+      {src ? (
         <Box
           component="img"
-          src={user.avatar_url}
+          src={src}
           alt={name}
-          onError={() => setBroken(true)}
+          onError={onError}
           sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
         />
       ) : (

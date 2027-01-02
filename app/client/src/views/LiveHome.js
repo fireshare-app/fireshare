@@ -9,6 +9,7 @@ import SensorsIcon from '@mui/icons-material/Sensors'
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline'
 import EmptyState from '../components/ui/EmptyState'
 import { LiveStreamService } from '../services'
+import { useHover } from '../common/movingPicture'
 import { getSetting } from '../common/utils'
 import { loadUiConfig } from '../common/uiConfig'
 import LiveOff from '../components/live/LiveOff'
@@ -36,6 +37,7 @@ function useNow(enabled) {
 function StreamTile({ stream, now, onOpen }) {
   const [heroOk, setHeroOk] = React.useState(true)
   const [logoOk, setLogoOk] = React.useState(true)
+  const [overName, hover] = useHover()
   const game = stream.game
   const hero = heroOk && (game?.hero_url || game?.banner_url)
   const logo = logoOk && game?.logo_url
@@ -131,7 +133,7 @@ function StreamTile({ stream, now, onOpen }) {
         </Box>
       </ButtonBase>
       <Box sx={{ display: 'flex', gap: '10px', p: '12px' }}>
-        <Avatar name={name} src={stream.streamer?.avatar_url} size={36} />
+        <Avatar name={name} src={stream.streamer?.avatar_url} size={36} play={overName} />
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Box
             onClick={onOpen}
@@ -147,7 +149,9 @@ function StreamTile({ stream, now, onOpen }) {
           >
             {stream.title || `${name}’s stream`}
           </Box>
-          <Box sx={{ fontSize: 13.5, color: C.muted, mt: '2px' }}>{name}</Box>
+          <Box sx={{ fontSize: 13.5, color: C.muted, mt: '2px' }}>
+            <span {...hover}>{name}</span>
+          </Box>
           {game?.name && (
             <Box sx={{ mt: '8px' }}>
               <GamePill name={game.name} game={game} />
@@ -160,6 +164,7 @@ function StreamTile({ stream, now, onOpen }) {
 }
 
 function RoomRow({ room, onOpen }) {
+  const [overName, hover] = useHover()
   const name = room.streamer?.name || room.streamer?.username
   return (
     <ButtonBase
@@ -177,10 +182,10 @@ function RoomRow({ room, onOpen }) {
         '&:hover': { bgcolor: C.raised },
       }}
     >
-      <Avatar name={name} src={room.streamer?.avatar_url} size={40} />
+      <Avatar name={name} src={room.streamer?.avatar_url} size={40} play={overName} />
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 700, fontSize: 15 }}>
-          {name}
+          <span {...hover}>{name}</span>
           {room.private && <LockIcon sx={{ fontSize: 14, color: C.muted }} />}
         </Box>
         <Box

@@ -252,7 +252,6 @@ export default function Comments({ data, small, duration, onSeek, clock, collect
   const ctx = {
     data,
     small,
-    collection,
     me: who,
     names,
     duration,

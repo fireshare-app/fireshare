@@ -25,6 +25,7 @@ import TimerOutlinedIcon from '@mui/icons-material/TimerOutlined'
 import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import OpenInNewOffIcon from '@mui/icons-material/OpenInNewOff'
 import { LiveStreamService } from '../../services'
+import { useHover } from '../../common/movingPicture'
 import { featureOn } from '../../common/utils'
 import { adminsOnly } from '../../common/website'
 import { Avatar, PanelButton, RoleBadge, nameColors, LIVE_COLORS as C } from './liveUi'
@@ -226,6 +227,7 @@ function useChatSocket(room, token, guestName) {
 
 function Message({ m, me, onMod, showMenu, pinned }) {
   const [anchor, setAnchor] = React.useState(null)
+  const [overName, name] = useHover()
   if (m.marker) return <MarkerLine marker={m.marker} />
   if (m.system) {
     return <Box sx={{ py: '6px', px: '16px', fontSize: 12.5, color: C.faint, textAlign: 'center' }}>{m.text}</Box>
@@ -263,10 +265,10 @@ function Message({ m, me, onMod, showMenu, pinned }) {
         '&:hover .msg-menu, & .msg-menu[aria-expanded="true"]': { opacity: 1 },
       }}
     >
-      <Avatar name={m.name} src={m.avatar} sx={{ mt: '1px' }} />
+      <Avatar name={m.name} src={m.avatar} sx={{ mt: '1px' }} play={overName} />
       <Box sx={{ minWidth: 0, flex: 1, fontSize: 14.5, lineHeight: 1.45, color: 'rgb(var(--fs-bright))', overflowWrap: 'anywhere' }}>
         {m.role !== 'user' && <RoleBadge role={m.role} />}
-        <Box component="span" sx={{ fontWeight: 700, color, mr: '6px' }}>
+        <Box component="span" {...name} sx={{ fontWeight: 700, color, mr: '6px' }}>
           {m.name}
         </Box>
         <MessageText text={m.text} />

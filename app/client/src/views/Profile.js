@@ -361,7 +361,7 @@ const Profile = ({ authenticated, can }) => {
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/png,image/jpeg,image/webp,image/gif"
+        accept="image/png,image/jpeg,image/webp,image/gif,image/apng"
         onChange={handleAvatarPicked}
         style={{ display: 'none' }}
       />
@@ -499,6 +499,7 @@ const Profile = ({ authenticated, can }) => {
           <UserAvatar
             user={profile}
             size={104}
+            play
             radius="20px"
             sx={{ border: '3px solid rgb(var(--fs-page))', boxShadow: '0 8px 28px rgba(0,0,0,0.45)' }}
           />
@@ -863,7 +864,7 @@ const Profile = ({ authenticated, can }) => {
         <DialogContent>
           <Stack spacing={2.5} sx={{ mt: 1 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-              <UserAvatar user={profile} size={64} radius="14px" />
+              <UserAvatar user={profile} size={64} radius="14px" play />
               <Stack direction="row" spacing={1}>
                 <Button
                   size="small"

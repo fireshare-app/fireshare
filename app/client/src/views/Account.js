@@ -3,6 +3,7 @@ import { Link as RouterLink, Navigate } from 'react-router-dom'
 import { Helmet } from 'react-helmet'
 import Box from '@mui/material/Box'
 import { AuthService } from '../services'
+import { useHover } from '../common/movingPicture'
 import { quickShareOn } from '../common/quickShare'
 import { loadUiConfig } from '../common/uiConfig'
 import { getSetting } from '../common/utils'
@@ -19,6 +20,7 @@ import { DisableDragDrop } from '../components/utils/GlobalDragDropOverlay'
  * get Hearth. */
 export default function Account({ authenticated, account }) {
   const [config, setConfig] = React.useState(() => getSetting('ui_config') || {})
+  const [overName, hover] = useHover()
   React.useEffect(() => {
     loadUiConfig()
       .then(setConfig)
@@ -55,13 +57,13 @@ export default function Account({ authenticated, account }) {
             }}
           >
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-              <UserAvatar user={account} size={56} radius="50%" fontSize={20} />
+              <UserAvatar user={account} size={56} radius="50%" fontSize={20} play={overName} />
               <Box sx={{ minWidth: 0 }}>
                 <Box
                   component="h1"
                   sx={{ m: 0, fontSize: 24, fontWeight: 700, lineHeight: 1.3, overflowWrap: 'anywhere' }}
                 >
-                  {account.name}
+                  <span {...hover}>{account.name}</span>
                 </Box>
                 <Box sx={{ ...monoSx, color: C.muted }}>@{account.username}</Box>
               </Box>

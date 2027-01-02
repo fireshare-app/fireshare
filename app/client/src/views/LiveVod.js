@@ -13,6 +13,7 @@ import ChatBubbleOutlineIcon from '@mui/icons-material/ChatBubbleOutline'
 import TimerOutlinedIcon from '@mui/icons-material/TimerOutlined'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import { LiveStreamService } from '../services'
+import { Hover } from '../common/movingPicture'
 import { getUrl, copyToClipboard } from '../common/utils'
 import VodPlayer from '../components/live/VodPlayer'
 import PastStreams, { VodEditDialog, VodDeleteDialog } from '../components/live/PastStreams'
@@ -148,7 +149,9 @@ function ReplayChat({ messages: said, polls, time, onSeek, onHide, sx }) {
           m.poll ? (
             <Poll key={m.id} poll={m.poll} replay />
           ) : (
-          <Box key={m.id} sx={{ display: 'flex', gap: '8px', px: '10px', py: '5px', alignItems: 'flex-start' }}>
+          <Hover key={m.id}>
+          {(overName, name) => (
+          <Box sx={{ display: 'flex', gap: '8px', px: '10px', py: '5px', alignItems: 'flex-start' }}>
             <ButtonBase
               onClick={() => onSeek(m.at / 1000)}
               aria-label={`Jump to ${clock(m.at / 1000)}`}
@@ -165,7 +168,7 @@ function ReplayChat({ messages: said, polls, time, onSeek, onHide, sx }) {
             >
               {clock(m.at / 1000)}
             </ButtonBase>
-            <Avatar name={m.name} src={m.avatar} sx={{ mt: '1px' }} />
+            <Avatar name={m.name} src={m.avatar} sx={{ mt: '1px' }} play={overName} />
             <Box
               sx={{
                 flex: 1,
@@ -177,12 +180,14 @@ function ReplayChat({ messages: said, polls, time, onSeek, onHide, sx }) {
               }}
             >
               {m.role !== 'user' && <RoleBadge role={m.role} />}
-              <Box component="span" sx={{ fontWeight: 700, color: nameColors(m.name).color, mr: '6px' }}>
+              <Box component="span" {...name} sx={{ fontWeight: 700, color: nameColors(m.name).color, mr: '6px' }}>
                 {m.name}
               </Box>
               <MessageText text={m.text} />
             </Box>
           </Box>
+          )}
+          </Hover>
           ),
         )}
       </Box>

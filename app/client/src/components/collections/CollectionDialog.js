@@ -23,6 +23,7 @@ import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import VisibilityIcon from '@mui/icons-material/Visibility'
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
 import { CollectionService } from '../../services'
+import { Hover } from '../../common/movingPicture'
 import { useMobileFullScreenDialog } from '../../common/utils'
 import { dialogTitleSx, helperTextSx, inputSx, labelSx } from '../../common/modalStyles'
 import AssetCropField from '../game/AssetCropField'
@@ -328,8 +329,14 @@ const CollectionDialog = ({ open, collection, onClose, onSaved, onDeleted }) => 
                     getOptionLabel={(u) => (u.display_name ? `${u.display_name} (@${u.username})` : `@${u.username}`)}
                     renderOption={(props, u) => (
                       <Box component="li" {...props} key={u.id} sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
-                        <UserAvatar user={u} size={24} />
-                        <span>{u.display_name || u.username}</span>
+                        <Hover>
+                          {(overName, name) => (
+                            <>
+                              <UserAvatar user={u} size={24} play={overName} />
+                              <span {...name}>{u.display_name || u.username}</span>
+                            </>
+                          )}
+                        </Hover>
                         {u.display_name && (
                           <Typography component="span" sx={{ fontSize: 12, color: '#FFFFFF80' }}>
                             @{u.username}
